@@ -5,7 +5,12 @@ namespace MakeItOffline;
 
 public class VideoDownloader
 {
-    private const string YtDlpExecutable = "yt-dlp";
+    private readonly AppConfig _config;
+
+    public VideoDownloader(AppConfig config)
+    {
+        _config = config;
+    }
 
     public async Task DownloadAsync(string url, string outputPath, string quality)
     {
@@ -55,14 +60,17 @@ public class VideoDownloader
         }
 
         // Add progress reporting
-        arguments.Add("--progress");
-        arguments.Add("--newline");
+        if (_config.ShowProgress)
+        {
+            arguments.Add("--progress");
+            arguments.Add("--newline");
+        }
 
         try
         {
             var processStartInfo = new ProcessStartInfo
             {
-                FileName = YtDlpExecutable,
+                FileName = _config.YtDlpPath,
                 Arguments = string.Join(" ", arguments.Select(arg => 
                     arg.Contains(" ") ? $"\"{arg}\"" : arg)),
                 RedirectStandardOutput = true,
@@ -127,7 +135,7 @@ public class VideoDownloader
         {
             var processStartInfo = new ProcessStartInfo
             {
-                FileName = YtDlpExecutable,
+                FileName = _config.YtDlpPath,
                 Arguments = "--version",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

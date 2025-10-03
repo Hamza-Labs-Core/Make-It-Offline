@@ -11,6 +11,8 @@ Make It Offline is a command-line application that serves as a replacement for [
 - Download videos from YouTube and other sites supported by yt-dlp
 - Command-line interface for easy automation
 - Configurable video quality settings
+- Configuration file for persistent settings
+- Recent download history tracking
 - Cross-platform support (Windows, macOS, Linux)
 
 ## Prerequisites
@@ -54,12 +56,36 @@ dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- download "https:/
 dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- download "https://www.youtube.com/watch?v=VIDEO_ID" --quality worst
 ```
 
+### Configuration Management
+
+```bash
+# Show current configuration
+dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- config show
+
+# Set default output directory
+dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- config set-output /path/to/downloads
+
+# Set default video quality
+dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- config set-quality best
+```
+
+### List Recent Downloads
+
+```bash
+# List recently downloaded videos
+dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- list
+```
+
 ### Available Commands
 
 - `download <url>` - Download a video from a URL
   - `--output, -o` - Output directory for downloaded videos
   - `--quality, -q` - Video quality (best, worst, or specific format)
-- `list` - List downloaded videos (coming soon)
+- `list` - List recently downloaded videos
+- `config` - Manage configuration
+  - `show` - Show current configuration
+  - `set-output <path>` - Set default output directory
+  - `set-quality <quality>` - Set default video quality
 
 ### Help
 
@@ -69,6 +95,7 @@ dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- --help
 
 # Command-specific help
 dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- download --help
+dotnet run --project src/MakeItOffline/MakeItOffline.csproj -- config --help
 ```
 
 ## Building for Distribution
@@ -96,7 +123,9 @@ Make-It-Offline/
 │   └── MakeItOffline/
 │       ├── MakeItOffline.csproj
 │       ├── Program.cs
-│       └── VideoDownloader.cs
+│       ├── VideoDownloader.cs
+│       ├── AppConfig.cs
+│       └── ConfigManager.cs
 ├── MakeItOffline.sln
 ├── .gitignore
 └── README.md
