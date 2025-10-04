@@ -1,0 +1,74 @@
+name: 🔨 Implementation Task
+description: Track implementation of a specific feature or milestone
+title: "[Task]: "
+labels: ["task", "needs-assignment"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This template is for tracking implementation tasks from the roadmap.
+  
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase
+      description: Which development phase does this belong to?
+      options:
+        - Phase 1 - Foundation
+        - Phase 2 - Essential Features
+        - Phase 3 - Advanced Features
+        - Phase 4 - Modern Enhancements
+        - Phase 5 - Ecosystem & Polish
+        - Phase 6 - Future Innovations
+    validations:
+      required: true
+  
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone
+      description: Which milestone does this belong to? (e.g., 1.1, 2.2, etc.)
+      placeholder: "1.1"
+    validations:
+      required: true
+  
+  - type: textarea
+    id: description
+    attributes:
+      label: Task Description
+      description: Detailed description of what needs to be implemented
+      placeholder: Describe the implementation task...
+    validations:
+      required: true
+  
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      description: What needs to be done for this task to be complete?
+      placeholder: |
+        - [ ] Criterion 1
+        - [ ] Criterion 2
+        - [ ] Criterion 3
+    validations:
+      required: true
+  
+  - type: textarea
+    id: technical-notes
+    attributes:
+      label: Technical Notes
+      description: Any technical considerations, dependencies, or implementation notes
+      placeholder: Technical details, dependencies, considerations...
+    validations:
+      required: false
+  
+  - type: textarea
+    id: related-docs
+    attributes:
+      label: Related Documentation
+      description: Links to relevant documentation sections
+      placeholder: |
+        - ROADMAP.md: Line X
+        - FEATURES.md: Section Y
+    validations:
+      required: false
