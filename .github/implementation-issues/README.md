@@ -153,10 +153,42 @@ gh issue create --title "Phase 1, Milestone 1.1: Choose Technology Stack" \
 ---
 
 ### Phase 3: Advanced Features (Months 7-9)
-*Additional issues to be created*
+
+#### Milestone 3.1: Smart Features
+20. **Implement Scheduled Downloads** - `phase3-milestone3.1-scheduled-downloads.md`
+    - Dependencies: Phase 1 & 2 completion
+    - Estimated: 2-3 weeks
+
+21. **Implement Rule-Based Auto-Downloads** - `phase3-milestone3.1-rule-based-downloads.md`
+    - Dependencies: Phase 1 & 2 completion, Channel Subscriptions
+    - Estimated: 3-4 weeks
+
+#### Milestone 3.2: Advanced Management
+22. **Implement Batch Operations** - `phase3-milestone3.2-batch-operations.md`
+    - Dependencies: Phase 1 & 2 completion, Video Library
+    - Estimated: 2-3 weeks
+
+**Phase 3 Deliverable**: Feature-complete version matching Tartube's core functionality
+
+---
 
 ### Phase 4: Modern Enhancements (Months 10-12)
-*Additional issues to be created*
+
+#### Milestone 4.1: Cross-Platform
+23. **Develop Mobile App** - `phase4-milestone4.1-mobile-app.md`
+    - Dependencies: Phase 1-3 completion, Backend API
+    - Estimated: 3-4 months
+
+24. **Build Web Interface** - `phase4-milestone4.1-web-interface.md`
+    - Dependencies: Phase 1-3 completion, Backend API
+    - Estimated: 2-3 months
+
+#### Milestone 4.2: User Experience
+25. **Implement Modern UI Redesign** - `phase4-milestone4.2-modern-ui-redesign.md`
+    - Dependencies: Phase 1-3 completion
+    - Estimated: 2-3 months
+
+**Phase 4 Deliverable**: Version 1.0 release with superior UX
 
 ### Phase 5: Ecosystem & Polish (Months 13-15)
 *Additional issues to be created*
@@ -235,5 +267,5 @@ If you have questions about these issues, please:
 ---
 
 **Last Updated**: 2024
-**Total Issues Created**: 19 (Phase 1 & Phase 2 partial)
+**Total Issues Created**: 25 (Phase 1-2 complete, Phase 3-4 partial)
 **Status**: Active Development Planning
