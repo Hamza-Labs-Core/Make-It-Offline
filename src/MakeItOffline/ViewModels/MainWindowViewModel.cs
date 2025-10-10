@@ -1,0 +1,302 @@
+﻿using System;
+using System.Collections.ObjectModel;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
+
+namespace MakeItOffline.Avalonia.ViewModels;
+
+public partial class MainWindowViewModel : ViewModelBase
+{
+    private DownloadService _downloadService;
+    private readonly SettingsService _settingsService;
+
+    [ObservableProperty]
+    private string _title = "Make-It-Offline";
+
+    [ObservableProperty]
+    private ObservableCollection<DownloadItem> _downloadItems = new();
+
+    [ObservableProperty]
+    private ObservableCollection<DownloadItem> _activeDownloads = new();
+
+    [ObservableProperty]
+    private ObservableCollection<DownloadItem> _completedDownloads = new();
+
+    [ObservableProperty]
+    private DownloadItem? _selectedDownloadItem;
+
+    [ObservableProperty]
+    private string _currentView = "Downloads";
+
+    [ObservableProperty]
+    private bool _isAddDownloadDialogOpen = false;
+
+    [ObservableProperty]
+    private bool _isSettingsWindowOpen = false;
+
+    [ObservableProperty]
+    private string _newDownloadUrl = string.Empty;
+
+    [ObservableProperty]
+    private AppSettings _settings = new();
+
+    public MainWindowViewModel()
+    {
+        // Initialize services
+        _settingsService = new SettingsService();
+
+        // Initialize download service with default settings
+        _downloadService = new DownloadService(Settings);
+
+        // Load settings asynchronously and recreate service
+        _ = InitializeAsync();
+
+        // Add sample download items for testing
+        AddSampleDownloads();
+    }
+
+    private async Task InitializeAsync()
+    {
+        await LoadSettingsAsync();
+        RecreateDownloadService();
+    }
+
+    private async Task LoadSettingsAsync()
+    {
+        try
+        {
+            Settings = await _settingsService.LoadSettingsAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to load settings: {ex.Message}");
+            Settings = new AppSettings();
+        }
+    }
+
+    private void RecreateDownloadService()
+    {
+        // Recreate download service with updated settings
+        _downloadService = new DownloadService(Settings);
+    }
+
+    [RelayCommand]
+    private void ShowAddDownloadDialog()
+    {
+        IsAddDownloadDialogOpen = true;
+        NewDownloadUrl = string.Empty;
+    }
+
+    [RelayCommand]
+    private void CloseAddDownloadDialog()
+    {
+        IsAddDownloadDialogOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task AddDownload()
+    {
+        if (string.IsNullOrWhiteSpace(NewDownloadUrl))
+            return;
+
+        var downloadItem = new DownloadItem
+        {
+            Url = NewDownloadUrl,
+            Title = "Fetching video info...",
+            Status = DownloadStatus.Queued,
+            ProgressInfo = "Fetching info..."
+        };
+
+        DownloadItems.Add(downloadItem);
+        IsAddDownloadDialogOpen = false;
+        NewDownloadUrl = string.Empty;
+
+        // Start download process in background
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Fetch video info first
+                var videoInfo = await _downloadService.FetchVideoInfoAsync(downloadItem);
+
+                if (videoInfo != null)
+                {
+                    // Start actual download
+                    await _downloadService.DownloadVideoAsync(downloadItem);
+                }
+            }
+            catch (Exception ex)
+            {
+                downloadItem.Status = DownloadStatus.Failed;
+                downloadItem.ErrorMessage = ex.Message;
+            }
+        });
+    }
+
+    [RelayCommand]
+    private void NavigateToDownloads()
+    {
+        CurrentView = "Downloads";
+    }
+
+    [RelayCommand]
+    private void NavigateToPlaylists()
+    {
+        CurrentView = "Playlists";
+    }
+
+    [RelayCommand]
+    private void NavigateToChannels()
+    {
+        CurrentView = "Channels";
+    }
+
+    [RelayCommand]
+    private void NavigateToSettings()
+    {
+        CurrentView = "Settings";
+        var settingsWindow = new Views.SettingsWindow
+        {
+            DataContext = this
+        };
+        settingsWindow.Show();
+    }
+
+    [RelayCommand]
+    private async Task SaveSettings()
+    {
+        try
+        {
+            await _settingsService.SaveSettingsAsync(Settings);
+
+            // Recreate download service with new settings
+            RecreateDownloadService();
+
+            Console.WriteLine("Settings saved successfully!");
+            Console.WriteLine($"yt-dlp path: {Settings.YtDlpPath}");
+            Console.WriteLine($"FFmpeg path: {Settings.FFmpegPath}");
+            Console.WriteLine($"Download folder: {Settings.DownloadFolder}");
+            Console.WriteLine($"Max concurrent: {Settings.MaxConcurrentDownloads}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to save settings: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ResetSettings()
+    {
+        try
+        {
+            await _settingsService.ResetToDefaultsAsync();
+            Settings = await _settingsService.LoadSettingsAsync();
+
+            // Recreate download service with default settings
+            RecreateDownloadService();
+
+            Console.WriteLine("Settings reset to defaults");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to reset settings: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void CancelDownload(DownloadItem? item)
+    {
+        if (item != null)
+        {
+            item.Status = DownloadStatus.Cancelled;
+            item.ProgressInfo = "Cancelled";
+        }
+    }
+
+    [RelayCommand]
+    private void RetryDownload(DownloadItem? item)
+    {
+        if (item != null)
+        {
+            item.Status = DownloadStatus.Queued;
+            item.Progress = 0;
+            item.ProgressInfo = "Retrying...";
+
+            // Restart download in background
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _downloadService.DownloadVideoAsync(item);
+                }
+                catch (Exception ex)
+                {
+                    item.Status = DownloadStatus.Failed;
+                    item.ErrorMessage = ex.Message;
+                }
+            });
+        }
+    }
+
+    [RelayCommand]
+    private void RemoveDownload(DownloadItem? item)
+    {
+        if (item != null)
+        {
+            DownloadItems.Remove(item);
+        }
+    }
+
+    private void AddSampleDownloads()
+    {
+        // Sample downloading item (70% complete)
+        DownloadItems.Add(new DownloadItem
+        {
+            Title = "Amazing Video Tutorial - Part 1",
+            Url = "https://example.com/video1",
+            Status = DownloadStatus.Downloading,
+            Progress = 70.0,
+            DownloadedBytes = 150 * 1024 * 1024, // 150 MB
+            TotalBytes = 215 * 1024 * 1024, // 215 MB
+            DownloadSpeed = 2.5 * 1024 * 1024, // 2.5 MB/s
+            ThumbnailUrl = "",
+            ProgressInfo = "Downloading..."
+        });
+
+        // Sample complete item
+        DownloadItems.Add(new DownloadItem
+        {
+            Title = "Complete Video - Already Downloaded",
+            Url = "https://example.com/video2",
+            Status = DownloadStatus.Complete,
+            Progress = 100.0,
+            TotalBytes = 180 * 1024 * 1024,
+            CompletedDate = DateTime.Now.AddMinutes(-5),
+            ProgressInfo = "Complete"
+        });
+
+        // Sample failed item
+        DownloadItems.Add(new DownloadItem
+        {
+            Title = "Failed Download - Network Error",
+            Url = "https://example.com/video3",
+            Status = DownloadStatus.Failed,
+            Progress = 45.0,
+            ErrorMessage = "Network connection lost",
+            ProgressInfo = "Failed"
+        });
+
+        // Sample queued item
+        DownloadItems.Add(new DownloadItem
+        {
+            Title = "Queued Video - Waiting to Start",
+            Url = "https://example.com/video4",
+            Status = DownloadStatus.Queued,
+            ProgressInfo = "Waiting in queue..."
+        });
+    }
+}

@@ -20,12 +20,24 @@ Make-It-Offline aims to be a next-generation video downloading and management ap
 
 ## 🚀 Current Status
 
-**Status**: Planning Phase  
-**Version**: 0.1.0 (Pre-Alpha)
+**Status**: Active Development (Alpha)
+**Version**: 0.1.0-alpha
+**Technology Stack**: Avalonia + C# .NET 9
 
-We are currently in the planning and analysis phase, establishing the roadmap and architecture for the project.
+We have a working MVP with core download functionality! The application features a modern dark-themed UI, real-time download progress tracking, and full yt-dlp integration.
 
-## ✨ Key Features (Planned)
+## ✨ Key Features
+
+### Currently Implemented ✅
+- ✅ Download videos from YouTube and 1000+ websites via yt-dlp
+- ✅ Modern dark-themed UI matching Penpot design
+- ✅ Real-time download progress tracking
+- ✅ Queue management with concurrent download limiting
+- ✅ Settings persistence (JSON storage)
+- ✅ Configurable yt-dlp and FFmpeg paths
+- ✅ Download history and status tracking
+
+### Planned Features
 
 ### Core Functionality
 - Download videos from YouTube and 1000+ other websites
@@ -44,13 +56,45 @@ We are currently in the planning and analysis phase, establishing the roadmap an
 - Mobile companion apps
 - Web-based remote access
 
-## 🏗️ Technology Stack (To Be Decided)
+## 🏗️ Technology Stack
 
-We are evaluating several technology stacks:
+**Decision Made**: Avalonia + C# .NET 9
 
-- **Option 1**: Electron + Node.js (Fast development, cross-platform)
-- **Option 2**: Tauri + Rust (Best performance, smallest size)
-- **Option 3**: Python + Qt/GTK (Similar to Tartube)
+- **UI Framework**: Avalonia 11.3.6 (Cross-platform XAML)
+- **Runtime**: .NET 9.0 with C# 13
+- **Architecture**: MVVM with CommunityToolkit.Mvvm
+- **Download Engine**: YoutubeDLSharp (yt-dlp wrapper)
+- **Media Processing**: FFMpegCore
+- **Database**: SQLite with Entity Framework Core (planned)
+
+## 🚀 Getting Started
+
+### Prerequisites
+- [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) (download executable)
+- [FFmpeg](https://ffmpeg.org/download.html) (optional, for format conversion)
+
+### Building
+```bash
+# Clone the repository
+git clone https://github.com/meywd/Make-It-Offline.git
+cd Make-It-Offline
+
+# Restore dependencies
+dotnet restore
+
+# Build the project
+dotnet build
+
+# Run the application
+dotnet run --project src/MakeItOffline/MakeItOffline.Avalonia.csproj
+```
+
+### Configuration
+On first run, configure the paths in Settings:
+- **yt-dlp Path**: Path to yt-dlp executable (e.g., `C:\tools\yt-dlp.exe` or just `yt-dlp` if in PATH)
+- **FFmpeg Path**: Path to FFmpeg executable (optional)
+- **Download Folder**: Where to save downloaded videos
 
 ## 🤝 Contributing
 
