@@ -1,0 +1,125 @@
+using System;
+using System.IO;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Models;
+using Xunit;
+
+namespace MakeItOffline.Tests.Models;
+
+public class AppSettingsTests
+{
+    [Fact]
+    public void Constructor_ShouldInitializeWithDefaults()
+    {
+        // Act
+        var settings = new AppSettings();
+
+        // Assert
+        settings.MaxConcurrentDownloads.Should().Be(3);
+        settings.PreferredQuality.Should().Be("best");
+        settings.AutomaticallyDownloadSubtitles.Should().BeFalse();
+        settings.DarkMode.Should().BeTrue();
+        settings.YtDlpPath.Should().Be("yt-dlp");
+        settings.FFmpegPath.Should().Be("ffmpeg");
+        settings.DownloadFolder.Should().NotBeNullOrEmpty();
+        settings.DownloadFolder.Should().Contain("Make-It-Offline");
+    }
+
+    [Fact]
+    public void DownloadFolder_ShouldDefaultToMyVideos()
+    {
+        // Act
+        var settings = new AppSettings();
+        var expectedPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+            "Make-It-Offline");
+
+        // Assert
+        settings.DownloadFolder.Should().Be(expectedPath);
+    }
+
+    [Fact]
+    public void Properties_ShouldBeSettable()
+    {
+        // Arrange
+        var settings = new AppSettings();
+
+        // Act
+        settings.MaxConcurrentDownloads = 10;
+        settings.PreferredQuality = "1080p";
+        settings.AutomaticallyDownloadSubtitles = true;
+        settings.DarkMode = false;
+        settings.YtDlpPath = "/custom/path/yt-dlp";
+        settings.FFmpegPath = "/custom/path/ffmpeg";
+        settings.DownloadFolder = "/custom/downloads";
+
+        // Assert
+        settings.MaxConcurrentDownloads.Should().Be(10);
+        settings.PreferredQuality.Should().Be("1080p");
+        settings.AutomaticallyDownloadSubtitles.Should().BeTrue();
+        settings.DarkMode.Should().BeFalse();
+        settings.YtDlpPath.Should().Be("/custom/path/yt-dlp");
+        settings.FFmpegPath.Should().Be("/custom/path/ffmpeg");
+        settings.DownloadFolder.Should().Be("/custom/downloads");
+    }
+
+    [Fact]
+    public void MaxConcurrentDownloads_ShouldAcceptValidValues()
+    {
+        // Arrange
+        var settings = new AppSettings();
+
+        // Act & Assert
+        settings.MaxConcurrentDownloads = 1;
+        settings.MaxConcurrentDownloads.Should().Be(1);
+
+        settings.MaxConcurrentDownloads = 100;
+        settings.MaxConcurrentDownloads.Should().Be(100);
+    }
+
+    [Theory]
+    [InlineData("best")]
+    [InlineData("1080p")]
+    [InlineData("720p")]
+    [InlineData("480p")]
+    [InlineData("worst")]
+    public void PreferredQuality_ShouldAcceptVariousQualitySettings(string quality)
+    {
+        // Arrange
+        var settings = new AppSettings();
+
+        // Act
+        settings.PreferredQuality = quality;
+
+        // Assert
+        settings.PreferredQuality.Should().Be(quality);
+    }
+
+    [Fact]
+    public void DarkMode_ShouldToggle()
+    {
+        // Arrange
+        var settings = new AppSettings();
+        var initialValue = settings.DarkMode;
+
+        // Act
+        settings.DarkMode = !initialValue;
+
+        // Assert
+        settings.DarkMode.Should().Be(!initialValue);
+    }
+
+    [Fact]
+    public void AutomaticallyDownloadSubtitles_ShouldToggle()
+    {
+        // Arrange
+        var settings = new AppSettings();
+        var initialValue = settings.AutomaticallyDownloadSubtitles;
+
+        // Act
+        settings.AutomaticallyDownloadSubtitles = !initialValue;
+
+        // Assert
+        settings.AutomaticallyDownloadSubtitles.Should().Be(!initialValue);
+    }
+}
