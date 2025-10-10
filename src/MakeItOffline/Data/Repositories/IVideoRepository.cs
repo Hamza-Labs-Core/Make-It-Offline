@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 
 namespace MakeItOffline.Avalonia.Data.Repositories;

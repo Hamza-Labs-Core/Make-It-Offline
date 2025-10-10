@@ -37,3 +37,16 @@ public class Video
     public ICollection<PlaylistVideo> PlaylistVideos { get; set; } = new List<PlaylistVideo>();
     public ICollection<Tag> Tags { get; set; } = new List<Tag>();
 }
+
+/// <summary>
+/// Download status enum for database entities
+/// </summary>
+public enum DownloadStatus
+{
+    Queued,
+    Downloading,
+    Complete,
+    Failed,
+    Cancelled,
+    Paused
+}

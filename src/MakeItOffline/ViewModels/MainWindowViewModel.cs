@@ -6,6 +6,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -13,6 +15,8 @@ public partial class MainWindowViewModel : ViewModelBase
 {
     private DownloadService _downloadService;
     private readonly SettingsService _settingsService;
+    private readonly IVideoRepository _videoRepository;
+    private readonly MakeItOfflineDbContext _dbContext;
 
     [ObservableProperty]
     private string _title = "Make-It-Offline";
@@ -48,9 +52,11 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         // Initialize services
         _settingsService = new SettingsService();
+        _dbContext = new MakeItOfflineDbContext();
+        _videoRepository = new VideoRepository(_dbContext);
 
         // Initialize download service with default settings
-        _downloadService = new DownloadService(Settings);
+        _downloadService = new DownloadService(Settings, _videoRepository);
 
         // Load settings asynchronously and recreate service
         _ = InitializeAsync();
@@ -81,7 +87,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private void RecreateDownloadService()
     {
         // Recreate download service with updated settings
-        _downloadService = new DownloadService(Settings);
+        _downloadService = new DownloadService(Settings, _videoRepository);
     }
 
     [RelayCommand]
