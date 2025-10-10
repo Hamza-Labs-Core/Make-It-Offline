@@ -22,6 +22,8 @@ Make-It-Offline aims to be a next-generation video downloading and management ap
 
 - **[ROADMAP.md](ROADMAP.md)** - Detailed development roadmap with phases and milestones
 - **[FEATURES.md](FEATURES.md)** - Comprehensive analysis of Tartube features and comparison
+- **[VERSIONING.md](VERSIONING.md)** - Versioning strategy, release process, and labels
+- **[CHANGELOG.md](CHANGELOG.md)** - Version history and release notes
 
 ## 🚀 Current Status
 
