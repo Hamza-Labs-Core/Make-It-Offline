@@ -1,9 +1,9 @@
 using System;
 using System.Linq;
 using FluentAssertions;
-using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using Xunit;
+using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
 namespace MakeItOffline.Tests.Models.Data;
 

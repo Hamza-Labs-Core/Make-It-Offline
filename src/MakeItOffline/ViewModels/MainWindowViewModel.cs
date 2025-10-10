@@ -17,6 +17,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly SettingsService _settingsService;
     private readonly IVideoRepository _videoRepository;
     private readonly MakeItOfflineDbContext _dbContext;
+    private readonly LibraryViewModel _libraryViewModel;
 
     [ObservableProperty]
     private string _title = "Make-It-Offline";
@@ -35,6 +36,9 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _currentView = "Downloads";
+
+    [ObservableProperty]
+    private object _currentContentViewModel;
 
     [ObservableProperty]
     private bool _isAddDownloadDialogOpen = false;
@@ -57,6 +61,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize download service with default settings
         _downloadService = new DownloadService(Settings, _videoRepository);
+
+        // Initialize library view model
+        _libraryViewModel = new LibraryViewModel(_videoRepository, _dbContext);
+
+        // Set default view to Downloads (this MainWindowViewModel)
+        _currentContentViewModel = this;
 
         // Load settings asynchronously and recreate service
         _ = InitializeAsync();
@@ -147,18 +157,28 @@ public partial class MainWindowViewModel : ViewModelBase
     private void NavigateToDownloads()
     {
         CurrentView = "Downloads";
+        CurrentContentViewModel = this;
+    }
+
+    [RelayCommand]
+    private void NavigateToLibrary()
+    {
+        CurrentView = "Library";
+        CurrentContentViewModel = _libraryViewModel;
     }
 
     [RelayCommand]
     private void NavigateToPlaylists()
     {
         CurrentView = "Playlists";
+        CurrentContentViewModel = this; // TODO: Create PlaylistsViewModel
     }
 
     [RelayCommand]
     private void NavigateToChannels()
     {
         CurrentView = "Channels";
+        CurrentContentViewModel = this; // TODO: Create ChannelsViewModel
     }
 
     [RelayCommand]
