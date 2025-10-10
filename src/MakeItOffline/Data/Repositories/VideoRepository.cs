@@ -91,4 +91,132 @@ public class VideoRepository : IVideoRepository
     {
         return await _context.Videos.AnyAsync(v => v.Url == url);
     }
+
+    public async Task<IEnumerable<Video>> GetPagedAsync(
+        int skip,
+        int take,
+        VideoSortBy sortBy = VideoSortBy.DateDownloaded,
+        bool descending = true,
+        DownloadStatus? statusFilter = null)
+    {
+        var query = _context.Videos
+            .Include(v => v.Channel)
+            .Include(v => v.Tags)
+            .AsQueryable();
+
+        // Apply status filter if provided
+        if (statusFilter.HasValue)
+        {
+            query = query.Where(v => v.Status == statusFilter.Value);
+        }
+
+        // Apply sorting
+        query = ApplySorting(query, sortBy, descending);
+
+        // Apply pagination
+        return await query
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+    }
+
+    public async Task<IEnumerable<Video>> SearchPagedAsync(
+        string searchQuery,
+        int skip,
+        int take,
+        VideoSortBy sortBy = VideoSortBy.DateDownloaded,
+        bool descending = true,
+        DownloadStatus? statusFilter = null)
+    {
+        var query = _context.Videos
+            .Include(v => v.Channel)
+            .Include(v => v.Tags)
+            .AsQueryable();
+
+        // Apply status filter if provided
+        if (statusFilter.HasValue)
+        {
+            query = query.Where(v => v.Status == statusFilter.Value);
+        }
+
+        // Apply search filter (case-insensitive search across title, description, uploader)
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            var lowerQuery = searchQuery.ToLower();
+            query = query.Where(v =>
+                v.Title.ToLower().Contains(lowerQuery) ||
+                (v.Description != null && v.Description.ToLower().Contains(lowerQuery)) ||
+                (v.Uploader != null && v.Uploader.ToLower().Contains(lowerQuery)));
+        }
+
+        // Apply sorting
+        query = ApplySorting(query, sortBy, descending);
+
+        // Apply pagination
+        return await query
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+    }
+
+    public async Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null)
+    {
+        var query = _context.Videos.AsQueryable();
+
+        if (statusFilter.HasValue)
+        {
+            query = query.Where(v => v.Status == statusFilter.Value);
+        }
+
+        return await query.CountAsync();
+    }
+
+    public async Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null)
+    {
+        var query = _context.Videos.AsQueryable();
+
+        if (statusFilter.HasValue)
+        {
+            query = query.Where(v => v.Status == statusFilter.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            var lowerQuery = searchQuery.ToLower();
+            query = query.Where(v =>
+                v.Title.ToLower().Contains(lowerQuery) ||
+                (v.Description != null && v.Description.ToLower().Contains(lowerQuery)) ||
+                (v.Uploader != null && v.Uploader.ToLower().Contains(lowerQuery)));
+        }
+
+        return await query.CountAsync();
+    }
+
+    private IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
+    {
+        return sortBy switch
+        {
+            VideoSortBy.DateDownloaded => descending
+                ? query.OrderByDescending(v => v.DownloadedAt)
+                : query.OrderBy(v => v.DownloadedAt),
+            VideoSortBy.DateCreated => descending
+                ? query.OrderByDescending(v => v.CreatedAt)
+                : query.OrderBy(v => v.CreatedAt),
+            VideoSortBy.Title => descending
+                ? query.OrderByDescending(v => v.Title)
+                : query.OrderBy(v => v.Title),
+            VideoSortBy.FileSize => descending
+                ? query.OrderByDescending(v => v.FileSizeBytes)
+                : query.OrderBy(v => v.FileSizeBytes),
+            VideoSortBy.Duration => descending
+                ? query.OrderByDescending(v => v.Duration)
+                : query.OrderBy(v => v.Duration),
+            VideoSortBy.Uploader => descending
+                ? query.OrderByDescending(v => v.Uploader)
+                : query.OrderBy(v => v.Uploader),
+            _ => descending
+                ? query.OrderByDescending(v => v.DownloadedAt)
+                : query.OrderBy(v => v.DownloadedAt)
+        };
+    }
 }

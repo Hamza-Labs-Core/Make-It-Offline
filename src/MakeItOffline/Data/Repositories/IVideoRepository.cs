@@ -5,6 +5,19 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
+/// Sort options for video queries
+/// </summary>
+public enum VideoSortBy
+{
+    DateDownloaded,
+    DateCreated,
+    Title,
+    FileSize,
+    Duration,
+    Uploader
+}
+
+/// <summary>
 /// Repository interface for Video entity operations
 /// </summary>
 public interface IVideoRepository
@@ -18,4 +31,23 @@ public interface IVideoRepository
     Task<Video> UpdateAsync(Video video);
     Task DeleteAsync(int id);
     Task<bool> ExistsAsync(string url);
+
+    // Pagination and search methods for library browser
+    Task<IEnumerable<Video>> GetPagedAsync(
+        int skip,
+        int take,
+        VideoSortBy sortBy = VideoSortBy.DateDownloaded,
+        bool descending = true,
+        DownloadStatus? statusFilter = null);
+
+    Task<IEnumerable<Video>> SearchPagedAsync(
+        string searchQuery,
+        int skip,
+        int take,
+        VideoSortBy sortBy = VideoSortBy.DateDownloaded,
+        bool descending = true,
+        DownloadStatus? statusFilter = null);
+
+    Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null);
+    Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null);
 }

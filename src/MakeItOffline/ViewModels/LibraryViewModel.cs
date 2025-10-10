@@ -1,0 +1,360 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models.Data;
+
+namespace MakeItOffline.Avalonia.ViewModels;
+
+/// <summary>
+/// ViewModel for the Video Library Browser
+/// Supports 100k+ videos with virtualization and paged loading
+/// </summary>
+public partial class LibraryViewModel : ViewModelBase
+{
+    private readonly IVideoRepository _videoRepository;
+    private readonly MakeItOfflineDbContext _dbContext;
+
+    // Page size for incremental loading (balance between performance and UX)
+    private const int PageSize = 50;
+
+    [ObservableProperty]
+    private ObservableCollection<Video> _videos = new();
+
+    [ObservableProperty]
+    private string _searchQuery = string.Empty;
+
+    [ObservableProperty]
+    private VideoSortBy _selectedSort = VideoSortBy.DateDownloaded;
+
+    [ObservableProperty]
+    private bool _sortDescending = true;
+
+    [ObservableProperty]
+    private DownloadStatus? _statusFilter = null;
+
+    [ObservableProperty]
+    private int _totalCount;
+
+    [ObservableProperty]
+    private int _loadedCount;
+
+    [ObservableProperty]
+    private bool _isLoading;
+
+    [ObservableProperty]
+    private bool _hasMore;
+
+    [ObservableProperty]
+    private Video? _selectedVideo;
+
+    private CancellationTokenSource? _searchCts;
+
+    public LibraryViewModel()
+    {
+        _dbContext = new MakeItOfflineDbContext();
+        _videoRepository = new VideoRepository(_dbContext);
+
+        _ = InitializeAsync();
+    }
+
+    public LibraryViewModel(IVideoRepository videoRepository, MakeItOfflineDbContext dbContext)
+    {
+        _videoRepository = videoRepository;
+        _dbContext = dbContext;
+
+        _ = InitializeAsync();
+    }
+
+    private async Task InitializeAsync()
+    {
+        await LoadInitialDataAsync();
+    }
+
+    private async Task LoadInitialDataAsync()
+    {
+        IsLoading = true;
+
+        try
+        {
+            Videos.Clear();
+
+            // Get total count
+            TotalCount = await _videoRepository.GetTotalCountAsync(StatusFilter);
+
+            // Load first page
+            var firstPage = await _videoRepository.GetPagedAsync(
+                skip: 0,
+                take: PageSize,
+                sortBy: SelectedSort,
+                descending: SortDescending,
+                statusFilter: StatusFilter);
+
+            foreach (var video in firstPage)
+            {
+                Videos.Add(video);
+            }
+
+            LoadedCount = Videos.Count;
+            HasMore = LoadedCount < TotalCount;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading initial data: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadMoreAsync()
+    {
+        if (IsLoading || !HasMore)
+            return;
+
+        IsLoading = true;
+
+        try
+        {
+            var nextPage = string.IsNullOrWhiteSpace(SearchQuery)
+                ? await _videoRepository.GetPagedAsync(
+                    skip: LoadedCount,
+                    take: PageSize,
+                    sortBy: SelectedSort,
+                    descending: SortDescending,
+                    statusFilter: StatusFilter)
+                : await _videoRepository.SearchPagedAsync(
+                    searchQuery: SearchQuery,
+                    skip: LoadedCount,
+                    take: PageSize,
+                    sortBy: SelectedSort,
+                    descending: SortDescending,
+                    statusFilter: StatusFilter);
+
+            foreach (var video in nextPage)
+            {
+                Videos.Add(video);
+            }
+
+            LoadedCount = Videos.Count;
+            HasMore = LoadedCount < TotalCount;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading more videos: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task SearchAsync()
+    {
+        // Cancel any ongoing search
+        _searchCts?.Cancel();
+        _searchCts = new CancellationTokenSource();
+        var token = _searchCts.Token;
+
+        // Debounce: wait a bit before searching
+        await Task.Delay(300, token);
+
+        if (token.IsCancellationRequested)
+            return;
+
+        IsLoading = true;
+
+        try
+        {
+            Videos.Clear();
+
+            if (string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                // No search query - load normal paged data
+                await LoadInitialDataAsync();
+            }
+            else
+            {
+                // Search with query
+                TotalCount = await _videoRepository.GetSearchCountAsync(SearchQuery, StatusFilter);
+
+                var results = await _videoRepository.SearchPagedAsync(
+                    searchQuery: SearchQuery,
+                    skip: 0,
+                    take: PageSize,
+                    sortBy: SelectedSort,
+                    descending: SortDescending,
+                    statusFilter: StatusFilter);
+
+                foreach (var video in results)
+                {
+                    Videos.Add(video);
+                }
+
+                LoadedCount = Videos.Count;
+                HasMore = LoadedCount < TotalCount;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Search was cancelled, ignore
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error during search: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyFilterAsync()
+    {
+        await LoadInitialDataAsync();
+    }
+
+    [RelayCommand]
+    private async Task ChangeSortAsync(VideoSortBy sortBy)
+    {
+        if (SelectedSort == sortBy)
+        {
+            // Toggle sort direction if same sort option selected
+            SortDescending = !SortDescending;
+        }
+        else
+        {
+            SelectedSort = sortBy;
+            SortDescending = true; // Default to descending for new sort
+        }
+
+        await LoadInitialDataAsync();
+    }
+
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        await LoadInitialDataAsync();
+    }
+
+    // Video action commands
+
+    [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]
+    private async Task DeleteVideoAsync(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null)
+            return;
+
+        try
+        {
+            await _videoRepository.DeleteAsync(video.Id);
+            Videos.Remove(video);
+            TotalCount--;
+            LoadedCount = Videos.Count;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting video: {ex.Message}");
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]
+    private void OpenVideoFile(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video?.FilePath == null)
+            return;
+
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = video.FilePath,
+                UseShellExecute = true
+            };
+            System.Diagnostics.Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error opening video file: {ex.Message}");
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]
+    private void OpenVideoFolder(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video?.FilePath == null)
+            return;
+
+        try
+        {
+            var directory = System.IO.Path.GetDirectoryName(video.FilePath);
+            if (directory != null)
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = directory,
+                    UseShellExecute = true
+                };
+                System.Diagnostics.Process.Start(psi);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error opening folder: {ex.Message}");
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]
+    private async Task ReDownloadVideoAsync(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null)
+            return;
+
+        try
+        {
+            // Update status to queued for re-download
+            video.Status = DownloadStatus.Queued;
+            video.FilePath = null;
+            video.FileSizeBytes = null;
+            await _videoRepository.UpdateAsync(video);
+
+            // TODO: Trigger download service to re-download
+            Console.WriteLine($"Video {video.Title} queued for re-download");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error queuing video for re-download: {ex.Message}");
+        }
+    }
+
+    private bool CanExecuteVideoAction() => SelectedVideo != null;
+
+    partial void OnSelectedVideoChanged(Video? value)
+    {
+        // Update command states when selection changes
+        DeleteVideoCommand.NotifyCanExecuteChanged();
+        OpenVideoFileCommand.NotifyCanExecuteChanged();
+        OpenVideoFolderCommand.NotifyCanExecuteChanged();
+        ReDownloadVideoCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSearchQueryChanged(string value)
+    {
+        // Trigger search when query changes
+        _ = SearchAsync();
+    }
+}

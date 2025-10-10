@@ -1,0 +1,214 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:models="using:MakeItOffline.Avalonia.Models.Data"
+             xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
+             x:Class="MakeItOffline.Avalonia.Views.LibraryView"
+             x:DataType="vm:LibraryViewModel">
+
+  <Design.DataContext>
+    <vm:LibraryViewModel/>
+  </Design.DataContext>
+
+  <Grid RowDefinitions="Auto,*,Auto">
+    <!-- Header with Search and Filters -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" Margin="20,20,20,10">
+      <!-- Search Box -->
+      <TextBox Grid.Column="0"
+               Text="{Binding SearchQuery}"
+               Watermark="Search videos..."
+               Margin="0,0,10,0"
+               VerticalAlignment="Center" />
+
+      <!-- Sort Dropdown -->
+      <ComboBox Grid.Column="1"
+                SelectedItem="{Binding SelectedSort}"
+                Margin="0,0,10,0"
+                VerticalAlignment="Center"
+                MinWidth="150">
+        <ComboBoxItem Content="Date Downloaded" Tag="DateDownloaded" />
+        <ComboBoxItem Content="Date Created" Tag="DateCreated" />
+        <ComboBoxItem Content="Title" Tag="Title" />
+        <ComboBoxItem Content="File Size" Tag="FileSize" />
+        <ComboBoxItem Content="Duration" Tag="Duration" />
+        <ComboBoxItem Content="Uploader" Tag="Uploader" />
+      </ComboBox>
+
+      <!-- Status Filter -->
+      <ComboBox Grid.Column="2"
+                SelectedItem="{Binding StatusFilter}"
+                Margin="0,0,10,0"
+                VerticalAlignment="Center"
+                MinWidth="120">
+        <ComboBoxItem Content="All Videos" />
+        <ComboBoxItem Content="Complete" Tag="Complete" />
+        <ComboBoxItem Content="Downloading" Tag="Downloading" />
+        <ComboBoxItem Content="Failed" Tag="Failed" />
+        <ComboBoxItem Content="Queued" Tag="Queued" />
+      </ComboBox>
+
+      <!-- Refresh Button -->
+      <Button Grid.Column="3"
+              Command="{Binding RefreshCommand}"
+              VerticalAlignment="Center">
+        <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+      </Button>
+    </Grid>
+
+    <!-- Video Library List -->
+    <Border Grid.Row="1"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Margin="20,10">
+      <ScrollViewer>
+        <ListBox ItemsSource="{Binding Videos}"
+                 SelectedItem="{Binding SelectedVideo}"
+                 Background="Transparent"
+                 BorderThickness="0">
+
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="models:Video">
+              <Border Margin="0,0,0,1"
+                      Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                      CornerRadius="4"
+                      Padding="12"
+                      Height="100">
+                <Grid ColumnDefinitions="140,*,Auto">
+                  <!-- Thumbnail -->
+                  <Border Grid.Column="0"
+                          Width="140"
+                          Height="80"
+                          Background="#1E1E1E"
+                          CornerRadius="4"
+                          ClipToBounds="True">
+                    <Grid>
+                      <!-- Thumbnail image with async loading -->
+                      <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
+                             Stretch="UniformToFill" />
+
+                      <!-- Duration overlay -->
+                      <Border Background="#CC000000"
+                              VerticalAlignment="Bottom"
+                              HorizontalAlignment="Right"
+                              Margin="4"
+                              Padding="4,2"
+                              CornerRadius="2"
+                              IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
+                                   FontSize="11"
+                                   Foreground="White" />
+                      </Border>
+                    </Grid>
+                  </Border>
+
+                  <!-- Video Info -->
+                  <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               MaxLines="2"
+                               TextWrapping="Wrap" />
+
+                    <TextBlock Text="{Binding Uploader}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Margin="0,4,0,0"
+                               IsVisible="{Binding Uploader, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
+                      <!-- File Size -->
+                      <TextBlock FontSize="11"
+                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                 IsVisible="{Binding FileSizeBytes, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <Run Text="{Binding FileSizeBytes, Converter={StaticResource FileSizeConverter}}" />
+                      </TextBlock>
+
+                      <!-- Status -->
+                      <Border Background="{Binding Status, Converter={StaticResource StatusColorConverter}}"
+                              Padding="6,2"
+                              CornerRadius="3">
+                        <TextBlock Text="{Binding Status}"
+                                   FontSize="10"
+                                   Foreground="White" />
+                      </Border>
+
+                      <!-- Downloaded Date -->
+                      <TextBlock Text="{Binding DownloadedAt, StringFormat='Downloaded: {0:MMM dd, yyyy}'}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                 IsVisible="{Binding DownloadedAt, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </StackPanel>
+                  </StackPanel>
+
+                  <!-- Action Buttons -->
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4">
+                    <Button Content="Play"
+                            Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenVideoFileCommand}"
+                            CommandParameter="{Binding}"
+                            Width="80"
+                            IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                    <Button Content="Folder"
+                            Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenVideoFolderCommand}"
+                            CommandParameter="{Binding}"
+                            Width="80"
+                            IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                    <Button Content="Delete"
+                            Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).DeleteVideoCommand}"
+                            CommandParameter="{Binding}"
+                            Width="80" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Footer with Status and Load More -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="20,10,20,20">
+      <TextBlock Grid.Column="0"
+                 VerticalAlignment="Center"
+                 Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+        <Run Text="Showing" />
+        <Run Text="{Binding LoadedCount}" FontWeight="SemiBold" />
+        <Run Text="of" />
+        <Run Text="{Binding TotalCount}" FontWeight="SemiBold" />
+        <Run Text="videos" />
+      </TextBlock>
+
+      <Button Grid.Column="1"
+              Content="Load More"
+              Command="{Binding LoadMoreCommand}"
+              IsEnabled="{Binding HasMore}"
+              IsVisible="{Binding HasMore}"
+              MinWidth="120" />
+    </Grid>
+
+    <!-- Loading Overlay -->
+    <Border Grid.Row="0" Grid.RowSpan="3"
+            Background="#AA000000"
+            IsVisible="{Binding IsLoading}">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+        <ProgressBar IsIndeterminate="True" Width="200" Margin="0,0,0,10" />
+        <TextBlock Text="Loading videos..."
+                   Foreground="White"
+                   HorizontalAlignment="Center" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

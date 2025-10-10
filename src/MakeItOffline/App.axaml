@@ -2,11 +2,17 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="MakeItOffline.Avalonia.App"
              xmlns:local="using:MakeItOffline.Avalonia"
+             xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              RequestedThemeVariant="Dark">
 
     <Application.DataTemplates>
         <local:ViewLocator/>
     </Application.DataTemplates>
+
+    <Application.Resources>
+        <converters:FileSizeConverter x:Key="FileSizeConverter" />
+        <converters:StatusColorConverter x:Key="StatusColorConverter" />
+    </Application.Resources>
 
     <Application.Styles>
         <FluentTheme />
