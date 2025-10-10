@@ -114,7 +114,7 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task AddDownload()
+    private void AddDownload()
     {
         if (string.IsNullOrWhiteSpace(NewDownloadUrl))
             return;

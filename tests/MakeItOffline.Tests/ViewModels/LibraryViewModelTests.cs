@@ -428,7 +428,7 @@ public class LibraryViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenVideoFile_WithValidPath_ShouldNotThrow()
+    public void OpenVideoFile_WithValidPath_ShouldNotThrow()
     {
         // Arrange
         var video = new Video
@@ -448,7 +448,7 @@ public class LibraryViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenVideoFolder_WithValidPath_ShouldNotThrow()
+    public void OpenVideoFolder_WithValidPath_ShouldNotThrow()
     {
         // Arrange
         var video = new Video

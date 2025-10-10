@@ -63,7 +63,7 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
-    public async Task AddDownloadCommand_WithEmptyUrl_ShouldNotAddItem()
+    public void AddDownloadCommand_WithEmptyUrl_ShouldNotAddItem()
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
@@ -71,7 +71,7 @@ public class MainWindowViewModelTests
         viewModel.NewDownloadUrl = "";
 
         // Act
-        await viewModel.AddDownloadCommand.ExecuteAsync(null);
+        viewModel.AddDownloadCommand.Execute(null);
 
         // Assert
         viewModel.DownloadItems.Count.Should().Be(initialCount);
@@ -95,7 +95,7 @@ public class MainWindowViewModelTests
         viewModel.NewDownloadUrl = "https://www.youtube.com/watch?v=test123";
 
         // Act
-        await viewModel.AddDownloadCommand.ExecuteAsync(null);
+        viewModel.AddDownloadCommand.Execute(null);
 
         // Assert
         // The item is added synchronously before the background task starts
