@@ -127,19 +127,19 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 - [ ] Establish coding standards
 
 #### Milestone 1.2: Core Backend
-- [ ] Implement yt-dlp wrapper
-- [ ] Design database schema
-- [ ] Create download manager
-- [ ] Implement basic queue system
-- [ ] Add error handling and logging
-- [ ] Write unit tests
+- [x] Implement yt-dlp wrapper (YoutubeDLSharp integration)
+- [x] Design database schema (Full EF Core schema with Videos, Channels, Playlists, Tags)
+- [x] Create download manager (DownloadService with database persistence)
+- [x] Implement basic queue system (Concurrent downloads with SemaphoreSlim throttling)
+- [ ] Add error handling and logging (Basic logging exists, needs enhancement)
+- [x] Write unit tests (122 tests, 78% coverage - PR #11 merged)
 
 #### Milestone 1.3: Basic UI
-- [ ] Design UI mockups
-- [ ] Create main application window
-- [ ] Implement URL input and validation
-- [ ] Add download button and progress display
-- [ ] Create basic settings page
+- [x] Design UI mockups (Penpot dark theme design completed)
+- [x] Create main application window (MainWindow with sidebar navigation)
+- [x] Implement URL input and validation (Add Download dialog)
+- [x] Add download button and progress display (Real-time progress tracking)
+- [x] Create basic settings page (JSON-based settings persistence)
 
 **Deliverable**: Alpha version with single video download capability
 
@@ -149,11 +149,11 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 **Goal**: Implement core features for daily use
 
 #### Milestone 2.1: Content Organization
-- [ ] Implement folder/category system
-- [ ] Add video library view
-- [ ] Create search functionality
-- [ ] Implement tagging system
-- [ ] Add sorting and filtering
+- [ ] Implement folder/category system (Database support exists, UI pending)
+- [x] Add video library view (LibraryView with VirtualizingStackPanel for 100k+ videos)
+- [x] Create search functionality (Multi-field search with 300ms debounce, database pagination)
+- [ ] Implement tagging system (Database schema complete, UI pending)
+- [x] Add sorting and filtering (6 sort options: date, title, size, duration, uploader; status filtering)
 
 #### Milestone 2.2: Enhanced Downloads
 - [ ] Playlist download support
