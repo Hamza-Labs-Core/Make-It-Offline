@@ -24,15 +24,23 @@ jobs:
       - name: Build solution
         run: dotnet build --no-restore --configuration Release
 
-      - name: Run tests
+      - name: Run tests with coverage
         run: |
           dotnet test --no-build --configuration Release \
-            --verbosity normal --logger "trx;LogFileName=test-results.trx" || true
-        continue-on-error: true
+            --verbosity normal \
+            --logger "trx;LogFileName=test-results.trx" \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./coverage
 
       - name: Publish test results
         uses: EnricoMi/publish-unit-test-result-action@v2
         if: always()
         with:
           files: '**/test-results.trx'
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage/**/coverage.cobertura.xml
+          flags: unittests
         continue-on-error: true

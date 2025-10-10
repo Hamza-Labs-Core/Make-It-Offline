@@ -3,6 +3,7 @@
 [![Build](https://github.com/meywd/Make-It-Offline/actions/workflows/build.yml/badge.svg)](https://github.com/meywd/Make-It-Offline/actions/workflows/build.yml)
 [![PR Checks](https://github.com/meywd/Make-It-Offline/actions/workflows/pr.yml/badge.svg)](https://github.com/meywd/Make-It-Offline/actions/workflows/pr.yml)
 [![Release](https://github.com/meywd/Make-It-Offline/actions/workflows/release.yml/badge.svg)](https://github.com/meywd/Make-It-Offline/actions/workflows/release.yml)
+[![codecov](https://codecov.io/gh/meywd/Make-It-Offline/branch/main/graph/badge.svg)](https://codecov.io/gh/meywd/Make-It-Offline)
 
 A modern, efficient replacement for Tartube - your all-in-one solution for downloading and managing video content for offline viewing.
 
