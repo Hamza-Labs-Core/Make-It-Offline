@@ -1,0 +1,39 @@
+using System;
+using System.Collections.Generic;
+
+namespace MakeItOffline.Avalonia.Models.Data;
+
+/// <summary>
+/// Entity representing a video in the library
+/// </summary>
+public class Video
+{
+    public int Id { get; set; }
+    public required string Url { get; set; }
+    public required string Title { get; set; }
+    public string? Description { get; set; }
+    public string? ThumbnailUrl { get; set; }
+    public string? FilePath { get; set; }
+    public long? FileSizeBytes { get; set; }
+    public TimeSpan? Duration { get; set; }
+    public string? Format { get; set; }
+    public string? Quality { get; set; }
+
+    // Metadata
+    public string? Uploader { get; set; }
+    public DateTime? UploadDate { get; set; }
+    public long? ViewCount { get; set; }
+    public long? LikeCount { get; set; }
+
+    // Download tracking
+    public DownloadStatus Status { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? DownloadedAt { get; set; }
+    public string? ErrorMessage { get; set; }
+
+    // Relationships
+    public int? ChannelId { get; set; }
+    public Channel? Channel { get; set; }
+    public ICollection<PlaylistVideo> PlaylistVideos { get; set; } = new List<PlaylistVideo>();
+    public ICollection<Tag> Tags { get; set; } = new List<Tag>();
+}

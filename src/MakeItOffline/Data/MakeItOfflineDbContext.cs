@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+
+namespace MakeItOffline.Avalonia.Data;
+
+/// <summary>
+/// Entity Framework DbContext for Make-It-Offline database
+/// </summary>
+public class MakeItOfflineDbContext : DbContext
+{
+    public DbSet<Video> Videos { get; set; } = null!;
+    public DbSet<Channel> Channels { get; set; } = null!;
+    public DbSet<Playlist> Playlists { get; set; } = null!;
+    public DbSet<PlaylistVideo> PlaylistVideos { get; set; } = null!;
+    public DbSet<ChannelPlaylist> ChannelPlaylists { get; set; } = null!;
+    public DbSet<Tag> Tags { get; set; } = null!;
+    public DbSet<DownloadHistory> DownloadHistories { get; set; } = null!;
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        if (!optionsBuilder.IsConfigured)
+        {
+            var dbPath = GetDatabasePath();
+            optionsBuilder.UseSqlite($"Data Source={dbPath}");
+        }
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Video configuration
+        modelBuilder.Entity<Video>(entity =>
+        {
+            entity.HasKey(v => v.Id);
+            entity.Property(v => v.Url).IsRequired().HasMaxLength(2000);
+            entity.Property(v => v.Title).IsRequired().HasMaxLength(500);
+            entity.Property(v => v.Description).HasMaxLength(5000);
+            entity.Property(v => v.ThumbnailUrl).HasMaxLength(2000);
+            entity.Property(v => v.FilePath).HasMaxLength(1000);
+            entity.Property(v => v.Format).HasMaxLength(50);
+            entity.Property(v => v.Quality).HasMaxLength(50);
+            entity.Property(v => v.Uploader).HasMaxLength(200);
+
+            entity.HasIndex(v => v.Url);
+            entity.HasIndex(v => v.Status);
+            entity.HasIndex(v => v.DownloadedAt);
+            entity.HasIndex(v => v.ChannelId);
+
+            entity.HasOne(v => v.Channel)
+                .WithMany(c => c.Videos)
+                .HasForeignKey(v => v.ChannelId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasMany(v => v.Tags)
+                .WithMany(t => t.Videos)
+                .UsingEntity<Dictionary<string, object>>(
+                    "VideoTag",
+                    j => j.HasOne<Tag>().WithMany().HasForeignKey("TagId"),
+                    j => j.HasOne<Video>().WithMany().HasForeignKey("VideoId"));
+        });
+
+        // Channel configuration
+        modelBuilder.Entity<Channel>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Url).IsRequired().HasMaxLength(2000);
+            entity.Property(c => c.Name).IsRequired().HasMaxLength(200);
+            entity.Property(c => c.ChannelId).HasMaxLength(200);
+            entity.Property(c => c.Description).HasMaxLength(5000);
+            entity.Property(c => c.ThumbnailUrl).HasMaxLength(2000);
+
+            entity.HasIndex(c => c.Url);
+            entity.HasIndex(c => c.ChannelId);
+            entity.HasIndex(c => c.IsSubscribed);
+        });
+
+        // Playlist configuration
+        modelBuilder.Entity<Playlist>(entity =>
+        {
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.Url).IsRequired().HasMaxLength(2000);
+            entity.Property(p => p.Name).IsRequired().HasMaxLength(200);
+            entity.Property(p => p.PlaylistId).HasMaxLength(200);
+            entity.Property(p => p.Description).HasMaxLength(5000);
+            entity.Property(p => p.ThumbnailUrl).HasMaxLength(2000);
+
+            entity.HasIndex(p => p.Url);
+            entity.HasIndex(p => p.PlaylistId);
+            entity.HasIndex(p => p.IsSubscribed);
+
+            entity.HasOne(p => p.Channel)
+                .WithMany()
+                .HasForeignKey(p => p.ChannelId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // PlaylistVideo configuration (join table)
+        modelBuilder.Entity<PlaylistVideo>(entity =>
+        {
+            entity.HasKey(pv => new { pv.PlaylistId, pv.VideoId });
+
+            entity.HasOne(pv => pv.Playlist)
+                .WithMany(p => p.PlaylistVideos)
+                .HasForeignKey(pv => pv.PlaylistId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(pv => pv.Video)
+                .WithMany(v => v.PlaylistVideos)
+                .HasForeignKey(pv => pv.VideoId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(pv => pv.Position);
+        });
+
+        // ChannelPlaylist configuration (join table)
+        modelBuilder.Entity<ChannelPlaylist>(entity =>
+        {
+            entity.HasKey(cp => new { cp.ChannelId, cp.PlaylistId });
+
+            entity.HasOne(cp => cp.Channel)
+                .WithMany(c => c.Playlists)
+                .HasForeignKey(cp => cp.ChannelId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(cp => cp.Playlist)
+                .WithMany()
+                .HasForeignKey(cp => cp.PlaylistId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Tag configuration
+        modelBuilder.Entity<Tag>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.Name).IsRequired().HasMaxLength(100);
+            entity.Property(t => t.Color).HasMaxLength(7); // #RRGGBB format
+
+            entity.HasIndex(t => t.Name).IsUnique();
+        });
+
+        // DownloadHistory configuration
+        modelBuilder.Entity<DownloadHistory>(entity =>
+        {
+            entity.HasKey(dh => dh.Id);
+
+            entity.HasOne(dh => dh.Video)
+                .WithMany()
+                .HasForeignKey(dh => dh.VideoId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(dh => dh.VideoId);
+            entity.HasIndex(dh => dh.StartedAt);
+        });
+    }
+
+    private static string GetDatabasePath()
+    {
+        var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var appFolder = Path.Combine(appDataPath, "Make-It-Offline");
+        Directory.CreateDirectory(appFolder);
+        return Path.Combine(appFolder, "makeitoffline.db");
+    }
+
+    /// <summary>
+    /// Get the database file path (useful for debugging or backups)
+    /// </summary>
+    public static string DatabasePath => GetDatabasePath();
+}
