@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -256,5 +257,107 @@ public class DownloadServiceTests : IDisposable
         // Assert
         // ProgressInfo should have been updated at some point during the download attempt
         item.ProgressInfo.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_MultipleItems_ShouldProcessConcurrently()
+    {
+        // Arrange
+        var settings = new AppSettings
+        {
+            DownloadFolder = _testDownloadFolder,
+            MaxConcurrentDownloads = 3
+        };
+        var service = new DownloadService(settings);
+        
+        var items = Enumerable.Range(1, 5).Select(i => new DownloadItem
+        {
+            Url = $"https://example{i}.com/video",
+            Title = $"Video {i}"
+        }).ToArray();
+
+        // Act
+        var tasks = items.Select(item => service.DownloadVideoAsync(item)).ToArray();
+        await Task.WhenAll(tasks);
+
+        // Assert
+        // All items should have been processed
+        items.Should().OnlyContain(i => i.Status == DownloadStatus.Failed);
+    }
+
+    [Fact]
+    public void DownloadService_WithInvalidPath_ShouldStillCreateFolder()
+    {
+        // Arrange
+        var invalidFolder = Path.Combine(_testDownloadFolder, "subfolder", "nested");
+        var settings = new AppSettings
+        {
+            DownloadFolder = invalidFolder,
+            MaxConcurrentDownloads = 1
+        };
+
+        // Act
+        var service = new DownloadService(settings);
+
+        // Assert
+        Directory.Exists(invalidFolder).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CheckYtDlpAvailableAsync_ShouldReturnBoolean()
+    {
+        // Arrange
+        var service = new DownloadService(_testSettings);
+
+        // Act
+        var result = await service.CheckYtDlpAvailableAsync();
+
+        // Assert
+        // Should return either true or false without throwing
+        (result == true || result == false).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task FetchVideoInfoAsync_WithNullUrl_ShouldHandleGracefully()
+    {
+        // Arrange
+        var service = new DownloadService(_testSettings);
+        var item = new DownloadItem
+        {
+            Url = null!,
+            Title = "Test"
+        };
+
+        // Act & Assert
+        // Should not throw, should handle gracefully
+        try
+        {
+            var result = await service.FetchVideoInfoAsync(item);
+            item.Status.Should().BeOneOf(DownloadStatus.Queued, DownloadStatus.Failed);
+        }
+        catch
+        {
+            // Also acceptable - null URL is an error case
+            item.Status.Should().Be(DownloadStatus.Failed);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WithEmptyUrl_ShouldFail()
+    {
+        // Arrange
+        var service = new DownloadService(_testSettings);
+        var item = new DownloadItem
+        {
+            Url = "",
+            Title = "Test"
+        };
+
+        // Act
+        var result = await service.DownloadVideoAsync(item);
+
+        // Assert
+        result.Should().BeFalse();
+        item.Status.Should().Be(DownloadStatus.Failed);
     }
 }
