@@ -118,12 +118,12 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 
 #### Milestone 1.1: Project Setup
 - [x] Initialize repository
-- [ ] Choose technology stack
-  - Backend: Node.js/Python/Rust/Go
-  - Frontend: Electron/Tauri/Web-based
+- [x] Choose technology stack
+  - Backend: C# .NET 9
+  - Frontend: Avalonia (Cross-platform XAML)
   - Database: SQLite/PostgreSQL
 - [ ] Set up development environment
-- [ ] Create CI/CD pipeline
+- [x] Create CI/CD pipeline
 - [ ] Establish coding standards
 
 #### Milestone 1.2: Core Backend
