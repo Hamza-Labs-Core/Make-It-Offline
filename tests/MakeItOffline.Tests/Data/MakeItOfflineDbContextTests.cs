@@ -145,10 +145,10 @@ public class MakeItOfflineDbContextTests : IDisposable
             Status = DownloadStatus.Queued,
             CreatedAt = DateTime.UtcNow
         };
-        
+
         var tag1 = new Tag { Name = "Technology" };
         var tag2 = new Tag { Name = "Tutorial" };
-        
+
         video.Tags.Add(tag1);
         video.Tags.Add(tag2);
 
@@ -176,7 +176,7 @@ public class MakeItOfflineDbContextTests : IDisposable
             Name = "Test Playlist",
             CreatedAt = DateTime.UtcNow
         };
-        
+
         var video1 = new Video
         {
             Url = "https://example.com/v1",
@@ -184,7 +184,7 @@ public class MakeItOfflineDbContextTests : IDisposable
             Status = DownloadStatus.Queued,
             CreatedAt = DateTime.UtcNow
         };
-        
+
         var video2 = new Video
         {
             Url = "https://example.com/v2",
@@ -197,21 +197,21 @@ public class MakeItOfflineDbContextTests : IDisposable
         _context.Videos.AddRange(video1, video2);
         await _context.SaveChangesAsync();
 
-        var pv1 = new PlaylistVideo 
-        { 
-            PlaylistId = playlist.Id, 
+        var pv1 = new PlaylistVideo
+        {
+            PlaylistId = playlist.Id,
             Playlist = playlist,
-            VideoId = video1.Id, 
+            VideoId = video1.Id,
             Video = video1,
-            Position = 1 
+            Position = 1
         };
-        var pv2 = new PlaylistVideo 
-        { 
-            PlaylistId = playlist.Id, 
+        var pv2 = new PlaylistVideo
+        {
+            PlaylistId = playlist.Id,
             Playlist = playlist,
-            VideoId = video2.Id, 
+            VideoId = video2.Id,
             Video = video2,
-            Position = 2 
+            Position = 2
         };
         _context.PlaylistVideos.AddRange(pv1, pv2);
         await _context.SaveChangesAsync();
@@ -352,7 +352,7 @@ public class MakeItOfflineDbContextTests : IDisposable
             Name = "Test Channel",
             CreatedAt = DateTime.UtcNow
         };
-        
+
         var playlist = new Playlist
         {
             Url = "https://example.com/playlist",

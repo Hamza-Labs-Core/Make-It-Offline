@@ -20,7 +20,7 @@ public class DatabaseServiceTests
         // Arrange
         var service = new DatabaseService();
         var dbPath = service.GetDatabasePath();
-        
+
         // Clean up before test
         if (File.Exists(dbPath))
         {
@@ -32,7 +32,7 @@ public class DatabaseServiceTests
 
         // Assert
         File.Exists(dbPath).Should().BeTrue("database file should be created");
-        
+
         // Cleanup
         if (File.Exists(dbPath))
         {
@@ -61,7 +61,7 @@ public class DatabaseServiceTests
         // Arrange
         var service = new DatabaseService();
         var dbPath = service.GetDatabasePath();
-        
+
         // Ensure database doesn't exist
         if (File.Exists(dbPath))
         {
@@ -81,7 +81,7 @@ public class DatabaseServiceTests
         // Arrange
         var service = new DatabaseService();
         var dbPath = service.GetDatabasePath();
-        
+
         // Clean up before test
         if (File.Exists(dbPath))
         {
@@ -94,7 +94,7 @@ public class DatabaseServiceTests
 
         // Assert
         exists.Should().BeTrue("database should exist after initialization");
-        
+
         // Cleanup
         if (File.Exists(dbPath))
         {
@@ -108,7 +108,7 @@ public class DatabaseServiceTests
         // Arrange
         var service = new DatabaseService();
         var dbPath = service.GetDatabasePath();
-        
+
         // Clean up before test
         if (File.Exists(dbPath))
         {
@@ -123,7 +123,7 @@ public class DatabaseServiceTests
         // Database should be created with schema
         var fileInfo = new FileInfo(dbPath);
         fileInfo.Length.Should().BeGreaterThan(0, "database should have schema");
-        
+
         // Cleanup
         if (File.Exists(dbPath))
         {
@@ -137,13 +137,13 @@ public class DatabaseServiceTests
         // Arrange
         var service1 = new DatabaseService();
         var dbPath = service1.GetDatabasePath();
-        
+
         // Clean up before test
         if (File.Exists(dbPath))
         {
             try { File.Delete(dbPath); } catch { }
         }
-        
+
         // Initialize once
         await service1.InitializeAsync();
 
@@ -153,7 +153,7 @@ public class DatabaseServiceTests
 
         // Assert - Should not throw when database already exists with migrations applied
         await act.Should().NotThrowAsync("initialization should be idempotent");
-        
+
         // Cleanup
         if (File.Exists(dbPath))
         {

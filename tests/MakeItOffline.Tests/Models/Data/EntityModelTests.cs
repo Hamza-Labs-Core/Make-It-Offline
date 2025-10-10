@@ -301,7 +301,7 @@ public class TagEntityTests
     {
         // Arrange
         var tag = new Tag { Name = "Technology" };
-        
+
         var video1 = new Video
         {
             Url = "https://example.com/v1",

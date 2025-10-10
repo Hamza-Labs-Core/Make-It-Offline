@@ -84,13 +84,13 @@ public class MainWindowViewModelTests
         var viewModel = new MainWindowViewModel();
         // Wait for async initialization to complete
         await Task.Delay(300);
-        
+
         // Clear sample downloads
         viewModel.DownloadItems.Clear();
-        
+
         // Open dialog first (which clears the URL)
         viewModel.ShowAddDownloadDialogCommand.Execute(null);
-        
+
         // Then set the URL
         viewModel.NewDownloadUrl = "https://www.youtube.com/watch?v=test123";
 
@@ -257,16 +257,16 @@ public class MainWindowViewModelTests
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         // Wait for initialization to complete
         await Task.Delay(200);
-        
+
         viewModel.Settings.MaxConcurrentDownloads = 5;
         viewModel.Settings.PreferredQuality = "1080p";
 
         // Act
         await viewModel.SaveSettingsCommand.ExecuteAsync(null);
-        
+
         // Wait for save to complete
         await Task.Delay(100);
 
@@ -281,7 +281,7 @@ public class MainWindowViewModelTests
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         // Modify settings
         viewModel.Settings.MaxConcurrentDownloads = 10;
         viewModel.Settings.DarkMode = false;
