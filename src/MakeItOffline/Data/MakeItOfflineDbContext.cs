@@ -20,6 +20,15 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<Tag> Tags { get; set; } = null!;
     public DbSet<DownloadHistory> DownloadHistories { get; set; } = null!;
 
+    public MakeItOfflineDbContext()
+    {
+    }
+
+    public MakeItOfflineDbContext(DbContextOptions<MakeItOfflineDbContext> options)
+        : base(options)
+    {
+    }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         if (!optionsBuilder.IsConfigured)

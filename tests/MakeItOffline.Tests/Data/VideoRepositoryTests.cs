@@ -1,0 +1,455 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using Xunit;
+
+namespace MakeItOffline.Tests.Data;
+
+public class VideoRepositoryTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly MakeItOfflineDbContext _context;
+    private readonly VideoRepository _repository;
+
+    public VideoRepositoryTests()
+    {
+        // Create in-memory database
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+
+        _context = new MakeItOfflineDbContext(options);
+        _context.Database.EnsureCreated();
+
+        _repository = new VideoRepository(_context);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+    }
+
+    [Fact]
+    public async Task AddAsync_ShouldAddVideoToDatabase()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/video1",
+            Title = "Test Video",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        // Act
+        var result = await _repository.AddAsync(video);
+
+        // Assert
+        result.Id.Should().BeGreaterThan(0);
+        result.Url.Should().Be("https://example.com/video1");
+        result.Title.Should().Be("Test Video");
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WhenVideoExists_ShouldReturnVideo()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/video2",
+            Title = "Test Video 2",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _repository.AddAsync(video);
+
+        // Act
+        var result = await _repository.GetByIdAsync(video.Id);
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.Id.Should().Be(video.Id);
+        result.Title.Should().Be("Test Video 2");
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WhenVideoDoesNotExist_ShouldReturnNull()
+    {
+        // Act
+        var result = await _repository.GetByIdAsync(999);
+
+        // Assert
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetByUrlAsync_WhenVideoExists_ShouldReturnVideo()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/unique-url",
+            Title = "Unique Video",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _repository.AddAsync(video);
+
+        // Act
+        var result = await _repository.GetByUrlAsync("https://example.com/unique-url");
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.Url.Should().Be("https://example.com/unique-url");
+    }
+
+    [Fact]
+    public async Task GetByUrlAsync_WhenVideoDoesNotExist_ShouldReturnNull()
+    {
+        // Act
+        var result = await _repository.GetByUrlAsync("https://example.com/nonexistent");
+
+        // Assert
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAllAsync_ShouldReturnAllVideos()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/v1",
+            Title = "Video 1",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/v2",
+            Title = "Video 2",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/v3",
+            Title = "Video 3",
+            Status = DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var results = await _repository.GetAllAsync();
+
+        // Assert
+        results.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task GetAllAsync_ShouldReturnVideosOrderedByCreatedAtDescending()
+    {
+        // Arrange
+        var now = DateTime.UtcNow;
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/oldest",
+            Title = "Oldest",
+            Status = DownloadStatus.Queued,
+            CreatedAt = now.AddHours(-2)
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/newest",
+            Title = "Newest",
+            Status = DownloadStatus.Queued,
+            CreatedAt = now
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/middle",
+            Title = "Middle",
+            Status = DownloadStatus.Queued,
+            CreatedAt = now.AddHours(-1)
+        });
+
+        // Act
+        var results = (await _repository.GetAllAsync()).ToList();
+
+        // Assert
+        results[0].Title.Should().Be("Newest");
+        results[1].Title.Should().Be("Middle");
+        results[2].Title.Should().Be("Oldest");
+    }
+
+    [Fact]
+    public async Task GetByStatusAsync_ShouldReturnOnlyVideosWithMatchingStatus()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/queued1",
+            Title = "Queued 1",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/complete1",
+            Title = "Complete 1",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/queued2",
+            Title = "Queued 2",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var results = await _repository.GetByStatusAsync(DownloadStatus.Queued);
+
+        // Assert
+        results.Should().HaveCount(2);
+        results.Should().OnlyContain(v => v.Status == DownloadStatus.Queued);
+    }
+
+    [Fact]
+    public async Task GetByChannelIdAsync_ShouldReturnVideosForChannel()
+    {
+        // Arrange
+        var channel = new Channel
+        {
+            Url = "https://example.com/channel1",
+            Name = "Test Channel",
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.Channels.Add(channel);
+        await _context.SaveChangesAsync();
+
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/v1",
+            Title = "Video 1",
+            Status = DownloadStatus.Queued,
+            ChannelId = channel.Id,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/v2",
+            Title = "Video 2",
+            Status = DownloadStatus.Queued,
+            ChannelId = channel.Id,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/v3",
+            Title = "Video 3",
+            Status = DownloadStatus.Queued,
+            ChannelId = null,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var results = await _repository.GetByChannelIdAsync(channel.Id);
+
+        // Assert
+        results.Should().HaveCount(2);
+        results.Should().OnlyContain(v => v.ChannelId == channel.Id);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ShouldUpdateVideoProperties()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/updatetest",
+            Title = "Original Title",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _repository.AddAsync(video);
+
+        // Act
+        video.Title = "Updated Title";
+        video.Status = DownloadStatus.Complete;
+        video.DownloadedAt = DateTime.UtcNow;
+        await _repository.UpdateAsync(video);
+
+        // Assert
+        var result = await _repository.GetByIdAsync(video.Id);
+        result.Should().NotBeNull();
+        result!.Title.Should().Be("Updated Title");
+        result.Status.Should().Be(DownloadStatus.Complete);
+        result.DownloadedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ShouldRemoveVideo()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/deletetest",
+            Title = "To Delete",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _repository.AddAsync(video);
+        var videoId = video.Id;
+
+        // Act
+        await _repository.DeleteAsync(videoId);
+
+        // Assert
+        var result = await _repository.GetByIdAsync(videoId);
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WhenVideoDoesNotExist_ShouldNotThrow()
+    {
+        // Act
+        Func<Task> act = async () => await _repository.DeleteAsync(999);
+
+        // Assert
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task ExistsAsync_WhenVideoExists_ShouldReturnTrue()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/exists",
+            Title = "Exists",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var exists = await _repository.ExistsAsync("https://example.com/exists");
+
+        // Assert
+        exists.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExistsAsync_WhenVideoDoesNotExist_ShouldReturnFalse()
+    {
+        // Act
+        var exists = await _repository.ExistsAsync("https://example.com/doesnotexist");
+
+        // Assert
+        exists.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ShouldIncludeChannelAndTags()
+    {
+        // Arrange
+        var channel = new Channel
+        {
+            Url = "https://example.com/channel",
+            Name = "Test Channel",
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.Channels.Add(channel);
+
+        var tag1 = new Tag { Name = "Tag1" };
+        var tag2 = new Tag { Name = "Tag2" };
+        _context.Tags.AddRange(tag1, tag2);
+        await _context.SaveChangesAsync();
+
+        var video = new Video
+        {
+            Url = "https://example.com/withrelations",
+            Title = "Video with Relations",
+            Status = DownloadStatus.Queued,
+            ChannelId = channel.Id,
+            CreatedAt = DateTime.UtcNow
+        };
+        video.Tags.Add(tag1);
+        video.Tags.Add(tag2);
+        await _repository.AddAsync(video);
+
+        // Act
+        var result = await _repository.GetByIdAsync(video.Id);
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.Channel.Should().NotBeNull();
+        result.Channel!.Name.Should().Be("Test Channel");
+        result.Tags.Should().HaveCount(2);
+        result.Tags.Should().Contain(t => t.Name == "Tag1");
+        result.Tags.Should().Contain(t => t.Name == "Tag2");
+    }
+
+    [Fact]
+    public async Task AddAsync_WithNullChannel_ShouldSucceed()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/nochannel",
+            Title = "No Channel",
+            Status = DownloadStatus.Queued,
+            ChannelId = null,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        // Act
+        var result = await _repository.AddAsync(video);
+
+        // Assert
+        result.Id.Should().BeGreaterThan(0);
+        result.ChannelId.Should().BeNull();
+        result.Channel.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAllAsync_WhenNoVideos_ShouldReturnEmptyList()
+    {
+        // Act
+        var results = await _repository.GetAllAsync();
+
+        // Assert
+        results.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetByStatusAsync_WhenNoMatchingVideos_ShouldReturnEmptyList()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/queued",
+            Title = "Queued",
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var results = await _repository.GetByStatusAsync(DownloadStatus.Complete);
+
+        // Assert
+        results.Should().BeEmpty();
+    }
+}
