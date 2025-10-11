@@ -12,6 +12,9 @@
     <Application.Resources>
         <converters:FileSizeConverter x:Key="FileSizeConverter" />
         <converters:StatusColorConverter x:Key="StatusColorConverter" />
+        <converters:AutoDownloadConverter x:Key="AutoDownloadConverter" />
+        <converters:AutoDownloadButtonConverter x:Key="AutoDownloadButtonConverter" />
+        <converters:TabIndexConverter x:Key="TabIndexConverter" />
     </Application.Resources>
 
     <Application.Styles>

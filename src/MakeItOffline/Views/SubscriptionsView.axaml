@@ -1,0 +1,179 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:MakeItOffline.Avalonia.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
+             x:Class="MakeItOffline.Avalonia.Views.SubscriptionsView"
+             x:DataType="vm:SubscriptionsViewModel">
+
+    <Design.DataContext>
+        <vm:SubscriptionsViewModel />
+    </Design.DataContext>
+
+    <Grid RowDefinitions="Auto,*">
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="20,20,20,10">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Subscriptions" FontSize="24" FontWeight="Bold" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <Button Content="Check All Now" Command="{Binding CheckAllNowCommand}" 
+                            IsEnabled="{Binding !IsCheckingSubscriptions}" />
+                    <Button Content="Add Subscription" Command="{Binding ShowAddSubscriptionDialogCommand}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Stats -->
+            <StackPanel Margin="0,10,0,0" Orientation="Horizontal" Spacing="30" IsVisible="{Binding Stats, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock>
+                    <Run Text="Channels: " FontWeight="SemiBold" />
+                    <Run Text="{Binding Stats.SubscribedChannels}" />
+                    <Run Text="/" />
+                    <Run Text="{Binding Stats.TotalChannels}" Foreground="Gray" />
+                </TextBlock>
+                <TextBlock>
+                    <Run Text="Playlists: " FontWeight="SemiBold" />
+                    <Run Text="{Binding Stats.SubscribedPlaylists}" />
+                    <Run Text="/" />
+                    <Run Text="{Binding Stats.TotalPlaylists}" Foreground="Gray" />
+                </TextBlock>
+                <TextBlock>
+                    <Run Text="New Today: " FontWeight="SemiBold" />
+                    <Run Text="{Binding Stats.NewVideosToday}" />
+                </TextBlock>
+                <TextBlock>
+                    <Run Text="New This Week: " FontWeight="SemiBold" />
+                    <Run Text="{Binding Stats.NewVideosThisWeek}" />
+                </TextBlock>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Content -->
+        <TabControl Grid.Row="1" Margin="20,0,20,20" SelectedIndex="{Binding ActiveTab, Converter={StaticResource TabIndexConverter}}">
+            <!-- Channels Tab -->
+            <TabItem Header="Channels">
+                <Grid>
+                    <TextBlock Text="No channel subscriptions yet. Click 'Add Subscription' to get started!"
+                               IsVisible="{Binding !Channels.Count}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="16"
+                               Foreground="Gray" />
+
+                    <ScrollViewer IsVisible="{Binding Channels.Count}">
+                        <ItemsControl ItemsSource="{Binding Channels}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="4" Padding="10" Margin="5">
+                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                            <!-- Thumbnail -->
+                                            <Border Grid.Column="0" Width="80" Height="80" CornerRadius="40" 
+                                                    Background="LightGray" VerticalAlignment="Top">
+                                                <TextBlock Text="📺" FontSize="40" 
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+
+                                            <!-- Info -->
+                                            <StackPanel Grid.Column="1" Margin="15,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding Url}" FontSize="12" Foreground="Gray" Margin="0,5,0,0" />
+                                                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,0,0">
+                                                    <TextBlock Text="{Binding Videos.Count, StringFormat='Videos: {0}'}" FontSize="12" />
+                                                    <TextBlock Text="•" FontSize="12" />
+                                                    <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}" FontSize="12" />
+                                                </StackPanel>
+                                            </StackPanel>
+
+                                            <!-- Actions -->
+                                            <StackPanel Grid.Column="2" Orientation="Vertical" Spacing="5" VerticalAlignment="Center">
+                                                <Button Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
+                                                        Command="{Binding $parent[ItemsControl].DataContext.ToggleChannelAutoDownloadCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Content="Unsubscribe"
+                                                        Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
+                                                        CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <!-- Playlists Tab -->
+            <TabItem Header="Playlists">
+                <Grid>
+                    <TextBlock Text="No playlist subscriptions yet. Click 'Add Subscription' to get started!"
+                               IsVisible="{Binding !Playlists.Count}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="16"
+                               Foreground="Gray" />
+
+                    <ScrollViewer IsVisible="{Binding Playlists.Count}">
+                        <ItemsControl ItemsSource="{Binding Playlists}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="4" Padding="10" Margin="5">
+                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                            <!-- Thumbnail -->
+                                            <Border Grid.Column="0" Width="120" Height="80" CornerRadius="4" 
+                                                    Background="LightGray" VerticalAlignment="Top">
+                                                <TextBlock Text="📝" FontSize="40" 
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+
+                                            <!-- Info -->
+                                            <StackPanel Grid.Column="1" Margin="15,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding Url}" FontSize="12" Foreground="Gray" Margin="0,5,0,0" />
+                                                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,0,0">
+                                                    <TextBlock Text="{Binding PlaylistVideos.Count, StringFormat='Videos: {0}'}" FontSize="12" />
+                                                    <TextBlock Text="•" FontSize="12" />
+                                                    <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}" FontSize="12" />
+                                                </StackPanel>
+                                            </StackPanel>
+
+                                            <!-- Actions -->
+                                            <StackPanel Grid.Column="2" Orientation="Vertical" Spacing="5" VerticalAlignment="Center">
+                                                <Button Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
+                                                        Command="{Binding $parent[ItemsControl].DataContext.TogglePlaylistAutoDownloadCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Content="Unsubscribe"
+                                                        Command="{Binding $parent[ItemsControl].DataContext.UnsubscribePlaylistCommand}"
+                                                        CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Add Subscription Dialog -->
+        <Panel Grid.RowSpan="2" IsVisible="{Binding IsAddSubscriptionDialogOpen}"
+               Background="#80000000">
+            <Border Width="500" Height="250" Background="{DynamicResource SystemChromeLowColor}"
+                    CornerRadius="8" Padding="20" BoxShadow="0 4 20 2 #40000000">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="Add Subscription" FontSize="20" FontWeight="Bold" />
+
+                    <TextBox Text="{Binding NewSubscriptionUrl}" Watermark="Enter channel or playlist URL"
+                             AcceptsReturn="False" />
+
+                    <CheckBox Content="Auto-download new videos" IsChecked="{Binding NewSubscriptionAutoDownload}" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
+                        <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" />
+                        <Button Content="Add Subscription" Command="{Binding AddSubscriptionCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+    </Grid>
+</UserControl>
