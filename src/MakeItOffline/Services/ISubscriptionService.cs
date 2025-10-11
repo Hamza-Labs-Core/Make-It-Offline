@@ -1,0 +1,50 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models.Data;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Service interface for managing channel and playlist subscriptions
+/// </summary>
+public interface ISubscriptionService
+{
+    // Channel subscription operations
+    Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false);
+    Task UnsubscribeFromChannelAsync(int channelId);
+    Task<IEnumerable<Channel>> GetAllChannelSubscriptionsAsync();
+    Task<Channel?> GetChannelByIdAsync(int channelId);
+    Task UpdateChannelSettingsAsync(int channelId, bool autoDownload);
+    
+    // Playlist subscription operations
+    Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload = false);
+    Task UnsubscribeFromPlaylistAsync(int playlistId);
+    Task<IEnumerable<Playlist>> GetAllPlaylistSubscriptionsAsync();
+    Task<Playlist?> GetPlaylistByIdAsync(int playlistId);
+    Task UpdatePlaylistSettingsAsync(int playlistId, bool autoDownload);
+    
+    // Metadata fetching
+    Task<Channel> FetchChannelMetadataAsync(Channel channel);
+    Task<Playlist> FetchPlaylistMetadataAsync(Playlist playlist);
+    
+    // Check for new videos
+    Task<IEnumerable<Video>> CheckChannelForNewVideosAsync(int channelId);
+    Task<IEnumerable<Video>> CheckPlaylistForNewVideosAsync(int playlistId);
+    Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync();
+    
+    // Statistics
+    Task<SubscriptionStats> GetSubscriptionStatsAsync();
+}
+
+/// <summary>
+/// Statistics about subscriptions
+/// </summary>
+public class SubscriptionStats
+{
+    public int TotalChannels { get; set; }
+    public int SubscribedChannels { get; set; }
+    public int TotalPlaylists { get; set; }
+    public int SubscribedPlaylists { get; set; }
+    public int NewVideosToday { get; set; }
+    public int NewVideosThisWeek { get; set; }
+}

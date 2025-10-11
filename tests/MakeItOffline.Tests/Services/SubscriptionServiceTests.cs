@@ -1,0 +1,400 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using Xunit;
+
+namespace MakeItOffline.Tests.Services;
+
+public class SubscriptionServiceTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly MakeItOfflineDbContext _context;
+    private readonly ChannelRepository _channelRepository;
+    private readonly PlaylistRepository _playlistRepository;
+    private readonly VideoRepository _videoRepository;
+    private readonly SubscriptionService _service;
+    private readonly AppSettings _settings;
+
+    public SubscriptionServiceTests()
+    {
+        // Create in-memory database
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+
+        _context = new MakeItOfflineDbContext(options);
+        _context.Database.EnsureCreated();
+
+        _channelRepository = new ChannelRepository(_context);
+        _playlistRepository = new PlaylistRepository(_context);
+        _videoRepository = new VideoRepository(_context);
+
+        _settings = new AppSettings
+        {
+            YtDlpPath = "yt-dlp",
+            FFmpegPath = "ffmpeg",
+            DownloadFolder = "/tmp/downloads"
+        };
+
+        _service = new SubscriptionService(
+            _channelRepository,
+            _playlistRepository,
+            _videoRepository,
+            _settings);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+    }
+
+    #region Channel Subscription Tests
+
+    [Fact]
+    public async Task SubscribeToChannelAsync_NewChannel_ShouldCreateSubscription()
+    {
+        // Arrange
+        var url = "https://youtube.com/@testchannel";
+
+        // Act
+        var result = await _service.SubscribeToChannelAsync(url, autoDownload: true);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.Url.Should().Be(url);
+        result.IsSubscribed.Should().BeTrue();
+        result.AutoDownload.Should().BeTrue();
+        result.Id.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task SubscribeToChannelAsync_ExistingChannel_ShouldUpdateSubscription()
+    {
+        // Arrange
+        var channel = new Channel
+        {
+            Url = "https://youtube.com/@existing",
+            Name = "Existing Channel",
+            IsSubscribed = false,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _channelRepository.AddAsync(channel);
+
+        // Act
+        var result = await _service.SubscribeToChannelAsync(channel.Url, autoDownload: true);
+
+        // Assert
+        result.Id.Should().Be(channel.Id);
+        result.IsSubscribed.Should().BeTrue();
+        result.AutoDownload.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UnsubscribeFromChannelAsync_ShouldUpdateSubscription()
+    {
+        // Arrange
+        var channel = new Channel
+        {
+            Url = "https://youtube.com/@subscribed",
+            Name = "Subscribed Channel",
+            IsSubscribed = true,
+            AutoDownload = true,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _channelRepository.AddAsync(channel);
+
+        // Act
+        await _service.UnsubscribeFromChannelAsync(channel.Id);
+
+        // Assert
+        var updated = await _channelRepository.GetByIdAsync(channel.Id);
+        updated!.IsSubscribed.Should().BeFalse();
+        updated.AutoDownload.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllChannelSubscriptionsAsync_ShouldReturnOnlySubscribed()
+    {
+        // Arrange
+        await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://youtube.com/@sub1",
+            Name = "Sub 1",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://youtube.com/@sub2",
+            Name = "Sub 2",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://youtube.com/@notsub",
+            Name = "Not Sub",
+            IsSubscribed = false,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var results = await _service.GetAllChannelSubscriptionsAsync();
+
+        // Assert
+        results.Should().HaveCount(2);
+        results.Should().AllSatisfy(c => c.IsSubscribed.Should().BeTrue());
+    }
+
+    [Fact]
+    public async Task UpdateChannelSettingsAsync_ShouldUpdateAutoDownload()
+    {
+        // Arrange
+        var channel = new Channel
+        {
+            Url = "https://youtube.com/@test",
+            Name = "Test",
+            IsSubscribed = true,
+            AutoDownload = false,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _channelRepository.AddAsync(channel);
+
+        // Act
+        await _service.UpdateChannelSettingsAsync(channel.Id, autoDownload: true);
+
+        // Assert
+        var updated = await _channelRepository.GetByIdAsync(channel.Id);
+        updated!.AutoDownload.Should().BeTrue();
+    }
+
+    #endregion
+
+    #region Playlist Subscription Tests
+
+    [Fact]
+    public async Task SubscribeToPlaylistAsync_NewPlaylist_ShouldCreateSubscription()
+    {
+        // Arrange
+        var url = "https://youtube.com/playlist?list=PLtest";
+
+        // Act
+        var result = await _service.SubscribeToPlaylistAsync(url, autoDownload: true);
+
+        // Assert
+        result.Should().NotBeNull();
+        result.Url.Should().Be(url);
+        result.IsSubscribed.Should().BeTrue();
+        result.AutoDownload.Should().BeTrue();
+        result.Id.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task SubscribeToPlaylistAsync_ExistingPlaylist_ShouldUpdateSubscription()
+    {
+        // Arrange
+        var playlist = new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PLexisting",
+            Name = "Existing Playlist",
+            IsSubscribed = false,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _playlistRepository.AddAsync(playlist);
+
+        // Act
+        var result = await _service.SubscribeToPlaylistAsync(playlist.Url, autoDownload: true);
+
+        // Assert
+        result.Id.Should().Be(playlist.Id);
+        result.IsSubscribed.Should().BeTrue();
+        result.AutoDownload.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UnsubscribeFromPlaylistAsync_ShouldUpdateSubscription()
+    {
+        // Arrange
+        var playlist = new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PLsub",
+            Name = "Subscribed Playlist",
+            IsSubscribed = true,
+            AutoDownload = true,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _playlistRepository.AddAsync(playlist);
+
+        // Act
+        await _service.UnsubscribeFromPlaylistAsync(playlist.Id);
+
+        // Assert
+        var updated = await _playlistRepository.GetByIdAsync(playlist.Id);
+        updated!.IsSubscribed.Should().BeFalse();
+        updated.AutoDownload.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPlaylistSubscriptionsAsync_ShouldReturnOnlySubscribed()
+    {
+        // Arrange
+        await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PL1",
+            Name = "Sub 1",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PL2",
+            Name = "Sub 2",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PL3",
+            Name = "Not Sub",
+            IsSubscribed = false,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var results = await _service.GetAllPlaylistSubscriptionsAsync();
+
+        // Assert
+        results.Should().HaveCount(2);
+        results.Should().AllSatisfy(p => p.IsSubscribed.Should().BeTrue());
+    }
+
+    [Fact]
+    public async Task UpdatePlaylistSettingsAsync_ShouldUpdateAutoDownload()
+    {
+        // Arrange
+        var playlist = new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PLtest",
+            Name = "Test",
+            IsSubscribed = true,
+            AutoDownload = false,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _playlistRepository.AddAsync(playlist);
+
+        // Act
+        await _service.UpdatePlaylistSettingsAsync(playlist.Id, autoDownload: true);
+
+        // Assert
+        var updated = await _playlistRepository.GetByIdAsync(playlist.Id);
+        updated!.AutoDownload.Should().BeTrue();
+    }
+
+    #endregion
+
+    #region Statistics Tests
+
+    [Fact]
+    public async Task GetSubscriptionStatsAsync_ShouldReturnCorrectCounts()
+    {
+        // Arrange
+        await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://youtube.com/@c1",
+            Name = "C1",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://youtube.com/@c2",
+            Name = "C2",
+            IsSubscribed = false,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PL1",
+            Name = "P1",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _videoRepository.AddAsync(new Video
+        {
+            Url = "https://youtube.com/watch?v=1",
+            Title = "Video 1",
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var stats = await _service.GetSubscriptionStatsAsync();
+
+        // Assert
+        stats.TotalChannels.Should().Be(2);
+        stats.SubscribedChannels.Should().Be(1);
+        stats.TotalPlaylists.Should().Be(1);
+        stats.SubscribedPlaylists.Should().Be(1);
+        stats.NewVideosToday.Should().Be(1);
+    }
+
+    #endregion
+
+    #region Get By ID Tests
+
+    [Fact]
+    public async Task GetChannelByIdAsync_WhenExists_ShouldReturnChannel()
+    {
+        // Arrange
+        var channel = new Channel
+        {
+            Url = "https://youtube.com/@test",
+            Name = "Test",
+            CreatedAt = DateTime.UtcNow
+        };
+        await _channelRepository.AddAsync(channel);
+
+        // Act
+        var result = await _service.GetChannelByIdAsync(channel.Id);
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.Id.Should().Be(channel.Id);
+    }
+
+    [Fact]
+    public async Task GetPlaylistByIdAsync_WhenExists_ShouldReturnPlaylist()
+    {
+        // Arrange
+        var playlist = new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=PLtest",
+            Name = "Test",
+            CreatedAt = DateTime.UtcNow
+        };
+        await _playlistRepository.AddAsync(playlist);
+
+        // Act
+        var result = await _service.GetPlaylistByIdAsync(playlist.Id);
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.Id.Should().Be(playlist.Id);
+    }
+
+    #endregion
+}
