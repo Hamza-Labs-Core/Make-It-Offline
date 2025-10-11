@@ -16,7 +16,7 @@ public class VideoCacheService
     private readonly IMemoryCache _cache;
     private readonly ConcurrentDictionary<string, HashSet<string>> _cacheGroups = new();
     private const int DefaultCacheDurationMinutes = 5;
-    
+
     public VideoCacheService(IMemoryCache? cache = null)
     {
         _cache = cache ?? new MemoryCache(new MemoryCacheOptions
@@ -24,7 +24,7 @@ public class VideoCacheService
             SizeLimit = 1000  // Limit cache to 1000 entries
         });
     }
-    
+
     /// <summary>
     /// Get cached count or compute and cache it
     /// </summary>
@@ -37,23 +37,23 @@ public class VideoCacheService
         {
             return cachedCount;
         }
-        
+
         var count = await computeFunc();
-        
+
         var cacheOptions = new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = expiration ?? TimeSpan.FromMinutes(DefaultCacheDurationMinutes),
             Size = 1
         };
-        
+
         _cache.Set(cacheKey, count, cacheOptions);
-        
+
         // Track in cache group for selective invalidation
         TrackCacheKey("counts", cacheKey);
-        
+
         return count;
     }
-    
+
     /// <summary>
     /// Get cached video list or compute and cache it
     /// </summary>
@@ -66,23 +66,23 @@ public class VideoCacheService
         {
             return cachedVideos;
         }
-        
+
         var videos = await computeFunc();
-        
+
         var cacheOptions = new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = expiration ?? TimeSpan.FromMinutes(DefaultCacheDurationMinutes),
             Size = 1
         };
-        
+
         _cache.Set(cacheKey, videos, cacheOptions);
-        
+
         // Track in cache group for selective invalidation
         TrackCacheKey("videos", cacheKey);
-        
+
         return videos;
     }
-    
+
     /// <summary>
     /// Track cache key in a group for selective invalidation
     /// </summary>
@@ -100,7 +100,7 @@ public class VideoCacheService
                 return existing;
             });
     }
-    
+
     /// <summary>
     /// Invalidate all cache entries in a specific group
     /// </summary>
@@ -117,7 +117,7 @@ public class VideoCacheService
             }
         }
     }
-    
+
     /// <summary>
     /// Invalidate cache entries matching a pattern (deprecated - use InvalidateGroup instead)
     /// </summary>
@@ -128,7 +128,7 @@ public class VideoCacheService
         // Use InvalidateGroup("videos") or InvalidateGroup("counts") instead
         ClearAll();
     }
-    
+
     /// <summary>
     /// Invalidate specific cache key
     /// </summary>
@@ -136,7 +136,7 @@ public class VideoCacheService
     {
         _cache.Remove(cacheKey);
     }
-    
+
     /// <summary>
     /// Clear all cache entries
     /// </summary>
@@ -148,7 +148,7 @@ public class VideoCacheService
         }
         _cacheGroups.Clear();
     }
-    
+
     /// <summary>
     /// Generate cache key for count queries
     /// </summary>
@@ -156,7 +156,7 @@ public class VideoCacheService
     {
         return $"count_{statusFilter?.ToString() ?? "all"}";
     }
-    
+
     /// <summary>
     /// Generate cache key for search count queries
     /// </summary>
@@ -164,7 +164,7 @@ public class VideoCacheService
     {
         return $"searchcount_{searchQuery}_{statusFilter?.ToString() ?? "all"}";
     }
-    
+
     /// <summary>
     /// Generate cache key for paged queries
     /// </summary>
@@ -177,7 +177,7 @@ public class VideoCacheService
     {
         return $"paged_{skip}_{take}_{sortBy}_{descending}_{statusFilter?.ToString() ?? "all"}";
     }
-    
+
     /// <summary>
     /// Generate cache key for search queries
     /// </summary>

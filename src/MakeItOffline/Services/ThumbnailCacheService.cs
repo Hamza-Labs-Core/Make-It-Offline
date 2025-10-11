@@ -129,7 +129,7 @@ public class ThumbnailCacheService : IDisposable
         public int MaxCacheSize { get; set; }
         public double UsagePercentage { get; set; }
     }
-    
+
     /// <summary>
     /// Dispose of all cached bitmaps
     /// </summary>
@@ -142,7 +142,7 @@ public class ThumbnailCacheService : IDisposable
         }
         GC.SuppressFinalize(this);
     }
-    
+
     /// <summary>
     /// Finalizer to ensure resources are cleaned up
     /// </summary>

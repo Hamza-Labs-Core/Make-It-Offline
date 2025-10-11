@@ -59,7 +59,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(v => v.Status);
             entity.HasIndex(v => v.DownloadedAt);
             entity.HasIndex(v => v.ChannelId);
-            
+
             // Composite indexes for performance with 100k+ videos
             entity.HasIndex(v => new { v.Status, v.CreatedAt });
             entity.HasIndex(v => new { v.Status, v.DownloadedAt });

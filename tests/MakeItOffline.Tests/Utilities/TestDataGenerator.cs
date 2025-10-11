@@ -11,7 +11,7 @@ namespace MakeItOffline.Tests.Utilities;
 public static class TestDataGenerator
 {
     private static readonly Random _random = new(42); // Fixed seed for reproducibility
-    
+
     private static readonly string[] _channels = new[]
     {
         "Tech Reviews", "Cooking Channel", "Gaming Zone", "Music Vibes",
@@ -19,7 +19,7 @@ public static class TestDataGenerator
         "Fitness Hub", "Art Studio", "Documentary World", "News Network",
         "Education Plus", "Movie Reviews", "Sports Highlights", "Nature Explorer"
     };
-    
+
     private static readonly string[] _titlePrefixes = new[]
     {
         "How to", "Top 10", "Ultimate Guide to", "Best", "Amazing",
@@ -27,7 +27,7 @@ public static class TestDataGenerator
         "Advanced", "Beginner's Guide to", "Complete", "Full Tutorial",
         "Everything About", "Secrets of", "Tips for"
     };
-    
+
     private static readonly string[] _titleTopics = new[]
     {
         "Programming", "Cooking", "Gaming", "Music Production",
@@ -47,15 +47,15 @@ public static class TestDataGenerator
         var videos = new List<Video>(count);
         var baseDate = startDate ?? DateTime.UtcNow.AddYears(-2);
         var statuses = new[] { DownloadStatus.Complete, DownloadStatus.Queued, DownloadStatus.Downloading, DownloadStatus.Failed };
-        
+
         for (int i = 0; i < count; i++)
         {
             var status = statuses[_random.Next(statuses.Length)];
             var createdAt = baseDate.AddDays(_random.Next(0, 730)); // Random date within 2 years
-            var downloadedAt = status == DownloadStatus.Complete 
+            var downloadedAt = status == DownloadStatus.Complete
                 ? createdAt.AddMinutes(_random.Next(5, 120))
                 : (DateTime?)null;
-            
+
             var video = new Video
             {
                 Id = i + 1,
@@ -69,16 +69,16 @@ public static class TestDataGenerator
                 DownloadedAt = downloadedAt,
                 FileSizeBytes = status == DownloadStatus.Complete ? _random.Next(10_000_000, 500_000_000) : null,
                 Duration = TimeSpan.FromSeconds(_random.Next(60, 3600)),
-                FilePath = status == DownloadStatus.Complete 
+                FilePath = status == DownloadStatus.Complete
                     ? $"C:\\Videos\\{SanitizeFilename(GenerateTitle())}.mp4"
                     : null,
                 Format = "mp4",
                 Quality = _random.Next(2) == 0 ? "1080p" : "720p"
             };
-            
+
             videos.Add(video);
         }
-        
+
         return videos;
     }
 
@@ -93,7 +93,7 @@ public static class TestDataGenerator
         var videos = new List<Video>(count);
         var completeCount = (int)(count * (completePercentage / 100.0));
         var remainingCount = count - completeCount;
-        
+
         // Generate completed videos
         for (int i = 0; i < completeCount; i++)
         {
@@ -105,7 +105,7 @@ public static class TestDataGenerator
             video.FilePath = $"C:\\Videos\\{SanitizeFilename(video.Title)}.mp4";
             videos.Add(video);
         }
-        
+
         // Generate other videos
         var otherStatuses = new[] { DownloadStatus.Queued, DownloadStatus.Downloading, DownloadStatus.Failed };
         for (int i = 0; i < remainingCount; i++)
@@ -118,7 +118,7 @@ public static class TestDataGenerator
             video.FilePath = null;
             videos.Add(video);
         }
-        
+
         return videos;
     }
 
@@ -135,7 +135,7 @@ public static class TestDataGenerator
         var prefix = _titlePrefixes[_random.Next(_titlePrefixes.Length)];
         var topic = _titleTopics[_random.Next(_titleTopics.Length)];
         var year = _random.Next(2020, 2026);
-        
+
         return $"{prefix} {topic} ({year})";
     }
 
@@ -152,7 +152,7 @@ public static class TestDataGenerator
             "In-depth exploration of key topics with real-world examples.",
             "The ultimate resource for beginners and advanced users alike."
         };
-        
+
         return descriptions[_random.Next(descriptions.Length)];
     }
 

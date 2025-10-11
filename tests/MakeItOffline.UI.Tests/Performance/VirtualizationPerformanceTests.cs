@@ -60,7 +60,7 @@ public class VirtualizationPerformanceTests
     {
         // Arrange
         var videos = GenerateTestVideos(1000);
-        
+
         // Note: In a real UI test, we would use AppBuilder and create a window
         // For now, this is a placeholder showing the test structure
         var stopwatch = Stopwatch.StartNew();
@@ -71,13 +71,13 @@ public class VirtualizationPerformanceTests
             // This would normally create and measure actual UI rendering
             // For headless testing, we verify the data structure is ready
             var viewModel = new LibraryViewModel();
-            
+
             // Simulate loading videos into the observable collection
             foreach (var video in videos.Take(50))
             {
                 viewModel.Videos.Add(video);
             }
-            
+
             return viewModel;
         });
 
@@ -86,7 +86,7 @@ public class VirtualizationPerformanceTests
 
         // Assert
         elapsedMs.Should().BeLessThan(500, $"Initial render took {elapsedMs}ms, should be < 500ms");
-        
+
         _output.WriteLine($"1000 videos initial render: {elapsedMs}ms");
     }
 
@@ -106,7 +106,7 @@ public class VirtualizationPerformanceTests
         // Assert
         viewModel.Videos.Count.Should().Be(50, "Only visible page should be loaded");
         viewModel.TotalCount.Should().Be(0, "Total count needs to be set separately");
-        
+
         _output.WriteLine($"Loaded {viewModel.Videos.Count} videos into observable collection");
     }
 
@@ -116,11 +116,11 @@ public class VirtualizationPerformanceTests
         // Arrange
         var videos = GenerateTestVideos(1000);
         var viewModel = new LibraryViewModel();
-        
+
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        
+
         var beforeMemory = GC.GetTotalMemory(false);
         var stopwatch = Stopwatch.StartNew();
 
@@ -138,7 +138,7 @@ public class VirtualizationPerformanceTests
         viewModel.Videos.Count.Should().Be(100);
         memoryUsedMB.Should().BeLessThan(5, $"Memory usage was {memoryUsedMB:F2}MB, should be < 5MB for 100 videos");
         stopwatch.ElapsedMilliseconds.Should().BeLessThan(100, "Adding 100 videos should be < 100ms");
-        
+
         _output.WriteLine($"100 videos memory usage: {memoryUsedMB:F2}MB, time: {stopwatch.ElapsedMilliseconds}ms");
     }
 
@@ -154,7 +154,7 @@ public class VirtualizationPerformanceTests
         // Assert
         viewModel.Videos.Count.Should().BeLessThan(1000, "Should not load all videos on initialization");
         viewModel.HasMore.Should().BeFalse("No data loaded yet, so no more data");
-        
+
         _output.WriteLine($"Initial video count: {viewModel.Videos.Count}");
     }
 
@@ -164,13 +164,13 @@ public class VirtualizationPerformanceTests
         // Arrange
         var videos = GenerateTestVideos(200);
         var viewModel = new LibraryViewModel();
-        
+
         // Simulate initial page load
         foreach (var video in videos.Take(50))
         {
             viewModel.Videos.Add(video);
         }
-        
+
         var initialCount = viewModel.Videos.Count;
 
         // Act - Simulate loading more
@@ -182,7 +182,7 @@ public class VirtualizationPerformanceTests
         // Assert
         viewModel.Videos.Count.Should().Be(100);
         viewModel.Videos.Count.Should().BeGreaterThan(initialCount);
-        
+
         _output.WriteLine($"After loading more: {viewModel.Videos.Count} videos (was {initialCount})");
     }
 }

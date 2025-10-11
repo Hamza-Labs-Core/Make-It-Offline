@@ -25,7 +25,7 @@ public class DatabaseService
     {
         // Ensure database is created and migrations are applied
         await _context.Database.MigrateAsync();
-        
+
         // Apply SQLite performance optimizations
         if (!_isOptimized)
         {
@@ -33,7 +33,7 @@ public class DatabaseService
             _isOptimized = true;
         }
     }
-    
+
     /// <summary>
     /// Apply SQLite performance optimizations for large datasets
     /// </summary>
@@ -41,29 +41,29 @@ public class DatabaseService
     {
         await using var connection = _context.Database.GetDbConnection() as SqliteConnection;
         if (connection == null) return;
-        
+
         await connection.OpenAsync();
-        
+
         // Enable Write-Ahead Logging (WAL) mode for better concurrent performance
         await using var walCommand = connection.CreateCommand();
         walCommand.CommandText = "PRAGMA journal_mode=WAL;";
         await walCommand.ExecuteNonQueryAsync();
-        
+
         // Increase cache size for better query performance (10MB)
         await using var cacheCommand = connection.CreateCommand();
         cacheCommand.CommandText = "PRAGMA cache_size=-10000;";
         await cacheCommand.ExecuteNonQueryAsync();
-        
+
         // Enable memory-mapped I/O for faster reads
         await using var mmapCommand = connection.CreateCommand();
         mmapCommand.CommandText = "PRAGMA mmap_size=268435456;";  // 256MB
         await mmapCommand.ExecuteNonQueryAsync();
-        
+
         // Optimize for speed over durability (safe for local desktop app)
         await using var syncCommand = connection.CreateCommand();
         syncCommand.CommandText = "PRAGMA synchronous=NORMAL;";
         await syncCommand.ExecuteNonQueryAsync();
-        
+
         // Analyze database for query optimizer
         await using var analyzeCommand = connection.CreateCommand();
         analyzeCommand.CommandText = "ANALYZE;";

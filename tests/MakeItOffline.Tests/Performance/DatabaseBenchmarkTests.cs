@@ -30,7 +30,7 @@ public class DatabaseBenchmarkTests : IDisposable
     public DatabaseBenchmarkTests(ITestOutputHelper output)
     {
         _output = output;
-        
+
         // Create in-memory database for testing
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
@@ -41,7 +41,7 @@ public class DatabaseBenchmarkTests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
-        
+
         _cacheService = new VideoCacheService();
         _repository = new VideoRepository(_context, _cacheService);
     }
@@ -80,7 +80,7 @@ public class DatabaseBenchmarkTests : IDisposable
 
         _context.Videos.AddRange(videos);
         await _context.SaveChangesAsync();
-        
+
         _output.WriteLine($"Generated {count} test videos");
     }
 
@@ -89,10 +89,10 @@ public class DatabaseBenchmarkTests : IDisposable
     {
         // Arrange
         await GenerateTestVideosAsync(1000);
-        
+
         // Warm up query to avoid first-time overhead
         await _repository.GetPagedAsync(skip: 0, take: 1, sortBy: VideoSortBy.DateDownloaded, descending: true);
-        
+
         var stopwatch = Stopwatch.StartNew();
 
         // Act
@@ -108,7 +108,7 @@ public class DatabaseBenchmarkTests : IDisposable
         // Assert
         result.Should().HaveCount(50);
         elapsedMs.Should().BeLessThan(100, $"Query took {elapsedMs}ms, should be < 100ms");
-        
+
         _output.WriteLine($"GetPagedAsync (1k videos): {elapsedMs}ms");
     }
 
@@ -132,7 +132,7 @@ public class DatabaseBenchmarkTests : IDisposable
         // Assert
         result.Should().HaveCount(50);
         elapsedMs.Should().BeLessThan(100, $"Query took {elapsedMs}ms, should be < 100ms");
-        
+
         _output.WriteLine($"GetPagedAsync (10k videos): {elapsedMs}ms");
     }
 
@@ -157,7 +157,7 @@ public class DatabaseBenchmarkTests : IDisposable
         // Assert
         result.Should().NotBeEmpty();
         elapsedMs.Should().BeLessThan(100, $"Search query took {elapsedMs}ms, should be < 100ms");
-        
+
         _output.WriteLine($"SearchPagedAsync (1k videos): {elapsedMs}ms");
     }
 
@@ -177,7 +177,7 @@ public class DatabaseBenchmarkTests : IDisposable
         // Assert
         count.Should().Be(1000);
         elapsedMs.Should().BeLessThan(50, $"Count query took {elapsedMs}ms, should be < 50ms");
-        
+
         _output.WriteLine($"GetTotalCountAsync (1k videos): {elapsedMs}ms");
     }
 
@@ -186,10 +186,10 @@ public class DatabaseBenchmarkTests : IDisposable
     {
         // Arrange
         await GenerateTestVideosAsync(1000);
-        
+
         // First call (cache miss)
         await _repository.GetTotalCountAsync();
-        
+
         var stopwatch = Stopwatch.StartNew();
 
         // Act - Second call (cache hit)
@@ -201,7 +201,7 @@ public class DatabaseBenchmarkTests : IDisposable
         // Assert
         count.Should().Be(1000);
         elapsedMs.Should().BeLessThan(5, $"Cached count query took {elapsedMs}ms, should be < 5ms");
-        
+
         _output.WriteLine($"GetTotalCountAsync cached (1k videos): {elapsedMs}ms");
     }
 
@@ -227,7 +227,7 @@ public class DatabaseBenchmarkTests : IDisposable
         result.Should().NotBeEmpty();
         result.All(v => v.Status == DownloadStatus.Complete).Should().BeTrue();
         elapsedMs.Should().BeLessThan(100, $"Filtered query took {elapsedMs}ms, should be < 100ms");
-        
+
         _output.WriteLine($"GetPagedAsync with filter (1k videos): {elapsedMs}ms");
     }
 
@@ -236,11 +236,11 @@ public class DatabaseBenchmarkTests : IDisposable
     {
         // Arrange
         await GenerateTestVideosAsync(1000);
-        
+
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        
+
         var beforeMemory = GC.GetTotalMemory(false);
 
         // Act - Load videos without tracking
@@ -256,7 +256,7 @@ public class DatabaseBenchmarkTests : IDisposable
         // Assert
         result.Should().HaveCount(500);
         memoryUsedMB.Should().BeLessThan(10, $"Memory usage was {memoryUsedMB:F2}MB, should be < 10MB for 500 videos");
-        
+
         _output.WriteLine($"Memory usage for 500 videos: {memoryUsedMB:F2}MB");
     }
 
@@ -265,7 +265,7 @@ public class DatabaseBenchmarkTests : IDisposable
     {
         // Arrange
         await GenerateTestVideosAsync(1000);
-        
+
         var stopwatch = Stopwatch.StartNew();
 
         // Act - Multiple count queries (should hit cache after first)
@@ -281,7 +281,7 @@ public class DatabaseBenchmarkTests : IDisposable
         count2.Should().Be(1000);
         count3.Should().Be(1000);
         avgTimeMs.Should().BeLessThan(20, $"Average query time was {avgTimeMs:F2}ms, should be < 20ms with caching");
-        
+
         _output.WriteLine($"Average query time for 3 count calls: {avgTimeMs:F2}ms");
     }
 }

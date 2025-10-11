@@ -75,11 +75,11 @@ public class VideoRepository : IVideoRepository
     {
         _context.Videos.Add(video);
         await _context.SaveChangesAsync();
-        
+
         // Invalidate cache after adding new video
         _cacheService?.InvalidateGroup("videos");
         _cacheService?.InvalidateGroup("counts");
-        
+
         return video;
     }
 
@@ -87,11 +87,11 @@ public class VideoRepository : IVideoRepository
     {
         _context.Videos.Update(video);
         await _context.SaveChangesAsync();
-        
+
         // Invalidate cache after updating video
         _cacheService?.InvalidateGroup("videos");
         _cacheService?.InvalidateGroup("counts");
-        
+
         return video;
     }
 
@@ -102,7 +102,7 @@ public class VideoRepository : IVideoRepository
         {
             _context.Videos.Remove(video);
             await _context.SaveChangesAsync();
-            
+
             // Invalidate cache after deleting video
             _cacheService?.InvalidateGroup("videos");
             _cacheService?.InvalidateGroup("counts");
@@ -201,7 +201,7 @@ public class VideoRepository : IVideoRepository
                 return await query.CountAsync();
             });
         }
-        
+
         // Fallback without cache
         var directQuery = _context.Videos.AsQueryable();
 
@@ -240,7 +240,7 @@ public class VideoRepository : IVideoRepository
                 return await query.CountAsync();
             });
         }
-        
+
         // Fallback without cache
         var directQuery = _context.Videos.AsQueryable();
 
