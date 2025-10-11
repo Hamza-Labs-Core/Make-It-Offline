@@ -1,0 +1,356 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="500"
+        x:Class="MakeItOffline.Avalonia.Views.ImportWizardView"
+        x:DataType="vm:ImportWizardViewModel"
+        Title="Import from Tartube"
+        Width="700" Height="550"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False">
+
+    <Design.DataContext>
+        <vm:ImportWizardViewModel/>
+    </Design.DataContext>
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="20">
+        
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,20">
+            <TextBlock Text="Import from Tartube" 
+                       FontSize="24" 
+                       FontWeight="Bold"/>
+            <TextBlock Text="Import your Tartube database into Make-It-Offline" 
+                       Foreground="#888" 
+                       Margin="0,5,0,0"/>
+        </StackPanel>
+
+        <!-- Content Area -->
+        <Border Grid.Row="1" 
+                BorderBrush="#333" 
+                BorderThickness="1" 
+                CornerRadius="4"
+                Background="#1E1E1E"
+                Padding="20">
+            
+            <!-- Container for all steps -->
+            <Panel>
+                <!-- Step 1: File Selection -->
+                <StackPanel IsVisible="{Binding IsStep1}" Spacing="15">
+                <TextBlock Text="Step 1: Select Tartube Export File" 
+                           FontSize="18" 
+                           FontWeight="SemiBold"/>
+                
+                <TextBlock Text="Select the JSON file exported from Tartube using the conversion script." 
+                           TextWrapping="Wrap"
+                           Foreground="#CCC"
+                           Margin="0,0,0,10"/>
+
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Export File:" FontWeight="Medium"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Grid.Column="0"
+                                 Text="{Binding SelectedFilePath}"
+                                 Watermark="Select Tartube export JSON file..."
+                                 IsReadOnly="True"/>
+                        <Button Grid.Column="1"
+                                Content="Browse..."
+                                Margin="5,0,0,0"
+                                Click="BrowseFile_Click"/>
+                    </Grid>
+                </StackPanel>
+
+                <TextBlock Text="{Binding ErrorMessage}"
+                           Foreground="OrangeRed"
+                           TextWrapping="Wrap"
+                           IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+            </StackPanel>
+
+            <!-- Step 2: Review & Options -->
+            <ScrollViewer IsVisible="{Binding IsStep2}">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="Step 2: Review &amp; Configure" 
+                               FontSize="18" 
+                               FontWeight="SemiBold"/>
+
+                    <!-- Statistics Preview -->
+                    <Border BorderBrush="#444" 
+                            BorderThickness="1" 
+                            CornerRadius="4" 
+                            Padding="15"
+                            Background="#252525"
+                            IsVisible="{Binding PreviewStatistics, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="What will be imported:" FontWeight="SemiBold"/>
+                            <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Channels:" Foreground="#AAA" Margin="0,2"/>
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PreviewStatistics.TotalChannels}" Margin="0,2"/>
+                                
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Playlists:" Foreground="#AAA" Margin="0,2"/>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PreviewStatistics.TotalPlaylists}" Margin="0,2"/>
+                                
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Videos:" Foreground="#AAA" Margin="0,2"/>
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding PreviewStatistics.TotalVideos}" Margin="0,2"/>
+                                
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Files found:" Foreground="#AAA" Margin="0,2"/>
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding PreviewStatistics.FilesFound}" Margin="0,2"/>
+                                
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Files missing:" Foreground="#AAA" Margin="0,2"/>
+                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding PreviewStatistics.FilesMissing}" Margin="0,2"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Import Options -->
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Import Options:" FontWeight="SemiBold"/>
+                        
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Tartube Downloads Folder:" FontWeight="Medium"/>
+                            <TextBox Text="{Binding TartubeDownloadsPath}"
+                                     Watermark="Path to Tartube downloads folder..."/>
+                            <TextBlock Text="Used to validate if downloaded files still exist" 
+                                       FontSize="11" 
+                                       Foreground="#888"/>
+                        </StackPanel>
+
+                        <CheckBox Content="Skip duplicates (don't import existing channels/videos)"
+                                  IsChecked="{Binding SkipDuplicates}"/>
+                        
+                        <CheckBox Content="Mark all channels as subscribed"
+                                  IsChecked="{Binding MarkChannelsAsSubscribed}"/>
+                        
+                        <CheckBox Content="Preserve Tartube auto-download settings"
+                                  IsChecked="{Binding PreserveAutoDownloadSettings}"/>
+                        
+                        <CheckBox Content="Import playlists"
+                                  IsChecked="{Binding ImportPlaylists}"/>
+                        
+                        <CheckBox Content="Import videos"
+                                  IsChecked="{Binding ImportVideos}"/>
+                    </StackPanel>
+
+                    <!-- Warnings -->
+                    <Border BorderBrush="Orange" 
+                            BorderThickness="1" 
+                            CornerRadius="4" 
+                            Padding="10"
+                            Background="#332200"
+                            IsVisible="{Binding Warnings.Count}">
+                        <StackPanel Spacing="5">
+                            <TextBlock Text="⚠ Warnings:" FontWeight="SemiBold" Foreground="Orange"/>
+                            <ItemsControl ItemsSource="{Binding Warnings}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" 
+                                                   TextWrapping="Wrap" 
+                                                   Foreground="Orange"
+                                                   Margin="0,2"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Step 3: Import Progress -->
+            <StackPanel IsVisible="{Binding IsStep3}" 
+                        Spacing="20"
+                        VerticalAlignment="Center">
+                <TextBlock Text="Step 3: Importing..." 
+                           FontSize="18" 
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center"/>
+
+                <ProgressBar Value="{Binding ProgressPercent}"
+                             Minimum="0"
+                             Maximum="100"
+                             Height="30"/>
+
+                <TextBlock Text="{Binding ProgressMessage}"
+                           HorizontalAlignment="Center"
+                           TextWrapping="Wrap"
+                           Foreground="#CCC"/>
+
+                <TextBlock Text="Please wait while your data is being imported..."
+                           HorizontalAlignment="Center"
+                           Foreground="#888"
+                           FontSize="12"/>
+            </StackPanel>
+
+            <!-- Step 4: Results -->
+            <ScrollViewer IsVisible="{Binding IsStep4}">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="Step 4: Import Complete" 
+                               FontSize="18" 
+                               FontWeight="SemiBold"/>
+
+                    <!-- Success Message -->
+                    <Border BorderBrush="LimeGreen" 
+                            BorderThickness="2" 
+                            CornerRadius="4" 
+                            Padding="15"
+                            Background="#003300"
+                            IsVisible="{Binding ImportSuccessful}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="✓ Import Successful!" 
+                                       FontSize="16" 
+                                       FontWeight="Bold" 
+                                       Foreground="LimeGreen"/>
+                            <TextBlock Text="Your Tartube library has been successfully imported into Make-It-Offline." 
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Error Message -->
+                    <Border BorderBrush="OrangeRed" 
+                            BorderThickness="2" 
+                            CornerRadius="4" 
+                            Padding="15"
+                            Background="#330000"
+                            IsVisible="{Binding !ImportSuccessful}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="✗ Import Failed" 
+                                       FontSize="16" 
+                                       FontWeight="Bold" 
+                                       Foreground="OrangeRed"/>
+                            <TextBlock Text="{Binding ErrorMessage}" 
+                                       TextWrapping="Wrap"
+                                       Foreground="OrangeRed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Import Statistics -->
+                    <Border BorderBrush="#444" 
+                            BorderThickness="1" 
+                            CornerRadius="4" 
+                            Padding="15"
+                            Background="#252525"
+                            IsVisible="{Binding ImportResult, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Import Statistics:" FontWeight="SemiBold"/>
+                            <Grid ColumnDefinitions="200,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                                <!-- Headers -->
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Imported" FontWeight="Medium" Margin="10,3"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Skipped" FontWeight="Medium" Margin="10,3"/>
+                                <TextBlock Grid.Row="0" Grid.Column="3" Text="Failed" FontWeight="Medium" Margin="10,3"/>
+                                
+                                <!-- Channels -->
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Channels:" Foreground="#AAA" Margin="0,3"/>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ImportResult.ImportedChannels}" Margin="10,3"/>
+                                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ImportResult.SkippedChannels}" Margin="10,3"/>
+                                <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding ImportResult.FailedChannels}" Margin="10,3"/>
+                                
+                                <!-- Playlists -->
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Playlists:" Foreground="#AAA" Margin="0,3"/>
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ImportResult.ImportedPlaylists}" Margin="10,3"/>
+                                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding ImportResult.SkippedPlaylists}" Margin="10,3"/>
+                                <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding ImportResult.FailedPlaylists}" Margin="10,3"/>
+                                
+                                <!-- Videos -->
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Videos:" Foreground="#AAA" Margin="0,3"/>
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ImportResult.ImportedVideos}" Margin="10,3"/>
+                                <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding ImportResult.SkippedVideos}" Margin="10,3"/>
+                                <TextBlock Grid.Row="3" Grid.Column="3" Text="{Binding ImportResult.FailedVideos}" Margin="10,3"/>
+                                
+                                <!-- Duration -->
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Duration:" Foreground="#AAA" Margin="0,3"/>
+                                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" 
+                                           Text="{Binding ImportResult.Duration}" 
+                                           Margin="10,3"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Errors -->
+                    <Border BorderBrush="OrangeRed" 
+                            BorderThickness="1" 
+                            CornerRadius="4" 
+                            Padding="10"
+                            Background="#330000"
+                            IsVisible="{Binding Errors.Count}">
+                        <StackPanel Spacing="5">
+                            <TextBlock Text="Errors:" FontWeight="SemiBold" Foreground="OrangeRed"/>
+                            <ScrollViewer MaxHeight="150">
+                                <ItemsControl ItemsSource="{Binding Errors}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" 
+                                                       TextWrapping="Wrap" 
+                                                       Foreground="OrangeRed"
+                                                       Margin="0,2"
+                                                       FontSize="11"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Warnings -->
+                    <Border BorderBrush="Orange" 
+                            BorderThickness="1" 
+                            CornerRadius="4" 
+                            Padding="10"
+                            Background="#332200"
+                            IsVisible="{Binding Warnings.Count}">
+                        <StackPanel Spacing="5">
+                            <TextBlock Text="Warnings:" FontWeight="SemiBold" Foreground="Orange"/>
+                            <ScrollViewer MaxHeight="150">
+                                <ItemsControl ItemsSource="{Binding Warnings}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" 
+                                                       TextWrapping="Wrap" 
+                                                       Foreground="Orange"
+                                                       Margin="0,2"
+                                                       FontSize="11"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+            </Panel>
+        </Border>
+
+        <!-- Footer - Navigation Buttons -->
+        <Grid Grid.Row="2" 
+              ColumnDefinitions="Auto,*,Auto,Auto,Auto" 
+              Margin="0,20,0,0">
+            
+            <Button Grid.Column="0"
+                    Content="← Back"
+                    Command="{Binding GoBackCommand}"
+                    IsVisible="{Binding CanGoBack}"
+                    Width="100"/>
+
+            <Button Grid.Column="2"
+                    Content="Next →"
+                    Command="{Binding GoNextCommand}"
+                    IsVisible="{Binding CanGoNext}"
+                    Width="100"
+                    Margin="5,0"/>
+
+            <Button Grid.Column="3"
+                    Content="Start Import"
+                    Command="{Binding StartImportCommand}"
+                    IsVisible="{Binding CanStartImport}"
+                    Width="120"
+                    Margin="5,0"
+                    Classes="accent"/>
+
+            <Button Grid.Column="4"
+                    Content="Close"
+                    Click="Close_Click"
+                    IsEnabled="{Binding CanClose}"
+                    Width="100"
+                    Margin="5,0"/>
+        </Grid>
+    </Grid>
+</Window>
