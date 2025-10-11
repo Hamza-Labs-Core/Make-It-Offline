@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Import;
@@ -16,17 +17,20 @@ namespace MakeItOffline.Avalonia.Services.Import;
 /// </summary>
 public class TartubeImportService : ITartubeImportService
 {
+    private readonly MakeItOfflineDbContext _dbContext;
     private readonly IChannelRepository _channelRepository;
     private readonly IPlaylistRepository _playlistRepository;
     private readonly IVideoRepository _videoRepository;
     private readonly TartubeDataMapper _mapper;
 
     public TartubeImportService(
+        MakeItOfflineDbContext dbContext,
         IChannelRepository channelRepository,
         IPlaylistRepository playlistRepository,
         IVideoRepository videoRepository,
         TartubeDataMapper mapper)
     {
+        _dbContext = dbContext;
         _channelRepository = channelRepository;
         _playlistRepository = playlistRepository;
         _videoRepository = videoRepository;
@@ -209,6 +213,9 @@ public class TartubeImportService : ITartubeImportService
             TotalVideos = options.ImportVideos ? data.Export.Videos.Count : 0
         };
 
+        // Use database transaction for atomic import
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+
         try
         {
             // Phase 1: Import Channels
@@ -250,6 +257,9 @@ public class TartubeImportService : ITartubeImportService
                 }
             }
 
+            // Commit transaction if all imports succeeded
+            await transaction.CommitAsync();
+
             stopwatch.Stop();
             stats.Duration = stopwatch.Elapsed;
 
@@ -269,6 +279,9 @@ public class TartubeImportService : ITartubeImportService
         }
         catch (Exception ex)
         {
+            // Rollback transaction on any error
+            await transaction.RollbackAsync();
+
             stopwatch.Stop();
             stats.Duration = stopwatch.Elapsed;
 
