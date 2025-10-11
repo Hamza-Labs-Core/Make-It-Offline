@@ -33,10 +33,10 @@ public class BackgroundPollingService : IDisposable
 
         _isRunning = true;
         _cancellationTokenSource = new CancellationTokenSource();
-        
+
         // Start the timer with the configured interval
         var intervalMs = _settings.SubscriptionPollingIntervalMinutes * 60 * 1000;
-        
+
         // Use Task.Run with cancellation token
         _ = Task.Run(async () =>
         {
@@ -86,7 +86,7 @@ public class BackgroundPollingService : IDisposable
         try
         {
             Console.WriteLine("Checking all subscriptions for new videos...");
-            
+
             var newVideos = await _subscriptionService.CheckAllSubscriptionsForNewVideosAsync();
             var count = 0;
             foreach (var video in newVideos)
@@ -117,7 +117,7 @@ public class BackgroundPollingService : IDisposable
     public void UpdatePollingInterval(int intervalMinutes)
     {
         _settings.SubscriptionPollingIntervalMinutes = intervalMinutes;
-        
+
         // Restart the service if it's running
         if (_isRunning)
         {

@@ -43,7 +43,18 @@ public class ChannelRepository : IChannelRepository
     {
         return await _context.Channels
             .Where(c => c.IsSubscribed)
-            .OrderBy(c => c.Name)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync();
+    }
+
+    public async Task<IEnumerable<Channel>> GetDueForCheckAsync(int maxIntervalMinutes)
+    {
+        var cutoffTime = DateTime.UtcNow.AddMinutes(-maxIntervalMinutes);
+
+        return await _context.Channels
+            .Where(c => c.IsSubscribed &&
+                       (c.LastChecked == null || c.LastChecked < cutoffTime))
+            .OrderBy(c => c.LastChecked)
             .ToListAsync();
     }
 

@@ -15,23 +15,23 @@ public interface ISubscriptionService
     Task<IEnumerable<Channel>> GetAllChannelSubscriptionsAsync();
     Task<Channel?> GetChannelByIdAsync(int channelId);
     Task UpdateChannelSettingsAsync(int channelId, bool autoDownload);
-    
+
     // Playlist subscription operations
     Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload = false);
     Task UnsubscribeFromPlaylistAsync(int playlistId);
     Task<IEnumerable<Playlist>> GetAllPlaylistSubscriptionsAsync();
     Task<Playlist?> GetPlaylistByIdAsync(int playlistId);
     Task UpdatePlaylistSettingsAsync(int playlistId, bool autoDownload);
-    
+
     // Metadata fetching
     Task<Channel> FetchChannelMetadataAsync(Channel channel);
     Task<Playlist> FetchPlaylistMetadataAsync(Playlist playlist);
-    
+
     // Check for new videos
     Task<IEnumerable<Video>> CheckChannelForNewVideosAsync(int channelId);
     Task<IEnumerable<Video>> CheckPlaylistForNewVideosAsync(int playlistId);
     Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync();
-    
+
     // Statistics
     Task<SubscriptionStats> GetSubscriptionStatsAsync();
 }

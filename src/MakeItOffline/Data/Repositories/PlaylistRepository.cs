@@ -43,7 +43,27 @@ public class PlaylistRepository : IPlaylistRepository
     {
         return await _context.Playlists
             .Where(p => p.IsSubscribed)
-            .OrderBy(p => p.Name)
+            .OrderByDescending(p => p.CreatedAt)
+            .ToListAsync();
+    }
+
+    public async Task<IEnumerable<Playlist>> GetDueForCheckAsync(int maxIntervalMinutes)
+    {
+        var cutoffTime = DateTime.UtcNow.AddMinutes(-maxIntervalMinutes);
+
+        return await _context.Playlists
+            .Where(p => p.IsSubscribed &&
+                       (p.LastChecked == null || p.LastChecked < cutoffTime))
+            .OrderBy(p => p.LastChecked)
+            .ToListAsync();
+    }
+
+    public async Task<IEnumerable<Playlist>> GetByChannelIdAsync(int channelId)
+    {
+        return await _context.Playlists
+            .Include(p => p.Channel)
+            .Where(p => p.ChannelId == channelId)
+            .OrderByDescending(p => p.CreatedAt)
             .ToListAsync();
     }
 

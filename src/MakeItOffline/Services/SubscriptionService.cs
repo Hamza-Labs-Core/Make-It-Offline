@@ -29,7 +29,7 @@ public class SubscriptionService : ISubscriptionService
         _channelRepository = channelRepository;
         _playlistRepository = playlistRepository;
         _videoRepository = videoRepository;
-        
+
         _ytdl = new YoutubeDL();
         _ytdl.YoutubeDLPath = settings.YtDlpPath;
         _ytdl.FFmpegPath = settings.FFmpegPath;
@@ -207,19 +207,19 @@ public class SubscriptionService : ISubscriptionService
             if (result.Success && result.Data != null)
             {
                 var data = result.Data;
-                
+
                 // Update channel with metadata
                 channel.Name = data.Title ?? data.Uploader ?? channel.Name;
                 channel.Description = data.Description;
                 channel.ThumbnailUrl = data.Thumbnail;
                 channel.ChannelId = data.ChannelID ?? data.UploaderID;
-                
+
                 // For channels, yt-dlp might return playlist data
                 if (!string.IsNullOrEmpty(data.Channel))
                 {
                     channel.Name = data.Channel;
                 }
-                
+
                 if (data.ChannelFollowerCount.HasValue)
                 {
                     channel.SubscriberCount = data.ChannelFollowerCount.Value;
@@ -248,7 +248,7 @@ public class SubscriptionService : ISubscriptionService
             if (result.Success && result.Data != null)
             {
                 var data = result.Data;
-                
+
                 // Update playlist with metadata
                 playlist.Name = data.Title ?? playlist.Name;
                 playlist.Description = data.Description;
@@ -300,7 +300,7 @@ public class SubscriptionService : ISubscriptionService
             // 2. Compare with existing videos in database
             // 3. Add new videos to database
             // 4. Return list of newly detected videos for auto-download processing
-            
+
             // Update last checked time to mark subscription as checked
             channel.LastChecked = DateTime.UtcNow;
             await _channelRepository.UpdateAsync(channel);
@@ -333,7 +333,7 @@ public class SubscriptionService : ISubscriptionService
             // 2. Compare with existing videos in database
             // 3. Add new videos to database and link to playlist via PlaylistVideo join table
             // 4. Return list of newly detected videos for auto-download processing
-            
+
             // Update last checked time to mark subscription as checked
             playlist.LastChecked = DateTime.UtcNow;
             await _playlistRepository.UpdateAsync(playlist);
