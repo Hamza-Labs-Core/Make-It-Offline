@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Memory;
@@ -13,19 +14,15 @@ namespace MakeItOffline.Avalonia.Services;
 public class VideoCacheService
 {
     private readonly IMemoryCache _cache;
+    private readonly ConcurrentDictionary<string, HashSet<string>> _cacheGroups = new();
     private const int DefaultCacheDurationMinutes = 5;
     
-    public VideoCacheService()
+    public VideoCacheService(IMemoryCache? cache = null)
     {
-        _cache = new MemoryCache(new MemoryCacheOptions
+        _cache = cache ?? new MemoryCache(new MemoryCacheOptions
         {
             SizeLimit = 1000  // Limit cache to 1000 entries
         });
-    }
-    
-    public VideoCacheService(IMemoryCache cache)
-    {
-        _cache = cache;
     }
     
     /// <summary>
@@ -50,6 +47,10 @@ public class VideoCacheService
         };
         
         _cache.Set(cacheKey, count, cacheOptions);
+        
+        // Track in cache group for selective invalidation
+        TrackCacheKey("counts", cacheKey);
+        
         return count;
     }
     
@@ -75,21 +76,57 @@ public class VideoCacheService
         };
         
         _cache.Set(cacheKey, videos, cacheOptions);
+        
+        // Track in cache group for selective invalidation
+        TrackCacheKey("videos", cacheKey);
+        
         return videos;
     }
     
     /// <summary>
-    /// Invalidate cache entries matching a pattern
+    /// Track cache key in a group for selective invalidation
     /// </summary>
+    private void TrackCacheKey(string groupName, string cacheKey)
+    {
+        _cacheGroups.AddOrUpdate(
+            groupName,
+            _ => new HashSet<string> { cacheKey },
+            (_, existing) =>
+            {
+                lock (existing)
+                {
+                    existing.Add(cacheKey);
+                }
+                return existing;
+            });
+    }
+    
+    /// <summary>
+    /// Invalidate all cache entries in a specific group
+    /// </summary>
+    public void InvalidateGroup(string groupName)
+    {
+        if (_cacheGroups.TryRemove(groupName, out var keys))
+        {
+            lock (keys)
+            {
+                foreach (var key in keys)
+                {
+                    _cache.Remove(key);
+                }
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Invalidate cache entries matching a pattern (deprecated - use InvalidateGroup instead)
+    /// </summary>
+    [Obsolete("Use InvalidateGroup for selective invalidation")]
     public void InvalidatePattern(string pattern)
     {
-        // Note: MemoryCache doesn't support pattern-based invalidation
-        // For production, consider using a more advanced cache like Redis
-        // For now, we'll clear the entire cache when videos change
-        if (_cache is MemoryCache memoryCache)
-        {
-            memoryCache.Compact(1.0);  // Remove all entries
-        }
+        // Deprecated: Nuclear approach - clears everything
+        // Use InvalidateGroup("videos") or InvalidateGroup("counts") instead
+        ClearAll();
     }
     
     /// <summary>
@@ -109,6 +146,7 @@ public class VideoCacheService
         {
             memoryCache.Compact(1.0);
         }
+        _cacheGroups.Clear();
     }
     
     /// <summary>

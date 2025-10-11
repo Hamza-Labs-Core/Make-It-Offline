@@ -10,11 +10,12 @@ namespace MakeItOffline.Avalonia.Services;
 /// Service for caching video thumbnails to improve UI performance
 /// Implements LRU (Least Recently Used) eviction policy
 /// </summary>
-public class ThumbnailCacheService
+public class ThumbnailCacheService : IDisposable
 {
     private readonly ConcurrentDictionary<string, CacheEntry> _cache = new();
     private readonly int _maxCacheSize;
     private readonly object _lock = new();
+    private bool _disposed = false;
 
     public ThumbnailCacheService(int maxCacheSize = 200)
     {
@@ -127,5 +128,26 @@ public class ThumbnailCacheService
         public int CachedItemCount { get; set; }
         public int MaxCacheSize { get; set; }
         public double UsagePercentage { get; set; }
+    }
+    
+    /// <summary>
+    /// Dispose of all cached bitmaps
+    /// </summary>
+    public void Dispose()
+    {
+        if (!_disposed)
+        {
+            Clear();
+            _disposed = true;
+        }
+        GC.SuppressFinalize(this);
+    }
+    
+    /// <summary>
+    /// Finalizer to ensure resources are cleaned up
+    /// </summary>
+    ~ThumbnailCacheService()
+    {
+        Dispose();
     }
 }

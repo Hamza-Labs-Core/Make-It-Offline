@@ -75,6 +75,11 @@ public class VideoRepository : IVideoRepository
     {
         _context.Videos.Add(video);
         await _context.SaveChangesAsync();
+        
+        // Invalidate cache after adding new video
+        _cacheService?.InvalidateGroup("videos");
+        _cacheService?.InvalidateGroup("counts");
+        
         return video;
     }
 
@@ -82,6 +87,11 @@ public class VideoRepository : IVideoRepository
     {
         _context.Videos.Update(video);
         await _context.SaveChangesAsync();
+        
+        // Invalidate cache after updating video
+        _cacheService?.InvalidateGroup("videos");
+        _cacheService?.InvalidateGroup("counts");
+        
         return video;
     }
 
@@ -92,6 +102,10 @@ public class VideoRepository : IVideoRepository
         {
             _context.Videos.Remove(video);
             await _context.SaveChangesAsync();
+            
+            // Invalidate cache after deleting video
+            _cacheService?.InvalidateGroup("videos");
+            _cacheService?.InvalidateGroup("counts");
         }
     }
 

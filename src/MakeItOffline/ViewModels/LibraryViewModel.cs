@@ -59,18 +59,14 @@ public partial class LibraryViewModel : ViewModelBase
 
     private CancellationTokenSource? _searchCts;
 
-    public LibraryViewModel()
+    public LibraryViewModel() : this(null, null)
     {
-        _dbContext = new MakeItOfflineDbContext();
-        _videoRepository = new VideoRepository(_dbContext);
-
-        _ = InitializeAsync();
     }
 
-    public LibraryViewModel(IVideoRepository videoRepository, MakeItOfflineDbContext dbContext)
+    public LibraryViewModel(IVideoRepository? videoRepository = null, MakeItOfflineDbContext? dbContext = null)
     {
-        _videoRepository = videoRepository;
-        _dbContext = dbContext;
+        _dbContext = dbContext ?? new MakeItOfflineDbContext();
+        _videoRepository = videoRepository ?? new VideoRepository(_dbContext);
 
         _ = InitializeAsync();
     }
