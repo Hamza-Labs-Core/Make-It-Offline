@@ -8,6 +8,7 @@ namespace MakeItOffline.Avalonia.Views;
 public partial class LibraryView : UserControl
 {
     private ListBox? _listBox;
+    private ScrollViewer? _scrollViewer;
     
     public LibraryView()
     {
@@ -20,14 +21,21 @@ public partial class LibraryView : UserControl
     
     private void OnAttachedToLogicalTree(object? sender, LogicalTreeAttachmentEventArgs e)
     {
-        // Find the ListBox in the visual tree
+        // Find the ListBox and ScrollViewer in the visual tree
         _listBox = this.FindControl<ListBox>("VideoListBox");
+        _scrollViewer = this.FindControl<ScrollViewer>("VideoScrollViewer");
         
         if (_listBox != null)
         {
             // Hook up container events for optimized recycling
             _listBox.ContainerPrepared += OnContainerPrepared;
             _listBox.ContainerClearing += OnContainerClearing;
+        }
+        
+        if (_scrollViewer != null)
+        {
+            // Monitor scroll position for infinite scroll
+            _scrollViewer.ScrollChanged += OnScrollChanged;
         }
     }
     
@@ -47,5 +55,27 @@ public partial class LibraryView : UserControl
     {
         // Container is being cleared - could be used to unload thumbnails
         // For now, this is just a hook for future enhancements
+    }
+    
+    /// <summary>
+    /// Infinite scroll: Load more when user scrolls near bottom
+    /// </summary>
+    private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_scrollViewer == null || DataContext is not LibraryViewModel viewModel)
+            return;
+        
+        // Calculate how close to bottom we are
+        var scrollableHeight = _scrollViewer.Extent.Height - _scrollViewer.Viewport.Height;
+        if (scrollableHeight <= 0)
+            return;
+        
+        var scrollPercentage = _scrollViewer.Offset.Y / scrollableHeight;
+        
+        // Trigger load more when scrolled 80% down
+        if (scrollPercentage > 0.8 && viewModel.HasMore && !viewModel.IsLoadingMore)
+        {
+            _ = viewModel.LoadMoreCommand.ExecuteAsync(null);
+        }
     }
 }

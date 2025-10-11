@@ -49,6 +49,9 @@ public partial class LibraryViewModel : ViewModelBase
     private bool _isLoading;
 
     [ObservableProperty]
+    private bool _isLoadingMore;
+
+    [ObservableProperty]
     private bool _hasMore;
 
     [ObservableProperty]
@@ -117,10 +120,10 @@ public partial class LibraryViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadMoreAsync()
     {
-        if (IsLoading || !HasMore)
+        if (IsLoadingMore || !HasMore)
             return;
 
-        IsLoading = true;
+        IsLoadingMore = true;
 
         try
         {
@@ -153,7 +156,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         finally
         {
-            IsLoading = false;
+            IsLoadingMore = false;
         }
     }
 
