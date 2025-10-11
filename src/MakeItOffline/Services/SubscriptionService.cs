@@ -71,8 +71,10 @@ public class SubscriptionService : ISubscriptionService
             {
                 await FetchChannelMetadataAsync(channel);
             }
-            catch
+            catch (Exception ex)
             {
+                Console.WriteLine($"ERROR: Failed to fetch channel metadata for {channel.Url}: {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
                 // Metadata fetch failed, but subscription still created
             }
         });
@@ -149,8 +151,10 @@ public class SubscriptionService : ISubscriptionService
             {
                 await FetchPlaylistMetadataAsync(playlist);
             }
-            catch
+            catch (Exception ex)
             {
+                Console.WriteLine($"ERROR: Failed to fetch playlist metadata for {playlist.Url}: {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
                 // Metadata fetch failed, but subscription still created
             }
         });
@@ -227,7 +231,8 @@ public class SubscriptionService : ISubscriptionService
         catch (Exception ex)
         {
             // Log error but don't throw - metadata fetch is best effort
-            Console.WriteLine($"Failed to fetch channel metadata: {ex.Message}");
+            Console.WriteLine($"ERROR: Failed to fetch channel metadata for {channel.Url}: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
         }
 
         return channel;
@@ -265,7 +270,8 @@ public class SubscriptionService : ISubscriptionService
         catch (Exception ex)
         {
             // Log error but don't throw - metadata fetch is best effort
-            Console.WriteLine($"Failed to fetch playlist metadata: {ex.Message}");
+            Console.WriteLine($"ERROR: Failed to fetch playlist metadata for {playlist.Url}: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
         }
 
         return playlist;
@@ -307,7 +313,8 @@ public class SubscriptionService : ISubscriptionService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to check channel for new videos: {ex.Message}");
+            Console.WriteLine($"ERROR: Failed to check channel {channel.Name} (ID: {channelId}) for new videos: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
         }
 
         return newVideos;
@@ -331,7 +338,8 @@ public class SubscriptionService : ISubscriptionService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to check playlist for new videos: {ex.Message}");
+            Console.WriteLine($"ERROR: Failed to check playlist {playlist.Name} (ID: {playlistId}) for new videos: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
         }
 
         return newVideos;

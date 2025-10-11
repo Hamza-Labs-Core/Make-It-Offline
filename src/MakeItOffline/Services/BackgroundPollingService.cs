@@ -14,6 +14,7 @@ public class BackgroundPollingService : IDisposable
     private readonly AppSettings _settings;
     private bool _isRunning;
     private bool _disposed;
+    private CancellationTokenSource? _cancellationTokenSource;
 
     public BackgroundPollingService(ISubscriptionService subscriptionService, AppSettings settings)
     {
@@ -31,28 +32,33 @@ public class BackgroundPollingService : IDisposable
             return;
 
         _isRunning = true;
+        _cancellationTokenSource = new CancellationTokenSource();
         
         // Start the timer with the configured interval
         var intervalMs = _settings.SubscriptionPollingIntervalMinutes * 60 * 1000;
         
-        // Use a new Timer instead of the field since we're not using IHostedService
+        // Use Task.Run with cancellation token
         _ = Task.Run(async () =>
         {
-            while (_isRunning && !_disposed)
+            while (!_cancellationTokenSource.Token.IsCancellationRequested)
             {
                 try
                 {
                     await CheckAllSubscriptionsAsync();
+                    await Task.Delay(intervalMs, _cancellationTokenSource.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Expected when stopping
+                    break;
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"Error checking subscriptions: {ex.Message}");
+                    Console.WriteLine($"ERROR: Error checking subscriptions: {ex.Message}");
+                    Console.WriteLine($"Stack trace: {ex.StackTrace}");
                 }
-
-                // Wait for the configured interval
-                await Task.Delay(intervalMs);
             }
-        });
+        }, _cancellationTokenSource.Token);
 
         Console.WriteLine($"Background polling service started (interval: {_settings.SubscriptionPollingIntervalMinutes} minutes)");
     }
@@ -65,6 +71,9 @@ public class BackgroundPollingService : IDisposable
         if (!_isRunning)
             return;
 
+        _cancellationTokenSource?.Cancel();
+        _cancellationTokenSource?.Dispose();
+        _cancellationTokenSource = null;
         _isRunning = false;
         Console.WriteLine("Background polling service stopped");
     }
