@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Service for handling auto-download of new videos from subscriptions
+/// </summary>
+public class AutoDownloadService
+{
+    private readonly ISubscriptionService _subscriptionService;
+    private readonly DownloadService _downloadService;
+
+    public AutoDownloadService(ISubscriptionService subscriptionService, DownloadService downloadService)
+    {
+        _subscriptionService = subscriptionService;
+        _downloadService = downloadService;
+    }
+
+    /// <summary>
+    /// Check all subscriptions and queue videos for auto-download
+    /// </summary>
+    public async Task<int> CheckAndQueueNewVideosAsync()
+    {
+        var queuedCount = 0;
+
+        try
+        {
+            // Check all subscriptions for new videos
+            var newVideos = await _subscriptionService.CheckAllSubscriptionsForNewVideosAsync();
+
+            // Queue videos for download from subscriptions with auto-download enabled
+            foreach (var video in newVideos)
+            {
+                // Check if the video's channel or playlist has auto-download enabled
+                var shouldAutoDownload = await ShouldAutoDownloadVideoAsync(video);
+
+                if (shouldAutoDownload)
+                {
+                    // Create download item
+                    var downloadItem = new DownloadItem
+                    {
+                        Url = video.Url,
+                        Title = video.Title,
+                        ThumbnailUrl = video.ThumbnailUrl ?? string.Empty,
+                        Status = Models.DownloadStatus.Queued
+                    };
+
+                    // Queue for download (non-blocking)
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await _downloadService.DownloadVideoAsync(downloadItem);
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"Error downloading video {video.Title}: {ex.Message}");
+                        }
+                    });
+
+                    queuedCount++;
+                }
+            }
+
+            Console.WriteLine($"Queued {queuedCount} videos for auto-download");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error checking for new videos: {ex.Message}");
+        }
+
+        return queuedCount;
+    }
+
+    /// <summary>
+    /// Check if a video should be auto-downloaded based on its channel/playlist settings
+    /// </summary>
+    private async Task<bool> ShouldAutoDownloadVideoAsync(Video video)
+    {
+        // Check if the video's channel has auto-download enabled
+        if (video.ChannelId.HasValue)
+        {
+            var channel = await _subscriptionService.GetChannelByIdAsync(video.ChannelId.Value);
+            if (channel != null && channel.AutoDownload)
+            {
+                return true;
+            }
+        }
+
+        // Check if any of the video's playlists have auto-download enabled
+        // This would require additional logic to check playlist subscriptions
+        // For now, we'll just rely on channel auto-download
+
+        return false;
+    }
+
+    /// <summary>
+    /// Get statistics about auto-downloaded videos
+    /// </summary>
+    public async Task<AutoDownloadStats> GetStatsAsync()
+    {
+        var stats = await _subscriptionService.GetSubscriptionStatsAsync();
+
+        return new AutoDownloadStats
+        {
+            NewVideosToday = stats.NewVideosToday,
+            NewVideosThisWeek = stats.NewVideosThisWeek,
+            SubscriptionsWithAutoDownload = stats.SubscribedChannels // Simplified
+        };
+    }
+}
+
+/// <summary>
+/// Statistics about auto-download functionality
+/// </summary>
+public class AutoDownloadStats
+{
+    public int NewVideosToday { get; set; }
+    public int NewVideosThisWeek { get; set; }
+    public int SubscriptionsWithAutoDownload { get; set; }
+}

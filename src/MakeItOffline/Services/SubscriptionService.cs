@@ -300,6 +300,9 @@ public class SubscriptionService : ISubscriptionService
                 // Update last checked time
                 channel.LastChecked = DateTime.UtcNow;
                 await _channelRepository.UpdateAsync(channel);
+
+                // If auto-download is enabled, queue new videos
+                // This is handled by the caller to maintain separation of concerns
             }
         }
         catch (Exception ex)
