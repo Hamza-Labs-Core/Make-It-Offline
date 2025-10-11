@@ -211,6 +211,8 @@ When creating issues for AI implementation:
 - **EXECUTIVE-SUMMARY.md**: High-level project summary
 - **.github/copilot-instructions.md**: AI assistant role definitions (Architect, Developer, Tester)
 - **.github/implementation-issues/**: Detailed implementation issues for each milestone
+- **.github/agents/product-owner-agent.md**: Product Owner Agent specification for task breakdown
+- **.github/agents/examples/**: Example feature breakdowns following AI-first approach
 
 ## Development Workflow
 
