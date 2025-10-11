@@ -4,8 +4,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
+using Moq;
 using Xunit;
 
 namespace MakeItOffline.Tests.Services;
@@ -49,8 +51,11 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public void Constructor_ShouldCreateDownloadFolder()
     {
-        // Arrange & Act
-        var service = new DownloadService(_testSettings);
+        // Arrange
+        var mockVideoRepository = new Mock<IVideoRepository>();
+
+        // Act
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
 
         // Assert
         Directory.Exists(_testDownloadFolder).Should().BeTrue();
@@ -67,9 +72,10 @@ public class DownloadServiceTests : IDisposable
             YtDlpPath = "/custom/yt-dlp",
             FFmpegPath = "/custom/ffmpeg"
         };
+        var mockVideoRepository = new Mock<IVideoRepository>();
 
         // Act
-        var service = new DownloadService(settings);
+        var service = new DownloadService(settings, mockVideoRepository.Object);
 
         // Assert
         Directory.Exists(_testDownloadFolder).Should().BeTrue();
@@ -79,7 +85,8 @@ public class DownloadServiceTests : IDisposable
     public async Task FetchVideoInfoAsync_WhenCancelled_ShouldSetStatusToCancelled()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = "https://www.youtube.com/watch?v=test",
@@ -101,7 +108,8 @@ public class DownloadServiceTests : IDisposable
     public async Task DownloadVideoAsync_WhenCancelled_ShouldHandleCancellation()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = "https://www.youtube.com/watch?v=test",
@@ -132,7 +140,8 @@ public class DownloadServiceTests : IDisposable
     public async Task DownloadVideoAsync_ShouldSetStatusToDownloading()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = "https://invalid-url-for-testing.example.com/video",
@@ -157,8 +166,9 @@ public class DownloadServiceTests : IDisposable
             DownloadFolder = _testDownloadFolder,
             MaxConcurrentDownloads = 2 // Limit to 2 concurrent downloads
         };
-        var service = new DownloadService(settings);
-        
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(settings, mockVideoRepository.Object);
+
         var items = new[]
         {
             new DownloadItem { Url = "https://example1.com/video", Title = "Video 1" },
@@ -168,7 +178,7 @@ public class DownloadServiceTests : IDisposable
 
         // Act
         var tasks = items.Select(item => service.DownloadVideoAsync(item)).ToArray();
-        
+
         // Give it a moment to start
         await Task.Delay(100);
 
@@ -193,9 +203,10 @@ public class DownloadServiceTests : IDisposable
             DownloadFolder = nonExistentFolder,
             MaxConcurrentDownloads = 3
         };
+        var mockVideoRepository = new Mock<IVideoRepository>();
 
         // Act
-        var service = new DownloadService(settings);
+        var service = new DownloadService(settings, mockVideoRepository.Object);
 
         // Assert
         Directory.Exists(nonExistentFolder).Should().BeTrue();
@@ -205,7 +216,8 @@ public class DownloadServiceTests : IDisposable
     public async Task FetchVideoInfoAsync_ShouldSetQueuedStatus()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = "https://invalid-test-url.example.com/video",
@@ -224,7 +236,8 @@ public class DownloadServiceTests : IDisposable
     public async Task DownloadVideoAsync_WhenFailed_ShouldSetErrorMessage()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = "https://completely-invalid-url.invalid/video",
@@ -244,7 +257,8 @@ public class DownloadServiceTests : IDisposable
     public async Task DownloadVideoAsync_ShouldUpdateProgressInfo()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = "https://example.com/video",
@@ -268,8 +282,9 @@ public class DownloadServiceTests : IDisposable
             DownloadFolder = _testDownloadFolder,
             MaxConcurrentDownloads = 3
         };
-        var service = new DownloadService(settings);
-        
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(settings, mockVideoRepository.Object);
+
         var items = Enumerable.Range(1, 5).Select(i => new DownloadItem
         {
             Url = $"https://example{i}.com/video",
@@ -295,9 +310,10 @@ public class DownloadServiceTests : IDisposable
             DownloadFolder = invalidFolder,
             MaxConcurrentDownloads = 1
         };
+        var mockVideoRepository = new Mock<IVideoRepository>();
 
         // Act
-        var service = new DownloadService(settings);
+        var service = new DownloadService(settings, mockVideoRepository.Object);
 
         // Assert
         Directory.Exists(invalidFolder).Should().BeTrue();
@@ -307,7 +323,8 @@ public class DownloadServiceTests : IDisposable
     public async Task CheckYtDlpAvailableAsync_ShouldReturnBoolean()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
 
         // Act
         var result = await service.CheckYtDlpAvailableAsync();
@@ -321,7 +338,8 @@ public class DownloadServiceTests : IDisposable
     public async Task FetchVideoInfoAsync_WithNullUrl_ShouldHandleGracefully()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = null!,
@@ -346,7 +364,8 @@ public class DownloadServiceTests : IDisposable
     public async Task DownloadVideoAsync_WithEmptyUrl_ShouldFail()
     {
         // Arrange
-        var service = new DownloadService(_testSettings);
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
         var item = new DownloadItem
         {
             Url = "",

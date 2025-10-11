@@ -64,7 +64,7 @@ public class SettingsService
             {
                 Directory.CreateDirectory(directory);
             }
-            
+
             var json = JsonSerializer.Serialize(settings, _jsonOptions);
             await File.WriteAllTextAsync(_settingsPath, json);
         }

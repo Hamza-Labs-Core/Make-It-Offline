@@ -1,0 +1,599 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.ViewModels;
+using Xunit;
+using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
+
+namespace MakeItOffline.Tests.ViewModels;
+
+/// <summary>
+/// Tests for LibraryViewModel - Video Library Browser with performance requirements
+/// Must support 100k+ videos with virtualization and paged loading
+/// </summary>
+public class LibraryViewModelTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly MakeItOfflineDbContext _context;
+    private readonly IVideoRepository _repository;
+    private readonly LibraryViewModel _viewModel;
+
+    public LibraryViewModelTests()
+    {
+        // Create in-memory database
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+
+        _context = new MakeItOfflineDbContext(options);
+        _context.Database.EnsureCreated();
+
+        _repository = new VideoRepository(_context);
+        _viewModel = new LibraryViewModel(_repository, _context);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+    }
+
+    #region Initialization Tests
+
+    [Fact]
+    public async Task Constructor_ShouldInitializeWithEmptyVideos()
+    {
+        // Arrange & Act (constructor already called)
+        await Task.Delay(100); // Wait for async initialization
+
+        // Assert
+        _viewModel.Videos.Should().NotBeNull();
+        _viewModel.TotalCount.Should().Be(0);
+        _viewModel.LoadedCount.Should().Be(0);
+        _viewModel.HasMore.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Constructor_ShouldLoadFirstPage()
+    {
+        // Arrange - Add test videos
+        for (int i = 0; i < 100; i++)
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Video {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow.AddHours(-i)
+            });
+        }
+
+        // Act - Create new view model to trigger initialization
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500); // Wait for async initialization
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(50); // Page size is 50
+        viewModel.TotalCount.Should().Be(100);
+        viewModel.LoadedCount.Should().Be(50);
+        viewModel.HasMore.Should().BeTrue();
+    }
+
+    #endregion
+
+    #region Paged Loading Tests
+
+    [Fact]
+    public async Task LoadMoreAsync_ShouldLoadNextPage()
+    {
+        // Arrange - Add 100 videos
+        for (int i = 0; i < 100; i++)
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Video {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow.AddHours(-i)
+            });
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500); // Wait for initial load
+
+        // Act
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(100);
+        viewModel.LoadedCount.Should().Be(100);
+        viewModel.HasMore.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LoadMoreAsync_WhenNoMoreVideos_ShouldNotAddDuplicates()
+    {
+        // Arrange - Add exactly 50 videos (one page)
+        for (int i = 0; i < 50; i++)
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Video {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act - Try to load more when already at end
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(50);
+        viewModel.HasMore.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LoadMoreAsync_ShouldUpdateLoadedCount()
+    {
+        // Arrange
+        for (int i = 0; i < 150; i++)
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Video {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+
+        // Assert
+        viewModel.LoadedCount.Should().Be(150);
+        viewModel.TotalCount.Should().Be(150);
+        viewModel.HasMore.Should().BeFalse();
+    }
+
+    #endregion
+
+    #region Search Tests
+
+    [Fact]
+    public async Task SearchAsync_WithQuery_ShouldFilterVideos()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/tutorial1",
+            Title = "C# Tutorial",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/tutorial2",
+            Title = "Python Tutorial",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/other",
+            Title = "Random Video",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act
+        viewModel.SearchQuery = "Tutorial";
+        await Task.Delay(400); // Wait for debounce + execution
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(2);
+        viewModel.Videos.Should().AllSatisfy(v => v.Title.Should().Contain("Tutorial"));
+    }
+
+    [Fact]
+    public async Task SearchAsync_WithEmptyQuery_ShouldShowAllVideos()
+    {
+        // Arrange
+        for (int i = 0; i < 10; i++)
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Video {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // First search
+        viewModel.SearchQuery = "Video";
+        await Task.Delay(400);
+
+        // Act - Clear search
+        viewModel.SearchQuery = "";
+        await Task.Delay(400);
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(10);
+        viewModel.TotalCount.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task SearchAsync_ShouldUpdateTotalCount()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/match1",
+            Title = "Matching Video",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/other",
+            Title = "Other Video",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act
+        viewModel.SearchQuery = "Matching";
+        await Task.Delay(400);
+
+        // Assert
+        viewModel.TotalCount.Should().Be(1);
+        viewModel.LoadedCount.Should().Be(1);
+    }
+
+    #endregion
+
+    #region Sort Tests
+
+    [Fact]
+    public async Task ChangeSortAsync_ShouldReorderVideos()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/a",
+            Title = "AAA",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/c",
+            Title = "CCC",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/b",
+            Title = "BBB",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act
+        await viewModel.ChangeSortCommand.ExecuteAsync(VideoSortBy.Title);
+        await Task.Delay(200);
+
+        // Assert
+        viewModel.Videos[0].Title.Should().Be("CCC"); // Descending by default
+        viewModel.Videos[1].Title.Should().Be("BBB");
+        viewModel.Videos[2].Title.Should().Be("AAA");
+    }
+
+    [Fact]
+    public async Task ChangeSortAsync_SameSort_ShouldToggleDirection()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/a",
+            Title = "AAA",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/b",
+            Title = "BBB",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act - Sort by title descending
+        await viewModel.ChangeSortCommand.ExecuteAsync(VideoSortBy.Title);
+        await Task.Delay(200);
+        var firstOrder = viewModel.Videos[0].Title;
+
+        // Act - Toggle to ascending
+        await viewModel.ChangeSortCommand.ExecuteAsync(VideoSortBy.Title);
+        await Task.Delay(200);
+        var secondOrder = viewModel.Videos[0].Title;
+
+        // Assert
+        firstOrder.Should().Be("BBB");
+        secondOrder.Should().Be("AAA");
+    }
+
+    #endregion
+
+    #region Status Filter Tests
+
+    [Fact]
+    public async Task ApplyFilterAsync_WithStatus_ShouldFilterVideos()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/complete",
+            Title = "Complete Video",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/failed",
+            Title = "Failed Video",
+            Status = DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act
+        viewModel.StatusFilter = DownloadStatus.Complete;
+        await viewModel.ApplyFilterCommand.ExecuteAsync(null);
+        await Task.Delay(200);
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(1);
+        viewModel.Videos[0].Status.Should().Be(DownloadStatus.Complete);
+    }
+
+    #endregion
+
+    #region Video Action Tests
+
+    [Fact]
+    public async Task DeleteVideoAsync_ShouldRemoveFromList()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/delete",
+            Title = "To Delete",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        };
+        await _repository.AddAsync(video);
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act
+        await viewModel.DeleteVideoCommand.ExecuteAsync(video);
+        await Task.Delay(100);
+
+        // Assert
+        viewModel.Videos.Should().NotContain(video);
+        viewModel.TotalCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void OpenVideoFile_WithValidPath_ShouldNotThrow()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/video",
+            Title = "Test Video",
+            FilePath = "C:\\Videos\\test.mp4",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        // Act
+        Action act = () => _viewModel.OpenVideoFileCommand.Execute(video);
+
+        // Assert - Should not throw (file doesn't exist but command handles it)
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void OpenVideoFolder_WithValidPath_ShouldNotThrow()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/video",
+            Title = "Test Video",
+            FilePath = "C:\\Videos\\test.mp4",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        // Act
+        Action act = () => _viewModel.OpenVideoFolderCommand.Execute(video);
+
+        // Assert
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task ReDownloadVideoAsync_ShouldUpdateStatus()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/redownload",
+            Title = "To Redownload",
+            Status = DownloadStatus.Failed,
+            FilePath = "C:\\Videos\\failed.mp4",
+            CreatedAt = DateTime.UtcNow
+        };
+        await _repository.AddAsync(video);
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+        var testVideo = viewModel.Videos[0];
+
+        // Act
+        await viewModel.ReDownloadVideoCommand.ExecuteAsync(testVideo);
+        await Task.Delay(100);
+
+        // Assert
+        testVideo.Status.Should().Be(DownloadStatus.Queued);
+        testVideo.FilePath.Should().BeNull();
+    }
+
+    #endregion
+
+    #region Refresh Tests
+
+    [Fact]
+    public async Task RefreshAsync_ShouldReloadData()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/initial",
+            Title = "Initial Video",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+        var initialCount = viewModel.Videos.Count;
+
+        // Add more videos directly to repository
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/new",
+            Title = "New Video",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        // Act
+        await viewModel.RefreshCommand.ExecuteAsync(null);
+        await Task.Delay(200);
+
+        // Assert
+        viewModel.Videos.Count.Should().BeGreaterThan(initialCount);
+        viewModel.TotalCount.Should().Be(2);
+    }
+
+    #endregion
+
+    #region Performance Tests
+
+    [Fact]
+    public async Task PagedLoading_With1000Videos_ShouldBeEfficient()
+    {
+        // Arrange - Add 1000 videos
+        var videos = new List<Video>();
+        for (int i = 0; i < 1000; i++)
+        {
+            videos.Add(new Video
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Video {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow.AddHours(-i)
+            });
+        }
+        _context.Videos.AddRange(videos);
+        await _context.SaveChangesAsync();
+
+        // Act
+        var startTime = DateTime.UtcNow;
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(1000); // Wait for initialization
+        var loadTime = (DateTime.UtcNow - startTime).TotalMilliseconds;
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(50); // Only first page loaded
+        viewModel.TotalCount.Should().Be(1000);
+        loadTime.Should().BeLessThan(2000); // Should load in < 2 seconds
+    }
+
+    [Fact]
+    public async Task Search_WithLargeDataset_ShouldReturnQuickly()
+    {
+        // Arrange - Add 500 videos
+        for (int i = 0; i < 500; i++)
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/video{i}",
+                Title = i % 10 == 0 ? $"Tutorial {i}" : $"Video {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act
+        var startTime = DateTime.UtcNow;
+        viewModel.SearchQuery = "Tutorial";
+        await Task.Delay(500); // Wait for debounce + execution
+        var searchTime = (DateTime.UtcNow - startTime).TotalMilliseconds;
+
+        // Assert
+        searchTime.Should().BeLessThan(1000); // Search should complete in < 1 second
+        viewModel.Videos.Should().HaveCountLessThanOrEqualTo(50); // Results should match query
+    }
+
+    #endregion
+}

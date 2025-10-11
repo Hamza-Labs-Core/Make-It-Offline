@@ -18,11 +18,11 @@ public class SettingsServiceTests : IDisposable
         // Create a temporary directory for test settings
         var tempDir = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", Guid.NewGuid().ToString());
         Directory.CreateDirectory(tempDir);
-        
+
         // Override AppData location for tests
         _originalAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         _testSettingsPath = Path.Combine(tempDir, "Make-It-Offline", "settings.json");
-        
+
         // Create the test directory structure
         Directory.CreateDirectory(Path.GetDirectoryName(_testSettingsPath)!);
     }
@@ -49,7 +49,7 @@ public class SettingsServiceTests : IDisposable
     {
         // Arrange
         var service = new SettingsService();
-        
+
         // Ensure file doesn't exist
         var settingsPath = service.GetSettingsPath();
         if (File.Exists(settingsPath))
@@ -84,7 +84,7 @@ public class SettingsServiceTests : IDisposable
             YtDlpPath = "/custom/path/yt-dlp",
             FFmpegPath = "/custom/path/ffmpeg"
         };
-        
+
         await service.SaveSettingsAsync(expectedSettings);
 
         // Act
@@ -118,7 +118,7 @@ public class SettingsServiceTests : IDisposable
         // Assert
         var settingsPath = service.GetSettingsPath();
         File.Exists(settingsPath).Should().BeTrue();
-        
+
         var fileContent = await File.ReadAllTextAsync(settingsPath);
         fileContent.Should().Contain("\"MaxConcurrentDownloads\": 10");
         fileContent.Should().Contain("\"PreferredQuality\": \"720p\"");
@@ -132,7 +132,7 @@ public class SettingsServiceTests : IDisposable
         var service = new SettingsService();
         var settingsPath = service.GetSettingsPath();
         var directory = Path.GetDirectoryName(settingsPath)!;
-        
+
         // Ensure directory doesn't exist
         if (Directory.Exists(directory))
         {
@@ -154,7 +154,7 @@ public class SettingsServiceTests : IDisposable
     {
         // Arrange
         var service = new SettingsService();
-        
+
         // First save custom settings
         var customSettings = new AppSettings
         {
@@ -180,7 +180,7 @@ public class SettingsServiceTests : IDisposable
         // Arrange
         var service = new SettingsService();
         var settingsPath = service.GetSettingsPath();
-        
+
         // Write invalid JSON
         await File.WriteAllTextAsync(settingsPath, "{ invalid json content }");
 
