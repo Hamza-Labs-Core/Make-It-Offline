@@ -184,9 +184,9 @@ public class TartubeImportService : ITartubeImportService
             {
                 var channel = data.Export.Channels.FirstOrDefault(c => c.Dbid == video.ChannelDbid);
                 var channelName = channel?.Name;
-                
+
                 var filePath = Path.Combine(options.TartubeDownloadsPath, channelName ?? "", video.FileName!);
-                
+
                 if (File.Exists(filePath))
                     filesFound++;
                 else
@@ -411,7 +411,7 @@ public class TartubeImportService : ITartubeImportService
 
                 // Map playlist
                 var playlist = _mapper.MapPlaylist(tartubePlaylist);
-                
+
                 // Set channel relationship if exists
                 if (tartubePlaylist.ChannelDbid.HasValue &&
                     channelMapping.TryGetValue(tartubePlaylist.ChannelDbid.Value, out int channelId))
@@ -451,7 +451,7 @@ public class TartubeImportService : ITartubeImportService
         foreach (var tartubeVideo in data.Export.Videos)
         {
             current++;
-            
+
             if (current % 100 == 0)
             {
                 progress?.Report(new ImportProgress
@@ -504,7 +504,7 @@ public class TartubeImportService : ITartubeImportService
                 }
 
                 var addedVideo = await _videoRepository.AddAsync(video);
-                
+
                 // Track file statistics
                 if (video.Status == DownloadStatus.Complete)
                     stats.FilesFound++;
