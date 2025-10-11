@@ -11,6 +11,119 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Version**: 0.1.0-alpha
 - **Technology Stack**: Avalonia + C# .NET 9 ✅ DECIDED
 
+## ⚡ AI-First Development Approach
+
+**This project is developed entirely by AI assistants.**
+
+### Key Principles for AI Development
+
+1. **No Week-Based Planning** ⏰❌
+   - Traditional timelines like "Week 1-6" or "Month 1-3" are **NOT applicable**
+   - AI can complete tasks in hours or days, not weeks
+   - Use **dependency-based planning** instead of time-based planning
+
+2. **Extreme Task Granularity** 🔬
+   - Break down EVERY task into the smallest possible atomic units
+   - Each task should specify **exactly what to implement**, down to:
+     - Specific file paths to create/modify
+     - Exact class/method names
+     - Precise logic to implement
+     - Example code snippets when applicable
+   - **Example of proper granularity:**
+     ```
+     ❌ BAD: "Implement video library browser"
+     ✅ GOOD:
+       1. Create file `src/MakeItOffline/ViewModels/LibraryViewModel.cs`
+       2. Add property `ObservableCollection<Video> Videos { get; set; }`
+       3. Implement method `async Task LoadVideosAsync()` that:
+          - Calls `_videoRepository.GetAllAsync()`
+          - Maps results to observable collection
+          - Updates `IsLoading` property
+       4. Create file `src/MakeItOffline/Views/LibraryView.axaml`
+       5. Add DataGrid with columns: Title, Duration, Status, DownloadDate
+       6. Bind DataGrid.ItemsSource to ViewModel.Videos
+       7. Add test file `tests/MakeItOffline.Tests/ViewModels/LibraryViewModelTests.cs`
+       8. Test: LoadVideosAsync populates Videos collection
+       9. Test: LoadVideosAsync sets IsLoading correctly
+     ```
+
+3. **Dependency-Based Ordering** 🔗
+   - Instead of "Week 1: Setup, Week 2: Tests", use:
+     - "Step 1: Create database entities (no dependencies)"
+     - "Step 2: Create repositories (depends on: entities)"
+     - "Step 3: Create services (depends on: repositories)"
+     - "Step 4: Create ViewModels (depends on: services)"
+     - "Step 5: Create Views (depends on: ViewModels)"
+     - "Step 6: Create tests (depends on: all above)"
+
+4. **Self-Contained Issues** 📦
+   - Each GitHub issue should be **independently actionable**
+   - Include all context needed to implement without external research
+   - Provide code examples, API signatures, and expected behavior
+   - **Template for issues:**
+     ```markdown
+     ## Objective
+     [Single sentence goal]
+
+     ## Dependencies
+     - [ ] Issue #X must be completed first
+     - [ ] File Y must exist
+     - [ ] Package Z must be installed
+
+     ## Implementation Details
+
+     ### Step 1: Create Entity Class
+     File: `src/MakeItOffline/Models/Data/Video.cs`
+     ```csharp
+     public class Video
+     {
+         public int Id { get; set; }
+         public string Url { get; set; } = string.Empty;
+         // ... (full class definition)
+     }
+     ```
+
+     ### Step 2: Create Repository Interface
+     File: `src/MakeItOffline/Data/Repositories/IVideoRepository.cs`
+     [... detailed specification ...]
+
+     ## Acceptance Criteria
+     - [ ] All files created as specified
+     - [ ] All tests passing (100% coverage)
+     - [ ] Build succeeds with 0 warnings
+     - [ ] Code follows existing patterns
+     ```
+
+5. **Immediate Verification** ✅
+   - After each atomic task, AI should:
+     - Build the project (`dotnet build`)
+     - Run tests (`dotnet test`)
+     - Verify the specific change works
+   - Never batch multiple tasks before verification
+
+6. **Iterative Refinement** 🔄
+   - AI will implement → verify → fix → verify in tight loops
+   - Each iteration should be small and testable
+   - Prefer multiple small PRs over large monolithic ones
+
+### Why This Matters
+
+- **Speed**: AI works 24/7 without fatigue or context switching
+- **Precision**: AI follows detailed instructions exactly
+- **Consistency**: AI maintains patterns and conventions perfectly
+- **Testability**: Atomic tasks are easier to test and verify
+- **Debugging**: Granular changes make issues easier to identify and fix
+
+### For Issue Authors
+
+When creating issues for AI implementation:
+
+1. **Don't say**: "Implement feature X over the next 2 weeks"
+2. **Do say**: "Implement feature X with these exact steps: [detailed list]"
+3. **Include**: File paths, class names, method signatures, test scenarios
+4. **Specify**: Dependencies, acceptance criteria, verification steps
+5. **Provide**: Code examples, API documentation, edge cases
+
 ## Project Goals
 
 1. **Performance**: 10x faster startup, 50% less memory usage than Tartube (target: <2s startup, <200MB idle)
@@ -273,6 +386,10 @@ The project aims to provide a smooth migration path for Tartube users:
 
 ## Notes for AI Assistants
 
+**IMPORTANT**: This is an **AI-developed project**. Read the "AI-First Development Approach" section above for critical guidance on task planning and execution.
+
+### Quick Reference for AI Development
+
 When working on this codebase:
 
 - **Current phase**: Active Development (Phase 1 - Foundation)
@@ -285,9 +402,32 @@ When working on this codebase:
 - **Reference materials**: Extensive documentation in root *.md files
 - **Design philosophy**: Modern, performant, user-friendly (learn from Tartube's strengths, improve on weaknesses)
 - **Permissions**: Full access granted for architecture, development, and testing
-- **Testing mindset**: Write tests for all new functionality (current coverage: 0% - needs improvement)
+- **Testing mindset**: Write tests for all new functionality (aim for 80%+ coverage)
 - **Documentation**: Keep .md files updated when making architectural decisions
 - **Build before committing**: Always run `dotnet build` and ensure tests pass
+
+### AI-Specific Workflow
+
+1. **Read the issue/task completely** - Understand ALL dependencies and requirements
+2. **Break down into atomic steps** - If not already broken down, create a detailed step-by-step plan
+3. **Implement one step at a time** - Write code, build, test, verify
+4. **Never skip verification** - Build + test after each change
+5. **Use TodoWrite tool** - Track progress through multi-step tasks
+6. **Document as you go** - Update comments, README, and relevant .md files
+7. **Create detailed commit messages** - Explain what, why, and how
+8. **Verify "Definition of Done"** - All criteria must be met before declaring completion
+
+### Common Pitfalls to Avoid
+
+- ❌ **Don't** interpret "Week 1-6" literally - complete tasks based on dependencies, not time
+- ❌ **Don't** implement large features without breaking them down first
+- ❌ **Don't** skip tests or say "tests will be added later"
+- ❌ **Don't** batch multiple unrelated changes in one commit
+- ❌ **Don't** assume context from previous conversations - always read issue details
+- ❌ **Don't** use placeholders like "TODO" or "implement later" in production code
+- ✅ **Do** break down vague tasks into specific, actionable steps
+- ✅ **Do** verify each change immediately with build + test
+- ✅ **Do** ask for clarification if requirements are ambiguous
 
 ## Anti-Patterns to Avoid
 
