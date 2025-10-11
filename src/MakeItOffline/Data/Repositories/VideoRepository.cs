@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
@@ -12,15 +13,18 @@ namespace MakeItOffline.Avalonia.Data.Repositories;
 public class VideoRepository : IVideoRepository
 {
     private readonly MakeItOfflineDbContext _context;
+    private readonly VideoCacheService? _cacheService;
 
-    public VideoRepository(MakeItOfflineDbContext context)
+    public VideoRepository(MakeItOfflineDbContext context, VideoCacheService? cacheService = null)
     {
         _context = context;
+        _cacheService = cacheService;
     }
 
     public async Task<Video?> GetByIdAsync(int id)
     {
         return await _context.Videos
+            .AsNoTracking()  // Performance: Read-only query
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .FirstOrDefaultAsync(v => v.Id == id);
@@ -29,6 +33,7 @@ public class VideoRepository : IVideoRepository
     public async Task<Video?> GetByUrlAsync(string url)
     {
         return await _context.Videos
+            .AsNoTracking()  // Performance: Read-only query
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .FirstOrDefaultAsync(v => v.Url == url);
@@ -37,6 +42,7 @@ public class VideoRepository : IVideoRepository
     public async Task<IEnumerable<Video>> GetAllAsync()
     {
         return await _context.Videos
+            .AsNoTracking()  // Performance: Read-only query
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .OrderByDescending(v => v.CreatedAt)
@@ -46,6 +52,7 @@ public class VideoRepository : IVideoRepository
     public async Task<IEnumerable<Video>> GetByStatusAsync(DownloadStatus status)
     {
         return await _context.Videos
+            .AsNoTracking()  // Performance: Read-only query
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .Where(v => v.Status == status)
@@ -56,6 +63,7 @@ public class VideoRepository : IVideoRepository
     public async Task<IEnumerable<Video>> GetByChannelIdAsync(int channelId)
     {
         return await _context.Videos
+            .AsNoTracking()  // Performance: Read-only query
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .Where(v => v.ChannelId == channelId)
@@ -100,6 +108,7 @@ public class VideoRepository : IVideoRepository
         DownloadStatus? statusFilter = null)
     {
         var query = _context.Videos
+            .AsNoTracking()  // Performance: Read-only query, no change tracking needed
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .AsQueryable();
@@ -129,6 +138,7 @@ public class VideoRepository : IVideoRepository
         DownloadStatus? statusFilter = null)
     {
         var query = _context.Videos
+            .AsNoTracking()  // Performance: Read-only query, no change tracking needed
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .AsQueryable();
@@ -161,35 +171,80 @@ public class VideoRepository : IVideoRepository
 
     public async Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null)
     {
-        var query = _context.Videos.AsQueryable();
+        // Use cache if available
+        if (_cacheService != null)
+        {
+            var cacheKey = VideoCacheService.GetCountCacheKey(statusFilter);
+            return await _cacheService.GetOrSetCountAsync(cacheKey, async () =>
+            {
+                var query = _context.Videos.AsQueryable();
+
+                if (statusFilter.HasValue)
+                {
+                    query = query.Where(v => v.Status == statusFilter.Value);
+                }
+
+                return await query.CountAsync();
+            });
+        }
+        
+        // Fallback without cache
+        var directQuery = _context.Videos.AsQueryable();
 
         if (statusFilter.HasValue)
         {
-            query = query.Where(v => v.Status == statusFilter.Value);
+            directQuery = directQuery.Where(v => v.Status == statusFilter.Value);
         }
 
-        return await query.CountAsync();
+        return await directQuery.CountAsync();
     }
 
     public async Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null)
     {
-        var query = _context.Videos.AsQueryable();
+        // Use cache if available
+        if (_cacheService != null && !string.IsNullOrWhiteSpace(searchQuery))
+        {
+            var cacheKey = VideoCacheService.GetSearchCountCacheKey(searchQuery, statusFilter);
+            return await _cacheService.GetOrSetCountAsync(cacheKey, async () =>
+            {
+                var query = _context.Videos.AsQueryable();
+
+                if (statusFilter.HasValue)
+                {
+                    query = query.Where(v => v.Status == statusFilter.Value);
+                }
+
+                if (!string.IsNullOrWhiteSpace(searchQuery))
+                {
+                    var lowerQuery = searchQuery.ToLower();
+                    query = query.Where(v =>
+                        v.Title.ToLower().Contains(lowerQuery) ||
+                        (v.Description != null && v.Description.ToLower().Contains(lowerQuery)) ||
+                        (v.Uploader != null && v.Uploader.ToLower().Contains(lowerQuery)));
+                }
+
+                return await query.CountAsync();
+            });
+        }
+        
+        // Fallback without cache
+        var directQuery = _context.Videos.AsQueryable();
 
         if (statusFilter.HasValue)
         {
-            query = query.Where(v => v.Status == statusFilter.Value);
+            directQuery = directQuery.Where(v => v.Status == statusFilter.Value);
         }
 
         if (!string.IsNullOrWhiteSpace(searchQuery))
         {
             var lowerQuery = searchQuery.ToLower();
-            query = query.Where(v =>
+            directQuery = directQuery.Where(v =>
                 v.Title.ToLower().Contains(lowerQuery) ||
                 (v.Description != null && v.Description.ToLower().Contains(lowerQuery)) ||
                 (v.Uploader != null && v.Uploader.ToLower().Contains(lowerQuery)));
         }
 
-        return await query.CountAsync();
+        return await directQuery.CountAsync();
     }
 
     private IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
