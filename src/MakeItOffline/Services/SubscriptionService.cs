@@ -293,23 +293,17 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            // Fetch latest videos from channel (limit to 50)
-            // yt-dlp will treat channel URL as a playlist
-            var result = await _ytdl.RunVideoDataFetch(channel.Url + "/videos");
+            // TODO: Implement full video detection using yt-dlp RunVideoPlaylistDataFetch
+            // Current implementation only updates LastChecked timestamp
+            // Full implementation requires:
+            // 1. Fetch latest videos from channel using yt-dlp playlist extraction
+            // 2. Compare with existing videos in database
+            // 3. Add new videos to database
+            // 4. Return list of newly detected videos for auto-download processing
             
-            if (result.Success && result.Data != null)
-            {
-                // For channels, we need to use playlist extraction
-                // This is a simplified version - in reality, you'd use RunVideoPlaylistDataFetch
-                // But for now, we'll just create a sample implementation
-                
-                // Update last checked time
-                channel.LastChecked = DateTime.UtcNow;
-                await _channelRepository.UpdateAsync(channel);
-
-                // If auto-download is enabled, queue new videos
-                // This is handled by the caller to maintain separation of concerns
-            }
+            // Update last checked time to mark subscription as checked
+            channel.LastChecked = DateTime.UtcNow;
+            await _channelRepository.UpdateAsync(channel);
         }
         catch (Exception ex)
         {
@@ -332,7 +326,15 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            // Update last checked time
+            // TODO: Implement full video detection using yt-dlp RunVideoPlaylistDataFetch
+            // Current implementation only updates LastChecked timestamp
+            // Full implementation requires:
+            // 1. Fetch latest videos from playlist using yt-dlp playlist extraction
+            // 2. Compare with existing videos in database
+            // 3. Add new videos to database and link to playlist via PlaylistVideo join table
+            // 4. Return list of newly detected videos for auto-download processing
+            
+            // Update last checked time to mark subscription as checked
             playlist.LastChecked = DateTime.UtcNow;
             await _playlistRepository.UpdateAsync(playlist);
         }
