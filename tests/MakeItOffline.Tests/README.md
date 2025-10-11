@@ -87,10 +87,13 @@ Tests follow these principles:
 - ⏳ File system integration tests
 - ⏳ yt-dlp integration tests (with real URLs)
 
-### UI Tests (Future)
-- ⏳ Avalonia UI tests
-- ⏳ Window interaction tests
-- ⏳ Dialog tests
+### UI Tests (Current)
+- ✅ Avalonia UI tests (see `MakeItOffline.UI.Tests` project)
+- ✅ Window initialization tests
+- ✅ Window interaction tests
+- ✅ Dialog tests
+- ✅ Command execution tests
+- ✅ Rendering tests
 
 ## Notes
 
