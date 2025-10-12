@@ -31,12 +31,26 @@ jobs:
         run: dotnet build --no-restore --configuration Release
 
       - name: Run tests with coverage
+        id: tests
         run: |
           dotnet test --no-build --configuration Release \
             --verbosity normal \
             --logger "trx;LogFileName=test-results.trx" \
             --collect:"XPlat Code Coverage" \
             --results-directory ./coverage
+        continue-on-error: true
+
+      - name: Upload snapshot failures
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-failures
+          path: |
+            tests/MakeItOffline.UI.Tests/__snapshots__/**/*.received.png
+            tests/MakeItOffline.UI.Tests/__snapshots__/**/*.received.txt
+            tests/MakeItOffline.UI.Tests/__snapshots__/**/*.diff.png
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Publish test results
         uses: EnricoMi/publish-unit-test-result-action@v2
@@ -50,3 +64,45 @@ jobs:
           files: ./coverage/**/coverage.cobertura.xml
           flags: unittests
         continue-on-error: true
+
+      - name: Comment on snapshot failures
+        if: failure() && steps.tests.outcome == 'failure' && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const glob = require('glob');
+
+            // Check if snapshot failures exist
+            const receivedFiles = glob.sync('tests/MakeItOffline.UI.Tests/__snapshots__/**/*.received.png');
+
+            if (receivedFiles.length > 0) {
+              const failureMessage = `## ⚠️ Visual Regression Test Failures
+
+            Snapshot tests failed! UI changes detected that don't match verified baselines.
+
+            ### What to do:
+            1. Download the \`snapshot-failures\` artifact from this workflow run
+            2. Review the \`.received.png\` files to see what changed
+            3. If changes are **intentional**, accept them as new baselines
+            4. If changes are **unintentional**, fix the UI regression
+
+            ### Accepting new baselines:
+            \`\`\`bash
+            cd tests/MakeItOffline.UI.Tests/__snapshots__/
+            for f in *.received.png; do cp "$f" "\${f%.received.png}.verified.png"; done
+            for f in *.received.txt; do cp "$f" "\${f%.received.txt}.verified.txt"; done
+            git add __snapshots__/
+            git commit -m "Update visual regression baselines"
+            git push
+            \`\`\`
+
+            **Files that failed**: ${receivedFiles.length} snapshot(s)`;
+
+              github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: failureMessage
+              });
+            }

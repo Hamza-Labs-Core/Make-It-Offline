@@ -80,8 +80,9 @@ artifacts/
 *.coverage
 *.coveragexml
 
-# Verify snapshots (uncomment when snapshot tests are added)
-# tests/**/__snapshots__/
+# Verify snapshot test output (exclude received/diff, keep verified)
+*.received.*
+*.diff.*
 
 # Node.js (for any web components)
 node_modules/
