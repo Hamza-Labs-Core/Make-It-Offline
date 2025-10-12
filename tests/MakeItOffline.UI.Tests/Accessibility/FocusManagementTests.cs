@@ -81,7 +81,7 @@ public class FocusManagementTests : AvaloniaTestBase
 
         // Assert - TextBox should still contain the text
         textBox.Text.Should().Be("invalid@@@data", "text should be set even if invalid");
-        
+
         // Note: Actual validation and focus retention would be tested in real UI
         // This test verifies basic focus and input functionality works
     }

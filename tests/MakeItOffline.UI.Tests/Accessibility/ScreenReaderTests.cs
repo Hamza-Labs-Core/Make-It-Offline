@@ -39,7 +39,7 @@ public class ScreenReaderTests : AvaloniaTestBase
         foreach (var control in interactiveControls.Take(10)) // Check first 10
         {
             control.Should().NotBeNull("control should exist");
-            
+
             // Verify control has a type that can be identified
             (control is Button || control is TextBox || control is CheckBox || control is ComboBox)
                 .Should().BeTrue($"{control.GetType().Name} should be an interactive control type");
