@@ -431,11 +431,15 @@ public class LibraryViewModelTests : IDisposable
     public void OpenVideoFile_WithValidPath_ShouldNotThrow()
     {
         // Arrange
+        var videoPath = OperatingSystem.IsWindows()
+            ? "C:\\Videos\\test.mp4"
+            : "/home/videos/test.mp4";
+
         var video = new Video
         {
             Url = "https://example.com/video",
             Title = "Test Video",
-            FilePath = "C:\\Videos\\test.mp4",
+            FilePath = videoPath,
             Status = DownloadStatus.Complete,
             CreatedAt = DateTime.UtcNow
         };
@@ -451,11 +455,15 @@ public class LibraryViewModelTests : IDisposable
     public void OpenVideoFolder_WithValidPath_ShouldNotThrow()
     {
         // Arrange
+        var videoPath = OperatingSystem.IsWindows()
+            ? "C:\\Videos\\test.mp4"
+            : "/home/videos/test.mp4";
+
         var video = new Video
         {
             Url = "https://example.com/video",
             Title = "Test Video",
-            FilePath = "C:\\Videos\\test.mp4",
+            FilePath = videoPath,
             Status = DownloadStatus.Complete,
             CreatedAt = DateTime.UtcNow
         };
@@ -471,12 +479,16 @@ public class LibraryViewModelTests : IDisposable
     public async Task ReDownloadVideoAsync_ShouldUpdateStatus()
     {
         // Arrange
+        var videoPath = OperatingSystem.IsWindows()
+            ? "C:\\Videos\\failed.mp4"
+            : "/home/videos/failed.mp4";
+
         var video = new Video
         {
             Url = "https://example.com/redownload",
             Title = "To Redownload",
             Status = DownloadStatus.Failed,
-            FilePath = "C:\\Videos\\failed.mp4",
+            FilePath = videoPath,
             CreatedAt = DateTime.UtcNow
         };
         await _repository.AddAsync(video);

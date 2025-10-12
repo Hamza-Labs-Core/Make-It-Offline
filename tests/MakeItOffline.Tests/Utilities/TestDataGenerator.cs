@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using MakeItOffline.Avalonia.Models.Data;
 
@@ -70,7 +71,7 @@ public static class TestDataGenerator
                 FileSizeBytes = status == DownloadStatus.Complete ? _random.Next(10_000_000, 500_000_000) : null,
                 Duration = TimeSpan.FromSeconds(_random.Next(60, 3600)),
                 FilePath = status == DownloadStatus.Complete
-                    ? $"C:\\Videos\\{SanitizeFilename(GenerateTitle())}.mp4"
+                    ? GenerateVideoPath(GenerateTitle())
                     : null,
                 Format = "mp4",
                 Quality = _random.Next(2) == 0 ? "1080p" : "720p"
@@ -102,7 +103,7 @@ public static class TestDataGenerator
             video.Status = DownloadStatus.Complete;
             video.DownloadedAt = DateTime.UtcNow.AddDays(-_random.Next(1, 365));
             video.FileSizeBytes = _random.Next(10_000_000, 500_000_000);
-            video.FilePath = $"C:\\Videos\\{SanitizeFilename(video.Title)}.mp4";
+            video.FilePath = GenerateVideoPath(video.Title);
             videos.Add(video);
         }
 
@@ -158,7 +159,29 @@ public static class TestDataGenerator
 
     private static string SanitizeFilename(string filename)
     {
-        var invalid = System.IO.Path.GetInvalidFileNameChars();
+        var invalid = Path.GetInvalidFileNameChars();
         return string.Join("_", filename.Split(invalid, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>
+    /// Generate a cross-platform video file path
+    /// </summary>
+    /// <param name="filename">The filename (without extension)</param>
+    /// <returns>A platform-appropriate path (C:\Videos on Windows, /home/videos on Linux/Mac)</returns>
+    private static string GenerateVideoPath(string filename)
+    {
+        var sanitizedFilename = SanitizeFilename(filename);
+        var videoFileName = $"{sanitizedFilename}.mp4";
+
+        // Use platform-appropriate base path
+        if (OperatingSystem.IsWindows())
+        {
+            return Path.Combine("C:\\Videos", videoFileName);
+        }
+        else
+        {
+            // Linux/Mac - use /home/videos
+            return Path.Combine("/home/videos", videoFileName);
+        }
     }
 }
