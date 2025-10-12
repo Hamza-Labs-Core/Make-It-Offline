@@ -116,28 +116,34 @@ Potential additions for comprehensive UI testing:
 Visual regression testing is now **available** using Verify.Xunit:
 
 ```csharp
+using Avalonia.Headless.XUnit;
+using MakeItOffline.Avalonia.Views;
+using MakeItOffline.UI.Tests.Helpers;
+
 // Snapshot testing using Verify.Xunit and Avalonia's rendering
 [AvaloniaFact]
 public async Task MainWindow_VisualSnapshot_ShouldMatchBaseline()
 {
     // Arrange
     var window = RunOnUIThread(() => new MainWindow());
-    window.Show();
+    RunOnUIThread(() => window.Show());
+    WaitForIdle();
 
     // Act
     var snapshot = await window.CaptureSnapshotAsync();
 
-    // Assert
-    await Verify(snapshot)
-        .UseDirectory("__snapshots__")
-        .UseFileName("MainWindow_Default");
+    // Assert - First run creates baseline, subsequent runs compare
+    await Verify(snapshot);
 }
 ```
 
 The infrastructure is configured with:
+- **TestAppBuilder.cs**: Configures Avalonia headless app with Skia rendering for snapshots
 - **ModuleInitializer.cs**: Configures Verify.Xunit with ImageSharp support
 - **SnapshotExtensions.cs**: Extension method `CaptureSnapshotAsync()` for capturing window snapshots
 - Snapshots stored in `__snapshots__/` directory for version control
+
+**Note**: On the first test run, Verify will create `.received.txt` files. Review them and accept by renaming to `.verified.txt` to establish the baseline.
 
 ### Interaction Testing
 ```csharp
