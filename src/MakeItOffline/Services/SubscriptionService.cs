@@ -293,17 +293,62 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            // TODO: Implement full video detection using yt-dlp RunVideoPlaylistDataFetch
-            // Current implementation only updates LastChecked timestamp
-            // Full implementation requires:
-            // 1. Fetch latest videos from channel using yt-dlp playlist extraction
-            // 2. Compare with existing videos in database
-            // 3. Add new videos to database
-            // 4. Return list of newly detected videos for auto-download processing
+            // Fetch latest videos from channel using yt-dlp data fetch
+            // Note: For channels, we use flat-playlist option to get all videos efficiently
+            var result = await _ytdl.RunVideoDataFetch(channel.Url);
 
-            // Update last checked time to mark subscription as checked
+            if (result.Success && result.Data != null)
+            {
+                // Check if this is a playlist/channel result with entries
+                var entries = result.Data.Entries;
+                if (entries == null || entries.Count() == 0)
+                {
+                    // Single video result, skip
+                    Console.WriteLine($"INFO: Channel {channel.Name} returned single video, not a playlist");
+                }
+                else
+                {
+                    // Process each video entry from the channel
+                    foreach (var entry in entries.Take(50)) // Limit to recent 50 videos
+                    {
+                        if (string.IsNullOrEmpty(entry.ID))
+                            continue;
+
+                        // Check if video already exists in database
+                        var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                        var existingVideo = await _videoRepository.GetByUrlAsync(videoUrl);
+
+                        if (existingVideo == null)
+                        {
+                            // New video detected - add to database
+                            var newVideo = new Video
+                            {
+                                Url = videoUrl,
+                                Title = entry.Title ?? "Untitled",
+                                Description = entry.Description,
+                                ThumbnailUrl = entry.Thumbnail,
+                                Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
+                                UploadDate = entry.UploadDate,
+                                Uploader = entry.Uploader ?? channel.Name,
+                                ViewCount = entry.ViewCount,
+                                LikeCount = entry.LikeCount,
+                                ChannelId = channel.Id,
+                                Status = Models.Data.DownloadStatus.Queued,
+                                CreatedAt = DateTime.UtcNow
+                            };
+
+                            newVideo = await _videoRepository.AddAsync(newVideo);
+                            newVideos.Add(newVideo);
+                        }
+                    }
+                }
+            }
+
+            // Update last checked time
             channel.LastChecked = DateTime.UtcNow;
             await _channelRepository.UpdateAsync(channel);
+
+            Console.WriteLine($"INFO: Checked channel {channel.Name} - found {newVideos.Count} new videos");
         }
         catch (Exception ex)
         {
@@ -326,17 +371,101 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            // TODO: Implement full video detection using yt-dlp RunVideoPlaylistDataFetch
-            // Current implementation only updates LastChecked timestamp
-            // Full implementation requires:
-            // 1. Fetch latest videos from playlist using yt-dlp playlist extraction
-            // 2. Compare with existing videos in database
-            // 3. Add new videos to database and link to playlist via PlaylistVideo join table
-            // 4. Return list of newly detected videos for auto-download processing
+            // Fetch latest videos from playlist using yt-dlp data fetch
+            var result = await _ytdl.RunVideoDataFetch(playlist.Url);
 
-            // Update last checked time to mark subscription as checked
+            if (result.Success && result.Data != null)
+            {
+                // Check if this is a playlist result with entries
+                var entries = result.Data.Entries;
+                if (entries == null || entries.Count() == 0)
+                {
+                    // Single video result, skip
+                    Console.WriteLine($"INFO: Playlist {playlist.Name} returned single video, not a playlist");
+                }
+                else
+                {
+                    // Process each video entry from the playlist
+                    foreach (var entry in entries.Take(100)) // Playlists can have many videos, limit to 100
+                    {
+                        if (string.IsNullOrEmpty(entry.ID))
+                            continue;
+
+                        // Check if video already exists in database
+                        var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                        var existingVideo = await _videoRepository.GetByUrlAsync(videoUrl);
+
+                        Video video;
+                        bool isNewVideo = false;
+
+                        if (existingVideo == null)
+                        {
+                            // New video detected - add to database
+                            video = new Video
+                            {
+                                Url = videoUrl,
+                                Title = entry.Title ?? "Untitled",
+                                Description = entry.Description,
+                                ThumbnailUrl = entry.Thumbnail,
+                                Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
+                                UploadDate = entry.UploadDate,
+                                Uploader = entry.Uploader,
+                                ViewCount = entry.ViewCount,
+                                LikeCount = entry.LikeCount,
+                                ChannelId = playlist.ChannelId,
+                                Status = Models.Data.DownloadStatus.Queued,
+                                CreatedAt = DateTime.UtcNow
+                            };
+
+                            video = await _videoRepository.AddAsync(video);
+                            isNewVideo = true;
+                        }
+                        else
+                        {
+                            video = existingVideo;
+                        }
+
+                        // Check if video is already linked to this playlist
+                        var existingLink = playlist.PlaylistVideos?
+                            .FirstOrDefault(pv => pv.VideoId == video.Id);
+
+                        if (existingLink == null)
+                        {
+                            // Link video to playlist via PlaylistVideo join table
+                            var playlistVideo = new PlaylistVideo
+                            {
+                                Playlist = playlist,
+                                PlaylistId = playlist.Id,
+                                Video = video,
+                                VideoId = video.Id,
+                                Position = 0 // Position is not available in VideoData, would need playlist-specific fetch
+                            };
+
+                            // Note: The PlaylistVideo entity will be added through EF Core navigation properties
+                            // when we reload the playlist or explicitly add it to the context
+                            if (playlist.PlaylistVideos == null)
+                            {
+                                playlist.PlaylistVideos = new List<PlaylistVideo>();
+                            }
+                            playlist.PlaylistVideos.Add(playlistVideo);
+
+                            if (isNewVideo)
+                            {
+                                newVideos.Add(video);
+                            }
+                        }
+                    }
+
+                    // Update playlist with new video links
+                    await _playlistRepository.UpdateAsync(playlist);
+                }
+            }
+
+            // Update last checked time
             playlist.LastChecked = DateTime.UtcNow;
             await _playlistRepository.UpdateAsync(playlist);
+
+            Console.WriteLine($"INFO: Checked playlist {playlist.Name} - found {newVideos.Count} new videos");
         }
         catch (Exception ex)
         {

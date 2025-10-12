@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -30,6 +31,13 @@ public class ChannelRepository : IChannelRepository
     {
         return await _context.Channels
             .FirstOrDefaultAsync(c => c.Url == url);
+    }
+
+    public async Task<Channel?> GetByChannelIdAsync(string channelId)
+    {
+        return await _context.Channels
+            .Include(c => c.Videos)
+            .FirstOrDefaultAsync(c => c.ChannelId == channelId);
     }
 
     public async Task<IEnumerable<Channel>> GetAllAsync()
@@ -85,5 +93,15 @@ public class ChannelRepository : IChannelRepository
     public async Task<bool> ExistsAsync(string url)
     {
         return await _context.Channels.AnyAsync(c => c.Url == url);
+    }
+
+    public async Task<int> GetTotalCountAsync()
+    {
+        return await _context.Channels.CountAsync();
+    }
+
+    public async Task<int> GetSubscribedCountAsync()
+    {
+        return await _context.Channels.CountAsync(c => c.IsSubscribed);
     }
 }

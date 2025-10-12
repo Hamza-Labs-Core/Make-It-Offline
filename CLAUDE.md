@@ -157,6 +157,20 @@ When encountering issues:
 5. **Fix and verify** - Implement fix and ensure tests pass
 6. **Add regression test** - Write test to prevent future occurrences
 
+### No TODO Comments Policy
+
+**❌ TODO comments are FORBIDDEN in this codebase.**
+
+- **Never commit code with TODO comments** - They create technical debt and incomplete features
+- **Complete all functionality before committing** - If a feature is too large, break it into smaller, complete pieces
+- **Use issue tracking instead** - Create GitHub issues for future work, not inline TODOs
+- **Exception**: TODOs are allowed ONLY during active development on a feature branch, but must be resolved before PR merge
+
+**If you encounter a TODO in existing code:**
+1. Implement the functionality immediately
+2. If too complex, remove the TODO and create a GitHub issue with context
+3. Never leave TODOs in merged code
+
 ### Definition of Done
 
 Before marking any task as complete:
@@ -168,11 +182,13 @@ Before marking any task as complete:
 5. ✅ **Documentation updated** - README, comments, and relevant .md files updated
 6. ✅ **No warnings** - Code compiles/runs without warnings
 7. ✅ **Manually verified** - Feature works as expected in the running application
+8. ✅ **No TODO comments** - All TODOs implemented or converted to GitHub issues
 
 **Never say "done" without:**
 - Running tests: `npm test` / `cargo test` / `pytest` (depending on stack)
 - Building the project: `npm run build` / `cargo build` / etc.
 - Verifying the feature works in the actual application
+- Removing all TODO comments from the code
 
 ## Core Dependencies (Planned)
 
@@ -291,10 +307,13 @@ When working on this codebase:
 
 ## Anti-Patterns to Avoid
 
-Based on Tartube analysis:
+Based on Tartube analysis and project requirements:
 
 - ❌ Slow startup due to loading everything at once → Use lazy loading
 - ❌ High memory usage from keeping all data in memory → Implement efficient database queries
 - ❌ Cluttered UI with all options visible → Progressive disclosure of advanced features
 - ❌ Poor error messages → Provide clear, actionable error descriptions
 - ❌ Monolithic architecture → Keep components modular and testable
+- ❌ **TODO comments in committed code** → Complete functionality or create GitHub issues instead
+- ❌ Incomplete features in PRs → Break large features into smaller, complete pieces
+- ❌ Stub methods that don't work → Implement full functionality before merging

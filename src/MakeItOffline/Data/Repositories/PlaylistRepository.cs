@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -30,6 +31,15 @@ public class PlaylistRepository : IPlaylistRepository
     {
         return await _context.Playlists
             .FirstOrDefaultAsync(p => p.Url == url);
+    }
+
+    public async Task<Playlist?> GetByPlaylistIdAsync(string playlistId)
+    {
+        return await _context.Playlists
+            .Include(p => p.Channel)
+            .Include(p => p.PlaylistVideos)
+                .ThenInclude(pv => pv.Video)
+            .FirstOrDefaultAsync(p => p.PlaylistId == playlistId);
     }
 
     public async Task<IEnumerable<Playlist>> GetAllAsync()
@@ -94,5 +104,15 @@ public class PlaylistRepository : IPlaylistRepository
     public async Task<bool> ExistsAsync(string url)
     {
         return await _context.Playlists.AnyAsync(p => p.Url == url);
+    }
+
+    public async Task<int> GetTotalCountAsync()
+    {
+        return await _context.Playlists.CountAsync();
+    }
+
+    public async Task<int> GetSubscribedCountAsync()
+    {
+        return await _context.Playlists.CountAsync(p => p.IsSubscribed);
     }
 }
