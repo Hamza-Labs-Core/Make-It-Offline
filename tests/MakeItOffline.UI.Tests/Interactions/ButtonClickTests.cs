@@ -104,11 +104,9 @@ public class ButtonClickTests : AvaloniaTestBase
         // Act
         RunOnUIThread(() => viewModel.RetryDownloadCommand.Execute(downloadItem));
 
-        // Give a tiny delay for property changes to propagate before background task fails
-        await System.Threading.Tasks.Task.Delay(10);
-        WaitForIdle();
-
-        // Assert - Check immediately after command execution, before background download fails
+        // Assert - Check status synchronously set by command (before background task runs)
+        // The RetryDownloadCommand sets status to Queued synchronously, then starts background task
+        // We check immediately to catch the Queued status before async download fails
         downloadItem.Status.Should().Be(DownloadStatus.Queued);
         downloadItem.Progress.Should().Be(0);
     }
