@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -32,6 +33,13 @@ public class ChannelRepository : IChannelRepository
             .FirstOrDefaultAsync(c => c.Url == url);
     }
 
+    public async Task<Channel?> GetByChannelIdAsync(string channelId)
+    {
+        return await _context.Channels
+            .Include(c => c.Videos)
+            .FirstOrDefaultAsync(c => c.ChannelId == channelId);
+    }
+
     public async Task<IEnumerable<Channel>> GetAllAsync()
     {
         return await _context.Channels
@@ -43,7 +51,18 @@ public class ChannelRepository : IChannelRepository
     {
         return await _context.Channels
             .Where(c => c.IsSubscribed)
-            .OrderBy(c => c.Name)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync();
+    }
+
+    public async Task<IEnumerable<Channel>> GetDueForCheckAsync(int maxIntervalMinutes)
+    {
+        var cutoffTime = DateTime.UtcNow.AddMinutes(-maxIntervalMinutes);
+
+        return await _context.Channels
+            .Where(c => c.IsSubscribed &&
+                       (c.LastChecked == null || c.LastChecked < cutoffTime))
+            .OrderBy(c => c.LastChecked)
             .ToListAsync();
     }
 
@@ -74,5 +93,15 @@ public class ChannelRepository : IChannelRepository
     public async Task<bool> ExistsAsync(string url)
     {
         return await _context.Channels.AnyAsync(c => c.Url == url);
+    }
+
+    public async Task<int> GetTotalCountAsync()
+    {
+        return await _context.Channels.CountAsync();
+    }
+
+    public async Task<int> GetSubscribedCountAsync()
+    {
+        return await _context.Channels.CountAsync(c => c.IsSubscribed);
     }
 }

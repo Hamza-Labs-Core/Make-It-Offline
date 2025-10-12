@@ -60,13 +60,8 @@
                        Classes="SidebarButton"
                        Margin="10,5"/>
 
-                <Button Content="📋 Playlists"
-                       Command="{Binding NavigateToPlaylistsCommand}"
-                       Classes="SidebarButton"
-                       Margin="10,5"/>
-
-                <Button Content="📺 Channels"
-                       Command="{Binding NavigateToChannelsCommand}"
+                <Button Content="🔔 Subscriptions"
+                       Command="{Binding NavigateToSubscriptionsCommand}"
                        Classes="SidebarButton"
                        Margin="10,5"/>
 
@@ -196,6 +191,11 @@
                 <!-- Library View Template -->
                 <DataTemplate DataType="vm:LibraryViewModel">
                     <views:LibraryView />
+                </DataTemplate>
+
+                <!-- Subscriptions View Template -->
+                <DataTemplate DataType="vm:SubscriptionsViewModel">
+                    <views:SubscriptionsView />
                 </DataTemplate>
             </ContentControl.DataTemplates>
         </ContentControl>

@@ -21,4 +21,10 @@ public class AppSettings
     public string YtDlpPath { get; set; } = "yt-dlp";
 
     public string FFmpegPath { get; set; } = "ffmpeg";
+
+    /// <summary>
+    /// Interval in minutes for checking subscriptions for new videos
+    /// Default: 30 minutes
+    /// </summary>
+    public int SubscriptionPollingIntervalMinutes { get; set; } = 30;
 }

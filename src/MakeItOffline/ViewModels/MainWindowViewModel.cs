@@ -18,6 +18,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly IVideoRepository _videoRepository;
     private readonly MakeItOfflineDbContext _dbContext;
     private readonly LibraryViewModel _libraryViewModel;
+    private readonly SubscriptionsViewModel _subscriptionsViewModel;
 
     [ObservableProperty]
     private string _title = "Make-It-Offline";
@@ -64,6 +65,13 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _dbContext);
+
+        // Initialize subscriptions view model
+        var channelRepo = new Data.Repositories.ChannelRepository(_dbContext);
+        var playlistRepo = new Data.Repositories.PlaylistRepository(_dbContext);
+        var subscriptionService = new Services.SubscriptionService(channelRepo, playlistRepo, _videoRepository, Settings);
+        var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService);
 
         // Set default view to Downloads (this MainWindowViewModel)
         _currentContentViewModel = this;
@@ -165,6 +173,13 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
+    }
+
+    [RelayCommand]
+    private void NavigateToSubscriptions()
+    {
+        CurrentView = "Subscriptions";
+        CurrentContentViewModel = _subscriptionsViewModel;
     }
 
     [RelayCommand]
