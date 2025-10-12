@@ -179,7 +179,7 @@ public class TextInputTests : AvaloniaTestBase
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         // Act - Set URL through NewDownloadUrl property
         RunOnUIThread(() => viewModel.NewDownloadUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
         WaitForIdle();

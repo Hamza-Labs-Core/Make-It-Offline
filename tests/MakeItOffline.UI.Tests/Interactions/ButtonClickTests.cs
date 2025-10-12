@@ -36,7 +36,7 @@ public class ButtonClickTests : AvaloniaTestBase
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         // Add a downloading item
         var downloadItem = new DownloadItem
         {
@@ -45,7 +45,7 @@ public class ButtonClickTests : AvaloniaTestBase
             Status = DownloadStatus.Downloading,
             Progress = 50
         };
-        
+
         RunOnUIThread(() => viewModel.DownloadItems.Add(downloadItem));
         WaitForIdle();
 
@@ -62,14 +62,14 @@ public class ButtonClickTests : AvaloniaTestBase
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         var downloadItem = new DownloadItem
         {
             Url = "https://youtube.com/watch?v=test",
             Title = "Test Video",
             Status = DownloadStatus.Complete
         };
-        
+
         RunOnUIThread(() => viewModel.DownloadItems.Add(downloadItem));
         WaitForIdle();
 
@@ -89,7 +89,7 @@ public class ButtonClickTests : AvaloniaTestBase
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         var downloadItem = new DownloadItem
         {
             Url = "https://youtube.com/watch?v=test",
@@ -97,7 +97,7 @@ public class ButtonClickTests : AvaloniaTestBase
             Status = DownloadStatus.Failed,
             Progress = 33
         };
-        
+
         RunOnUIThread(() => viewModel.DownloadItems.Add(downloadItem));
         WaitForIdle();
 
@@ -128,11 +128,11 @@ public class ButtonClickTests : AvaloniaTestBase
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         // Open dialog first
         RunOnUIThread(() => viewModel.ShowAddDownloadDialogCommand.Execute(null));
         WaitForIdle();
-        
+
         viewModel.IsAddDownloadDialogOpen.Should().BeTrue();
 
         // Act - Click close button
@@ -157,13 +157,13 @@ public class ButtonClickTests : AvaloniaTestBase
         // Assert
         viewModel.CurrentView.Should().Be("Channels");
     }
-    
+
     [AvaloniaFact]
     public void NavigationToLibrary_ShouldChangeView()
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         // Act - Navigate to Library
         RunOnUIThread(() => viewModel.NavigateToLibraryCommand.Execute(null));
         WaitForIdle();
@@ -171,13 +171,13 @@ public class ButtonClickTests : AvaloniaTestBase
         // Assert
         viewModel.CurrentView.Should().Be("Library");
     }
-    
+
     [AvaloniaFact]
     public void NavigationToSubscriptions_ShouldChangeView()
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
-        
+
         // Act - Navigate to Subscriptions
         RunOnUIThread(() => viewModel.NavigateToSubscriptionsCommand.Execute(null));
         WaitForIdle();
