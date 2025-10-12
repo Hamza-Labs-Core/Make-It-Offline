@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace MakeItOffline.Avalonia.Services.Import;
+
+/// <summary>
+/// Service for importing Tartube database exports
+/// </summary>
+public interface ITartubeImportService
+{
+    /// <summary>
+    /// Load and parse Tartube JSON export file
+    /// </summary>
+    /// <param name="filePath">Path to JSON export file</param>
+    /// <returns>Loaded Tartube export data</returns>
+    Task<ImportResult<TartubeExportData>> LoadExportAsync(string filePath);
+
+    /// <summary>
+    /// Validate Tartube export data before import
+    /// </summary>
+    /// <param name="data">Export data to validate</param>
+    /// <returns>Validation result</returns>
+    Task<ValidationResult> ValidateAsync(TartubeExportData data);
+
+    /// <summary>
+    /// Get statistics about what will be imported
+    /// </summary>
+    /// <param name="data">Export data</param>
+    /// <param name="options">Import options</param>
+    /// <returns>Import statistics</returns>
+    Task<ImportStatistics> GetStatisticsAsync(TartubeExportData data, ImportOptions options);
+
+    /// <summary>
+    /// Import Tartube data into Make-It-Offline database
+    /// </summary>
+    /// <param name="data">Export data to import</param>
+    /// <param name="options">Import options</param>
+    /// <param name="progress">Progress reporter (optional)</param>
+    /// <returns>Import result with statistics</returns>
+    Task<ImportResult<ImportStatistics>> ImportAsync(
+        TartubeExportData data,
+        ImportOptions options,
+        IProgress<ImportProgress>? progress = null);
+}
+
+/// <summary>
+/// Wrapper for Tartube export data
+/// </summary>
+public class TartubeExportData
+{
+    public required Models.Import.TartubeExport Export { get; set; }
+}
+
+/// <summary>
+/// Options for configuring the import process
+/// </summary>
+public class ImportOptions
+{
+    /// <summary>
+    /// Path to Tartube downloads directory (to locate video files)
+    /// </summary>
+    public string? TartubeDownloadsPath { get; set; }
+
+    /// <summary>
+    /// If true, skip channels/playlists/videos that already exist (by URL)
+    /// If false, update existing entries
+    /// </summary>
+    public bool SkipDuplicates { get; set; } = true;
+
+    /// <summary>
+    /// If true, mark all imported channels as subscribed
+    /// </summary>
+    public bool MarkChannelsAsSubscribed { get; set; } = true;
+
+    /// <summary>
+    /// If true, enable auto-download for imported channels (if they had it in Tartube)
+    /// </summary>
+    public bool PreserveAutoDownloadSettings { get; set; } = false;
+
+    /// <summary>
+    /// If true, import playlists
+    /// </summary>
+    public bool ImportPlaylists { get; set; } = true;
+
+    /// <summary>
+    /// If true, import videos
+    /// </summary>
+    public bool ImportVideos { get; set; } = true;
+}
+
+/// <summary>
+/// Result of an import operation
+/// </summary>
+public class ImportResult<T>
+{
+    public bool Success { get; set; }
+    public T? Data { get; set; }
+    public string? ErrorMessage { get; set; }
+    public List<string> Warnings { get; set; } = new();
+}
+
+/// <summary>
+/// Validation result
+/// </summary>
+public class ValidationResult
+{
+    public bool IsValid { get; set; }
+    public List<string> Errors { get; set; } = new();
+    public List<string> Warnings { get; set; } = new();
+}
+
+/// <summary>
+/// Statistics about what will be / was imported
+/// </summary>
+public class ImportStatistics
+{
+    public int TotalChannels { get; set; }
+    public int ImportedChannels { get; set; }
+    public int SkippedChannels { get; set; }
+    public int FailedChannels { get; set; }
+
+    public int TotalPlaylists { get; set; }
+    public int ImportedPlaylists { get; set; }
+    public int SkippedPlaylists { get; set; }
+    public int FailedPlaylists { get; set; }
+
+    public int TotalVideos { get; set; }
+    public int ImportedVideos { get; set; }
+    public int SkippedVideos { get; set; }
+    public int FailedVideos { get; set; }
+
+    public int FilesFound { get; set; }
+    public int FilesMissing { get; set; }
+
+    public int RelationshipsCreated { get; set; }
+
+    public List<string> Warnings { get; set; } = new();
+    public List<string> Errors { get; set; } = new();
+
+    public TimeSpan Duration { get; set; }
+}
+
+/// <summary>
+/// Progress update during import
+/// </summary>
+public class ImportProgress
+{
+    public ImportPhase Phase { get; set; }
+    public int Current { get; set; }
+    public int Total { get; set; }
+    public string? Message { get; set; }
+    public double PercentComplete => Total > 0 ? (double)Current / Total * 100 : 0;
+}
+
+/// <summary>
+/// Phases of the import process
+/// </summary>
+public enum ImportPhase
+{
+    Loading,
+    Validating,
+    ImportingChannels,
+    ImportingPlaylists,
+    ImportingVideos,
+    CreatingRelationships,
+    Complete
+}
