@@ -85,7 +85,7 @@ public class ButtonClickTests : AvaloniaTestBase
     }
 
     [AvaloniaFact]
-    public void RetryButton_Click_ShouldResetProgress()
+    public async void RetryButton_Click_ShouldResetProgress()
     {
         // Arrange
         var viewModel = new MainWindowViewModel();
@@ -103,9 +103,12 @@ public class ButtonClickTests : AvaloniaTestBase
 
         // Act
         RunOnUIThread(() => viewModel.RetryDownloadCommand.Execute(downloadItem));
+
+        // Give a tiny delay for property changes to propagate before background task fails
+        await System.Threading.Tasks.Task.Delay(10);
         WaitForIdle();
 
-        // Assert
+        // Assert - Check immediately after command execution, before background download fails
         downloadItem.Status.Should().Be(DownloadStatus.Queued);
         downloadItem.Progress.Should().Be(0);
     }
