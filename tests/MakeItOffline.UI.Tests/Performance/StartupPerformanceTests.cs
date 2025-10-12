@@ -85,7 +85,7 @@ public class StartupPerformanceTests : AvaloniaTestBase
                 Title = $"Existing Download {i}",
                 Status = i % 3 == 0 ? DownloadStatus.Complete : DownloadStatus.Queued,
                 Progress = i % 3 == 0 ? 100 : 0,
-                AddedDate = DateTime.Now.AddDays(-i)
+                AddedDate = DateTime.UtcNow.AddDays(-i)
             });
         }
 

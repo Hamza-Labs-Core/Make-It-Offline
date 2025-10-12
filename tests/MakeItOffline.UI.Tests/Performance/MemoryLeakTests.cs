@@ -54,7 +54,7 @@ public class MemoryLeakTests : AvaloniaTestBase
                     Title = $"Test Video {cycle}_{i}",
                     Status = DownloadStatus.Queued,
                     Progress = 0,
-                    AddedDate = DateTime.Now
+                    AddedDate = DateTime.UtcNow
                 });
             }
 
@@ -121,7 +121,7 @@ public class MemoryLeakTests : AvaloniaTestBase
             Title = "Test Video",
             Status = DownloadStatus.Downloading,
             Progress = 0,
-            AddedDate = DateTime.Now
+            AddedDate = DateTime.UtcNow
         };
 
         RunOnUIThread(() => viewModel.DownloadItems.Add(downloadItem));
@@ -177,7 +177,7 @@ public class MemoryLeakTests : AvaloniaTestBase
                     Title = $"Test {i}_{j}",
                     Status = DownloadStatus.Queued,
                     Progress = 0,
-                    AddedDate = DateTime.Now
+                    AddedDate = DateTime.UtcNow
                 });
             }
 

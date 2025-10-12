@@ -214,7 +214,7 @@ public class VirtualizationPerformanceTests
                 Title = $"Download Item {i}",
                 Status = MakeItOffline.Avalonia.Models.DownloadStatus.Queued,
                 Progress = 0,
-                AddedDate = DateTime.Now
+                AddedDate = DateTime.UtcNow
             });
         }
 
@@ -247,7 +247,7 @@ public class VirtualizationPerformanceTests
                 Title = $"Test Video {i}",
                 Status = status,
                 Progress = status == MakeItOffline.Avalonia.Models.DownloadStatus.Downloading ? 50 : 0,
-                AddedDate = DateTime.Now
+                AddedDate = DateTime.UtcNow
             });
         }
 

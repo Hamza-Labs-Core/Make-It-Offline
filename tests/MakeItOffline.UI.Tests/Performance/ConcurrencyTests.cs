@@ -41,7 +41,7 @@ public class ConcurrencyTests : AvaloniaTestBase
                 Title = $"Test Video {i}",
                 Status = DownloadStatus.Queued,
                 Progress = 0,
-                AddedDate = DateTime.Now
+                AddedDate = DateTime.UtcNow
             });
         }
 
@@ -86,7 +86,7 @@ public class ConcurrencyTests : AvaloniaTestBase
                 Title = $"Test Video {i}",
                 Status = DownloadStatus.Downloading,
                 Progress = 0,
-                AddedDate = DateTime.Now
+                AddedDate = DateTime.UtcNow
             });
         }
 
@@ -168,7 +168,7 @@ public class ConcurrencyTests : AvaloniaTestBase
                     Title = $"Test Video {i}",
                     Status = DownloadStatus.Queued,
                     Progress = 0,
-                    AddedDate = DateTime.Now
+                    AddedDate = DateTime.UtcNow
                 });
             });
         }).ToArray();
@@ -197,7 +197,7 @@ public class ConcurrencyTests : AvaloniaTestBase
             Title = "Test Video",
             Status = DownloadStatus.Queued,
             Progress = 0,
-            AddedDate = DateTime.Now
+            AddedDate = DateTime.UtcNow
         };
 
         RunOnUIThread(() => viewModel.DownloadItems.Add(downloadItem));

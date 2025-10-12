@@ -50,7 +50,7 @@ public class StressTests : AvaloniaTestBase
                         Title = $"Stress Test Video {i}",
                         Status = DownloadStatus.Queued,
                         Progress = 0,
-                        AddedDate = DateTime.Now
+                        AddedDate = DateTime.UtcNow
                     });
                 });
 
@@ -93,14 +93,14 @@ public class StressTests : AvaloniaTestBase
                 Title = $"Stress Test Video {i}",
                 Status = DownloadStatus.Downloading,
                 Progress = 0,
-                AddedDate = DateTime.Now
+                AddedDate = DateTime.UtcNow
             });
         }
 
         var startMemory = GC.GetTotalMemory(false);
         var updateCount = 0;
         var cts = new CancellationTokenSource();
-        cts.CancelAfter(TimeSpan.FromSeconds(10)); // Reduced from 10 minutes to 10 seconds for CI
+        cts.CancelAfter(TimeSpan.FromSeconds(10)); // Run for 10 seconds for CI
 
         // Act - Rapidly update progress for 10 seconds
         var updateTask = Task.Run(async () =>
@@ -211,7 +211,7 @@ public class StressTests : AvaloniaTestBase
                 Title = new string('X', 1000), // 1000 character title
                 Status = DownloadStatus.Queued,
                 Progress = 0,
-                AddedDate = DateTime.Now,
+                AddedDate = DateTime.UtcNow,
                 DownloadSpeed = 1024 * 1024 // 1 MB/s
             });
         }
@@ -248,7 +248,7 @@ public class StressTests : AvaloniaTestBase
                         Title = $"Test {cycle}_{i}",
                         Status = DownloadStatus.Queued,
                         Progress = 0,
-                        AddedDate = DateTime.Now
+                        AddedDate = DateTime.UtcNow
                     });
                 });
             }
