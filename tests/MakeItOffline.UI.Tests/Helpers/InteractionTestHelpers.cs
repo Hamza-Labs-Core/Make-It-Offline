@@ -112,9 +112,13 @@ public static class InteractionTestHelpers
         {
             control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
-        catch
+        catch (InvalidOperationException)
         {
-            // If control doesn't support Click event, that's OK for testing
+            // Control doesn't support Click event - expected for non-button controls
+        }
+        catch (NotSupportedException)
+        {
+            // Click event not supported on this control type
         }
     }
 
@@ -144,8 +148,8 @@ public static class InteractionTestHelpers
             // Simply set the text directly - simplest approach for headless testing
             textBox.Text = text;
 
-            // Raise TextChanged event
-            textBox.RaiseEvent(new TextChangedEventArgs(TextBox.TextChangedEvent));
+            // Raise TextChanged event with proper parameters
+            textBox.RaiseEvent(new RoutedEventArgs(TextBox.TextChangedEvent, textBox));
         });
     }
 
