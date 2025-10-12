@@ -307,6 +307,16 @@ namespace MakeItOffline.Avalonia.Migrations
 
                     b.HasIndex("Url");
 
+                    b.HasIndex("ChannelId", "CreatedAt");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.HasIndex("Status", "DownloadedAt");
+
+                    b.HasIndex("Status", "Title");
+
+                    b.HasIndex("Uploader", "CreatedAt");
+
                     b.ToTable("Videos");
                 });
 

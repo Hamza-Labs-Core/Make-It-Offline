@@ -49,6 +49,9 @@ public partial class LibraryViewModel : ViewModelBase
     private bool _isLoading;
 
     [ObservableProperty]
+    private bool _isLoadingMore;
+
+    [ObservableProperty]
     private bool _hasMore;
 
     [ObservableProperty]
@@ -56,18 +59,14 @@ public partial class LibraryViewModel : ViewModelBase
 
     private CancellationTokenSource? _searchCts;
 
-    public LibraryViewModel()
+    public LibraryViewModel() : this(null, null)
     {
-        _dbContext = new MakeItOfflineDbContext();
-        _videoRepository = new VideoRepository(_dbContext);
-
-        _ = InitializeAsync();
     }
 
-    public LibraryViewModel(IVideoRepository videoRepository, MakeItOfflineDbContext dbContext)
+    public LibraryViewModel(IVideoRepository? videoRepository = null, MakeItOfflineDbContext? dbContext = null)
     {
-        _videoRepository = videoRepository;
-        _dbContext = dbContext;
+        _dbContext = dbContext ?? new MakeItOfflineDbContext();
+        _videoRepository = videoRepository ?? new VideoRepository(_dbContext);
 
         _ = InitializeAsync();
     }
@@ -117,10 +116,10 @@ public partial class LibraryViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadMoreAsync()
     {
-        if (IsLoading || !HasMore)
+        if (IsLoadingMore || !HasMore)
             return;
 
-        IsLoading = true;
+        IsLoadingMore = true;
 
         try
         {
@@ -153,7 +152,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         finally
         {
-            IsLoading = false;
+            IsLoadingMore = false;
         }
     }
 

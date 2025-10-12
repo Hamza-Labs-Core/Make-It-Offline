@@ -65,11 +65,15 @@
             BorderThickness="1"
             CornerRadius="8"
             Margin="20,10">
-      <ScrollViewer>
-        <ListBox ItemsSource="{Binding Videos}"
+      <ScrollViewer x:Name="VideoScrollViewer"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+        <ListBox x:Name="VideoListBox"
+                 ItemsSource="{Binding Videos}"
                  SelectedItem="{Binding SelectedVideo}"
                  Background="Transparent"
-                 BorderThickness="0">
+                 BorderThickness="0"
+                 ScrollViewer.IsDeferredScrollingEnabled="True">
 
           <ListBox.ItemsPanel>
             <ItemsPanelTemplate>
@@ -83,7 +87,8 @@
                       Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                       CornerRadius="4"
                       Padding="12"
-                      Height="100">
+                      Height="100"
+                      RenderOptions.BitmapInterpolationMode="LowQuality">
                 <Grid ColumnDefinitions="140,*,Auto">
                   <!-- Thumbnail -->
                   <Border Grid.Column="0"
@@ -93,9 +98,10 @@
                           CornerRadius="4"
                           ClipToBounds="True">
                     <Grid>
-                      <!-- Thumbnail image with async loading -->
+                      <!-- Thumbnail image with async loading and optimized rendering -->
                       <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
-                             Stretch="UniformToFill" />
+                             Stretch="UniformToFill"
+                             RenderOptions.BitmapInterpolationMode="LowQuality" />
 
                       <!-- Duration overlay -->
                       <Border Background="#CC000000"
@@ -114,12 +120,13 @@
 
                   <!-- Video Info -->
                   <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Title}"
-                               FontSize="14"
+                    <!-- Combined title and metadata for simpler rendering -->
+                    <TextBlock FontSize="14"
                                FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
                                MaxLines="2"
-                               TextWrapping="Wrap" />
+                               TextWrapping="Wrap"
+                               Text="{Binding Title}" />
 
                     <TextBlock Text="{Binding Uploader}"
                                FontSize="12"
@@ -127,27 +134,30 @@
                                Margin="0,4,0,0"
                                IsVisible="{Binding Uploader, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
-                      <!-- File Size -->
+                    <!-- Simplified metadata row -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                       <TextBlock FontSize="11"
                                  Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                 IsVisible="{Binding FileSizeBytes, Converter={x:Static ObjectConverters.IsNotNull}}">
-                        <Run Text="{Binding FileSizeBytes, Converter={StaticResource FileSizeConverter}}" />
-                      </TextBlock>
-
-                      <!-- Status -->
-                      <Border Background="{Binding Status, Converter={StaticResource StatusColorConverter}}"
-                              Padding="6,2"
-                              CornerRadius="3">
-                        <TextBlock Text="{Binding Status}"
-                                   FontSize="10"
-                                   Foreground="White" />
-                      </Border>
-
-                      <!-- Downloaded Date -->
-                      <TextBlock Text="{Binding DownloadedAt, StringFormat='Downloaded: {0:MMM dd, yyyy}'}"
-                                 FontSize="11"
+                                 Text="{Binding FileSizeBytes, Converter={StaticResource FileSizeConverter}}"
+                                 IsVisible="{Binding FileSizeBytes, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      
+                      <TextBlock FontSize="11"
                                  Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                 Text="•"
+                                 IsVisible="{Binding FileSizeBytes, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      
+                      <TextBlock FontSize="11"
+                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                 Text="{Binding Status}" />
+                      
+                      <TextBlock FontSize="11"
+                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                 Text="•"
+                                 IsVisible="{Binding DownloadedAt, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      
+                      <TextBlock FontSize="11"
+                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                 Text="{Binding DownloadedAt, StringFormat='MMM dd, yyyy'}"
                                  IsVisible="{Binding DownloadedAt, Converter={x:Static ObjectConverters.IsNotNull}}" />
                     </StackPanel>
                   </StackPanel>
@@ -191,11 +201,23 @@
         <Run Text="videos" />
       </TextBlock>
 
+      <!-- Loading More Indicator -->
+      <StackPanel Grid.Column="1"
+                  Orientation="Horizontal"
+                  Spacing="8"
+                  IsVisible="{Binding IsLoadingMore}">
+        <ProgressBar IsIndeterminate="True" Width="100" Height="20" />
+        <TextBlock Text="Loading more..."
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+      </StackPanel>
+      
+      <!-- Load More Button (shown when not auto-loading) -->
       <Button Grid.Column="1"
               Content="Load More"
               Command="{Binding LoadMoreCommand}"
               IsEnabled="{Binding HasMore}"
-              IsVisible="{Binding HasMore}"
+              IsVisible="{Binding !IsLoadingMore}"
               MinWidth="120" />
     </Grid>
 
