@@ -11,7 +11,7 @@ public static class SnapshotExtensions
     public static async Task<Bitmap?> CaptureSnapshotAsync(this Window window)
     {
         await Task.Delay(100); // Allow rendering
-        
+
         return window.CaptureRenderedFrame();
     }
 }
