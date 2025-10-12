@@ -106,12 +106,6 @@ public class InteractionHelpersClickTests : AvaloniaTestBase
 
         exception.Should().BeOfType<ArgumentNullException>();
     }
-
-    // Helper method to create a test button with a command
-    private Button CreateTestButton(System.Windows.Input.ICommand command)
-    {
-        return RunOnUIThread(() => new Button { Command = command });
-    }
 }
 
 /// <summary>
