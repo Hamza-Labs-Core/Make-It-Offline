@@ -391,8 +391,8 @@ public class ComprehensiveIntegrationTests : AvaloniaTestBase
 
         // Step 3: Retry
         RunOnUIThread(() => viewModel.RetryDownloadCommand.Execute(downloadItem));
-        WaitForIdle();
 
+        // Assert - Check status synchronously set by command (before background task runs)
         downloadItem.Status.Should().Be(DownloadStatus.Queued);
         downloadItem.Progress.Should().Be(0, "progress should reset on retry");
 

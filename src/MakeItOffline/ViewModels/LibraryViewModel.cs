@@ -275,6 +275,13 @@ public partial class LibraryViewModel : ViewModelBase
         if (video?.FilePath == null)
             return;
 
+        // Check if file exists before trying to open it
+        if (!System.IO.File.Exists(video.FilePath))
+        {
+            Console.WriteLine($"Error opening video file: File not found at {video.FilePath}");
+            return;
+        }
+
         try
         {
             var psi = new System.Diagnostics.ProcessStartInfo
@@ -300,15 +307,22 @@ public partial class LibraryViewModel : ViewModelBase
         try
         {
             var directory = System.IO.Path.GetDirectoryName(video.FilePath);
-            if (directory != null)
+            if (directory == null)
+                return;
+
+            // Check if directory exists before trying to open it
+            if (!System.IO.Directory.Exists(directory))
             {
-                var psi = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = directory,
-                    UseShellExecute = true
-                };
-                System.Diagnostics.Process.Start(psi);
+                Console.WriteLine($"Error opening folder: Directory not found at {directory}");
+                return;
             }
+
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = directory,
+                UseShellExecute = true
+            };
+            System.Diagnostics.Process.Start(psi);
         }
         catch (Exception ex)
         {

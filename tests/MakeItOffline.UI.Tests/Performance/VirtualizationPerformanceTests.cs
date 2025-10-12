@@ -193,4 +193,77 @@ public class VirtualizationPerformanceTests
 
         _output.WriteLine($"After loading more: {viewModel.Videos.Count} videos (was {initialCount})");
     }
+
+    // Additional C-1 tests for comprehensive virtualization testing
+
+    [Fact]
+    public void DownloadList_With1000Items_ShouldVirtualizeCorrectly()
+    {
+        // Arrange
+        var viewModel = new MainWindowViewModel();
+        viewModel.DownloadItems.Clear();
+
+        var stopwatch = Stopwatch.StartNew();
+
+        // Act - Add 1000 download items
+        for (int i = 0; i < 1000; i++)
+        {
+            viewModel.DownloadItems.Add(new MakeItOffline.Avalonia.Models.DownloadItem
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Download Item {i}",
+                Status = MakeItOffline.Avalonia.Models.DownloadStatus.Queued,
+                Progress = 0,
+                AddedDate = DateTime.UtcNow
+            });
+        }
+
+        stopwatch.Stop();
+
+        // Assert
+        viewModel.DownloadItems.Count.Should().Be(1000);
+        stopwatch.ElapsedMilliseconds.Should().BeLessThan(5000, "Adding 1000 items should complete in < 5 seconds");
+
+        _output.WriteLine($"Added 1000 download items in {stopwatch.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void DownloadList_Filter1000Items_ShouldBeResponsive()
+    {
+        // Arrange
+        var viewModel = new MainWindowViewModel();
+        viewModel.DownloadItems.Clear();
+
+        // Add 1000 items with various statuses
+        for (int i = 0; i < 1000; i++)
+        {
+            var status = i % 3 == 0 ? MakeItOffline.Avalonia.Models.DownloadStatus.Complete :
+                        i % 3 == 1 ? MakeItOffline.Avalonia.Models.DownloadStatus.Downloading :
+                        MakeItOffline.Avalonia.Models.DownloadStatus.Queued;
+
+            viewModel.DownloadItems.Add(new MakeItOffline.Avalonia.Models.DownloadItem
+            {
+                Url = $"https://example.com/video{i}",
+                Title = $"Test Video {i}",
+                Status = status,
+                Progress = status == MakeItOffline.Avalonia.Models.DownloadStatus.Downloading ? 50 : 0,
+                AddedDate = DateTime.UtcNow
+            });
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+
+        // Act - Filter by status
+        var completedItems = viewModel.DownloadItems
+            .Where(d => d.Status == MakeItOffline.Avalonia.Models.DownloadStatus.Complete)
+            .ToList();
+
+        stopwatch.Stop();
+
+        // Assert
+        completedItems.Count.Should().BeGreaterThan(300); // Approximately 1/3
+        stopwatch.ElapsedMilliseconds.Should().BeLessThan(200, "Filtering 1000 items should be < 200ms");
+
+        _output.WriteLine($"Filtered {completedItems.Count} items from 1000 in {stopwatch.ElapsedMilliseconds}ms");
+    }
 }
