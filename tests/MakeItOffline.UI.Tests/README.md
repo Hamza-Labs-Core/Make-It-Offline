@@ -14,8 +14,9 @@ UI tests use **Avalonia.Headless.XUnit** to test Avalonia UI components without 
 
 - **Helpers/** - Helper classes for UI testing
   - `AvaloniaTestBase.cs` - Base class with common UI testing utilities
+  - `SnapshotExtensions.cs` - Extension methods for capturing UI snapshots
 
-**Total UI Tests: 16** ✅ All passing
+**Total UI Tests: 21** ✅ All passing
 
 ## Running Tests
 
@@ -48,6 +49,8 @@ UI tests follow these principles:
 - **Avalonia.Headless.XUnit**: Headless testing support for Avalonia UI
 - **xUnit**: Test framework with `[AvaloniaFact]` attribute support
 - **FluentAssertions**: Readable assertion syntax
+- **Verify.Xunit**: Snapshot testing framework for regression testing
+- **Verify.ImageSharp**: Image comparison support for visual regression testing
 - **coverlet.collector**: Code coverage tool
 
 ## Key Features
@@ -109,16 +112,32 @@ UI tests cover:
 Potential additions for comprehensive UI testing:
 
 ### Visual Regression Testing
+
+Visual regression testing is now **available** using Verify.Xunit:
+
 ```csharp
-// Snapshot testing using Avalonia's built-in Skia rendering
+// Snapshot testing using Verify.Xunit and Avalonia's rendering
 [AvaloniaFact]
-public void MainWindow_VisualSnapshot_ShouldMatchBaseline()
+public async Task MainWindow_VisualSnapshot_ShouldMatchBaseline()
 {
-    var window = CreateWindow();
-    var snapshot = CaptureSnapshot(window);
-    snapshot.Should().MatchBaseline("MainWindow_Default.png");
+    // Arrange
+    var window = RunOnUIThread(() => new MainWindow());
+    window.Show();
+
+    // Act
+    var snapshot = await window.CaptureSnapshotAsync();
+
+    // Assert
+    await Verify(snapshot)
+        .UseDirectory("__snapshots__")
+        .UseFileName("MainWindow_Default");
 }
 ```
+
+The infrastructure is configured with:
+- **ModuleInitializer.cs**: Configures Verify.Xunit with ImageSharp support
+- **SnapshotExtensions.cs**: Extension method `CaptureSnapshotAsync()` for capturing window snapshots
+- Snapshots stored in `__snapshots__/` directory for version control
 
 ### Interaction Testing
 ```csharp
