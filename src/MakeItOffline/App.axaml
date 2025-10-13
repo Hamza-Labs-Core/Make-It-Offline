@@ -15,6 +15,10 @@
         <converters:AutoDownloadConverter x:Key="AutoDownloadConverter" />
         <converters:AutoDownloadButtonConverter x:Key="AutoDownloadButtonConverter" />
         <converters:TabIndexConverter x:Key="TabIndexConverter" />
+        <converters:DownloadStatusToColorConverter x:Key="DownloadStatusToColorConverter" />
+        <converters:DownloadStatusToIconConverter x:Key="DownloadStatusToIconConverter" />
+        <converters:DownloadStatusToBoolConverter x:Key="DownloadStatusToBoolConverter" />
+        <converters:PriorityToColorConverter x:Key="PriorityToColorConverter" />
     </Application.Resources>
 
     <Application.Styles>

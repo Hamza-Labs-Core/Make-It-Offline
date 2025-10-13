@@ -57,6 +57,11 @@
                        Classes="SidebarButton"
                        Margin="10,5"/>
 
+                <Button Content="📋 Queue"
+                       Command="{Binding NavigateToQueueCommand}"
+                       Classes="SidebarButton"
+                       Margin="10,5"/>
+
                 <Button Content="📚 Library"
                        Command="{Binding NavigateToLibraryCommand}"
                        Classes="SidebarButton"
@@ -188,6 +193,11 @@
                             </ItemsControl>
                         </ScrollViewer>
                     </Grid>
+                </DataTemplate>
+
+                <!-- Queue View Template -->
+                <DataTemplate DataType="vm:QueueViewModel">
+                    <views:QueueView />
                 </DataTemplate>
 
                 <!-- Library View Template -->

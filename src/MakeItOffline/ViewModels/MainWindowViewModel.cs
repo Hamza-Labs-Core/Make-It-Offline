@@ -19,6 +19,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly MakeItOfflineDbContext _dbContext;
     private readonly LibraryViewModel _libraryViewModel;
     private readonly SubscriptionsViewModel _subscriptionsViewModel;
+    private readonly QueueViewModel? _queueViewModel;
     private readonly ILoggerService _logger;
 
     [ObservableProperty]
@@ -76,6 +77,20 @@ public partial class MainWindowViewModel : ViewModelBase
         var subscriptionService = new Services.SubscriptionService(channelRepo, playlistRepo, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService);
+
+        // Initialize queue view model (requires DownloadQueueManager)
+        try
+        {
+            var queueRepo = new Data.Repositories.DownloadQueueRepository(_dbContext);
+            var queueManager = new Services.DownloadQueueManager(queueRepo, _downloadService, _logger, Settings);
+            _queueViewModel = new QueueViewModel(queueManager, _logger);
+            _logger.LogInformation("Queue management initialized successfully");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to initialize queue management. Queue view will not be available.");
+            _queueViewModel = null;
+        }
 
         // Set default view to Downloads (this MainWindowViewModel)
         _currentContentViewModel = this;
@@ -170,6 +185,20 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         CurrentView = "Downloads";
         CurrentContentViewModel = this;
+    }
+
+    [RelayCommand]
+    private void NavigateToQueue()
+    {
+        if (_queueViewModel != null)
+        {
+            CurrentView = "Queue";
+            CurrentContentViewModel = _queueViewModel;
+        }
+        else
+        {
+            _logger.LogWarning("Queue view not available");
+        }
     }
 
     [RelayCommand]
