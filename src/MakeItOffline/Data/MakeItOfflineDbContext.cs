@@ -4,6 +4,7 @@ using System.IO;
 using Microsoft.EntityFrameworkCore;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Models.Search;
 
 namespace MakeItOffline.Avalonia.Data;
 
@@ -21,6 +22,9 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<DownloadHistory> DownloadHistories { get; set; } = null!;
     public DbSet<ErrorLog> ErrorLogs { get; set; } = null!;
     public DbSet<DownloadQueueItem> DownloadQueue { get; set; } = null!;
+    public DbSet<DownloadProfile> DownloadProfiles { get; set; } = null!;
+    public DbSet<Models.Search.SavedSearch> SavedSearches { get; set; } = null!;
+    public DbSet<Models.Search.SearchHistory> SearchHistories { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -74,6 +78,11 @@ public class MakeItOfflineDbContext : DbContext
                 .HasForeignKey(v => v.ChannelId)
                 .OnDelete(DeleteBehavior.SetNull);
 
+            entity.HasOne(v => v.DownloadProfile)
+                .WithMany()
+                .HasForeignKey(v => v.DownloadProfileId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             entity.HasMany(v => v.Tags)
                 .WithMany(t => t.Videos)
                 .UsingEntity<Dictionary<string, object>>(
@@ -95,6 +104,11 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(c => c.Url);
             entity.HasIndex(c => c.ChannelId);
             entity.HasIndex(c => c.IsSubscribed);
+
+            entity.HasOne(c => c.DownloadProfile)
+                .WithMany(p => p.Channels)
+                .HasForeignKey(c => c.DownloadProfileId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         // Playlist configuration
@@ -114,6 +128,11 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasOne(p => p.Channel)
                 .WithMany()
                 .HasForeignKey(p => p.ChannelId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(p => p.DownloadProfile)
+                .WithMany(dp => dp.Playlists)
+                .HasForeignKey(p => p.DownloadProfileId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -218,6 +237,51 @@ public class MakeItOfflineDbContext : DbContext
 
             // Composite index for efficient queue queries (priority + position)
             entity.HasIndex(e => new { e.Status, e.Priority, e.QueuePosition });
+        });
+
+        // DownloadProfile configuration
+        modelBuilder.Entity<DownloadProfile>(entity =>
+        {
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.Name).IsRequired().HasMaxLength(100);
+            entity.Property(p => p.Format).HasMaxLength(50);
+            entity.Property(p => p.VideoQuality).HasMaxLength(50);
+            entity.Property(p => p.AudioQuality).HasMaxLength(50);
+            entity.Property(p => p.AudioFormat).HasMaxLength(50);
+            entity.Property(p => p.OutputTemplate).HasMaxLength(500);
+            entity.Property(p => p.CustomArguments).HasMaxLength(1000);
+            entity.Property(p => p.Description).HasMaxLength(500);
+
+            entity.HasIndex(p => p.Name);
+            entity.HasIndex(p => p.IsDefault);
+            entity.HasIndex(p => p.IsBuiltIn);
+        });
+
+        // SavedSearch configuration
+        modelBuilder.Entity<SavedSearch>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Name).HasMaxLength(200);
+            entity.Property(s => s.Query).IsRequired().HasMaxLength(1000);
+            entity.Property(s => s.FiltersJson).HasMaxLength(2000);
+            entity.Property(s => s.SortOptionsJson).HasMaxLength(500);
+            entity.Property(s => s.Icon).HasMaxLength(50);
+
+            entity.HasIndex(s => s.CreatedAt);
+            entity.HasIndex(s => s.LastUsedAt);
+            entity.HasIndex(s => s.IsFavorite);
+            entity.HasIndex(s => new { s.IsFavorite, s.UseCount }).HasDatabaseName("IX_SavedSearches_Favorites");
+        });
+
+        // SearchHistory configuration
+        modelBuilder.Entity<SearchHistory>(entity =>
+        {
+            entity.HasKey(h => h.Id);
+            entity.Property(h => h.Query).IsRequired().HasMaxLength(1000);
+
+            entity.HasIndex(h => h.SearchedAt);
+            entity.HasIndex(h => h.Query);
+            entity.HasIndex(h => new { h.Query, h.SearchedAt }).HasDatabaseName("IX_SearchHistory_QueryDate");
         });
     }
 

@@ -37,6 +37,9 @@ namespace MakeItOffline.Avalonia.Migrations
                         .HasMaxLength(5000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DownloadProfileId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsSubscribed")
                         .HasColumnType("INTEGER");
 
@@ -63,6 +66,8 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ChannelId");
+
+                    b.HasIndex("DownloadProfileId");
 
                     b.HasIndex("IsSubscribed");
 
@@ -120,6 +125,80 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.HasIndex("VideoId");
 
                     b.ToTable("DownloadHistories");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.DownloadProfile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AudioFormat")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("AudioOnly")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AudioQuality")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CustomArguments")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("EmbedMetadata")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("EmbedSubtitles")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("EmbedThumbnail")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Format")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsBuiltIn")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OutputTemplate")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VideoQuality")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsBuiltIn");
+
+                    b.HasIndex("IsDefault");
+
+                    b.HasIndex("Name");
+
+                    b.ToTable("DownloadProfiles");
                 });
 
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.DownloadQueueItem", b =>
@@ -274,6 +353,9 @@ namespace MakeItOffline.Avalonia.Migrations
                         .HasMaxLength(5000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DownloadProfileId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsSubscribed")
                         .HasColumnType("INTEGER");
 
@@ -301,6 +383,8 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ChannelId");
+
+                    b.HasIndex("DownloadProfileId");
 
                     b.HasIndex("IsSubscribed");
 
@@ -376,6 +460,9 @@ namespace MakeItOffline.Avalonia.Migrations
                         .HasMaxLength(5000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DownloadProfileId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("DownloadedAt")
                         .HasColumnType("TEXT");
 
@@ -434,6 +521,8 @@ namespace MakeItOffline.Avalonia.Migrations
 
                     b.HasIndex("ChannelId");
 
+                    b.HasIndex("DownloadProfileId");
+
                     b.HasIndex("DownloadedAt");
 
                     b.HasIndex("Status");
@@ -453,6 +542,94 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.ToTable("Videos");
                 });
 
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Search.SavedSearch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FiltersJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsFavorite")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Query")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SortOptionsJson")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UseCount")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("IsFavorite");
+
+                    b.HasIndex("LastUsedAt");
+
+                    b.HasIndex("IsFavorite", "UseCount")
+                        .HasDatabaseName("IX_SavedSearches_Favorites");
+
+                    b.ToTable("SavedSearches");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Search.SearchHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ExecutionTimeMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("HasInteraction")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Query")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ResultCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("SearchedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Query");
+
+                    b.HasIndex("SearchedAt");
+
+                    b.HasIndex("Query", "SearchedAt")
+                        .HasDatabaseName("IX_SearchHistory_QueryDate");
+
+                    b.ToTable("SearchHistories");
+                });
+
             modelBuilder.Entity("VideoTag", b =>
                 {
                     b.Property<int>("TagId")
@@ -466,6 +643,16 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.HasIndex("VideoId");
 
                     b.ToTable("VideoTag");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.Channel", b =>
+                {
+                    b.HasOne("MakeItOffline.Avalonia.Models.Data.DownloadProfile", "DownloadProfile")
+                        .WithMany("Channels")
+                        .HasForeignKey("DownloadProfileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("DownloadProfile");
                 });
 
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.ChannelPlaylist", b =>
@@ -525,7 +712,14 @@ namespace MakeItOffline.Avalonia.Migrations
                         .HasForeignKey("ChannelId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("MakeItOffline.Avalonia.Models.Data.DownloadProfile", "DownloadProfile")
+                        .WithMany("Playlists")
+                        .HasForeignKey("DownloadProfileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Channel");
+
+                    b.Navigation("DownloadProfile");
                 });
 
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.PlaylistVideo", b =>
@@ -554,7 +748,14 @@ namespace MakeItOffline.Avalonia.Migrations
                         .HasForeignKey("ChannelId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("MakeItOffline.Avalonia.Models.Data.DownloadProfile", "DownloadProfile")
+                        .WithMany()
+                        .HasForeignKey("DownloadProfileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Channel");
+
+                    b.Navigation("DownloadProfile");
                 });
 
             modelBuilder.Entity("VideoTag", b =>
@@ -577,6 +778,13 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.Navigation("Playlists");
 
                     b.Navigation("Videos");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.DownloadProfile", b =>
+                {
+                    b.Navigation("Channels");
+
+                    b.Navigation("Playlists");
                 });
 
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.Playlist", b =>
