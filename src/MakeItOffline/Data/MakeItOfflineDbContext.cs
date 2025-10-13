@@ -19,6 +19,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<ChannelPlaylist> ChannelPlaylists { get; set; } = null!;
     public DbSet<Tag> Tags { get; set; } = null!;
     public DbSet<DownloadHistory> DownloadHistories { get; set; } = null!;
+    public DbSet<ErrorLog> ErrorLogs { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -171,6 +172,27 @@ public class MakeItOfflineDbContext : DbContext
 
             entity.HasIndex(dh => dh.VideoId);
             entity.HasIndex(dh => dh.StartedAt);
+        });
+
+        // ErrorLog configuration
+        modelBuilder.Entity<ErrorLog>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ErrorCode).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Message).IsRequired().HasMaxLength(2000);
+            entity.Property(e => e.UserMessage).IsRequired().HasMaxLength(1000);
+            entity.Property(e => e.Severity).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Url).HasMaxLength(2000);
+
+            entity.HasIndex(e => e.Timestamp);
+            entity.HasIndex(e => e.ErrorCode);
+            entity.HasIndex(e => e.Severity);
+            entity.HasIndex(e => new { e.ErrorCode, e.Timestamp });
+
+            entity.HasOne(e => e.Video)
+                .WithMany()
+                .HasForeignKey(e => e.VideoId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 

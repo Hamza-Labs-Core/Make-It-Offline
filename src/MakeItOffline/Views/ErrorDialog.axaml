@@ -1,0 +1,72 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="500" d:DesignHeight="400"
+        x:Class="MakeItOffline.Avalonia.Views.ErrorDialog"
+        x:DataType="vm:ErrorDialogViewModel"
+        Title="{Binding Title}"
+        Width="500" Height="400"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False">
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Error Icon and Title -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="0,0,0,20">
+            <Path Width="32" Height="32" Fill="#FF5252" Stretch="Uniform"
+                  Data="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16" />
+            <TextBlock Text="{Binding Title}"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Error Message -->
+        <TextBlock Grid.Row="1"
+                   Text="{Binding Message}"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,15" />
+
+        <!-- Suggestions -->
+        <Border Grid.Row="2"
+                Background="#F5F5F5"
+                CornerRadius="5"
+                Padding="15"
+                Margin="0,0,0,15">
+            <ScrollViewer>
+                <StackPanel Spacing="10">
+                    <TextBlock Text="What you can try:"
+                               FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Suggestions}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Technical Details (Expandable) -->
+        <Expander Grid.Row="3" Header="Technical Details" IsExpanded="False" Margin="0,0,0,15">
+            <TextBox Text="{Binding TechnicalDetails}"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     FontFamily="Consolas,Courier New,monospace"
+                     FontSize="11"
+                     Height="100" />
+        </Expander>
+
+        <!-- Action Buttons -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="Copy Error" Command="{Binding CopyErrorCommand}" />
+            <Button Content="Close" Command="{Binding CloseCommand}" IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</Window>

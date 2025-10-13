@@ -122,6 +122,66 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.ToTable("DownloadHistories");
                 });
 
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.ErrorLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Context")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ErrorCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsRetryable")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StackTrace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserMessage")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("VideoId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ErrorCode");
+
+                    b.HasIndex("Severity");
+
+                    b.HasIndex("Timestamp");
+
+                    b.HasIndex("VideoId");
+
+                    b.HasIndex("ErrorCode", "Timestamp");
+
+                    b.ToTable("ErrorLogs");
+                });
+
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.Playlist", b =>
                 {
                     b.Property<int>("Id")
@@ -361,6 +421,16 @@ namespace MakeItOffline.Avalonia.Migrations
                         .HasForeignKey("VideoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Video");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.ErrorLog", b =>
+                {
+                    b.HasOne("MakeItOffline.Avalonia.Models.Data.Video", "Video")
+                        .WithMany()
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Video");
                 });
