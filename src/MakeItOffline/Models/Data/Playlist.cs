@@ -21,6 +21,10 @@ public class Playlist
     public DateTime? LastChecked { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    // Download profile
+    public int? DownloadProfileId { get; set; }
+    public DownloadProfile? DownloadProfile { get; set; }
+
     // Relationships
     public int? ChannelId { get; set; }
     public Channel? Channel { get; set; }

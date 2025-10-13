@@ -22,6 +22,10 @@ public class Channel
     public DateTime? LastChecked { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    // Download profile
+    public int? DownloadProfileId { get; set; }
+    public DownloadProfile? DownloadProfile { get; set; }
+
     // Relationships
     public ICollection<Video> Videos { get; set; } = new List<Video>();
     public ICollection<ChannelPlaylist> Playlists { get; set; } = new List<ChannelPlaylist>();

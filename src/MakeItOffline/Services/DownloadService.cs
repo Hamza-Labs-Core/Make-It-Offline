@@ -83,6 +83,17 @@ public class DownloadService
         DownloadItem item,
         CancellationToken cancellationToken = default)
     {
+        return await DownloadVideoAsync(item, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Download a video with progress tracking, database persistence, and optional profile
+    /// </summary>
+    public async Task<bool> DownloadVideoAsync(
+        DownloadItem item,
+        DownloadProfile? profile,
+        CancellationToken cancellationToken = default)
+    {
         await _throttle.WaitAsync(cancellationToken);
 
         Video? videoEntity = null;
@@ -101,6 +112,7 @@ public class DownloadService
                     Title = item.Title ?? "Unknown Title",
                     ThumbnailUrl = item.ThumbnailUrl,
                     Status = Models.Data.DownloadStatus.Downloading,
+                    DownloadProfileId = profile?.Id,
                     CreatedAt = DateTime.UtcNow
                 };
                 videoEntity = await _videoRepository.AddAsync(videoEntity);
@@ -109,6 +121,10 @@ public class DownloadService
             {
                 // Update existing video status
                 videoEntity.Status = Models.Data.DownloadStatus.Downloading;
+                if (profile != null)
+                {
+                    videoEntity.DownloadProfileId = profile.Id;
+                }
                 videoEntity = await _videoRepository.UpdateAsync(videoEntity);
             }
 
@@ -125,11 +141,8 @@ public class DownloadService
                 }
             });
 
-            var options = new OptionSet
-            {
-                Format = "best",
-                Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s")
-            };
+            // Build options from profile or use defaults
+            var options = BuildOptionsFromProfile(profile);
 
             // Fetch video metadata before download
             var metadataResult = await _ytdl.RunVideoDataFetch(item.Url, ct: cancellationToken);
@@ -225,6 +238,100 @@ public class DownloadService
         {
             _throttle.Release();
         }
+    }
+
+    /// <summary>
+    /// Build yt-dlp options from a download profile
+    /// </summary>
+    private OptionSet BuildOptionsFromProfile(DownloadProfile? profile)
+    {
+        var options = new OptionSet
+        {
+            Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s")
+        };
+
+        if (profile == null)
+        {
+            // Default options
+            options.Format = "best";
+            return options;
+        }
+
+        // Apply profile settings
+        if (profile.AudioOnly)
+        {
+            options.ExtractAudio = true;
+            if (!string.IsNullOrEmpty(profile.AudioFormat))
+            {
+                options.AudioFormat = YoutubeDLSharp.Options.AudioConversionFormat.Best;
+            }
+        }
+        else
+        {
+            // Video format
+            if (!string.IsNullOrEmpty(profile.VideoQuality))
+            {
+                if (profile.VideoQuality == "best")
+                {
+                    options.Format = "bestvideo+bestaudio/best";
+                }
+                else if (profile.VideoQuality == "worst")
+                {
+                    options.Format = "worstvideo+worstaudio/worst";
+                }
+                else
+                {
+                    // Parse resolution (e.g., "1080" -> "bestvideo[height<=1080]+bestaudio/best[height<=1080]")
+                    var resolution = profile.VideoQuality.TrimEnd('p', 'P');
+                    if (int.TryParse(resolution, out var resHeight))
+                    {
+                        options.Format = $"bestvideo[height<={resHeight}]+bestaudio/best[height<={resHeight}]";
+                    }
+                    else
+                    {
+                        options.Format = profile.VideoQuality;
+                    }
+                }
+            }
+            else
+            {
+                options.Format = "best";
+            }
+
+            // Merge output format
+            if (!string.IsNullOrEmpty(profile.Format))
+            {
+                options.MergeOutputFormat = YoutubeDLSharp.Options.DownloadMergeFormat.Mp4;
+            }
+        }
+
+        // Embedding options
+        if (profile.EmbedSubtitles)
+        {
+            options.EmbedSubs = true;
+        }
+
+        if (profile.EmbedThumbnail)
+        {
+            options.EmbedThumbnail = true;
+        }
+
+        if (profile.EmbedMetadata)
+        {
+            options.EmbedMetadata = true;
+        }
+
+        // Custom output template
+        if (!string.IsNullOrEmpty(profile.OutputTemplate))
+        {
+            options.Output = Path.Combine(_downloadFolder, profile.OutputTemplate);
+        }
+
+        // Custom arguments would need to be handled separately as YoutubeDLSharp
+        // doesn't expose all yt-dlp options directly
+        // They would be passed via the CustomArgs property if available
+
+        return options;
     }
 
     /// <summary>

@@ -31,6 +31,10 @@ public class Video
     public DateTime? DownloadedAt { get; set; }
     public string? ErrorMessage { get; set; }
 
+    // Download profile
+    public int? DownloadProfileId { get; set; }
+    public DownloadProfile? DownloadProfile { get; set; }
+
     // Relationships
     public int? ChannelId { get; set; }
     public Channel? Channel { get; set; }
