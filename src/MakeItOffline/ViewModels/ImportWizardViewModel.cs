@@ -7,16 +7,18 @@ using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Services.Import;
+using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
 /// <summary>
 /// ViewModel for the Tartube Import Wizard
+/// Uses TartubeImportCoordinator for seamless pickle/JSON import
 /// </summary>
 public partial class ImportWizardViewModel : ViewModelBase
 {
-    private readonly MakeItOfflineDbContext _dbContext;
-    private readonly ITartubeImportService _importService;
+    private readonly TartubeImportCoordinator _coordinator;
+    private readonly ILogger<ImportWizardViewModel>? _logger;
 
     [ObservableProperty]
     private int _currentStep = 1;
@@ -84,21 +86,34 @@ public partial class ImportWizardViewModel : ViewModelBase
     public bool CanStartImport => CurrentStep == 2 && !IsImporting && PreviewStatistics != null;
     public bool CanClose => !IsImporting;
 
-    public ImportWizardViewModel()
+    public ImportWizardViewModel(
+        TartubeImportCoordinator? coordinator = null,
+        ILogger<ImportWizardViewModel>? logger = null)
     {
         // Initialize services
-        _dbContext = new MakeItOfflineDbContext();
-        var channelRepository = new ChannelRepository(_dbContext);
-        var playlistRepository = new PlaylistRepository(_dbContext);
-        var videoRepository = new VideoRepository(_dbContext);
-        var mapper = new TartubeDataMapper();
+        if (coordinator == null)
+        {
+            // Fallback for design-time or testing
+            var dbContext = new MakeItOfflineDbContext();
+            var channelRepository = new ChannelRepository(dbContext);
+            var playlistRepository = new PlaylistRepository(dbContext);
+            var videoRepository = new VideoRepository(dbContext);
+            var mapper = new TartubeDataMapper();
+            var importService = new TartubeImportService(
+                dbContext,
+                channelRepository,
+                playlistRepository,
+                videoRepository,
+                mapper);
 
-        _importService = new TartubeImportService(
-            _dbContext,
-            channelRepository,
-            playlistRepository,
-            videoRepository,
-            mapper);
+            _coordinator = new TartubeImportCoordinator(importService);
+        }
+        else
+        {
+            _coordinator = coordinator;
+        }
+
+        _logger = logger;
 
         // Set default Tartube downloads path based on OS
         TartubeDownloadsPath = GetDefaultTartubeDownloadsPath();
@@ -130,8 +145,7 @@ public partial class ImportWizardViewModel : ViewModelBase
     [RelayCommand]
     private async Task SelectFileAsync()
     {
-        // In a real implementation, this would open a file dialog
-        // For now, this is a placeholder that will be called from the view
+        // This is called from the view when user selects a file
         await Task.CompletedTask;
     }
 
@@ -139,6 +153,40 @@ public partial class ImportWizardViewModel : ViewModelBase
     {
         SelectedFilePath = filePath;
         ErrorMessage = string.Empty;
+        _logger?.LogInformation("User selected file: {FilePath}", filePath);
+    }
+
+    [RelayCommand]
+    private async Task AutoDetectAsync()
+    {
+        try
+        {
+            _logger?.LogInformation("Auto-detecting Tartube database");
+
+            var detectedPath = _coordinator.AutoDetectTartubeDatabase();
+            if (detectedPath != null)
+            {
+                SelectedFilePath = detectedPath;
+                ErrorMessage = string.Empty;
+                _logger?.LogInformation("Auto-detected Tartube database at: {Path}", detectedPath);
+            }
+            else
+            {
+                ErrorMessage = "No Tartube database found in common locations.\n\n" +
+                              "Common paths checked:\n" +
+                              "• ~/tartube-data/tartube.db\n" +
+                              "• ~/.tartube/tartube.db\n" +
+                              "• ~/Documents/tartube-data/tartube.db";
+                _logger?.LogInformation("Auto-detection failed - no database found");
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error during auto-detection: {ex.Message}";
+            _logger?.LogError(ex, "Auto-detection error");
+        }
+
+        await Task.CompletedTask;
     }
 
     [RelayCommand]
@@ -171,35 +219,40 @@ public partial class ImportWizardViewModel : ViewModelBase
         try
         {
             ErrorMessage = string.Empty;
+            ProgressMessage = "Loading preview...";
 
-            // Load the export file
-            var loadResult = await _importService.LoadExportAsync(SelectedFilePath);
-            if (!loadResult.Success || loadResult.Data == null)
-            {
-                ErrorMessage = loadResult.ErrorMessage ?? "Failed to load export file";
-                return;
-            }
+            _logger?.LogInformation("Loading preview for: {Path}", SelectedFilePath);
 
-            // Validate the export
-            var validation = await _importService.ValidateAsync(loadResult.Data);
-            if (!validation.IsValid)
-            {
-                ErrorMessage = string.Join(Environment.NewLine, validation.Errors);
-                Warnings = validation.Warnings;
-                return;
-            }
-
-            Warnings = validation.Warnings;
-
-            // Get preview statistics
             var options = CreateImportOptions();
-            PreviewStatistics = await _importService.GetStatisticsAsync(loadResult.Data, options);
+            var result = await _coordinator.GetPreviewAsync(SelectedFilePath, options);
+
+            if (!result.Success || result.Data == null)
+            {
+                ErrorMessage = result.ErrorMessage ?? "Failed to load preview";
+                _logger?.LogError("Preview failed: {Error}", ErrorMessage);
+                PreviewStatistics = null;
+                return;
+            }
+
+            PreviewStatistics = result.Data;
+            Warnings = result.Warnings;
             OnPropertyChanged(nameof(CanStartImport));
+
+            _logger?.LogInformation(
+                "Preview loaded: {Channels} channels, {Playlists} playlists, {Videos} videos",
+                PreviewStatistics.TotalChannels,
+                PreviewStatistics.TotalPlaylists,
+                PreviewStatistics.TotalVideos);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Error loading file: {ex.Message}";
+            ErrorMessage = $"Error loading preview: {ex.Message}";
+            _logger?.LogError(ex, "Preview error");
             PreviewStatistics = null;
+        }
+        finally
+        {
+            ProgressMessage = string.Empty;
         }
     }
 
@@ -217,35 +270,45 @@ public partial class ImportWizardViewModel : ViewModelBase
             ProgressMessage = "Starting import...";
             CurrentStep = 3; // Move to progress step
 
-            // Load the export file again
-            var loadResult = await _importService.LoadExportAsync(SelectedFilePath);
-            if (!loadResult.Success || loadResult.Data == null)
-            {
-                ErrorMessage = loadResult.ErrorMessage ?? "Failed to load export file";
-                IsImporting = false;
-                ImportSuccessful = false;
-                CurrentStep = 4;
-                ImportComplete = true;
-                return;
-            }
+            _logger?.LogInformation("Starting import for: {Path}", SelectedFilePath);
 
             // Create progress reporter
             var progress = new Progress<ImportProgress>(p =>
             {
                 ProgressPercent = p.PercentComplete;
-                ProgressMessage = p.Message ?? string.Empty;
+                ProgressMessage = p.Message ?? GetPhaseMessage(p.Phase);
+
+                _logger?.LogDebug(
+                    "Import progress: {Phase} - {Percent}% - {Message}",
+                    p.Phase,
+                    p.PercentComplete,
+                    p.Message);
             });
 
-            // Execute import
+            // Execute import using coordinator
             var options = CreateImportOptions();
-            var result = await _importService.ImportAsync(loadResult.Data, options, progress);
+            var result = await _coordinator.ImportFromTartubeAsync(
+                SelectedFilePath,
+                options,
+                progress);
 
             // Update results
             ImportSuccessful = result.Success;
             ImportResult = result.Data;
             ErrorMessage = result.ErrorMessage ?? string.Empty;
-            Warnings = result.Data?.Warnings ?? new List<string>();
+            Warnings = result.Warnings;
             Errors = result.Data?.Errors ?? new List<string>();
+
+            if (ImportSuccessful && ImportResult != null)
+            {
+                _logger?.LogInformation(
+                    "Import completed successfully: {Summary}",
+                    GetImportSummary());
+            }
+            else
+            {
+                _logger?.LogError("Import failed: {Error}", ErrorMessage);
+            }
 
             // Move to results step
             CurrentStep = 4;
@@ -254,6 +317,7 @@ public partial class ImportWizardViewModel : ViewModelBase
         catch (Exception ex)
         {
             ErrorMessage = $"Import failed: {ex.Message}";
+            _logger?.LogError(ex, "Import exception");
             ImportSuccessful = false;
             CurrentStep = 4;
             ImportComplete = true;
@@ -277,30 +341,58 @@ public partial class ImportWizardViewModel : ViewModelBase
         };
     }
 
+    private string GetPhaseMessage(ImportPhase phase)
+    {
+        return phase switch
+        {
+            ImportPhase.Loading => "Loading Tartube data...",
+            ImportPhase.Validating => "Validating import data...",
+            ImportPhase.ImportingChannels => "Importing channels...",
+            ImportPhase.ImportingPlaylists => "Importing playlists...",
+            ImportPhase.ImportingVideos => "Importing videos...",
+            ImportPhase.CreatingRelationships => "Creating relationships...",
+            ImportPhase.Complete => "Import complete!",
+            _ => "Processing..."
+        };
+    }
+
+    private string GetImportSummary()
+    {
+        if (ImportResult == null)
+            return "No results";
+
+        return $"{ImportResult.TotalImported} items imported " +
+               $"({ImportResult.ImportedChannels} channels, " +
+               $"{ImportResult.ImportedPlaylists} playlists, " +
+               $"{ImportResult.ImportedVideos} videos)";
+    }
+
     private static string GetDefaultTartubeDownloadsPath()
     {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
         if (OperatingSystem.IsWindows())
         {
-            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return Path.Combine(userProfile, "tartube", "downloads");
+            return Path.Combine(home, "tartube-data", "downloads");
         }
         else if (OperatingSystem.IsLinux())
         {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return Path.Combine(home, ".local", "share", "tartube", "downloads");
+            return Path.Combine(home, "tartube-data", "downloads");
         }
         else if (OperatingSystem.IsMacOS())
         {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return Path.Combine(home, "Library", "Application Support", "tartube", "downloads");
+            return Path.Combine(home, "tartube-data", "downloads");
         }
 
         return string.Empty;
     }
 
+    /// <summary>
+    /// Cleanup method called when the wizard is closed
+    /// </summary>
     public void Close()
     {
-        // Cleanup if needed
-        _dbContext?.Dispose();
+        // Cleanup if needed (e.g., dispose coordinator, cancel operations)
+        _logger?.LogInformation("Import wizard closed");
     }
 }

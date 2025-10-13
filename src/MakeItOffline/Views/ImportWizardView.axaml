@@ -39,27 +39,35 @@
             <Panel>
                 <!-- Step 1: File Selection -->
                 <StackPanel IsVisible="{Binding IsStep1}" Spacing="15">
-                <TextBlock Text="Step 1: Select Tartube Export File" 
-                           FontSize="18" 
+                <TextBlock Text="Step 1: Select Tartube Database"
+                           FontSize="18"
                            FontWeight="SemiBold"/>
-                
-                <TextBlock Text="Select the JSON file exported from Tartube using the conversion script." 
+
+                <TextBlock Text="Select your Tartube database file (tartube.db) or JSON export. The app will automatically convert pickle databases."
                            TextWrapping="Wrap"
                            Foreground="#CCC"
                            Margin="0,0,0,10"/>
 
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Export File:" FontWeight="Medium"/>
-                    <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Tartube Database File:" FontWeight="Medium"/>
+                    <Grid ColumnDefinitions="*,Auto,Auto">
                         <TextBox Grid.Column="0"
                                  Text="{Binding SelectedFilePath}"
-                                 Watermark="Select Tartube export JSON file..."
+                                 Watermark="Select tartube.db or tartube_export.json..."
                                  IsReadOnly="True"/>
                         <Button Grid.Column="1"
                                 Content="Browse..."
                                 Margin="5,0,0,0"
                                 Click="BrowseFile_Click"/>
+                        <Button Grid.Column="2"
+                                Content="Auto-Detect"
+                                Margin="5,0,0,0"
+                                Command="{Binding AutoDetectCommand}"
+                                ToolTip.Tip="Automatically find Tartube database in common locations"/>
                     </Grid>
+                    <TextBlock Text="💡 Tip: Tartube database is usually at ~/tartube-data/tartube.db"
+                               FontSize="11"
+                               Foreground="#888"/>
                 </StackPanel>
 
                 <TextBlock Text="{Binding ErrorMessage}"

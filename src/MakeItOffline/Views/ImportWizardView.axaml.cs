@@ -19,10 +19,14 @@ public partial class ImportWizardView : Window
     {
         var filePickerOptions = new FilePickerOpenOptions
         {
-            Title = "Select Tartube Export JSON File",
+            Title = "Select Tartube Database or JSON Export",
             AllowMultiple = false,
             FileTypeFilter = new[]
             {
+                new FilePickerFileType("Tartube Database")
+                {
+                    Patterns = new[] { "*.db" }
+                },
                 new FilePickerFileType("JSON Files")
                 {
                     Patterns = new[] { "*.json" }
