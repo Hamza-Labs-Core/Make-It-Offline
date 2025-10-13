@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MakeItOffline.Avalonia.Models;
@@ -8,6 +9,12 @@ namespace MakeItOffline.Avalonia.Models;
 /// </summary>
 public partial class DownloadItem : ObservableObject
 {
+    [ObservableProperty]
+    private int _databaseId;
+
+    [ObservableProperty]
+    private Guid _queueId = Guid.NewGuid();
+
     [ObservableProperty]
     private string _id = Guid.NewGuid().ToString();
 
@@ -47,6 +54,30 @@ public partial class DownloadItem : ObservableObject
     [ObservableProperty]
     private DateTime? _completedDate;
 
+    [ObservableProperty]
+    private DateTime? _queuedDate;
+
+    [ObservableProperty]
+    private DateTime? _startedDate;
+
+    [ObservableProperty]
+    private DownloadPriority _priority = DownloadPriority.Normal;
+
+    [ObservableProperty]
+    private int _retryCount = 0;
+
+    [ObservableProperty]
+    private long _fileSizeBytes = 0;
+
+    [ObservableProperty]
+    private double _downloadSpeedBytesPerSecond = 0.0;
+
+    [ObservableProperty]
+    private TimeSpan? _estimatedTimeRemaining;
+
+    [ObservableProperty]
+    private CancellationTokenSource? _cancellationTokenSource;
+
     /// <summary>
     /// Formatted progress text (e.g., "70% - 150 MB / 215 MB")
     /// </summary>
@@ -60,8 +91,17 @@ public partial class DownloadItem : ObservableObject
             _ => ProgressInfo
         };
 
+    // Calculated properties
+    public string FormattedFileSize => FormatBytes(FileSizeBytes);
+    public string FormattedDownloadedSize => FormatBytes(DownloadedBytes);
+    public string FormattedSpeed => $"{FormatBytes((long)DownloadSpeedBytesPerSecond)}/s";
+    public string FormattedETA => EstimatedTimeRemaining.HasValue
+        ? FormatTimeSpan(EstimatedTimeRemaining.Value)
+        : "--:--";
+
     private static string FormatBytes(long bytes)
     {
+        if (bytes == 0) return "0 B";
         string[] sizes = { "B", "KB", "MB", "GB", "TB" };
         double len = bytes;
         int order = 0;
@@ -71,6 +111,14 @@ public partial class DownloadItem : ObservableObject
             len /= 1024;
         }
         return $"{len:0.##} {sizes[order]}";
+    }
+
+    private static string FormatTimeSpan(TimeSpan timeSpan)
+    {
+        if (timeSpan.TotalHours >= 1)
+            return $"{(int)timeSpan.TotalHours}:{timeSpan.Minutes:D2}:{timeSpan.Seconds:D2}";
+        else
+            return $"{timeSpan.Minutes:D2}:{timeSpan.Seconds:D2}";
     }
 }
 
@@ -85,4 +133,14 @@ public enum DownloadStatus
     Failed,
     Cancelled,
     Paused
+}
+
+/// <summary>
+/// Download priority levels for queue management
+/// </summary>
+public enum DownloadPriority
+{
+    Low = 0,
+    Normal = 1,
+    High = 2
 }

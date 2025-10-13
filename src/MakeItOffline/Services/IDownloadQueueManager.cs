@@ -1,0 +1,59 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Interface for managing the download queue with persistence
+/// </summary>
+public interface IDownloadQueueManager
+{
+    ObservableCollection<DownloadItem> QueueItems { get; }
+    int MaxConcurrentDownloads { get; set; }
+    int ActiveDownloadCount { get; }
+
+    Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
+    Task AddBatchToQueueAsync(IEnumerable<string> urls, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
+    Task RemoveFromQueueAsync(Guid queueId);
+    Task RemoveBatchFromQueueAsync(IEnumerable<Guid> queueIds);
+    Task ClearCompletedAsync();
+    Task ClearAllAsync();
+
+    Task StartQueueAsync();
+    Task StopQueueAsync();
+    Task PauseDownloadAsync(Guid queueId);
+    Task ResumeDownloadAsync(Guid queueId);
+    Task PauseAllAsync();
+    Task ResumeAllAsync();
+    Task CancelDownloadAsync(Guid queueId);
+    Task RetryDownloadAsync(Guid queueId);
+    Task RetryAllFailedAsync();
+
+    Task SetPriorityAsync(Guid queueId, Models.DownloadPriority priority);
+    Task MoveToTopAsync(Guid queueId);
+    Task MoveToBottomAsync(Guid queueId);
+    Task MoveUpAsync(Guid queueId);
+    Task MoveDownAsync(Guid queueId);
+    Task ReorderQueueAsync(Guid queueId, int newPosition);
+
+    Task<DownloadQueueStatistics> GetStatisticsAsync();
+}
+
+/// <summary>
+/// Statistics for the download queue
+/// </summary>
+public class DownloadQueueStatistics
+{
+    public int TotalItems { get; set; }
+    public int QueuedItems { get; set; }
+    public int ActiveItems { get; set; }
+    public int CompletedItems { get; set; }
+    public int FailedItems { get; set; }
+    public int PausedItems { get; set; }
+    public long TotalDownloadedBytes { get; set; }
+    public long TotalFileSizeBytes { get; set; }
+    public double AverageSpeed { get; set; }
+}

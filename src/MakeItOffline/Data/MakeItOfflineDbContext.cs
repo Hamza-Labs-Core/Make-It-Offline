@@ -20,6 +20,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<Tag> Tags { get; set; } = null!;
     public DbSet<DownloadHistory> DownloadHistories { get; set; } = null!;
     public DbSet<ErrorLog> ErrorLogs { get; set; } = null!;
+    public DbSet<DownloadQueueItem> DownloadQueue { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -193,6 +194,30 @@ public class MakeItOfflineDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.VideoId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // DownloadQueueItem configuration
+        modelBuilder.Entity<DownloadQueueItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.QueueId).IsUnique();
+            entity.HasIndex(e => e.Status);
+            entity.HasIndex(e => e.Priority);
+            entity.HasIndex(e => e.QueuePosition);
+            entity.HasIndex(e => e.QueuedDate);
+
+            entity.Property(e => e.Url).IsRequired().HasMaxLength(2000);
+            entity.Property(e => e.Title).HasMaxLength(500);
+            entity.Property(e => e.ThumbnailUrl).HasMaxLength(2000);
+            entity.Property(e => e.ErrorMessage).HasMaxLength(2000);
+
+            entity.HasOne(e => e.Video)
+                .WithMany()
+                .HasForeignKey(e => e.VideoId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            // Composite index for efficient queue queries (priority + position)
+            entity.HasIndex(e => new { e.Status, e.Priority, e.QueuePosition });
         });
     }
 

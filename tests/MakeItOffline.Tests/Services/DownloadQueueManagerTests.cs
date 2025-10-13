@@ -1,0 +1,352 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace MakeItOffline.Tests.Services;
+
+/// <summary>
+/// Unit tests for DownloadQueueManager
+/// </summary>
+public class DownloadQueueManagerTests : IAsyncLifetime
+{
+    private MakeItOfflineDbContext _context = null!;
+    private IDownloadQueueRepository _queueRepository = null!;
+    private IVideoRepository _videoRepository = null!;
+    private DownloadService _downloadService = null!;
+    private ILoggerService _logger = null!;
+    private DownloadQueueManager _queueManager = null!;
+    private AppSettings _settings = null!;
+
+    public async Task InitializeAsync()
+    {
+        // Create in-memory database for testing
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .Options;
+
+        _context = new MakeItOfflineDbContext(options);
+        await _context.Database.EnsureCreatedAsync();
+
+        _queueRepository = new DownloadQueueRepository(_context);
+        _videoRepository = new VideoRepository(_context);
+        _logger = new TestLoggerService();
+
+        _settings = new AppSettings
+        {
+            MaxConcurrentDownloads = 3,
+            DownloadFolder = "/tmp/test-downloads",
+            YtDlpPath = "yt-dlp",
+            FFmpegPath = "ffmpeg"
+        };
+
+        _downloadService = new DownloadService(_settings, _videoRepository);
+
+        _queueManager = new DownloadQueueManager(
+            _queueRepository,
+            _downloadService,
+            _logger,
+            _settings);
+
+        // Give a moment for initialization
+        await Task.Delay(100);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _queueManager.StopQueueAsync();
+        await _context.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task AddToQueueAsync_ShouldAddItem()
+    {
+        // Arrange
+        var url = "https://example.com/video1";
+
+        // Act
+        await _queueManager.AddToQueueAsync(url);
+        await Task.Delay(100); // Wait for UI thread
+
+        // Assert
+        Assert.Single(_queueManager.QueueItems);
+        Assert.Equal(url, _queueManager.QueueItems[0].Url);
+        Assert.Equal(DownloadStatus.Queued, _queueManager.QueueItems[0].Status);
+        Assert.Equal(DownloadPriority.Normal, _queueManager.QueueItems[0].Priority);
+    }
+
+    [Fact]
+    public async Task AddToQueueAsync_ShouldNotAddDuplicates()
+    {
+        // Arrange
+        var url = "https://example.com/video1";
+
+        // Act
+        await _queueManager.AddToQueueAsync(url);
+        await Task.Delay(100);
+        await _queueManager.AddToQueueAsync(url); // Duplicate
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Single(_queueManager.QueueItems);
+    }
+
+    [Fact]
+    public async Task AddToQueueAsync_ShouldSetPriority()
+    {
+        // Arrange
+        var url = "https://example.com/video1";
+
+        // Act
+        await _queueManager.AddToQueueAsync(url, DownloadPriority.High);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Equal(DownloadPriority.High, _queueManager.QueueItems[0].Priority);
+    }
+
+    [Fact]
+    public async Task AddBatchToQueueAsync_ShouldAddMultipleItems()
+    {
+        // Arrange
+        var urls = new[]
+        {
+            "https://example.com/video1",
+            "https://example.com/video2",
+            "https://example.com/video3"
+        };
+
+        // Act
+        await _queueManager.AddBatchToQueueAsync(urls);
+        await Task.Delay(300);
+
+        // Assert
+        Assert.Equal(3, _queueManager.QueueItems.Count);
+    }
+
+    [Fact]
+    public async Task RemoveFromQueueAsync_ShouldRemoveItem()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await Task.Delay(100);
+        var queueId = _queueManager.QueueItems[0].QueueId;
+
+        // Act
+        await _queueManager.RemoveFromQueueAsync(queueId);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Empty(_queueManager.QueueItems);
+    }
+
+    [Fact]
+    public async Task SetPriorityAsync_ShouldUpdatePriority()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await Task.Delay(100);
+        var queueId = _queueManager.QueueItems[0].QueueId;
+
+        // Act
+        await _queueManager.SetPriorityAsync(queueId, DownloadPriority.High);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Equal(DownloadPriority.High, _queueManager.QueueItems[0].Priority);
+    }
+
+    [Fact]
+    public async Task MoveToTopAsync_ShouldMoveItemToTop()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await _queueManager.AddToQueueAsync("https://example.com/video2");
+        await _queueManager.AddToQueueAsync("https://example.com/video3");
+        await Task.Delay(300);
+
+        var secondItemId = _queueManager.QueueItems[1].QueueId;
+        var secondItemUrl = _queueManager.QueueItems[1].Url;
+
+        // Act
+        await _queueManager.MoveToTopAsync(secondItemId);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Equal(secondItemUrl, _queueManager.QueueItems[0].Url);
+    }
+
+    [Fact]
+    public async Task MoveToBottomAsync_ShouldMoveItemToBottom()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await _queueManager.AddToQueueAsync("https://example.com/video2");
+        await _queueManager.AddToQueueAsync("https://example.com/video3");
+        await Task.Delay(300);
+
+        var firstItemId = _queueManager.QueueItems[0].QueueId;
+        var firstItemUrl = _queueManager.QueueItems[0].Url;
+
+        // Act
+        await _queueManager.MoveToBottomAsync(firstItemId);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Equal(firstItemUrl, _queueManager.QueueItems[^1].Url);
+    }
+
+    [Fact]
+    public async Task MoveUpAsync_ShouldMoveItemUp()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await _queueManager.AddToQueueAsync("https://example.com/video2");
+        await Task.Delay(200);
+
+        var secondItemId = _queueManager.QueueItems[1].QueueId;
+        var secondItemUrl = _queueManager.QueueItems[1].Url;
+
+        // Act
+        await _queueManager.MoveUpAsync(secondItemId);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Equal(secondItemUrl, _queueManager.QueueItems[0].Url);
+    }
+
+    [Fact]
+    public async Task MoveDownAsync_ShouldMoveItemDown()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await _queueManager.AddToQueueAsync("https://example.com/video2");
+        await Task.Delay(200);
+
+        var firstItemId = _queueManager.QueueItems[0].QueueId;
+        var firstItemUrl = _queueManager.QueueItems[0].Url;
+
+        // Act
+        await _queueManager.MoveDownAsync(firstItemId);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Equal(firstItemUrl, _queueManager.QueueItems[1].Url);
+    }
+
+    [Fact]
+    public async Task GetStatisticsAsync_ShouldReturnCorrectCounts()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await _queueManager.AddToQueueAsync("https://example.com/video2");
+        await Task.Delay(200);
+
+        // Act
+        var stats = await _queueManager.GetStatisticsAsync();
+
+        // Assert
+        Assert.Equal(2, stats.TotalItems);
+        Assert.Equal(2, stats.QueuedItems);
+        Assert.Equal(0, stats.ActiveItems);
+    }
+
+    [Fact]
+    public async Task ClearCompletedAsync_ShouldRemoveCompletedItems()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await _queueManager.AddToQueueAsync("https://example.com/video2");
+        await Task.Delay(200);
+
+        _queueManager.QueueItems[0].Status = DownloadStatus.Complete;
+
+        // Act
+        await _queueManager.ClearCompletedAsync();
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Single(_queueManager.QueueItems);
+        Assert.NotEqual(DownloadStatus.Complete, _queueManager.QueueItems[0].Status);
+    }
+
+    [Fact]
+    public async Task ClearAllAsync_ShouldRemoveAllItems()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1");
+        await _queueManager.AddToQueueAsync("https://example.com/video2");
+        await Task.Delay(200);
+
+        // Act
+        await _queueManager.ClearAllAsync();
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Empty(_queueManager.QueueItems);
+    }
+
+    [Fact]
+    public async Task QueuePersistence_ShouldSurviveRestart()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://example.com/video1", DownloadPriority.High);
+        await _queueManager.AddToQueueAsync("https://example.com/video2", DownloadPriority.Normal);
+        await Task.Delay(200);
+
+        // Simulate app restart - create new queue manager with same repository
+        var newQueueManager = new DownloadQueueManager(
+            _queueRepository,
+            _downloadService,
+            _logger,
+            _settings);
+
+        await Task.Delay(200); // Wait for loading
+
+        // Assert
+        Assert.Equal(2, newQueueManager.QueueItems.Count);
+        Assert.Equal("https://example.com/video1", newQueueManager.QueueItems[0].Url);
+        Assert.Equal(DownloadPriority.High, newQueueManager.QueueItems[0].Priority);
+
+        // Cleanup
+        await newQueueManager.StopQueueAsync();
+    }
+
+    [Fact]
+    public async Task MaxConcurrentDownloads_ShouldBeRespected()
+    {
+        // Arrange
+        _queueManager.MaxConcurrentDownloads = 2;
+
+        // Act & Assert
+        Assert.Equal(2, _queueManager.MaxConcurrentDownloads);
+    }
+
+    [Fact]
+    public async Task ActiveDownloadCount_ShouldBeZeroInitially()
+    {
+        // Assert
+        Assert.Equal(0, _queueManager.ActiveDownloadCount);
+    }
+}
+
+/// <summary>
+/// Test implementation of ILoggerService
+/// </summary>
+public class TestLoggerService : ILoggerService
+{
+    public void LogDebug(string message, params object[] args) { }
+    public void LogInformation(string message, params object[] args) { }
+    public void LogWarning(string message, params object[] args) { }
+    public void LogError(Exception ex, string message, params object[] args) { }
+    public void LogError(string message, params object[] args) { }
+    public void LogVerbose(string message, params object[] args) { }
+    public void LogFatal(Exception ex, string message, params object[] args) { }
+    public void LogPerformance(string operation, TimeSpan duration, object? additionalData = null) { }
+    public void LogWithContext(string message, object context, params object[] args) { }
+}

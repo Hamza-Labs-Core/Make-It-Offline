@@ -1,0 +1,825 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using MakeItOffline.Avalonia.Common;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Exceptions;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Manages the download queue with priority handling, persistence, and concurrent downloads
+/// </summary>
+public class DownloadQueueManager : IDownloadQueueManager
+{
+    private readonly IDownloadQueueRepository _queueRepository;
+    private readonly DownloadService _downloadService;
+    private readonly ILoggerService _logger;
+    private readonly SemaphoreSlim _queueLock = new(1, 1);
+    private readonly Dictionary<Guid, DownloadItem> _activeDownloads = new();
+    private readonly RetryPolicy _retryPolicy;
+    private CancellationTokenSource? _queueCts;
+    private bool _isProcessing;
+
+    public ObservableCollection<DownloadItem> QueueItems { get; } = new();
+    public int MaxConcurrentDownloads { get; set; }
+    public int ActiveDownloadCount => _activeDownloads.Count;
+
+    public DownloadQueueManager(
+        IDownloadQueueRepository queueRepository,
+        DownloadService downloadService,
+        ILoggerService logger,
+        AppSettings settings)
+    {
+        _queueRepository = queueRepository;
+        _downloadService = downloadService;
+        _logger = logger;
+        MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
+        _retryPolicy = new RetryPolicy(
+            maxRetries: 3,
+            initialDelay: TimeSpan.FromSeconds(5),
+            logger: logger);
+
+        // Load persisted queue on startup
+        _ = LoadPersistedQueueAsync();
+    }
+
+    /// <summary>
+    /// Load persisted queue items from database on startup
+    /// </summary>
+    private async Task LoadPersistedQueueAsync()
+    {
+        try
+        {
+            _logger.LogInformation("Loading persisted queue from database...");
+
+            var persistedItems = await _queueRepository.GetAllAsync();
+
+            // Reset any "Downloading" items to "Queued" (crash recovery)
+            foreach (var dbItem in persistedItems)
+            {
+                if (dbItem.Status == Models.Data.DownloadStatus.Downloading)
+                {
+                    _logger.LogWarning(
+                        "Found interrupted download on startup: {Title}. Resetting to Queued.",
+                        dbItem.Title ?? dbItem.Url);
+
+                    dbItem.Status = Models.Data.DownloadStatus.Queued;
+                    await _queueRepository.UpdateAsync(dbItem);
+                }
+
+                // Skip completed items (they're in the library now)
+                if (dbItem.Status == Models.Data.DownloadStatus.Complete)
+                    continue;
+
+                var queueItem = MapToDownloadItem(dbItem);
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    QueueItems.Add(queueItem);
+                });
+
+                _logger.LogDebug(
+                    "Loaded queue item: {Title} ({Status})",
+                    queueItem.Title,
+                    queueItem.Status);
+            }
+
+            _logger.LogInformation(
+                "Loaded {Count} items from persisted queue",
+                QueueItems.Count);
+
+            // Auto-start queue if there are queued items
+            if (QueueItems.Any(q => q.Status == Models.DownloadStatus.Queued))
+            {
+                _logger.LogInformation("Auto-starting queue processor for {Count} queued items",
+                    QueueItems.Count(q => q.Status == Models.DownloadStatus.Queued));
+                await StartQueueAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load persisted queue");
+        }
+    }
+
+    public async Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal)
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            // Check for duplicates
+            if (QueueItems.Any(q => q.Url == url && q.Status != Models.DownloadStatus.Complete))
+            {
+                _logger.LogWarning("URL already in queue: {Url}", url);
+                return;
+            }
+
+            var queueItem = new DownloadItem
+            {
+                Url = url,
+                Status = Models.DownloadStatus.Queued,
+                Priority = priority,
+                QueuedDate = DateTime.UtcNow,
+                ProgressInfo = "Queued"
+            };
+
+            // Persist to database
+            var dbItem = await PersistQueueItemAsync(queueItem);
+            queueItem.DatabaseId = dbItem.Id;
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                QueueItems.Add(queueItem);
+            });
+
+            _logger.LogInformation(
+                "Added to queue: {Url} (Priority: {Priority}, Position: {Position})",
+                url,
+                priority,
+                dbItem.QueuePosition);
+
+            // Start processing if not already running
+            if (!_isProcessing)
+            {
+                await StartQueueAsync();
+            }
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task AddBatchToQueueAsync(
+        IEnumerable<string> urls,
+        Models.DownloadPriority priority = Models.DownloadPriority.Normal)
+    {
+        foreach (var url in urls)
+        {
+            await AddToQueueAsync(url, priority);
+        }
+    }
+
+    public async Task RemoveFromQueueAsync(Guid queueId)
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+            if (item == null) return;
+
+            // Cancel if downloading
+            if (item.Status == Models.DownloadStatus.Downloading)
+            {
+                await CancelDownloadAsync(queueId);
+            }
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                QueueItems.Remove(item);
+            });
+
+            // Remove from database
+            var dbItem = await _queueRepository.GetByQueueIdAsync(queueId);
+            if (dbItem != null)
+            {
+                await _queueRepository.DeleteAsync(dbItem.Id);
+            }
+
+            _logger.LogInformation("Removed from queue: {Url}", item.Url);
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task RemoveBatchFromQueueAsync(IEnumerable<Guid> queueIds)
+    {
+        foreach (var queueId in queueIds)
+        {
+            await RemoveFromQueueAsync(queueId);
+        }
+    }
+
+    public async Task ClearCompletedAsync()
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            var completedItems = QueueItems
+                .Where(q => q.Status == Models.DownloadStatus.Complete)
+                .ToList();
+
+            foreach (var item in completedItems)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    QueueItems.Remove(item);
+                });
+
+                var dbItem = await _queueRepository.GetByQueueIdAsync(item.QueueId);
+                if (dbItem != null)
+                {
+                    await _queueRepository.DeleteAsync(dbItem.Id);
+                }
+            }
+
+            _logger.LogInformation("Cleared {Count} completed items", completedItems.Count);
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task ClearAllAsync()
+    {
+        await StopQueueAsync();
+
+        await _queueLock.WaitAsync();
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                QueueItems.Clear();
+            });
+
+            // Clear database
+            var allItems = await _queueRepository.GetAllAsync();
+            foreach (var item in allItems)
+            {
+                await _queueRepository.DeleteAsync(item.Id);
+            }
+
+            _logger.LogInformation("Cleared entire queue");
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task StartQueueAsync()
+    {
+        if (_isProcessing)
+        {
+            _logger.LogDebug("Queue already processing");
+            return;
+        }
+
+        _isProcessing = true;
+        _queueCts = new CancellationTokenSource();
+
+        _logger.LogInformation("Starting queue processor (MaxConcurrent: {Max})", MaxConcurrentDownloads);
+
+        // Start background queue processor
+        _ = Task.Run(async () => await ProcessQueueAsync(_queueCts.Token));
+    }
+
+    public async Task StopQueueAsync()
+    {
+        if (!_isProcessing)
+            return;
+
+        _logger.LogInformation("Stopping queue processor");
+
+        _queueCts?.Cancel();
+        _isProcessing = false;
+
+        // Wait for active downloads to finish or timeout
+        var timeout = Task.Delay(TimeSpan.FromSeconds(10));
+        while (_activeDownloads.Count > 0 && !timeout.IsCompleted)
+        {
+            await Task.Delay(100);
+        }
+
+        _logger.LogInformation("Queue processor stopped");
+    }
+
+    public async Task PauseDownloadAsync(Guid queueId)
+    {
+        var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+        if (item == null) return;
+
+        if (item.Status == Models.DownloadStatus.Downloading)
+        {
+            item.CancellationTokenSource?.Cancel();
+            item.Status = Models.DownloadStatus.Paused;
+            item.ProgressInfo = "Paused";
+
+            await UpdateQueueItemAsync(item);
+
+            _logger.LogInformation("Paused download: {Url}", item.Url);
+        }
+    }
+
+    public async Task ResumeDownloadAsync(Guid queueId)
+    {
+        var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+        if (item == null) return;
+
+        if (item.Status == Models.DownloadStatus.Paused)
+        {
+            item.Status = Models.DownloadStatus.Queued;
+            item.ProgressInfo = "Queued";
+
+            await UpdateQueueItemAsync(item);
+
+            _logger.LogInformation("Resumed download: {Url}", item.Url);
+
+            // Trigger queue processing
+            if (_isProcessing)
+            {
+                _ = ProcessNextDownloadAsync();
+            }
+        }
+    }
+
+    public async Task PauseAllAsync()
+    {
+        _logger.LogInformation("Pausing all active downloads");
+
+        var activeItems = QueueItems
+            .Where(q => q.Status == Models.DownloadStatus.Downloading)
+            .ToList();
+
+        foreach (var item in activeItems)
+        {
+            await PauseDownloadAsync(item.QueueId);
+        }
+
+        _logger.LogInformation("Paused {Count} downloads", activeItems.Count);
+    }
+
+    public async Task ResumeAllAsync()
+    {
+        _logger.LogInformation("Resuming all paused downloads");
+
+        var pausedItems = QueueItems
+            .Where(q => q.Status == Models.DownloadStatus.Paused)
+            .ToList();
+
+        foreach (var item in pausedItems)
+        {
+            await ResumeDownloadAsync(item.QueueId);
+        }
+
+        _logger.LogInformation("Resumed {Count} downloads", pausedItems.Count);
+    }
+
+    public async Task CancelDownloadAsync(Guid queueId)
+    {
+        var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+        if (item == null) return;
+
+        if (item.Status == Models.DownloadStatus.Downloading || item.Status == Models.DownloadStatus.Queued)
+        {
+            item.CancellationTokenSource?.Cancel();
+            item.Status = Models.DownloadStatus.Cancelled;
+            item.ProgressInfo = "Cancelled";
+
+            await UpdateQueueItemAsync(item);
+
+            _activeDownloads.Remove(queueId);
+
+            _logger.LogInformation("Cancelled download: {Url}", item.Url);
+        }
+    }
+
+    public async Task RetryDownloadAsync(Guid queueId)
+    {
+        var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+        if (item == null) return;
+
+        if (item.Status == Models.DownloadStatus.Failed || item.Status == Models.DownloadStatus.Cancelled)
+        {
+            item.Status = Models.DownloadStatus.Queued;
+            item.Progress = 0;
+            item.ProgressInfo = "Queued";
+            item.ErrorMessage = string.Empty;
+            item.RetryCount++;
+
+            await UpdateQueueItemAsync(item);
+
+            _logger.LogInformation("Retrying download: {Url} (Attempt {Count})", item.Url, item.RetryCount);
+
+            // Trigger queue processing
+            if (_isProcessing)
+            {
+                _ = ProcessNextDownloadAsync();
+            }
+        }
+    }
+
+    public async Task RetryAllFailedAsync()
+    {
+        var failedItems = QueueItems
+            .Where(q => q.Status == Models.DownloadStatus.Failed)
+            .ToList();
+
+        foreach (var item in failedItems)
+        {
+            await RetryDownloadAsync(item.QueueId);
+        }
+
+        _logger.LogInformation("Retrying {Count} failed downloads", failedItems.Count);
+    }
+
+    public async Task SetPriorityAsync(Guid queueId, Models.DownloadPriority priority)
+    {
+        var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+        if (item == null) return;
+
+        item.Priority = priority;
+        await UpdateQueueItemAsync(item);
+
+        _logger.LogInformation("Set priority: {Url} -> {Priority}", item.Url, priority);
+    }
+
+    public async Task MoveToTopAsync(Guid queueId)
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+            if (item == null) return;
+
+            var index = QueueItems.IndexOf(item);
+            if (index > 0)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    QueueItems.Move(index, 0);
+                });
+                await ReorderQueuePositionsAsync();
+            }
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task MoveToBottomAsync(Guid queueId)
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+            if (item == null) return;
+
+            var index = QueueItems.IndexOf(item);
+            if (index < QueueItems.Count - 1)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    QueueItems.Move(index, QueueItems.Count - 1);
+                });
+                await ReorderQueuePositionsAsync();
+            }
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task MoveUpAsync(Guid queueId)
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+            if (item == null) return;
+
+            var index = QueueItems.IndexOf(item);
+            if (index > 0)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    QueueItems.Move(index, index - 1);
+                });
+                await ReorderQueuePositionsAsync();
+            }
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task MoveDownAsync(Guid queueId)
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+            if (item == null) return;
+
+            var index = QueueItems.IndexOf(item);
+            if (index < QueueItems.Count - 1)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    QueueItems.Move(index, index + 1);
+                });
+                await ReorderQueuePositionsAsync();
+            }
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task ReorderQueueAsync(Guid queueId, int newPosition)
+    {
+        await _queueLock.WaitAsync();
+        try
+        {
+            var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
+            if (item == null) return;
+
+            var currentIndex = QueueItems.IndexOf(item);
+            if (currentIndex != newPosition && newPosition >= 0 && newPosition < QueueItems.Count)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    QueueItems.Move(currentIndex, newPosition);
+                });
+                await ReorderQueuePositionsAsync();
+            }
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    public async Task<DownloadQueueStatistics> GetStatisticsAsync()
+    {
+        return new DownloadQueueStatistics
+        {
+            TotalItems = QueueItems.Count,
+            QueuedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Queued),
+            ActiveItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Downloading),
+            CompletedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Complete),
+            FailedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Failed),
+            PausedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Paused),
+            TotalDownloadedBytes = QueueItems.Sum(q => q.DownloadedBytes),
+            TotalFileSizeBytes = QueueItems.Sum(q => q.FileSizeBytes),
+            AverageSpeed = _activeDownloads.Values.Any()
+                ? _activeDownloads.Values.Average(q => q.DownloadSpeedBytesPerSecond)
+                : 0.0
+        };
+    }
+
+    private async Task ProcessQueueAsync(CancellationToken cancellationToken)
+    {
+        _logger.LogDebug("Queue processor started");
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await ProcessNextDownloadAsync();
+                await Task.Delay(1000, cancellationToken); // Check every second
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in queue processor");
+                await Task.Delay(5000, cancellationToken); // Wait before retry
+            }
+        }
+
+        _logger.LogDebug("Queue processor stopped");
+    }
+
+    private async Task ProcessNextDownloadAsync()
+    {
+        if (_activeDownloads.Count >= MaxConcurrentDownloads)
+            return;
+
+        await _queueLock.WaitAsync();
+        try
+        {
+            // Get next item by priority and position
+            var nextItem = QueueItems
+                .Where(q => q.Status == Models.DownloadStatus.Queued)
+                .OrderByDescending(q => q.Priority)
+                .ThenBy(q => q.QueuedDate)
+                .FirstOrDefault();
+
+            if (nextItem == null)
+                return;
+
+            // Start download
+            nextItem.CancellationTokenSource = new CancellationTokenSource();
+            _activeDownloads[nextItem.QueueId] = nextItem;
+
+            _ = Task.Run(async () => await DownloadItemAsync(nextItem));
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+    }
+
+    private async Task DownloadItemAsync(DownloadItem item)
+    {
+        try
+        {
+            item.StartedDate = DateTime.UtcNow;
+            item.Status = Models.DownloadStatus.Downloading;
+            item.ProgressInfo = "Starting download...";
+
+            await UpdateQueueItemAsync(item);
+
+            var result = await _downloadService.DownloadVideoAsync(
+                item,
+                item.CancellationTokenSource?.Token ?? CancellationToken.None);
+
+            if (result)
+            {
+                item.Status = Models.DownloadStatus.Complete;
+                item.CompletedDate = DateTime.UtcNow;
+                item.Progress = 100;
+                item.ProgressInfo = "Complete";
+
+                _logger.LogInformation("Download completed: {Title}", item.Title);
+            }
+            else
+            {
+                item.Status = Models.DownloadStatus.Failed;
+                item.CompletedDate = DateTime.UtcNow;
+                item.ProgressInfo = "Failed";
+
+                _logger.LogWarning("Download failed: {Title}", item.Title);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Check if this was a pause or cancel
+            if (item.Status != Models.DownloadStatus.Paused)
+            {
+                item.Status = Models.DownloadStatus.Cancelled;
+                item.ProgressInfo = "Cancelled";
+            }
+            _logger.LogInformation("Download cancelled: {Title}", item.Title);
+        }
+        catch (Exception ex)
+        {
+            item.Status = Models.DownloadStatus.Failed;
+            item.ErrorMessage = ex.Message;
+            item.ProgressInfo = "Failed";
+            _logger.LogError(ex, "Download error: {Title}", item.Title);
+        }
+        finally
+        {
+            _activeDownloads.Remove(item.QueueId);
+            await UpdateQueueItemAsync(item);
+        }
+
+        // Process next item
+        _ = ProcessNextDownloadAsync();
+    }
+
+    private async Task<DownloadQueueItem> PersistQueueItemAsync(DownloadItem item)
+    {
+        var dbItem = new DownloadQueueItem
+        {
+            QueueId = item.QueueId,
+            Url = item.Url,
+            Title = item.Title,
+            ThumbnailUrl = item.ThumbnailUrl,
+            Status = MapToDbStatus(item.Status),
+            Priority = MapToDbPriority(item.Priority),
+            QueuedDate = item.QueuedDate ?? DateTime.UtcNow,
+            QueuePosition = await _queueRepository.GetNextQueuePositionAsync()
+        };
+
+        return await _queueRepository.AddAsync(dbItem);
+    }
+
+    private async Task UpdateQueueItemAsync(DownloadItem item)
+    {
+        var dbItem = await _queueRepository.GetByQueueIdAsync(item.QueueId);
+        if (dbItem == null) return;
+
+        dbItem.Status = MapToDbStatus(item.Status);
+        dbItem.Priority = MapToDbPriority(item.Priority);
+        dbItem.RetryCount = item.RetryCount;
+        dbItem.ErrorMessage = item.ErrorMessage;
+        dbItem.StartedDate = item.StartedDate;
+        dbItem.CompletedDate = item.CompletedDate;
+        dbItem.Title = item.Title;
+        dbItem.ThumbnailUrl = item.ThumbnailUrl;
+        dbItem.FileSizeBytes = item.FileSizeBytes;
+
+        await _queueRepository.UpdateAsync(dbItem);
+    }
+
+    private async Task ReorderQueuePositionsAsync()
+    {
+        var itemsToUpdate = new List<DownloadQueueItem>();
+
+        for (int i = 0; i < QueueItems.Count; i++)
+        {
+            var item = QueueItems[i];
+            var dbItem = await _queueRepository.GetByQueueIdAsync(item.QueueId);
+            if (dbItem != null)
+            {
+                dbItem.QueuePosition = i;
+                itemsToUpdate.Add(dbItem);
+            }
+        }
+
+        if (itemsToUpdate.Any())
+        {
+            await _queueRepository.UpdateQueuePositionsAsync(itemsToUpdate);
+            _logger.LogDebug("Updated queue positions for {Count} items", itemsToUpdate.Count);
+        }
+    }
+
+    private DownloadItem MapToDownloadItem(DownloadQueueItem dbItem)
+    {
+        return new DownloadItem
+        {
+            DatabaseId = dbItem.Id,
+            QueueId = dbItem.QueueId,
+            Url = dbItem.Url,
+            Title = dbItem.Title ?? "Unknown",
+            ThumbnailUrl = dbItem.ThumbnailUrl ?? string.Empty,
+            Status = MapFromDbStatus(dbItem.Status),
+            Priority = MapFromDbPriority(dbItem.Priority),
+            RetryCount = dbItem.RetryCount,
+            ErrorMessage = dbItem.ErrorMessage ?? string.Empty,
+            QueuedDate = dbItem.QueuedDate,
+            StartedDate = dbItem.StartedDate,
+            CompletedDate = dbItem.CompletedDate,
+            FileSizeBytes = dbItem.FileSizeBytes ?? 0
+        };
+    }
+
+    private static Models.Data.DownloadStatus MapToDbStatus(Models.DownloadStatus status)
+    {
+        return status switch
+        {
+            Models.DownloadStatus.Queued => Models.Data.DownloadStatus.Queued,
+            Models.DownloadStatus.Downloading => Models.Data.DownloadStatus.Downloading,
+            Models.DownloadStatus.Paused => Models.Data.DownloadStatus.Paused,
+            Models.DownloadStatus.Complete => Models.Data.DownloadStatus.Complete,
+            Models.DownloadStatus.Failed => Models.Data.DownloadStatus.Failed,
+            Models.DownloadStatus.Cancelled => Models.Data.DownloadStatus.Cancelled,
+            _ => Models.Data.DownloadStatus.Queued
+        };
+    }
+
+    private static Models.DownloadStatus MapFromDbStatus(Models.Data.DownloadStatus status)
+    {
+        return status switch
+        {
+            Models.Data.DownloadStatus.Queued => Models.DownloadStatus.Queued,
+            Models.Data.DownloadStatus.Downloading => Models.DownloadStatus.Downloading,
+            Models.Data.DownloadStatus.Paused => Models.DownloadStatus.Paused,
+            Models.Data.DownloadStatus.Complete => Models.DownloadStatus.Complete,
+            Models.Data.DownloadStatus.Failed => Models.DownloadStatus.Failed,
+            Models.Data.DownloadStatus.Cancelled => Models.DownloadStatus.Cancelled,
+            _ => Models.DownloadStatus.Queued
+        };
+    }
+
+    private static Models.Data.DownloadPriority MapToDbPriority(Models.DownloadPriority priority)
+    {
+        return priority switch
+        {
+            Models.DownloadPriority.Low => Models.Data.DownloadPriority.Low,
+            Models.DownloadPriority.Normal => Models.Data.DownloadPriority.Normal,
+            Models.DownloadPriority.High => Models.Data.DownloadPriority.High,
+            _ => Models.Data.DownloadPriority.Normal
+        };
+    }
+
+    private static Models.DownloadPriority MapFromDbPriority(Models.Data.DownloadPriority priority)
+    {
+        return priority switch
+        {
+            Models.Data.DownloadPriority.Low => Models.DownloadPriority.Low,
+            Models.Data.DownloadPriority.Normal => Models.DownloadPriority.Normal,
+            Models.Data.DownloadPriority.High => Models.DownloadPriority.High,
+            _ => Models.DownloadPriority.Normal
+        };
+    }
+}

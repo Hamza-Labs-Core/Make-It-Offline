@@ -1,0 +1,38 @@
+using System;
+
+namespace MakeItOffline.Avalonia.Models.Data;
+
+/// <summary>
+/// Database entity for persisted download queue items
+/// </summary>
+public class DownloadQueueItem
+{
+    public int Id { get; set; }
+    public Guid QueueId { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public string? Title { get; set; }
+    public string? ThumbnailUrl { get; set; }
+    public DownloadStatus Status { get; set; }
+    public DownloadPriority Priority { get; set; }
+    public int RetryCount { get; set; }
+    public string? ErrorMessage { get; set; }
+    public DateTime QueuedDate { get; set; }
+    public DateTime? StartedDate { get; set; }
+    public DateTime? CompletedDate { get; set; }
+    public long? FileSizeBytes { get; set; }
+    public int? VideoId { get; set; }
+    public Video? Video { get; set; }
+
+    // Queue ordering
+    public int QueuePosition { get; set; }
+}
+
+/// <summary>
+/// Download priority levels for queue management
+/// </summary>
+public enum DownloadPriority
+{
+    Low = 0,
+    Normal = 1,
+    High = 2
+}

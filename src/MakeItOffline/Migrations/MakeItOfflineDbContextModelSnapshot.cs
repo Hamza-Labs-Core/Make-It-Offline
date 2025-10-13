@@ -122,6 +122,79 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.ToTable("DownloadHistories");
                 });
 
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.DownloadQueueItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("CompletedDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("FileSizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("QueueId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("QueuePosition")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("QueuedDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("StartedDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ThumbnailUrl")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("VideoId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Priority");
+
+                    b.HasIndex("QueueId")
+                        .IsUnique();
+
+                    b.HasIndex("QueuePosition");
+
+                    b.HasIndex("QueuedDate");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("VideoId");
+
+                    b.HasIndex("Status", "Priority", "QueuePosition");
+
+                    b.ToTable("DownloadQueue");
+                });
+
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.ErrorLog", b =>
                 {
                     b.Property<int>("Id")
@@ -421,6 +494,16 @@ namespace MakeItOffline.Avalonia.Migrations
                         .HasForeignKey("VideoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Video");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.DownloadQueueItem", b =>
+                {
+                    b.HasOne("MakeItOffline.Avalonia.Models.Data.Video", "Video")
+                        .WithMany()
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Video");
                 });
