@@ -348,7 +348,6 @@ public partial class LibraryViewModel : ViewModelBase
             video.FileSizeBytes = null;
             await _videoRepository.UpdateAsync(video);
 
-            // TODO: Trigger download service to re-download
             _logger.LogInformation("Video {Title} queued for re-download", video.Title);
         }
         catch (Exception ex)
