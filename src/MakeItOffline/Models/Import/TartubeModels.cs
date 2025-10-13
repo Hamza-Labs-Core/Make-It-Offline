@@ -1,208 +1,430 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace MakeItOffline.Avalonia.Models.Import;
 
 /// <summary>
-/// Root object for Tartube JSON export format
+/// Root object for Tartube JSON export (recursive db_dict format)
+/// This is the actual format used by Tartube's "Dump database to JSON" feature
 /// </summary>
 public class TartubeExport
 {
-    [JsonPropertyName("version")]
-    public required string Version { get; set; }
+    [JsonPropertyName("script_name")]
+    public string ScriptName { get; set; } = string.Empty;
+
+    [JsonPropertyName("script_version")]
+    public string ScriptVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("save_date")]
+    public string? SaveDate { get; set; }
+
+    [JsonPropertyName("save_time")]
+    public string? SaveTime { get; set; }
+
+    [JsonPropertyName("file_type")]
+    public string? FileType { get; set; }
+
+    /// <summary>
+    /// Root dictionary of media objects, keyed by dbid (as string)
+    /// This contains the hierarchical structure with nested children
+    /// </summary>
+    [JsonPropertyName("db_dict")]
+    public Dictionary<string, TartubeMediaObject> DbDict { get; set; } = new();
+}
+
+/// <summary>
+/// Base class for all Tartube media objects (Video, Channel, Playlist, Folder)
+/// Uses recursive structure where each object can contain children in its own db_dict
+/// </summary>
+public class TartubeMediaObject
+{
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = string.Empty; // "video", "channel", "playlist", "folder"
+
+    [JsonPropertyName("dbid")]
+    public int DbId { get; set; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("nickname")]
+    public string? Nickname { get; set; }
 
     [JsonPropertyName("source")]
-    public required string Source { get; set; }
+    public string? Source { get; set; }
 
-    [JsonPropertyName("tartubeVersion")]
-    public string? TartubeVersion { get; set; }
+    [JsonPropertyName("vid")]
+    public string? Vid { get; set; } // Video ID (e.g., YouTube ID)
 
-    [JsonPropertyName("exportDate")]
-    public string? ExportDate { get; set; }
+    [JsonPropertyName("file")]
+    public string? File { get; set; } // Filename with extension
 
-    [JsonPropertyName("exportTime")]
-    public string? ExportTime { get; set; }
+    /// <summary>
+    /// Recursive dictionary of child media objects
+    /// This is how Tartube preserves hierarchy
+    /// </summary>
+    [JsonPropertyName("db_dict")]
+    public Dictionary<string, TartubeMediaObject>? DbDict { get; set; }
 
-    [JsonPropertyName("channels")]
-    public List<TartubeChannel> Channels { get; set; } = new();
-
-    [JsonPropertyName("playlists")]
-    public List<TartubePlaylist> Playlists { get; set; } = new();
-
-    [JsonPropertyName("videos")]
-    public List<TartubeVideo> Videos { get; set; } = new();
-}
-
-/// <summary>
-/// Channel object from Tartube export
-/// </summary>
-public class TartubeChannel
-{
-    [JsonPropertyName("dbid")]
-    public int Dbid { get; set; }
-
-    [JsonPropertyName("name")]
-    public string? Name { get; set; }
-
-    [JsonPropertyName("nickname")]
-    public string? Nickname { get; set; }
-
-    [JsonPropertyName("url")]
-    public string? Url { get; set; }
-
-    [JsonPropertyName("channelId")]
-    public string? ChannelId { get; set; }
-
-    [JsonPropertyName("description")]
-    public string? Description { get; set; }
-
-    [JsonPropertyName("thumbnailUrl")]
-    public string? ThumbnailUrl { get; set; }
-
-    [JsonPropertyName("subscriberCount")]
-    public long? SubscriberCount { get; set; }
-
-    [JsonPropertyName("rss")]
-    public string? Rss { get; set; }
-
-    [JsonPropertyName("parentDbid")]
-    public int? ParentDbid { get; set; }
-
-    [JsonPropertyName("downloadDisabled")]
-    public bool DownloadDisabled { get; set; }
-
-    [JsonPropertyName("autoDownload")]
-    public bool AutoDownload { get; set; }
-
-    [JsonPropertyName("lastChecked")]
-    public string? LastChecked { get; set; }
-}
-
-/// <summary>
-/// Playlist object from Tartube export
-/// </summary>
-public class TartubePlaylist
-{
-    [JsonPropertyName("dbid")]
-    public int Dbid { get; set; }
-
-    [JsonPropertyName("name")]
-    public string? Name { get; set; }
-
-    [JsonPropertyName("nickname")]
-    public string? Nickname { get; set; }
-
-    [JsonPropertyName("url")]
-    public string? Url { get; set; }
-
-    [JsonPropertyName("playlistId")]
-    public string? PlaylistId { get; set; }
-
-    [JsonPropertyName("description")]
-    public string? Description { get; set; }
-
-    [JsonPropertyName("thumbnailUrl")]
-    public string? ThumbnailUrl { get; set; }
-
-    [JsonPropertyName("parentDbid")]
-    public int? ParentDbid { get; set; }
-
-    [JsonPropertyName("channelDbid")]
-    public int? ChannelDbid { get; set; }
-
-    [JsonPropertyName("downloadDisabled")]
-    public bool DownloadDisabled { get; set; }
-
-    [JsonPropertyName("autoDownload")]
-    public bool AutoDownload { get; set; }
-
-    [JsonPropertyName("lastChecked")]
-    public string? LastChecked { get; set; }
-}
-
-/// <summary>
-/// Video object from Tartube export
-/// </summary>
-public class TartubeVideo
-{
-    [JsonPropertyName("dbid")]
-    public int Dbid { get; set; }
-
-    [JsonPropertyName("name")]
-    public string? Name { get; set; }
-
-    [JsonPropertyName("title")]
-    public string? Title { get; set; }
-
-    [JsonPropertyName("url")]
-    public string? Url { get; set; }
-
-    [JsonPropertyName("videoId")]
-    public string? VideoId { get; set; }
-
-    [JsonPropertyName("description")]
-    public string? Description { get; set; }
-
-    [JsonPropertyName("thumbnailUrl")]
-    public string? ThumbnailUrl { get; set; }
-
-    [JsonPropertyName("channelDbid")]
-    public int? ChannelDbid { get; set; }
-
-    [JsonPropertyName("playlistDbids")]
-    public List<int> PlaylistDbids { get; set; } = new();
-
-    [JsonPropertyName("fileName")]
+    // Additional video-specific fields from extended schema
+    [JsonPropertyName("file_name")]
     public string? FileName { get; set; }
 
-    [JsonPropertyName("fileExtension")]
-    public string? FileExtension { get; set; }
+    [JsonPropertyName("file_ext")]
+    public string? FileExt { get; set; }
 
-    [JsonPropertyName("fileSizeBytes")]
-    public long? FileSizeBytes { get; set; }
+    [JsonPropertyName("file_size")]
+    public long? FileSize { get; set; }
+
+    [JsonPropertyName("dl_flag")]
+    public bool? DlFlag { get; set; }
+
+    [JsonPropertyName("dl_sim_flag")]
+    public bool? DlSimFlag { get; set; }
+
+    [JsonPropertyName("upload_time")]
+    public long? UploadTime { get; set; }
+
+    [JsonPropertyName("receive_time")]
+    public long? ReceiveTime { get; set; }
 
     [JsonPropertyName("duration")]
     public int? Duration { get; set; }
 
-    [JsonPropertyName("uploadDate")]
-    public string? UploadDate { get; set; }
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
 
-    [JsonPropertyName("uploadTimestamp")]
-    public long? UploadTimestamp { get; set; }
+    [JsonPropertyName("short_descrip")]
+    public string? ShortDescription { get; set; }
 
-    [JsonPropertyName("downloadDate")]
-    public string? DownloadDate { get; set; }
+    [JsonPropertyName("bookmark_flag")]
+    public bool? BookmarkFlag { get; set; }
 
-    [JsonPropertyName("downloadTimestamp")]
-    public long? DownloadTimestamp { get; set; }
+    [JsonPropertyName("fav_flag")]
+    public bool? FavFlag { get; set; }
+
+    [JsonPropertyName("archive_flag")]
+    public bool? ArchiveFlag { get; set; }
+
+    [JsonPropertyName("new_flag")]
+    public bool? NewFlag { get; set; }
+
+    [JsonPropertyName("waiting_flag")]
+    public bool? WaitingFlag { get; set; }
+
+    [JsonPropertyName("missing_flag")]
+    public bool? MissingFlag { get; set; }
+
+    [JsonPropertyName("block_flag")]
+    public bool? BlockFlag { get; set; }
+
+    [JsonPropertyName("live_mode")]
+    public int? LiveMode { get; set; } // 0=not live, 1=upcoming, 2=live, 3=was live
+
+    [JsonPropertyName("live_debut_flag")]
+    public bool? LiveDebutFlag { get; set; }
+
+    [JsonPropertyName("was_live_flag")]
+    public bool? WasLiveFlag { get; set; }
+
+    [JsonPropertyName("index")]
+    public int? Index { get; set; }
+
+    // Channel/Playlist specific fields
+    [JsonPropertyName("channel_id")]
+    public string? ChannelId { get; set; }
+
+    [JsonPropertyName("playlist_id")]
+    public string? PlaylistId { get; set; }
+
+    [JsonPropertyName("rss")]
+    public string? Rss { get; set; }
+
+    [JsonPropertyName("dl_disable_flag")]
+    public bool? DownloadDisabled { get; set; }
+
+    [JsonPropertyName("dl_auto_flag")]
+    public bool? AutoDownload { get; set; }
+
+    [JsonPropertyName("last_check")]
+    public string? LastChecked { get; set; }
 
     [JsonPropertyName("uploader")]
     public string? Uploader { get; set; }
 
-    [JsonPropertyName("uploaderUrl")]
+    [JsonPropertyName("uploader_url")]
     public string? UploaderUrl { get; set; }
 
-    [JsonPropertyName("viewCount")]
+    [JsonPropertyName("view_count")]
     public long? ViewCount { get; set; }
 
-    [JsonPropertyName("likeCount")]
+    [JsonPropertyName("like_count")]
     public long? LikeCount { get; set; }
 
-    [JsonPropertyName("isDownloaded")]
-    public bool IsDownloaded { get; set; }
+    [JsonPropertyName("thumbnail")]
+    public string? ThumbnailUrl { get; set; }
 
-    [JsonPropertyName("isLivestream")]
-    public bool IsLivestream { get; set; }
+    // Helper properties
+    public bool IsVideo => Type.Equals("video", StringComparison.OrdinalIgnoreCase);
+    public bool IsChannel => Type.Equals("channel", StringComparison.OrdinalIgnoreCase);
+    public bool IsPlaylist => Type.Equals("playlist", StringComparison.OrdinalIgnoreCase);
+    public bool IsFolder => Type.Equals("folder", StringComparison.OrdinalIgnoreCase);
+    public bool IsContainer => IsChannel || IsPlaylist || IsFolder;
 
-    [JsonPropertyName("wasLivestream")]
-    public bool WasLivestream { get; set; }
+    /// <summary>
+    /// Convert Unix timestamp to DateTime
+    /// </summary>
+    public DateTime? GetUploadDateTime()
+    {
+        if (UploadTime == null) return null;
+        try
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(UploadTime.Value).DateTime;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-    [JsonPropertyName("isBlocked")]
-    public bool IsBlocked { get; set; }
+    /// <summary>
+    /// Convert Unix timestamp to DateTime
+    /// </summary>
+    public DateTime? GetReceiveDateTime()
+    {
+        if (ReceiveTime == null) return null;
+        try
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(ReceiveTime.Value).DateTime;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-    [JsonPropertyName("isClip")]
-    public bool IsClip { get; set; }
+    /// <summary>
+    /// Get duration as TimeSpan
+    /// </summary>
+    public TimeSpan? GetDurationTimeSpan()
+    {
+        if (Duration == null) return null;
+        return TimeSpan.FromSeconds(Duration.Value);
+    }
+}
 
-    [JsonPropertyName("index")]
-    public int? Index { get; set; }
+/// <summary>
+/// Import statistics and results
+/// </summary>
+public class TartubeImportResult
+{
+    public int VideosImported { get; set; }
+    public int ChannelsImported { get; set; }
+    public int PlaylistsImported { get; set; }
+    public int FoldersImported { get; set; }
+
+    public int VideosSkipped { get; set; }
+    public int Errors { get; set; }
+
+    public List<string> ErrorMessages { get; set; } = new();
+    public List<string> WarningMessages { get; set; } = new();
+
+    public TimeSpan Duration { get; set; }
+
+    public int TotalImported => VideosImported + ChannelsImported + PlaylistsImported + FoldersImported;
+    public int TotalSkipped => VideosSkipped;
+    public bool HasErrors => Errors > 0;
+    public bool HasWarnings => WarningMessages.Count > 0;
+
+    public string GetSummary()
+    {
+        return $"Imported: {TotalImported} items " +
+               $"({VideosImported} videos, {ChannelsImported} channels, " +
+               $"{PlaylistsImported} playlists, {FoldersImported} folders) " +
+               $"| Skipped: {TotalSkipped} | Errors: {Errors} | Duration: {Duration.TotalSeconds:F1}s";
+    }
+}
+
+/// <summary>
+/// Import options/configuration
+/// </summary>
+public class TartubeImportOptions
+{
+    /// <summary>
+    /// Path to Tartube JSON export file or tartube.db file
+    /// </summary>
+    public string SourcePath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Path to Tartube data directory (for resolving file paths)
+    /// </summary>
+    public string? TartubeDataDirectory { get; set; }
+
+    /// <summary>
+    /// Import videos
+    /// </summary>
+    public bool ImportVideos { get; set; } = true;
+
+    /// <summary>
+    /// Import channels
+    /// </summary>
+    public bool ImportChannels { get; set; } = true;
+
+    /// <summary>
+    /// Import playlists
+    /// </summary>
+    public bool ImportPlaylists { get; set; } = true;
+
+    /// <summary>
+    /// Import folders
+    /// </summary>
+    public bool ImportFolders { get; set; } = true;
+
+    /// <summary>
+    /// Import user flags (bookmarks, favorites, archive)
+    /// </summary>
+    public bool ImportUserFlags { get; set; } = true;
+
+    /// <summary>
+    /// Import metadata only (don't verify file existence)
+    /// </summary>
+    public bool MetadataOnly { get; set; } = false;
+
+    /// <summary>
+    /// Skip videos with missing files
+    /// </summary>
+    public bool SkipMissingFiles { get; set; } = true;
+
+    /// <summary>
+    /// Skip Tartube system folders (Temporary Videos, etc.)
+    /// </summary>
+    public bool SkipSystemFolders { get; set; } = true;
+
+    /// <summary>
+    /// Tartube system folders to skip during import
+    /// </summary>
+    public HashSet<string> SystemFoldersToSkip { get; set; } = new()
+    {
+        "Temporary Videos",
+        "All Videos", // This is a virtual folder in Tartube
+    };
+
+    /// <summary>
+    /// Target folder ID to import into (null = root)
+    /// </summary>
+    public int? TargetFolderId { get; set; }
+
+    /// <summary>
+    /// Handle conflicts when video already exists
+    /// </summary>
+    public ConflictResolution ConflictResolution { get; set; } = ConflictResolution.Skip;
+
+    /// <summary>
+    /// Maximum depth for nested folders (0 = unlimited)
+    /// </summary>
+    public int MaxFolderDepth { get; set; } = 0;
+
+    /// <summary>
+    /// Mark imported channels as subscribed
+    /// </summary>
+    public bool MarkChannelsAsSubscribed { get; set; } = true;
+
+    /// <summary>
+    /// Preserve auto-download settings from Tartube
+    /// </summary>
+    public bool PreserveAutoDownloadSettings { get; set; } = false;
+}
+
+/// <summary>
+/// How to handle conflicts during import
+/// </summary>
+public enum ConflictResolution
+{
+    /// <summary>
+    /// Skip importing if item already exists
+    /// </summary>
+    Skip,
+
+    /// <summary>
+    /// Update existing item with imported data
+    /// </summary>
+    Update,
+
+    /// <summary>
+    /// Create duplicate with suffix (e.g., "Video (2)")
+    /// </summary>
+    Duplicate,
+
+    /// <summary>
+    /// Ask user for each conflict
+    /// </summary>
+    Ask
+}
+
+/// <summary>
+/// Mapping between Tartube DBIDs and Make-It-Offline IDs
+/// Used to preserve relationships during import
+/// </summary>
+public class TartubeIdMapping
+{
+    private readonly Dictionary<int, int> _videoMapping = new();
+    private readonly Dictionary<int, int> _channelMapping = new();
+    private readonly Dictionary<int, int> _playlistMapping = new();
+    private readonly Dictionary<int, int> _folderMapping = new();
+
+    public void AddVideoMapping(int tartubeDbId, int makeItOfflineId)
+    {
+        _videoMapping[tartubeDbId] = makeItOfflineId;
+    }
+
+    public void AddChannelMapping(int tartubeDbId, int makeItOfflineId)
+    {
+        _channelMapping[tartubeDbId] = makeItOfflineId;
+    }
+
+    public void AddPlaylistMapping(int tartubeDbId, int makeItOfflineId)
+    {
+        _playlistMapping[tartubeDbId] = makeItOfflineId;
+    }
+
+    public void AddFolderMapping(int tartubeDbId, int makeItOfflineId)
+    {
+        _folderMapping[tartubeDbId] = makeItOfflineId;
+    }
+
+    public int? GetVideoId(int tartubeDbId)
+    {
+        return _videoMapping.TryGetValue(tartubeDbId, out var id) ? id : null;
+    }
+
+    public int? GetChannelId(int tartubeDbId)
+    {
+        return _channelMapping.TryGetValue(tartubeDbId, out var id) ? id : null;
+    }
+
+    public int? GetPlaylistId(int tartubeDbId)
+    {
+        return _playlistMapping.TryGetValue(tartubeDbId, out var id) ? id : null;
+    }
+
+    public int? GetFolderId(int tartubeDbId)
+    {
+        return _folderMapping.TryGetValue(tartubeDbId, out var id) ? id : null;
+    }
+
+    public int TotalMappings =>
+        _videoMapping.Count + _channelMapping.Count +
+        _playlistMapping.Count + _folderMapping.Count;
+}
+
+/// <summary>
+/// Tartube live stream status enum
+/// </summary>
+public enum TartubeLiveStatus
+{
+    NotLive = 0,
+    Upcoming = 1,
+    Live = 2,
+    WasLive = 3
 }

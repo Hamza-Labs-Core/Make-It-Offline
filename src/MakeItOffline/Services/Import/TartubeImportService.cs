@@ -9,11 +9,12 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Import;
+using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services.Import;
 
 /// <summary>
-/// Service for importing Tartube database exports
+/// Service for importing Tartube database exports (recursive db_dict format)
 /// </summary>
 public class TartubeImportService : ITartubeImportService
 {
@@ -22,25 +23,30 @@ public class TartubeImportService : ITartubeImportService
     private readonly IPlaylistRepository _playlistRepository;
     private readonly IVideoRepository _videoRepository;
     private readonly TartubeDataMapper _mapper;
+    private readonly ILogger<TartubeImportService>? _logger;
 
     public TartubeImportService(
         MakeItOfflineDbContext dbContext,
         IChannelRepository channelRepository,
         IPlaylistRepository playlistRepository,
         IVideoRepository videoRepository,
-        TartubeDataMapper mapper)
+        TartubeDataMapper mapper,
+        ILogger<TartubeImportService>? logger = null)
     {
         _dbContext = dbContext;
         _channelRepository = channelRepository;
         _playlistRepository = playlistRepository;
         _videoRepository = videoRepository;
         _mapper = mapper;
+        _logger = logger;
     }
 
     public async Task<ImportResult<TartubeExportData>> LoadExportAsync(string filePath)
     {
         try
         {
+            _logger?.LogInformation("Loading Tartube export from {FilePath}", filePath);
+
             if (!File.Exists(filePath))
             {
                 return new ImportResult<TartubeExportData>
@@ -51,7 +57,11 @@ public class TartubeImportService : ITartubeImportService
             }
 
             var jsonContent = await File.ReadAllTextAsync(filePath);
-            var export = JsonSerializer.Deserialize<TartubeExport>(jsonContent);
+            var export = JsonSerializer.Deserialize<TartubeExport>(jsonContent, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                AllowTrailingCommas = true
+            });
 
             if (export == null)
             {
@@ -62,6 +72,8 @@ public class TartubeImportService : ITartubeImportService
                 };
             }
 
+            _logger?.LogInformation("Successfully loaded Tartube export (version {Version})", export.ScriptVersion);
+
             return new ImportResult<TartubeExportData>
             {
                 Success = true,
@@ -70,6 +82,7 @@ public class TartubeImportService : ITartubeImportService
         }
         catch (JsonException ex)
         {
+            _logger?.LogError(ex, "Invalid JSON format");
             return new ImportResult<TartubeExportData>
             {
                 Success = false,
@@ -78,6 +91,7 @@ public class TartubeImportService : ITartubeImportService
         }
         catch (Exception ex)
         {
+            _logger?.LogError(ex, "Error loading file");
             return new ImportResult<TartubeExportData>
             {
                 Success = false,
@@ -91,113 +105,112 @@ public class TartubeImportService : ITartubeImportService
         var result = new ValidationResult { IsValid = true };
 
         // Validate version
-        if (data.Export.Version != "1.0")
+        if (data.Export.ScriptName != "tartube")
         {
-            result.Warnings.Add($"Unknown export version: {data.Export.Version}. Expected 1.0");
+            result.Warnings.Add($"Unknown script name: {data.Export.ScriptName}. Expected 'tartube'");
         }
 
-        // Validate source
-        if (data.Export.Source != "tartube")
-        {
-            result.Warnings.Add($"Unknown export source: {data.Export.Source}. Expected tartube");
-        }
+        // Recursively validate all media objects
+        await ValidateMediaObjectsAsync(data.Export.DbDict, result);
 
-        // Validate channels
-        foreach (var channel in data.Export.Channels)
-        {
-            if (string.IsNullOrWhiteSpace(channel.Url))
-            {
-                result.Errors.Add($"Channel {channel.Dbid} has no URL");
-                result.IsValid = false;
-            }
-            else if (!_mapper.IsValidUrl(channel.Url))
-            {
-                result.Warnings.Add($"Channel {channel.Dbid} has invalid URL: {channel.Url}");
-            }
-        }
+        return result;
+    }
 
-        // Validate playlists
-        foreach (var playlist in data.Export.Playlists)
-        {
-            if (string.IsNullOrWhiteSpace(playlist.Url))
-            {
-                result.Errors.Add($"Playlist {playlist.Dbid} has no URL");
-                result.IsValid = false;
-            }
-            else if (!_mapper.IsValidUrl(playlist.Url))
-            {
-                result.Warnings.Add($"Playlist {playlist.Dbid} has invalid URL: {playlist.Url}");
-            }
+    private async Task ValidateMediaObjectsAsync(Dictionary<string, TartubeMediaObject>? dbDict, ValidationResult result)
+    {
+        if (dbDict == null) return;
 
-            if (playlist.ChannelDbid.HasValue)
+        foreach (var kvp in dbDict)
+        {
+            var obj = kvp.Value;
+
+            // Validate based on type
+            if (obj.IsVideo)
             {
-                var channelExists = data.Export.Channels.Any(c => c.Dbid == playlist.ChannelDbid.Value);
-                if (!channelExists)
+                if (string.IsNullOrWhiteSpace(obj.Source))
                 {
-                    result.Warnings.Add($"Playlist {playlist.Dbid} references non-existent channel {playlist.ChannelDbid}");
+                    result.Errors.Add($"Video {obj.DbId} ({obj.Name}) has no URL");
+                    result.IsValid = false;
+                }
+                else if (!_mapper.IsValidUrl(obj.Source))
+                {
+                    result.Warnings.Add($"Video {obj.DbId} has invalid URL: {obj.Source}");
                 }
             }
-        }
-
-        // Validate videos
-        foreach (var video in data.Export.Videos)
-        {
-            if (string.IsNullOrWhiteSpace(video.Url))
+            else if (obj.IsChannel || obj.IsPlaylist)
             {
-                result.Errors.Add($"Video {video.Dbid} has no URL");
-                result.IsValid = false;
-            }
-            else if (!_mapper.IsValidUrl(video.Url))
-            {
-                result.Warnings.Add($"Video {video.Dbid} has invalid URL: {video.Url}");
-            }
-
-            if (video.ChannelDbid.HasValue)
-            {
-                var channelExists = data.Export.Channels.Any(c => c.Dbid == video.ChannelDbid.Value);
-                if (!channelExists)
+                if (string.IsNullOrWhiteSpace(obj.Source))
                 {
-                    result.Warnings.Add($"Video {video.Dbid} references non-existent channel {video.ChannelDbid}");
+                    result.Warnings.Add($"{obj.Type} {obj.DbId} ({obj.Name}) has no URL");
+                }
+                else if (!_mapper.IsValidUrl(obj.Source))
+                {
+                    result.Warnings.Add($"{obj.Type} {obj.DbId} has invalid URL: {obj.Source}");
                 }
             }
-        }
 
-        return await Task.FromResult(result);
+            // Recursively validate children
+            if (obj.DbDict != null && obj.DbDict.Count > 0)
+            {
+                await ValidateMediaObjectsAsync(obj.DbDict, result);
+            }
+        }
     }
 
     public async Task<ImportStatistics> GetStatisticsAsync(TartubeExportData data, ImportOptions options)
     {
-        var stats = new ImportStatistics
-        {
-            TotalChannels = data.Export.Channels.Count,
-            TotalPlaylists = options.ImportPlaylists ? data.Export.Playlists.Count : 0,
-            TotalVideos = options.ImportVideos ? data.Export.Videos.Count : 0
-        };
+        var stats = new ImportStatistics();
 
-        // Count downloadable videos
-        if (options.ImportVideos && !string.IsNullOrWhiteSpace(options.TartubeDownloadsPath))
-        {
-            int filesFound = 0;
-            int filesMissing = 0;
+        // Recursively count all media objects
+        await CountMediaObjectsAsync(data.Export.DbDict, options, stats);
 
-            foreach (var video in data.Export.Videos.Where(v => v.IsDownloaded && !string.IsNullOrEmpty(v.FileName)))
+        _logger?.LogInformation("Preview: {Videos} videos, {Channels} channels, {Playlists} playlists",
+            stats.TotalVideos, stats.TotalChannels, stats.TotalPlaylists);
+
+        return stats;
+    }
+
+    private async Task CountMediaObjectsAsync(Dictionary<string, TartubeMediaObject>? dbDict, ImportOptions options, ImportStatistics stats)
+    {
+        if (dbDict == null) return;
+
+        foreach (var kvp in dbDict)
+        {
+            var obj = kvp.Value;
+
+            if (obj.IsVideo && options.ImportVideos)
             {
-                var channel = data.Export.Channels.FirstOrDefault(c => c.Dbid == video.ChannelDbid);
-                var channelName = channel?.Name;
+                stats.TotalVideos++;
 
-                var filePath = Path.Combine(options.TartubeDownloadsPath, channelName ?? "", video.FileName!);
-
-                if (File.Exists(filePath))
-                    filesFound++;
-                else
-                    filesMissing++;
+                // Check if file exists
+                if (obj.DlFlag == true && !string.IsNullOrEmpty(options.TartubeDownloadsPath))
+                {
+                    var filePath = _mapper.ConstructFilePath(options.TartubeDownloadsPath, obj);
+                    if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+                    {
+                        stats.FilesFound++;
+                    }
+                    else
+                    {
+                        stats.FilesMissing++;
+                    }
+                }
+            }
+            else if (obj.IsChannel)
+            {
+                stats.TotalChannels++;
+            }
+            else if (obj.IsPlaylist && options.ImportPlaylists)
+            {
+                stats.TotalPlaylists++;
             }
 
-            stats.FilesFound = filesFound;
-            stats.FilesMissing = filesMissing;
+            // Recursively count children
+            if (obj.DbDict != null && obj.DbDict.Count > 0)
+            {
+                await CountMediaObjectsAsync(obj.DbDict, options, stats);
+            }
         }
-
-        return await Task.FromResult(stats);
     }
 
     public async Task<ImportResult<ImportStatistics>> ImportAsync(
@@ -206,19 +219,39 @@ public class TartubeImportService : ITartubeImportService
         IProgress<ImportProgress>? progress = null)
     {
         var stopwatch = Stopwatch.StartNew();
-        var stats = new ImportStatistics
-        {
-            TotalChannels = data.Export.Channels.Count,
-            TotalPlaylists = options.ImportPlaylists ? data.Export.Playlists.Count : 0,
-            TotalVideos = options.ImportVideos ? data.Export.Videos.Count : 0
-        };
+        var stats = new ImportStatistics();
+        var idMapping = new TartubeIdMapping();
+
+        _logger?.LogInformation("Starting Tartube import");
 
         // Use database transaction for atomic import
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
 
         try
         {
-            // Phase 1: Import Channels
+            // Phase 1: First pass - collect all objects by type
+            progress?.Report(new ImportProgress
+            {
+                Phase = ImportPhase.Loading,
+                Current = 0,
+                Total = 1,
+                Message = "Analyzing import structure..."
+            });
+
+            var allChannels = new List<TartubeMediaObject>();
+            var allPlaylists = new List<TartubeMediaObject>();
+            var allVideos = new List<TartubeMediaObject>();
+
+            await CollectMediaObjectsAsync(data.Export.DbDict, allChannels, allPlaylists, allVideos);
+
+            stats.TotalChannels = allChannels.Count;
+            stats.TotalPlaylists = options.ImportPlaylists ? allPlaylists.Count : 0;
+            stats.TotalVideos = options.ImportVideos ? allVideos.Count : 0;
+
+            _logger?.LogInformation("Found {Channels} channels, {Playlists} playlists, {Videos} videos",
+                stats.TotalChannels, stats.TotalPlaylists, stats.TotalVideos);
+
+            // Phase 2: Import Channels
             progress?.Report(new ImportProgress
             {
                 Phase = ImportPhase.ImportingChannels,
@@ -227,9 +260,9 @@ public class TartubeImportService : ITartubeImportService
                 Message = "Importing channels..."
             });
 
-            var channelMapping = await ImportChannelsAsync(data.Export.Channels, options, stats, progress);
+            await ImportChannelsAsync(allChannels, options, stats, idMapping, progress);
 
-            // Phase 2: Import Playlists
+            // Phase 3: Import Playlists
             if (options.ImportPlaylists)
             {
                 progress?.Report(new ImportProgress
@@ -240,21 +273,21 @@ public class TartubeImportService : ITartubeImportService
                     Message = "Importing playlists..."
                 });
 
-                var playlistMapping = await ImportPlaylistsAsync(data.Export.Playlists, channelMapping, options, stats, progress);
+                await ImportPlaylistsAsync(allPlaylists, options, stats, idMapping, progress);
+            }
 
-                // Phase 3: Import Videos
-                if (options.ImportVideos)
+            // Phase 4: Import Videos
+            if (options.ImportVideos)
+            {
+                progress?.Report(new ImportProgress
                 {
-                    progress?.Report(new ImportProgress
-                    {
-                        Phase = ImportPhase.ImportingVideos,
-                        Current = 0,
-                        Total = stats.TotalVideos,
-                        Message = "Importing videos..."
-                    });
+                    Phase = ImportPhase.ImportingVideos,
+                    Current = 0,
+                    Total = stats.TotalVideos,
+                    Message = "Importing videos..."
+                });
 
-                    await ImportVideosAsync(data, channelMapping, playlistMapping, options, stats, progress);
-                }
+                await ImportVideosAsync(allVideos, options, stats, idMapping, progress);
             }
 
             // Commit transaction if all imports succeeded
@@ -263,10 +296,12 @@ public class TartubeImportService : ITartubeImportService
             stopwatch.Stop();
             stats.Duration = stopwatch.Elapsed;
 
+            _logger?.LogInformation("Import completed: {Summary}", GetStatisticsSummary(stats));
+
             progress?.Report(new ImportProgress
             {
                 Phase = ImportPhase.Complete,
-                Current = stats.TotalChannels + stats.TotalPlaylists + stats.TotalVideos,
+                Current = stats.TotalImported,
                 Total = stats.TotalChannels + stats.TotalPlaylists + stats.TotalVideos,
                 Message = "Import complete!"
             });
@@ -279,6 +314,8 @@ public class TartubeImportService : ITartubeImportService
         }
         catch (Exception ex)
         {
+            _logger?.LogError(ex, "Import failed");
+
             // Rollback transaction on any error
             await transaction.RollbackAsync();
 
@@ -294,13 +331,43 @@ public class TartubeImportService : ITartubeImportService
         }
     }
 
-    private async Task<Dictionary<int, int>> ImportChannelsAsync(
-        List<TartubeChannel> channels,
+    /// <summary>
+    /// Recursively collect all media objects into flat lists by type
+    /// </summary>
+    private async Task CollectMediaObjectsAsync(
+        Dictionary<string, TartubeMediaObject>? dbDict,
+        List<TartubeMediaObject> channels,
+        List<TartubeMediaObject> playlists,
+        List<TartubeMediaObject> videos)
+    {
+        if (dbDict == null) return;
+
+        foreach (var kvp in dbDict)
+        {
+            var obj = kvp.Value;
+
+            if (obj.IsChannel)
+                channels.Add(obj);
+            else if (obj.IsPlaylist)
+                playlists.Add(obj);
+            else if (obj.IsVideo)
+                videos.Add(obj);
+
+            // Recursively process children
+            if (obj.DbDict != null && obj.DbDict.Count > 0)
+            {
+                await CollectMediaObjectsAsync(obj.DbDict, channels, playlists, videos);
+            }
+        }
+    }
+
+    private async Task ImportChannelsAsync(
+        List<TartubeMediaObject> channels,
         ImportOptions options,
         ImportStatistics stats,
+        TartubeIdMapping idMapping,
         IProgress<ImportProgress>? progress)
     {
-        var mapping = new Dictionary<int, int>(); // Tartube dbid → MIO Id
         int current = 0;
 
         foreach (var tartubeChannel in channels)
@@ -316,27 +383,24 @@ public class TartubeImportService : ITartubeImportService
 
             try
             {
-                if (string.IsNullOrWhiteSpace(tartubeChannel.Url))
+                if (string.IsNullOrWhiteSpace(tartubeChannel.Source))
                 {
                     stats.FailedChannels++;
-                    stats.Errors.Add($"Channel {tartubeChannel.Dbid} has no URL");
+                    stats.Errors.Add($"Channel {tartubeChannel.DbId} has no URL");
                     continue;
                 }
 
                 // Check for duplicates
-                var existing = await _channelRepository.GetByUrlAsync(tartubeChannel.Url);
+                var existing = await _channelRepository.GetByUrlAsync(tartubeChannel.Source);
                 if (existing != null)
                 {
                     if (options.SkipDuplicates)
                     {
                         stats.SkippedChannels++;
-                        mapping[tartubeChannel.Dbid] = existing.Id;
+                        idMapping.AddChannelMapping(tartubeChannel.DbId, existing.Id);
+                        _logger?.LogDebug("Skipping duplicate channel: {Name}", tartubeChannel.Name);
                         continue;
                     }
-                    // Otherwise, we'd update - but for now, just skip
-                    stats.SkippedChannels++;
-                    mapping[tartubeChannel.Dbid] = existing.Id;
-                    continue;
                 }
 
                 // Map and add channel
@@ -351,27 +415,27 @@ public class TartubeImportService : ITartubeImportService
                 }
 
                 var addedChannel = await _channelRepository.AddAsync(channel);
-                mapping[tartubeChannel.Dbid] = addedChannel.Id;
+                idMapping.AddChannelMapping(tartubeChannel.DbId, addedChannel.Id);
                 stats.ImportedChannels++;
+
+                _logger?.LogDebug("Imported channel: {Name} (ID: {Id})", channel.Name, addedChannel.Id);
             }
             catch (Exception ex)
             {
                 stats.FailedChannels++;
-                stats.Errors.Add($"Failed to import channel {tartubeChannel.Dbid}: {ex.Message}");
+                stats.Errors.Add($"Failed to import channel {tartubeChannel.DbId}: {ex.Message}");
+                _logger?.LogError(ex, "Failed to import channel {Name}", tartubeChannel.Name);
             }
         }
-
-        return mapping;
     }
 
-    private async Task<Dictionary<int, int>> ImportPlaylistsAsync(
-        List<TartubePlaylist> playlists,
-        Dictionary<int, int> channelMapping,
+    private async Task ImportPlaylistsAsync(
+        List<TartubeMediaObject> playlists,
         ImportOptions options,
         ImportStatistics stats,
+        TartubeIdMapping idMapping,
         IProgress<ImportProgress>? progress)
     {
-        var mapping = new Dictionary<int, int>();
         int current = 0;
 
         foreach (var tartubePlaylist in playlists)
@@ -387,37 +451,28 @@ public class TartubeImportService : ITartubeImportService
 
             try
             {
-                if (string.IsNullOrWhiteSpace(tartubePlaylist.Url))
+                if (string.IsNullOrWhiteSpace(tartubePlaylist.Source))
                 {
                     stats.FailedPlaylists++;
-                    stats.Errors.Add($"Playlist {tartubePlaylist.Dbid} has no URL");
+                    stats.Errors.Add($"Playlist {tartubePlaylist.DbId} has no URL");
                     continue;
                 }
 
                 // Check for duplicates
-                var existing = await _playlistRepository.GetByUrlAsync(tartubePlaylist.Url);
+                var existing = await _playlistRepository.GetByUrlAsync(tartubePlaylist.Source);
                 if (existing != null)
                 {
                     if (options.SkipDuplicates)
                     {
                         stats.SkippedPlaylists++;
-                        mapping[tartubePlaylist.Dbid] = existing.Id;
+                        idMapping.AddPlaylistMapping(tartubePlaylist.DbId, existing.Id);
+                        _logger?.LogDebug("Skipping duplicate playlist: {Name}", tartubePlaylist.Name);
                         continue;
                     }
-                    stats.SkippedPlaylists++;
-                    mapping[tartubePlaylist.Dbid] = existing.Id;
-                    continue;
                 }
 
                 // Map playlist
                 var playlist = _mapper.MapPlaylist(tartubePlaylist);
-
-                // Set channel relationship if exists
-                if (tartubePlaylist.ChannelDbid.HasValue &&
-                    channelMapping.TryGetValue(tartubePlaylist.ChannelDbid.Value, out int channelId))
-                {
-                    playlist.ChannelId = channelId;
-                }
 
                 if (!options.PreserveAutoDownloadSettings)
                 {
@@ -425,34 +480,34 @@ public class TartubeImportService : ITartubeImportService
                 }
 
                 var addedPlaylist = await _playlistRepository.AddAsync(playlist);
-                mapping[tartubePlaylist.Dbid] = addedPlaylist.Id;
+                idMapping.AddPlaylistMapping(tartubePlaylist.DbId, addedPlaylist.Id);
                 stats.ImportedPlaylists++;
+
+                _logger?.LogDebug("Imported playlist: {Name} (ID: {Id})", playlist.Name, addedPlaylist.Id);
             }
             catch (Exception ex)
             {
                 stats.FailedPlaylists++;
-                stats.Errors.Add($"Failed to import playlist {tartubePlaylist.Dbid}: {ex.Message}");
+                stats.Errors.Add($"Failed to import playlist {tartubePlaylist.DbId}: {ex.Message}");
+                _logger?.LogError(ex, "Failed to import playlist {Name}", tartubePlaylist.Name);
             }
         }
-
-        return mapping;
     }
 
     private async Task ImportVideosAsync(
-        TartubeExportData data,
-        Dictionary<int, int> channelMapping,
-        Dictionary<int, int> playlistMapping,
+        List<TartubeMediaObject> videos,
         ImportOptions options,
         ImportStatistics stats,
+        TartubeIdMapping idMapping,
         IProgress<ImportProgress>? progress)
     {
         int current = 0;
 
-        foreach (var tartubeVideo in data.Export.Videos)
+        foreach (var tartubeVideo in videos)
         {
             current++;
 
-            if (current % 100 == 0)
+            if (current % 100 == 0 || current == stats.TotalVideos)
             {
                 progress?.Report(new ImportProgress
                 {
@@ -465,72 +520,62 @@ public class TartubeImportService : ITartubeImportService
 
             try
             {
-                if (string.IsNullOrWhiteSpace(tartubeVideo.Url))
+                if (string.IsNullOrWhiteSpace(tartubeVideo.Source))
                 {
                     stats.FailedVideos++;
-                    stats.Errors.Add($"Video {tartubeVideo.Dbid} has no URL");
+                    stats.Errors.Add($"Video {tartubeVideo.DbId} has no URL");
                     continue;
                 }
 
                 // Check for duplicates
-                var existing = await _videoRepository.GetByUrlAsync(tartubeVideo.Url);
+                var existing = await _videoRepository.GetByUrlAsync(tartubeVideo.Source);
                 if (existing != null)
                 {
                     if (options.SkipDuplicates)
                     {
                         stats.SkippedVideos++;
+                        _logger?.LogDebug("Skipping duplicate video: {Name}", tartubeVideo.Name);
                         continue;
                     }
-                    stats.SkippedVideos++;
-                    continue;
-                }
-
-                // Get channel name for file path construction
-                string? channelName = null;
-                if (tartubeVideo.ChannelDbid.HasValue)
-                {
-                    var tartubeChannel = data.Export.Channels.FirstOrDefault(c => c.Dbid == tartubeVideo.ChannelDbid.Value);
-                    channelName = tartubeChannel?.Name;
                 }
 
                 // Map video
-                var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, channelName);
-
-                // Set channel relationship
-                if (tartubeVideo.ChannelDbid.HasValue &&
-                    channelMapping.TryGetValue(tartubeVideo.ChannelDbid.Value, out int channelId))
-                {
-                    video.ChannelId = channelId;
-                }
+                var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath);
 
                 var addedVideo = await _videoRepository.AddAsync(video);
 
                 // Track file statistics
                 if (video.Status == DownloadStatus.Complete)
                     stats.FilesFound++;
-                else if (tartubeVideo.IsDownloaded)
+                else if (tartubeVideo.DlFlag == true)
                     stats.FilesMissing++;
 
                 stats.ImportedVideos++;
 
-                // Create playlist-video relationships
-                // Note: This would require access to a PlaylistVideo repository
-                // For now, we'll skip this and handle it separately
+                if (current % 100 == 0)
+                {
+                    _logger?.LogDebug("Imported {Count} videos so far...", current);
+                }
             }
             catch (Exception ex)
             {
                 stats.FailedVideos++;
-                stats.Errors.Add($"Failed to import video {tartubeVideo.Dbid}: {ex.Message}");
+                stats.Errors.Add($"Failed to import video {tartubeVideo.DbId}: {ex.Message}");
+                _logger?.LogError(ex, "Failed to import video {Name}", tartubeVideo.Name);
             }
         }
 
-        // Final progress update
-        progress?.Report(new ImportProgress
-        {
-            Phase = ImportPhase.ImportingVideos,
-            Current = stats.TotalVideos,
-            Total = stats.TotalVideos,
-            Message = $"Imported {stats.ImportedVideos} videos"
-        });
+        _logger?.LogInformation("Imported {Imported} videos, skipped {Skipped}, failed {Failed}",
+            stats.ImportedVideos, stats.SkippedVideos, stats.FailedVideos);
+    }
+
+    private string GetStatisticsSummary(ImportStatistics stats)
+    {
+        var totalImported = stats.ImportedChannels + stats.ImportedPlaylists + stats.ImportedVideos;
+        var totalSkipped = stats.SkippedChannels + stats.SkippedPlaylists + stats.SkippedVideos;
+        var totalFailed = stats.FailedChannels + stats.FailedPlaylists + stats.FailedVideos;
+
+        return $"Imported: {totalImported} ({stats.ImportedChannels} channels, {stats.ImportedPlaylists} playlists, {stats.ImportedVideos} videos) | " +
+               $"Skipped: {totalSkipped} | Failed: {totalFailed} | Duration: {stats.Duration.TotalSeconds:F1}s";
     }
 }

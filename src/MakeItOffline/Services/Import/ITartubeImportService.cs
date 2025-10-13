@@ -139,6 +139,11 @@ public class ImportStatistics
     public List<string> Errors { get; set; } = new();
 
     public TimeSpan Duration { get; set; }
+
+    /// <summary>
+    /// Total number of items imported (channels + playlists + videos)
+    /// </summary>
+    public int TotalImported => ImportedChannels + ImportedPlaylists + ImportedVideos;
 }
 
 /// <summary>
