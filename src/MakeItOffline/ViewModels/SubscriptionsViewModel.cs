@@ -16,6 +16,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
 {
     private readonly ISubscriptionService _subscriptionService;
     private readonly BackgroundPollingService _pollingService;
+    private readonly ILoggerService _logger;
 
     [ObservableProperty]
     private ObservableCollection<Channel> _channels = new();
@@ -51,6 +52,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         ISubscriptionService subscriptionService,
         BackgroundPollingService pollingService)
     {
+        _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         _subscriptionService = subscriptionService;
         _pollingService = pollingService;
 
@@ -62,6 +64,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
     // Constructor for design-time
     public SubscriptionsViewModel()
     {
+        _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         var dbContext = new MakeItOfflineDbContext();
         var channelRepo = new ChannelRepository(dbContext);
         var playlistRepo = new PlaylistRepository(dbContext);
@@ -84,7 +87,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error loading subscriptions: {ex.Message}");
+            _logger.LogError(ex, "Error loading subscriptions");
         }
     }
 
@@ -96,7 +99,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error loading stats: {ex.Message}");
+            _logger.LogError(ex, "Error loading subscription stats");
         }
     }
 
@@ -145,7 +148,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error adding subscription: {ex.Message}");
+            _logger.LogError(ex, "Error adding subscription. URL: {Url}", NewSubscriptionUrl);
             // TODO: Show error dialog
         }
     }
@@ -164,7 +167,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error unsubscribing from channel: {ex.Message}");
+            _logger.LogError(ex, "Error unsubscribing from channel: {ChannelId}", channel.Id);
         }
     }
 
@@ -182,7 +185,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error unsubscribing from playlist: {ex.Message}");
+            _logger.LogError(ex, "Error unsubscribing from playlist: {PlaylistId}", playlist.Id);
         }
     }
 
@@ -199,7 +202,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error updating channel settings: {ex.Message}");
+            _logger.LogError(ex, "Error updating channel settings: {ChannelId}", channel.Id);
         }
     }
 
@@ -216,7 +219,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error updating playlist settings: {ex.Message}");
+            _logger.LogError(ex, "Error updating playlist settings: {PlaylistId}", playlist.Id);
         }
     }
 
@@ -235,7 +238,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error checking subscriptions: {ex.Message}");
+            _logger.LogError(ex, "Error checking all subscriptions");
         }
         finally
         {

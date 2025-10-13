@@ -19,6 +19,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly MakeItOfflineDbContext _dbContext;
     private readonly LibraryViewModel _libraryViewModel;
     private readonly SubscriptionsViewModel _subscriptionsViewModel;
+    private readonly ILoggerService _logger;
 
     [ObservableProperty]
     private string _title = "Make-It-Offline";
@@ -55,6 +56,9 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public MainWindowViewModel()
     {
+        // Initialize logger
+        _logger = LoggerService.ForContext<MainWindowViewModel>();
+
         // Initialize services
         _settingsService = new SettingsService();
         _dbContext = new MakeItOfflineDbContext();
@@ -97,7 +101,7 @@ public partial class MainWindowViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to load settings: {ex.Message}");
+            _logger.LogError(ex, "Failed to load settings");
             Settings = new AppSettings();
         }
     }
@@ -217,15 +221,12 @@ public partial class MainWindowViewModel : ViewModelBase
             // Recreate download service with new settings
             RecreateDownloadService();
 
-            Console.WriteLine("Settings saved successfully!");
-            Console.WriteLine($"yt-dlp path: {Settings.YtDlpPath}");
-            Console.WriteLine($"FFmpeg path: {Settings.FFmpegPath}");
-            Console.WriteLine($"Download folder: {Settings.DownloadFolder}");
-            Console.WriteLine($"Max concurrent: {Settings.MaxConcurrentDownloads}");
+            _logger.LogInformation("Settings saved successfully. yt-dlp: {YtDlpPath}, FFmpeg: {FFmpegPath}, Download folder: {DownloadFolder}, Max concurrent: {MaxConcurrent}",
+                Settings.YtDlpPath, Settings.FFmpegPath, Settings.DownloadFolder, Settings.MaxConcurrentDownloads);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to save settings: {ex.Message}");
+            _logger.LogError(ex, "Failed to save settings");
         }
     }
 
@@ -240,11 +241,11 @@ public partial class MainWindowViewModel : ViewModelBase
             // Recreate download service with default settings
             RecreateDownloadService();
 
-            Console.WriteLine("Settings reset to defaults");
+            _logger.LogInformation("Settings reset to defaults");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to reset settings: {ex.Message}");
+            _logger.LogError(ex, "Failed to reset settings");
         }
     }
 
@@ -289,6 +290,36 @@ public partial class MainWindowViewModel : ViewModelBase
         if (item != null)
         {
             DownloadItems.Remove(item);
+        }
+    }
+
+    [RelayCommand]
+    private void ViewLogs()
+    {
+        try
+        {
+            var logPath = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Make-It-Offline", "logs");
+
+            if (System.IO.Directory.Exists(logPath))
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = logPath,
+                    UseShellExecute = true
+                };
+                System.Diagnostics.Process.Start(psi);
+                _logger.LogInformation("Opened log directory: {LogPath}", logPath);
+            }
+            else
+            {
+                _logger.LogWarning("Log directory not found at: {LogPath}", logPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open log directory");
         }
     }
 

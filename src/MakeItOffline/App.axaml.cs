@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
 using MakeItOffline.Avalonia.Views;
+using Serilog;
 
 namespace MakeItOffline.Avalonia;
 
@@ -33,6 +34,9 @@ public partial class App : Application
             {
                 DataContext = new MainWindowViewModel(),
             };
+
+            // Log application start
+            Log.Information("Application initialized successfully. Main window created.");
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -42,13 +46,14 @@ public partial class App : Application
     {
         try
         {
+            Log.Information("Initializing database...");
             var dbService = new DatabaseService();
             await dbService.InitializeAsync();
-            Console.WriteLine($"Database initialized at: {dbService.GetDatabasePath()}");
+            Log.Information("Database initialized successfully at: {DatabasePath}", dbService.GetDatabasePath());
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to initialize database: {ex.Message}");
+            Log.Error(ex, "Failed to initialize database");
             // Log but don't crash - app can still work without persistence
         }
     }

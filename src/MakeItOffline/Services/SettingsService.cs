@@ -13,9 +13,11 @@ public class SettingsService
 {
     private readonly string _settingsPath;
     private readonly JsonSerializerOptions _jsonOptions;
+    private readonly ILoggerService _logger;
 
     public SettingsService()
     {
+        _logger = LoggerService.ForContext<SettingsService>();
         var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var appFolder = Path.Combine(appDataPath, "Make-It-Offline");
         Directory.CreateDirectory(appFolder);
@@ -46,7 +48,7 @@ public class SettingsService
         catch (Exception ex)
         {
             // Log error but return defaults
-            Console.WriteLine($"Error loading settings: {ex.Message}");
+            _logger.LogError(ex, "Error loading settings from: {SettingsPath}", _settingsPath);
         }
 
         return new AppSettings();
@@ -70,7 +72,7 @@ public class SettingsService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error saving settings: {ex.Message}");
+            _logger.LogError(ex, "Error saving settings to: {SettingsPath}", _settingsPath);
             throw;
         }
     }

@@ -19,6 +19,7 @@ public class SubscriptionService : ISubscriptionService
     private readonly IPlaylistRepository _playlistRepository;
     private readonly IVideoRepository _videoRepository;
     private readonly YoutubeDL _ytdl;
+    private readonly ILoggerService _logger;
 
     public SubscriptionService(
         IChannelRepository channelRepository,
@@ -26,6 +27,7 @@ public class SubscriptionService : ISubscriptionService
         IVideoRepository videoRepository,
         AppSettings settings)
     {
+        _logger = LoggerService.ForContext<SubscriptionService>();
         _channelRepository = channelRepository;
         _playlistRepository = playlistRepository;
         _videoRepository = videoRepository;
@@ -73,8 +75,7 @@ public class SubscriptionService : ISubscriptionService
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"ERROR: Failed to fetch channel metadata for {channel.Url}: {ex.Message}");
-                Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                _logger.LogError(ex, "Failed to fetch channel metadata for URL: {Url}", channel.Url);
                 // Metadata fetch failed, but subscription still created
             }
         });
@@ -153,8 +154,7 @@ public class SubscriptionService : ISubscriptionService
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"ERROR: Failed to fetch playlist metadata for {playlist.Url}: {ex.Message}");
-                Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                _logger.LogError(ex, "Failed to fetch playlist metadata for URL: {Url}", playlist.Url);
                 // Metadata fetch failed, but subscription still created
             }
         });
@@ -231,8 +231,7 @@ public class SubscriptionService : ISubscriptionService
         catch (Exception ex)
         {
             // Log error but don't throw - metadata fetch is best effort
-            Console.WriteLine($"ERROR: Failed to fetch channel metadata for {channel.Url}: {ex.Message}");
-            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            _logger.LogError(ex, "Failed to fetch channel metadata for URL: {Url}", channel.Url);
         }
 
         return channel;
@@ -270,8 +269,7 @@ public class SubscriptionService : ISubscriptionService
         catch (Exception ex)
         {
             // Log error but don't throw - metadata fetch is best effort
-            Console.WriteLine($"ERROR: Failed to fetch playlist metadata for {playlist.Url}: {ex.Message}");
-            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            _logger.LogError(ex, "Failed to fetch playlist metadata for URL: {Url}", playlist.Url);
         }
 
         return playlist;
@@ -304,7 +302,7 @@ public class SubscriptionService : ISubscriptionService
                 if (entries == null || entries.Count() == 0)
                 {
                     // Single video result, skip
-                    Console.WriteLine($"INFO: Channel {channel.Name} returned single video, not a playlist");
+                    _logger.LogInformation("Channel {ChannelName} returned single video, not a playlist", channel.Name);
                 }
                 else
                 {
@@ -348,12 +346,11 @@ public class SubscriptionService : ISubscriptionService
             channel.LastChecked = DateTime.UtcNow;
             await _channelRepository.UpdateAsync(channel);
 
-            Console.WriteLine($"INFO: Checked channel {channel.Name} - found {newVideos.Count} new videos");
+            _logger.LogInformation("Checked channel {ChannelName} - found {Count} new videos", channel.Name, newVideos.Count);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"ERROR: Failed to check channel {channel.Name} (ID: {channelId}) for new videos: {ex.Message}");
-            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            _logger.LogError(ex, "Failed to check channel {ChannelName} (ID: {ChannelId}) for new videos", channel.Name, channelId);
         }
 
         return newVideos;
@@ -381,7 +378,7 @@ public class SubscriptionService : ISubscriptionService
                 if (entries == null || entries.Count() == 0)
                 {
                     // Single video result, skip
-                    Console.WriteLine($"INFO: Playlist {playlist.Name} returned single video, not a playlist");
+                    _logger.LogInformation("Playlist {PlaylistName} returned single video, not a playlist", playlist.Name);
                 }
                 else
                 {
@@ -465,12 +462,11 @@ public class SubscriptionService : ISubscriptionService
             playlist.LastChecked = DateTime.UtcNow;
             await _playlistRepository.UpdateAsync(playlist);
 
-            Console.WriteLine($"INFO: Checked playlist {playlist.Name} - found {newVideos.Count} new videos");
+            _logger.LogInformation("Checked playlist {PlaylistName} - found {Count} new videos", playlist.Name, newVideos.Count);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"ERROR: Failed to check playlist {playlist.Name} (ID: {playlistId}) for new videos: {ex.Message}");
-            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            _logger.LogError(ex, "Failed to check playlist {PlaylistName} (ID: {PlaylistId}) for new videos", playlist.Name, playlistId);
         }
 
         return newVideos;

@@ -13,9 +13,11 @@ public class AutoDownloadService
 {
     private readonly ISubscriptionService _subscriptionService;
     private readonly DownloadService _downloadService;
+    private readonly ILoggerService _logger;
 
     public AutoDownloadService(ISubscriptionService subscriptionService, DownloadService downloadService)
     {
+        _logger = LoggerService.ForContext<AutoDownloadService>();
         _subscriptionService = subscriptionService;
         _downloadService = downloadService;
     }
@@ -58,7 +60,7 @@ public class AutoDownloadService
                         }
                         catch (Exception ex)
                         {
-                            Console.WriteLine($"Error downloading video {video.Title}: {ex.Message}");
+                            _logger.LogError(ex, "Error downloading video: {Title}", video.Title);
                         }
                     });
 
@@ -66,11 +68,11 @@ public class AutoDownloadService
                 }
             }
 
-            Console.WriteLine($"Queued {queuedCount} videos for auto-download");
+            _logger.LogInformation("Queued {Count} videos for auto-download", queuedCount);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error checking for new videos: {ex.Message}");
+            _logger.LogError(ex, "Error checking for new videos");
         }
 
         return queuedCount;

@@ -28,6 +28,8 @@
                 <MenuItem Header="E_xit" Click="Exit_Click"/>
             </MenuItem>
             <MenuItem Header="_Help">
+                <MenuItem Header="View _Logs" Command="{Binding ViewLogsCommand}"/>
+                <Separator/>
                 <MenuItem Header="_About" Click="About_Click"/>
             </MenuItem>
         </Menu>

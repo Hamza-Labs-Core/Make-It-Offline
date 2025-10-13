@@ -12,12 +12,14 @@ public class BackgroundPollingService : IDisposable
 {
     private readonly ISubscriptionService _subscriptionService;
     private readonly AppSettings _settings;
+    private readonly ILoggerService _logger;
     private bool _isRunning;
     private bool _disposed;
     private CancellationTokenSource? _cancellationTokenSource;
 
     public BackgroundPollingService(ISubscriptionService subscriptionService, AppSettings settings)
     {
+        _logger = LoggerService.ForContext<BackgroundPollingService>();
         _subscriptionService = subscriptionService;
         _settings = settings;
         _isRunning = false;
@@ -54,13 +56,12 @@ public class BackgroundPollingService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"ERROR: Error checking subscriptions: {ex.Message}");
-                    Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                    _logger.LogError(ex, "Error checking subscriptions in background polling");
                 }
             }
         }, _cancellationTokenSource.Token);
 
-        Console.WriteLine($"Background polling service started (interval: {_settings.SubscriptionPollingIntervalMinutes} minutes)");
+        _logger.LogInformation("Background polling service started with interval: {IntervalMinutes} minutes", _settings.SubscriptionPollingIntervalMinutes);
     }
 
     /// <summary>
@@ -75,7 +76,7 @@ public class BackgroundPollingService : IDisposable
         _cancellationTokenSource?.Dispose();
         _cancellationTokenSource = null;
         _isRunning = false;
-        Console.WriteLine("Background polling service stopped");
+        _logger.LogInformation("Background polling service stopped");
     }
 
     /// <summary>
@@ -85,7 +86,7 @@ public class BackgroundPollingService : IDisposable
     {
         try
         {
-            Console.WriteLine("Checking all subscriptions for new videos...");
+            _logger.LogInformation("Checking all subscriptions for new videos...");
 
             var newVideos = await _subscriptionService.CheckAllSubscriptionsForNewVideosAsync();
             var count = 0;
@@ -94,11 +95,11 @@ public class BackgroundPollingService : IDisposable
                 count++;
             }
 
-            Console.WriteLine($"Found {count} new videos");
+            _logger.LogInformation("Found {Count} new videos", count);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to check subscriptions: {ex.Message}");
+            _logger.LogError(ex, "Failed to check subscriptions");
             throw;
         }
     }

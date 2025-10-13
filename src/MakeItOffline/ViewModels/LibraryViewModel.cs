@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -20,6 +21,7 @@ public partial class LibraryViewModel : ViewModelBase
 {
     private readonly IVideoRepository _videoRepository;
     private readonly MakeItOfflineDbContext _dbContext;
+    private readonly ILoggerService _logger;
 
     // Page size for incremental loading (balance between performance and UX)
     private const int PageSize = 50;
@@ -65,6 +67,7 @@ public partial class LibraryViewModel : ViewModelBase
 
     public LibraryViewModel(IVideoRepository? videoRepository = null, MakeItOfflineDbContext? dbContext = null)
     {
+        _logger = LoggerService.ForContext<LibraryViewModel>();
         _dbContext = dbContext ?? new MakeItOfflineDbContext();
         _videoRepository = videoRepository ?? new VideoRepository(_dbContext);
 
@@ -105,7 +108,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error loading initial data: {ex.Message}");
+            _logger.LogError(ex, "Error loading initial library data");
         }
         finally
         {
@@ -148,7 +151,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error loading more videos: {ex.Message}");
+            _logger.LogError(ex, "Error loading more videos. Current count: {Count}", LoadedCount);
         }
         finally
         {
@@ -209,7 +212,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error during search: {ex.Message}");
+            _logger.LogError(ex, "Search failed. Query: {Query}", SearchQuery);
         }
         finally
         {
@@ -264,7 +267,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error deleting video: {ex.Message}");
+            _logger.LogError(ex, "Error deleting video: {VideoId}", video.Id);
         }
     }
 
@@ -278,7 +281,7 @@ public partial class LibraryViewModel : ViewModelBase
         // Check if file exists before trying to open it
         if (!System.IO.File.Exists(video.FilePath))
         {
-            Console.WriteLine($"Error opening video file: File not found at {video.FilePath}");
+            _logger.LogWarning("Video file not found at: {FilePath}", video.FilePath);
             return;
         }
 
@@ -293,7 +296,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error opening video file: {ex.Message}");
+            _logger.LogError(ex, "Error opening video file: {FilePath}", video.FilePath);
         }
     }
 
@@ -313,7 +316,7 @@ public partial class LibraryViewModel : ViewModelBase
             // Check if directory exists before trying to open it
             if (!System.IO.Directory.Exists(directory))
             {
-                Console.WriteLine($"Error opening folder: Directory not found at {directory}");
+                _logger.LogWarning("Directory not found at: {Directory}", directory);
                 return;
             }
 
@@ -326,7 +329,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error opening folder: {ex.Message}");
+            _logger.LogError(ex, "Error opening folder for video: {VideoId}", video.Id);
         }
     }
 
@@ -346,11 +349,11 @@ public partial class LibraryViewModel : ViewModelBase
             await _videoRepository.UpdateAsync(video);
 
             // TODO: Trigger download service to re-download
-            Console.WriteLine($"Video {video.Title} queued for re-download");
+            _logger.LogInformation("Video {Title} queued for re-download", video.Title);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error queuing video for re-download: {ex.Message}");
+            _logger.LogError(ex, "Error queuing video for re-download: {VideoId}", video.Id);
         }
     }
 

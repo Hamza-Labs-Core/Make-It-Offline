@@ -27,4 +27,11 @@ public class AppSettings
     /// Default: 30 minutes
     /// </summary>
     public int SubscriptionPollingIntervalMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// Log level for application logging
+    /// Valid values: Debug, Verbose, Information, Warning, Error, Fatal
+    /// Default: Information
+    /// </summary>
+    public string LogLevel { get; set; } = "Information";
 }
