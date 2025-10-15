@@ -201,6 +201,104 @@
                             Height="40"/>
                 </StackPanel>
 
+                <Separator Background="#3A3A3A"/>
+
+                <!-- Splunk Logging Configuration -->
+                <StackPanel>
+                    <TextBlock Text="Splunk Logging (Advanced)"
+                              FontSize="16"
+                              FontWeight="SemiBold"
+                              Foreground="White"
+                              Margin="0,0,0,8"/>
+                    <TextBlock Text="Configure Splunk HTTP Event Collector (HEC) integration for centralized logging"
+                              FontSize="12"
+                              Foreground="#B0B0B0"
+                              Margin="0,0,0,12"/>
+
+                    <CheckBox Content="Enable Splunk logging"
+                             IsChecked="{Binding Settings.Splunk.Enabled}"
+                             Foreground="White"
+                             Margin="0,0,0,16"/>
+
+                    <!-- Splunk settings (only visible when enabled) -->
+                    <StackPanel IsVisible="{Binding Settings.Splunk.Enabled}">
+                        <TextBlock Text="Splunk HEC URL"
+                                  FontSize="14"
+                                  Foreground="White"
+                                  Margin="0,0,0,8"/>
+                        <TextBlock Text="Example: https://splunk.example.com:8088"
+                                  FontSize="11"
+                                  Foreground="#808080"
+                                  Margin="0,0,0,8"/>
+                        <TextBox Text="{Binding Settings.Splunk.Host}"
+                                Classes="DarkTextBox"
+                                Height="40"
+                                Margin="0,0,0,12"/>
+
+                        <TextBlock Text="HEC Token"
+                                  FontSize="14"
+                                  Foreground="White"
+                                  Margin="0,0,0,8"/>
+                        <TextBlock Text="Your Splunk HTTP Event Collector authentication token"
+                                  FontSize="11"
+                                  Foreground="#808080"
+                                  Margin="0,0,0,8"/>
+                        <TextBox Text="{Binding Settings.Splunk.Token}"
+                                Classes="DarkTextBox"
+                                Height="40"
+                                PasswordChar="*"
+                                Margin="0,0,0,12"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Index"
+                                          FontSize="14"
+                                          Foreground="White"
+                                          Margin="0,0,0,8"/>
+                                <TextBox Text="{Binding Settings.Splunk.Index}"
+                                        Classes="DarkTextBox"
+                                        Height="40"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Source"
+                                          FontSize="14"
+                                          Foreground="White"
+                                          Margin="0,0,0,8"/>
+                                <TextBox Text="{Binding Settings.Splunk.Source}"
+                                        Classes="DarkTextBox"
+                                        Height="40"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="Minimum Log Level"
+                                  FontSize="14"
+                                  Foreground="White"
+                                  Margin="0,16,0,8"/>
+                        <ComboBox SelectedItem="{Binding Settings.Splunk.MinimumLevel}"
+                                 Width="200"
+                                 HorizontalAlignment="Left"
+                                 Height="40">
+                            <ComboBoxItem Content="Debug"/>
+                            <ComboBoxItem Content="Information"/>
+                            <ComboBoxItem Content="Warning"/>
+                            <ComboBoxItem Content="Error"/>
+                            <ComboBoxItem Content="Fatal"/>
+                        </ComboBox>
+
+                        <CheckBox Content="Skip SSL certificate validation (for testing only)"
+                                 IsChecked="{Binding Settings.Splunk.SkipCertificateValidation}"
+                                 Foreground="#FFA500"
+                                 Margin="0,16,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
                 <!-- Action Buttons -->
                 <StackPanel Orientation="Horizontal"
                            HorizontalAlignment="Right"

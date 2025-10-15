@@ -34,4 +34,9 @@ public class AppSettings
     /// Default: Information
     /// </summary>
     public string LogLevel { get; set; } = "Information";
+
+    /// <summary>
+    /// Splunk logging configuration
+    /// </summary>
+    public SplunkSettings Splunk { get; set; } = new SplunkSettings();
 }
