@@ -39,4 +39,9 @@ public class AppSettings
     /// Splunk logging configuration
     /// </summary>
     public SplunkSettings Splunk { get; set; } = new SplunkSettings();
+
+    /// <summary>
+    /// Subtitle download and management settings
+    /// </summary>
+    public SubtitleSettings Subtitle { get; set; } = new SubtitleSettings();
 }
