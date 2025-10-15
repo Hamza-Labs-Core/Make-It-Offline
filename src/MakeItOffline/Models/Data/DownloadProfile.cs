@@ -83,7 +83,7 @@ public class DownloadProfile
     /// <summary>
     /// When the profile was created
     /// </summary>
-    public DateTime CreatedAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>
     /// When the profile was last updated
