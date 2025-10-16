@@ -66,7 +66,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _videoRepository = new VideoRepository(_dbContext);
 
         // Initialize download service with default settings
-        _downloadService = new DownloadService(Settings, _videoRepository);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _dbContext);
@@ -124,7 +124,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private void RecreateDownloadService()
     {
         // Recreate download service with updated settings
-        _downloadService = new DownloadService(Settings, _videoRepository);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger);
     }
 
     [RelayCommand]

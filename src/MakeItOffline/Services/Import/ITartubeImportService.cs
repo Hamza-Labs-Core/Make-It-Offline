@@ -163,8 +163,10 @@ public class ImportProgress
 /// </summary>
 public enum ImportPhase
 {
+    NotStarted,
     Loading,
     Validating,
+    Importing,
     ImportingChannels,
     ImportingPlaylists,
     ImportingVideos,

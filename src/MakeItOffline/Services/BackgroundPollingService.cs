@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Models;
@@ -23,6 +24,9 @@ public class BackgroundPollingService : IDisposable
         _subscriptionService = subscriptionService;
         _settings = settings;
         _isRunning = false;
+
+        _logger.LogInformation("BackgroundPollingService initialized: PollingInterval={IntervalMinutes}min",
+            settings.SubscriptionPollingIntervalMinutes);
     }
 
     /// <summary>
@@ -84,9 +88,12 @@ public class BackgroundPollingService : IDisposable
     /// </summary>
     public async Task CheckAllSubscriptionsAsync()
     {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogDebug("CheckAllSubscriptionsAsync started (background polling)");
+
         try
         {
-            _logger.LogInformation("Checking all subscriptions for new videos...");
+            _logger.LogInformation("Background polling: Checking all subscriptions for new videos...");
 
             var newVideos = await _subscriptionService.CheckAllSubscriptionsForNewVideosAsync();
             var count = 0;
@@ -95,11 +102,21 @@ public class BackgroundPollingService : IDisposable
                 count++;
             }
 
-            _logger.LogInformation("Found {Count} new videos", count);
+            stopwatch.Stop();
+
+            _logger.LogPerformance("BackgroundPollingCheck", stopwatch.Elapsed, new
+            {
+                NewVideosFound = count,
+                PollingIntervalMinutes = _settings.SubscriptionPollingIntervalMinutes
+            });
+
+            _logger.LogInformation("Background polling completed: Found {Count} new videos in {Duration}s",
+                count, stopwatch.Elapsed.TotalSeconds);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to check subscriptions");
+            stopwatch.Stop();
+            _logger.LogError(ex, "Background polling failed after {Duration}ms", stopwatch.ElapsedMilliseconds);
             throw;
         }
     }

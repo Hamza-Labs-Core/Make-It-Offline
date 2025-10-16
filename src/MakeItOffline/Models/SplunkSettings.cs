@@ -15,7 +15,7 @@ public class SplunkSettings
     /// <summary>
     /// Splunk HEC endpoint URL (e.g., https://127.0.0.1:8088)
     /// </summary>
-    public string Host { get; set; } = "https://127.0.0.1:8089";
+    public string Host { get; set; } = "https://127.0.0.1:8088";
 
     /// <summary>
     /// Splunk HEC token for authentication

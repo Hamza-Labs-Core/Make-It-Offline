@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models.Import;
 using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services.Import;
@@ -42,8 +44,20 @@ public class TartubeImportCoordinator
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"File not found: {filePath}", filePath);
 
+        // Create import context for correlation tracking
+        var context = new ImportContext(filePath);
+        var stopwatch = Stopwatch.StartNew();
+
         string jsonPath = filePath;
         bool isTempFile = false;
+
+        // Start logging with correlation ID
+        using var logScope = _logger != null ? context.CreateLogScope(_logger) : null;
+
+        _logger?.LogInformation(
+            "Import started: Source={Source}, FileSize={FileSize}MB",
+            Path.GetFileName(filePath),
+            new FileInfo(filePath).Length / 1024.0 / 1024.0);
 
         try
         {
@@ -99,10 +113,17 @@ public class TartubeImportCoordinator
                 Message = "Validating import data..."
             });
 
+            _logger?.LogInformation("Phase: Validation started");
             var validationResult = await _importService.ValidateAsync(loadResult.Data!);
+
             if (!validationResult.IsValid)
             {
-                _logger?.LogError("Validation failed: {Errors}", string.Join(", ", validationResult.Errors));
+                stopwatch.Stop();
+                _logger?.LogError(
+                    "Phase: Validation failed. Errors={ErrorCount}, Duration={Duration}ms",
+                    validationResult.Errors.Count,
+                    stopwatch.ElapsedMilliseconds);
+
                 return new ImportResult<ImportStatistics>
                 {
                     Success = false,
@@ -113,27 +134,72 @@ public class TartubeImportCoordinator
 
             if (validationResult.Warnings.Count > 0)
             {
-                _logger?.LogWarning("Validation warnings: {Warnings}", string.Join(", ", validationResult.Warnings));
+                _logger?.LogWarning(
+                    "Phase: Validation completed with warnings. Warnings={WarningCount}, Messages={Warnings}",
+                    validationResult.Warnings.Count,
+                    string.Join("; ", validationResult.Warnings));
+            }
+            else
+            {
+                _logger?.LogInformation("Phase: Validation completed successfully");
             }
 
             // Step 4: Import
-            _logger?.LogInformation("Starting import process");
-            return await _importService.ImportAsync(loadResult.Data!, options, progress);
+            context.CurrentPhase = ImportPhase.Importing;
+            _logger?.LogInformation(
+                "Phase: Import started. Options: ImportVideos={ImportVideos}, ImportPlaylists={ImportPlaylists}, SkipDuplicates={SkipDuplicates}",
+                options.ImportVideos,
+                options.ImportPlaylists,
+                options.SkipDuplicates);
+
+            var importResult = await _importService.ImportAsync(loadResult.Data!, options, progress);
+
+            stopwatch.Stop();
+
+            // Log detailed import summary
+            if (importResult.Success && importResult.Data != null)
+            {
+                var stats = importResult.Data;
+                _logger?.LogInformation(
+                    "Import completed successfully. " +
+                    "Duration={Duration}s, " +
+                    "Channels: {ImportedChannels} imported / {SkippedChannels} skipped / {FailedChannels} failed, " +
+                    "Playlists: {ImportedPlaylists} imported / {SkippedPlaylists} skipped / {FailedPlaylists} failed, " +
+                    "Videos: {ImportedVideos} imported / {SkippedVideos} skipped / {FailedVideos} failed, " +
+                    "Files: {FilesFound} found / {FilesMissing} missing",
+                    stopwatch.Elapsed.TotalSeconds,
+                    stats.ImportedChannels, stats.SkippedChannels, stats.FailedChannels,
+                    stats.ImportedPlaylists, stats.SkippedPlaylists, stats.FailedPlaylists,
+                    stats.ImportedVideos, stats.SkippedVideos, stats.FailedVideos,
+                    stats.FilesFound, stats.FilesMissing);
+            }
+            else
+            {
+                _logger?.LogError(
+                    "Import failed. Duration={Duration}s, Error={Error}",
+                    stopwatch.Elapsed.TotalSeconds,
+                    importResult.ErrorMessage ?? "Unknown error");
+            }
+
+            return importResult;
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            _logger?.LogError(
+                ex,
+                "Import failed with exception. Duration={Duration}s",
+                stopwatch.Elapsed.TotalSeconds);
+            throw;
         }
         finally
         {
-            // Step 5: Cleanup temporary JSON file
-            if (isTempFile && File.Exists(jsonPath))
+            // Note: Converted JSON files are NOT deleted to allow debugging
+            // They are saved to: %LOCALAPPDATA%\Make-It-Offline\imports\
+            // Users can manually delete old import files if needed
+            if (isTempFile)
             {
-                try
-                {
-                    File.Delete(jsonPath);
-                    _logger?.LogDebug("Cleaned up temporary JSON file: {Path}", jsonPath);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "Failed to delete temporary JSON file: {Path}", jsonPath);
-                }
+                _logger?.LogDebug("Converted JSON retained at: {Path}", jsonPath);
             }
         }
     }
@@ -174,10 +240,22 @@ public class TartubeImportCoordinator
     /// </summary>
     private async Task<string> ConvertTartubeDbToJsonAsync(string dbPath)
     {
-        // Create temp file for JSON output
+        // Create output file in Make-It-Offline app data folder for debugging
+        var appDataPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Make-It-Offline",
+            "imports"
+        );
+
+        // Ensure directory exists
+        Directory.CreateDirectory(appDataPath);
+
+        // Use timestamp in filename for easy identification
+        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        var dbFileName = Path.GetFileNameWithoutExtension(dbPath);
         var tempJsonPath = Path.Combine(
-            Path.GetTempPath(),
-            $"tartube_import_{Guid.NewGuid():N}.json"
+            appDataPath,
+            $"tartube_import_{dbFileName}_{timestamp}.json"
         );
 
         // Find the Python converter script
@@ -203,7 +281,9 @@ public class TartubeImportCoordinator
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                CreateNoWindow = true
+                CreateNoWindow = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                StandardErrorEncoding = System.Text.Encoding.UTF8
             }
         };
 
@@ -236,8 +316,9 @@ public class TartubeImportCoordinator
             );
         }
 
-        _logger?.LogInformation("Successfully converted Tartube database to JSON");
+        _logger?.LogInformation("Successfully converted Tartube database to JSON: {Path}", tempJsonPath);
         _logger?.LogDebug("Converter output: {Output}", output);
+        _logger?.LogInformation("Converted JSON saved to: {Path} (retained for debugging)", tempJsonPath);
 
         return tempJsonPath;
     }
@@ -313,7 +394,9 @@ public class TartubeImportCoordinator
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
-                    CreateNoWindow = true
+                    CreateNoWindow = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8,
+                    StandardErrorEncoding = System.Text.Encoding.UTF8
                 }
             };
 
@@ -421,17 +504,11 @@ public class TartubeImportCoordinator
         }
         finally
         {
-            // Cleanup
-            if (isTempFile && File.Exists(jsonPath))
+            // Note: Converted JSON files are NOT deleted to allow debugging
+            // They are saved to: %LOCALAPPDATA%\Make-It-Offline\imports\
+            if (isTempFile)
             {
-                try
-                {
-                    File.Delete(jsonPath);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "Failed to delete temporary preview file");
-                }
+                _logger?.LogDebug("Converted JSON retained at: {Path}", jsonPath);
             }
         }
     }

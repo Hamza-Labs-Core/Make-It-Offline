@@ -1,0 +1,366 @@
+{
+  "visualizations": {
+    "viz_app_health": {
+      "type": "splunk.singlevalue",
+      "title": "Application Health",
+      "description": "Overall application health status",
+      "dataSources": {
+        "primary": "ds_app_health"
+      },
+      "options": {
+        "majorColor": "#118832",
+        "sparklineDisplay": "off"
+      }
+    },
+    "viz_error_count": {
+      "type": "splunk.singlevalue",
+      "title": "Errors (Last 24h)",
+      "dataSources": {
+        "primary": "ds_error_count"
+      },
+      "options": {
+        "majorColor": "#DC4E41",
+        "sparklineDisplay": "off"
+      }
+    },
+    "viz_download_count": {
+      "type": "splunk.singlevalue",
+      "title": "Downloads (Last 24h)",
+      "dataSources": {
+        "primary": "ds_download_count"
+      },
+      "options": {
+        "majorColor": "#118832",
+        "sparklineDisplay": "off"
+      }
+    },
+    "viz_avg_download_time": {
+      "type": "splunk.singlevalue",
+      "title": "Avg Download Time",
+      "dataSources": {
+        "primary": "ds_avg_download_time"
+      },
+      "options": {
+        "unit": "seconds",
+        "sparklineDisplay": "off"
+      }
+    },
+    "viz_log_activity": {
+      "type": "splunk.area",
+      "title": "Log Activity Timeline",
+      "dataSources": {
+        "primary": "ds_log_activity"
+      },
+      "options": {
+        "stackMode": "stacked",
+        "seriesColors": [
+          "#118832",
+          "#F8BE34",
+          "#DC4E41"
+        ]
+      }
+    },
+    "viz_error_distribution": {
+      "type": "splunk.pie",
+      "title": "Error Types Distribution",
+      "dataSources": {
+        "primary": "ds_error_distribution"
+      },
+      "options": {
+        "showDonutHole": true
+      }
+    },
+    "viz_recent_errors": {
+      "type": "splunk.table",
+      "title": "Recent Errors",
+      "dataSources": {
+        "primary": "ds_recent_errors"
+      }
+    },
+    "viz_download_stats": {
+      "type": "splunk.column",
+      "title": "Download Statistics",
+      "dataSources": {
+        "primary": "ds_download_stats"
+      },
+      "options": {
+        "seriesColors": [
+          "#1E93C6",
+          "#F2B827"
+        ]
+      }
+    },
+    "viz_top_errors": {
+      "type": "splunk.bar",
+      "title": "Top Error Messages",
+      "dataSources": {
+        "primary": "ds_top_errors"
+      },
+      "options": {
+        "seriesColors": ["#DC4E41"]
+      }
+    },
+    "viz_performance_metrics": {
+      "type": "splunk.line",
+      "title": "Performance Metrics (Response Time)",
+      "dataSources": {
+        "primary": "ds_performance_metrics"
+      },
+      "options": {
+        "seriesColors": ["#9C27B0"]
+      }
+    },
+    "viz_active_machines": {
+      "type": "splunk.singlevalue",
+      "title": "Active Machines",
+      "dataSources": {
+        "primary": "ds_active_machines"
+      },
+      "options": {
+        "majorColor": "#1E93C6",
+        "sparklineDisplay": "off"
+      }
+    },
+    "viz_success_rate": {
+      "type": "splunk.singlevalue",
+      "title": "Download Success Rate",
+      "dataSources": {
+        "primary": "ds_success_rate"
+      },
+      "options": {
+        "majorColor": "#118832",
+        "unit": "%",
+        "sparklineDisplay": "off"
+      }
+    }
+  },
+  "dataSources": {
+    "ds_app_health": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" earliest=-5m | stats count as event_count | eval health = if(event_count > 0, \"Healthy\", \"No Data\") | fields health"
+      }
+    },
+    "ds_error_count": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" Level=Error OR Level=Fatal | stats count"
+      }
+    },
+    "ds_download_count": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" \"Download completed\" | stats count"
+      }
+    },
+    "ds_avg_download_time": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" duration | spath input=_raw output=duration path=duration | stats avg(duration) as avg_duration | eval avg_duration=round(avg_duration, 2) | fields avg_duration"
+      }
+    },
+    "ds_log_activity": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" | spath input=_raw output=Level path=Level | eval log_level=coalesce(Level, \"Unknown\") | timechart span=1h count by log_level"
+      }
+    },
+    "ds_error_distribution": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" Level=Error OR Level=Fatal | spath input=_raw output=Properties.Context path=Properties.Context | eval error_type=coalesce('Properties.Context', \"Unknown\") | stats count by error_type"
+      }
+    },
+    "ds_recent_errors": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" Level=Error OR Level=Fatal earliest=-1h | spath input=_raw output=RenderedMessage path=RenderedMessage | spath input=_raw output=Properties.Context path=Properties.Context | eval error_type=coalesce('Properties.Context', \"Unknown\") | table _time, RenderedMessage, error_type | rename _time as \"Time\", RenderedMessage as \"Error Message\", error_type as \"Error Type\" | head 20"
+      }
+    },
+    "ds_download_stats": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" (\"Download completed\" OR \"Download failed\") | spath input=_raw output=RenderedMessage path=RenderedMessage | eval status=if(match(RenderedMessage, \"completed\"), \"Success\", \"Failed\") | timechart span=1h count by status"
+      }
+    },
+    "ds_top_errors": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" Level=Error | spath input=_raw output=RenderedMessage path=RenderedMessage | stats count by RenderedMessage | sort -count | head 10 | rename RenderedMessage as \"Error Message\", count as \"Count\""
+      }
+    },
+    "ds_performance_metrics": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" duration | spath input=_raw output=duration path=duration | timechart span=1h avg(duration) as \"Avg Duration (sec)\""
+      }
+    },
+    "ds_active_machines": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" | stats dc(host) as machine_count"
+      }
+    },
+    "ds_success_rate": {
+      "type": "ds.search",
+      "options": {
+        "query": "index=main source=\"makeitoffline\" (\"Download completed\" OR \"Download failed\") | spath input=_raw output=RenderedMessage path=RenderedMessage | eval status=if(match(RenderedMessage, \"completed\"), \"success\", \"failed\") | stats count(eval(status=\"success\")) as success, count(eval(status=\"failed\")) as failed | eval success_rate=round((success/(success+failed))*100, 2) | fields success_rate"
+      }
+    }
+  },
+  "defaults": {
+    "dataSources": {
+      "ds.search": {
+        "options": {
+          "queryParameters": {
+            "latest": "$global_time.latest$",
+            "earliest": "$global_time.earliest$"
+          }
+        }
+      }
+    }
+  },
+  "inputs": {
+    "input_global_trp": {
+      "type": "input.timerange",
+      "options": {
+        "token": "global_time",
+        "defaultValue": "-24h@h,now"
+      },
+      "title": "Global Time Range"
+    }
+  },
+  "layout": {
+    "type": "absolute",
+    "options": {
+      "width": 1440,
+      "height": 1200,
+      "display": "auto-scale"
+    },
+    "structure": [
+      {
+        "item": "viz_app_health",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 0,
+          "w": 360,
+          "h": 150
+        }
+      },
+      {
+        "item": "viz_error_count",
+        "type": "block",
+        "position": {
+          "x": 360,
+          "y": 0,
+          "w": 360,
+          "h": 150
+        }
+      },
+      {
+        "item": "viz_download_count",
+        "type": "block",
+        "position": {
+          "x": 720,
+          "y": 0,
+          "w": 360,
+          "h": 150
+        }
+      },
+      {
+        "item": "viz_avg_download_time",
+        "type": "block",
+        "position": {
+          "x": 1080,
+          "y": 0,
+          "w": 360,
+          "h": 150
+        }
+      },
+      {
+        "item": "viz_active_machines",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 150,
+          "w": 360,
+          "h": 150
+        }
+      },
+      {
+        "item": "viz_success_rate",
+        "type": "block",
+        "position": {
+          "x": 360,
+          "y": 150,
+          "w": 360,
+          "h": 150
+        }
+      },
+      {
+        "item": "viz_log_activity",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 300,
+          "w": 960,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_error_distribution",
+        "type": "block",
+        "position": {
+          "x": 960,
+          "y": 300,
+          "w": 480,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_download_stats",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 600,
+          "w": 720,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_performance_metrics",
+        "type": "block",
+        "position": {
+          "x": 720,
+          "y": 600,
+          "w": 720,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_top_errors",
+        "type": "block",
+        "position": {
+          "x": 0,
+          "y": 900,
+          "w": 720,
+          "h": 300
+        }
+      },
+      {
+        "item": "viz_recent_errors",
+        "type": "block",
+        "position": {
+          "x": 720,
+          "y": 900,
+          "w": 720,
+          "h": 300
+        }
+      }
+    ],
+    "globalInputs": ["input_global_trp"]
+  },
+  "description": "Comprehensive monitoring dashboard for Make-It-Offline application. Tracks application health, download statistics, errors, and performance metrics in real-time.",
+  "title": "Make-It-Offline Monitoring"
+}

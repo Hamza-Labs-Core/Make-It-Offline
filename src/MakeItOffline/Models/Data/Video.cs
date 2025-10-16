@@ -38,8 +38,11 @@ public class Video
     // Relationships
     public int? ChannelId { get; set; }
     public Channel? Channel { get; set; }
+    public int? FolderId { get; set; }
+    public Folder? Folder { get; set; }
     public ICollection<PlaylistVideo> PlaylistVideos { get; set; } = new List<PlaylistVideo>();
     public ICollection<Tag> Tags { get; set; } = new List<Tag>();
+    public ICollection<SubtitleFile> SubtitleFiles { get; set; } = new List<SubtitleFile>();
 }
 
 /// <summary>

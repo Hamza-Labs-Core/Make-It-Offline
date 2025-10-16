@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Input.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data;
@@ -73,6 +75,12 @@ public partial class ImportWizardViewModel : ViewModelBase
 
     [ObservableProperty]
     private List<string> _errors = new();
+
+    [ObservableProperty]
+    private bool _isLoadingFile;
+
+    [ObservableProperty]
+    private bool _isLoadingPreview;
 
     // Step visibility
     public bool IsStep1 => CurrentStep == 1;
@@ -218,10 +226,15 @@ public partial class ImportWizardViewModel : ViewModelBase
     {
         try
         {
+            IsLoadingPreview = true;
             ErrorMessage = string.Empty;
-            ProgressMessage = "Loading preview...";
+            ProgressMessage = "Analyzing database structure...";
 
             _logger?.LogInformation("Loading preview for: {Path}", SelectedFilePath);
+
+            // Update progress message for better UX
+            await Task.Delay(100); // Allow UI to update
+            ProgressMessage = "Converting database (if needed)...";
 
             var options = CreateImportOptions();
             var result = await _coordinator.GetPreviewAsync(SelectedFilePath, options);
@@ -233,6 +246,9 @@ public partial class ImportWizardViewModel : ViewModelBase
                 PreviewStatistics = null;
                 return;
             }
+
+            ProgressMessage = "Validating data...";
+            await Task.Delay(50); // Allow UI to update
 
             PreviewStatistics = result.Data;
             Warnings = result.Warnings;
@@ -252,6 +268,7 @@ public partial class ImportWizardViewModel : ViewModelBase
         }
         finally
         {
+            IsLoadingPreview = false;
             ProgressMessage = string.Empty;
         }
     }
@@ -385,6 +402,30 @@ public partial class ImportWizardViewModel : ViewModelBase
         }
 
         return string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task CopyErrorAsync()
+    {
+        if (string.IsNullOrWhiteSpace(ErrorMessage))
+            return;
+
+        try
+        {
+            // Get clipboard from TopLevel (works across all Avalonia platforms)
+            var topLevel = global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+            var clipboard = topLevel?.MainWindow?.Clipboard;
+
+            if (clipboard != null)
+            {
+                await clipboard.SetTextAsync(ErrorMessage);
+                _logger?.LogInformation("Error message copied to clipboard ({Length} chars)", ErrorMessage.Length);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Failed to copy error message to clipboard");
+        }
     }
 
     /// <summary>

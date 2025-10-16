@@ -19,6 +19,9 @@
         <converters:DownloadStatusToIconConverter x:Key="DownloadStatusToIconConverter" />
         <converters:DownloadStatusToBoolConverter x:Key="DownloadStatusToBoolConverter" />
         <converters:PriorityToColorConverter x:Key="PriorityToColorConverter" />
+        <converters:PlayPauseIconConverter x:Key="PlayPauseIconConverter" />
+        <converters:VolumeIconConverter x:Key="VolumeIconConverter" />
+        <converters:EqualsConverter x:Key="EqualsConverter" />
     </Application.Resources>
 
     <Application.Styles>

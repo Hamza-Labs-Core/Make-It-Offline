@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Linq;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Import;
+using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services.Import;
 
@@ -11,6 +13,12 @@ namespace MakeItOffline.Avalonia.Services.Import;
 /// </summary>
 public class TartubeDataMapper
 {
+    private readonly ILogger<TartubeDataMapper>? _logger;
+
+    public TartubeDataMapper(ILogger<TartubeDataMapper>? logger = null)
+    {
+        _logger = logger;
+    }
     /// <summary>
     /// Map Tartube media object (channel type) to Make-It-Offline channel entity
     /// </summary>
@@ -157,6 +165,7 @@ public class TartubeDataMapper
     /// <summary>
     /// Construct file path from Tartube downloads directory and video info
     /// Public so it can be used by ImportService for file existence checks
+    /// Supports fuzzy matching to find files with different extensions
     /// </summary>
     public string? ConstructFilePath(string? tartubeDownloadsPath, TartubeMediaObject video)
     {
@@ -191,12 +200,12 @@ public class TartubeDataMapper
             // This is a simplified approach - in production you'd want to track
             // the full folder hierarchy from the recursive structure
 
-            // For now, try direct path
+            // Step 1: Try exact filename match in direct path
             var directPath = Path.Combine(tartubeDownloadsPath, fileName);
             if (File.Exists(directPath))
                 return directPath;
 
-            // Try searching one level deep (most common case)
+            // Step 2: Try exact filename match one level deep (most common case)
             foreach (var dir in Directory.EnumerateDirectories(tartubeDownloadsPath))
             {
                 var subPath = Path.Combine(dir, fileName);
@@ -204,8 +213,93 @@ public class TartubeDataMapper
                     return subPath;
             }
 
-            // File not found
+            // Step 3: Fuzzy matching - try to find file with same name but different extension
+            var fileNameWithoutExt = Path.GetFileNameWithoutExtension(fileName);
+            var originalExt = Path.GetExtension(fileName);
+
+            // Try fuzzy match in direct path
+            var fuzzyMatch = FindFileWithDifferentExtension(tartubeDownloadsPath, fileNameWithoutExt, originalExt);
+            if (fuzzyMatch != null)
+                return fuzzyMatch;
+
+            // Try fuzzy match one level deep
+            foreach (var dir in Directory.EnumerateDirectories(tartubeDownloadsPath))
+            {
+                fuzzyMatch = FindFileWithDifferentExtension(dir, fileNameWithoutExt, originalExt);
+                if (fuzzyMatch != null)
+                    return fuzzyMatch;
+            }
+
+            // File not found with exact or fuzzy matching
             return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Find a video file with the same name but different extension
+    /// Prioritizes common video formats: mp4, webm, mkv, avi, mov, flv
+    /// </summary>
+    private string? FindFileWithDifferentExtension(string directory, string fileNameWithoutExt, string originalExt)
+    {
+        if (!Directory.Exists(directory))
+            return null;
+
+        try
+        {
+            // Define priority order for video formats (most common first)
+            var videoExtensions = new[] { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".flv", ".m4v", ".wmv", ".3gp", ".ogv" };
+
+            // Search for files with the same base name
+            var searchPattern = $"{fileNameWithoutExt}.*";
+            var matchingFiles = Directory.GetFiles(directory, searchPattern, SearchOption.TopDirectoryOnly);
+
+            if (matchingFiles.Length == 0)
+                return null;
+
+            // Filter to only video files (ignore .part, .tmp, .json, .info.json, etc.)
+            var videoFiles = matchingFiles
+                .Where(f => videoExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+                .ToList();
+
+            if (videoFiles.Count == 0)
+                return null;
+
+            // If we found exactly one video file, return it
+            if (videoFiles.Count == 1)
+            {
+                _logger?.LogInformation(
+                    "Found video with different extension: Expected {OriginalExt}, found {ActualFile}",
+                    originalExt,
+                    Path.GetFileName(videoFiles[0]));
+                return videoFiles[0];
+            }
+
+            // If multiple video files found, prioritize by extension preference
+            foreach (var ext in videoExtensions)
+            {
+                var preferredFile = videoFiles.FirstOrDefault(f =>
+                    Path.GetExtension(f).Equals(ext, StringComparison.OrdinalIgnoreCase));
+
+                if (preferredFile != null)
+                {
+                    _logger?.LogInformation(
+                        "Found video with different extension (multiple matches, using preferred): Expected {OriginalExt}, found {ActualFile}",
+                        originalExt,
+                        Path.GetFileName(preferredFile));
+                    return preferredFile;
+                }
+            }
+
+            // Fallback: return first video file found
+            _logger?.LogWarning(
+                "Multiple video files found for {FileName}, using first match: {ActualFile}",
+                fileNameWithoutExt,
+                Path.GetFileName(videoFiles[0]));
+            return videoFiles[0];
         }
         catch
         {

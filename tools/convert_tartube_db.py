@@ -29,6 +29,33 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 
 
+# Custom unpickler to handle missing Tartube modules
+class TartubeUnpickler(pickle.Unpickler):
+    """Custom unpickler that creates stub classes for missing Tartube modules"""
+
+    def find_class(self, module, name):
+        """Override to handle missing Tartube modules"""
+        # Try normal import first
+        try:
+            return super().find_class(module, name)
+        except (ModuleNotFoundError, AttributeError):
+            # Create a stub class for unknown Tartube classes
+            print(f"INFO: Creating stub for {module}.{name}")
+
+            # Create a dynamic class that preserves __dict__
+            def stub_init(self, *args, **kwargs):
+                # Store all attributes
+                for key, value in kwargs.items():
+                    setattr(self, key, value)
+
+            stub_class = type(name, (object,), {
+                '__init__': stub_init,
+                '__module__': module,
+            })
+
+            return stub_class
+
+
 class TartubeConverter:
     """Converts Tartube pickle database to JSON format"""
 
@@ -85,13 +112,15 @@ class TartubeConverter:
             return False
 
     def _load_pickle(self) -> Dict[str, Any]:
-        """Load Tartube pickle database"""
+        """Load Tartube pickle database using custom unpickler"""
         if not self.pickle_path.exists():
             raise FileNotFoundError(f"Database file not found: {self.pickle_path}")
 
         try:
             with open(self.pickle_path, 'rb') as f:
-                db_dict = pickle.load(f)
+                # Use custom unpickler to handle missing Tartube modules
+                unpickler = TartubeUnpickler(f)
+                db_dict = unpickler.load()
             return db_dict
         except Exception as e:
             raise Exception(f"Failed to load pickle file: {e}")

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Data.Repositories;
@@ -35,52 +36,101 @@ public class SubscriptionService : ISubscriptionService
         _ytdl = new YoutubeDL();
         _ytdl.YoutubeDLPath = settings.YtDlpPath;
         _ytdl.FFmpegPath = settings.FFmpegPath;
+
+        _logger.LogInformation("SubscriptionService initialized: YtDlpPath={YtDlpPath}, FFmpegPath={FFmpegPath}",
+            settings.YtDlpPath, settings.FFmpegPath);
     }
 
     #region Channel Operations
 
     public async Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false)
     {
-        // Check if already exists
-        var existing = await _channelRepository.GetByUrlAsync(url);
-        if (existing != null)
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogDebug("SubscribeToChannelAsync started: URL={Url}, AutoDownload={AutoDownload}", url, autoDownload);
+
+        try
         {
-            if (!existing.IsSubscribed)
+            // Check if already exists
+            var existing = await _channelRepository.GetByUrlAsync(url);
+            if (existing != null)
             {
-                existing.IsSubscribed = true;
-                existing.AutoDownload = autoDownload;
-                return await _channelRepository.UpdateAsync(existing);
+                if (!existing.IsSubscribed)
+                {
+                    _logger.LogInformation("Re-subscribing to existing channel: Name={Name}, ChannelId={ChannelId}",
+                        existing.Name, existing.Id);
+                    existing.IsSubscribed = true;
+                    existing.AutoDownload = autoDownload;
+                    var updated = await _channelRepository.UpdateAsync(existing);
+
+                    stopwatch.Stop();
+                    _logger.LogPerformance("SubscribeToChannel", stopwatch.Elapsed, new
+                    {
+                        Url = url,
+                        ChannelId = existing.Id,
+                        ChannelName = existing.Name,
+                        AutoDownload = autoDownload,
+                        IsNewSubscription = false
+                    });
+
+                    return updated;
+                }
+
+                _logger.LogInformation("Channel already subscribed: Name={Name}, ChannelId={ChannelId}",
+                    existing.Name, existing.Id);
+                return existing;
             }
-            return existing;
+
+            // Create new channel
+            _logger.LogInformation("Creating new channel subscription: URL={Url}, AutoDownload={AutoDownload}",
+                url, autoDownload);
+
+            var channel = new Channel
+            {
+                Url = url,
+                Name = "Loading...", // Will be updated when metadata is fetched
+                IsSubscribed = true,
+                AutoDownload = autoDownload,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            channel = await _channelRepository.AddAsync(channel);
+            _logger.LogDebug("Channel added to database: ChannelId={ChannelId}", channel.Id);
+
+            stopwatch.Stop();
+            _logger.LogPerformance("SubscribeToChannel", stopwatch.Elapsed, new
+            {
+                Url = url,
+                ChannelId = channel.Id,
+                AutoDownload = autoDownload,
+                IsNewSubscription = true
+            });
+
+            _logger.LogInformation("Channel subscription created: ChannelId={ChannelId}, Duration={Duration}ms",
+                channel.Id, stopwatch.ElapsedMilliseconds);
+
+            // Fetch metadata in background (don't await to avoid blocking)
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await FetchChannelMetadataAsync(channel);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to fetch channel metadata for URL: {Url}", channel.Url);
+                    // Metadata fetch failed, but subscription still created
+                }
+            });
+
+            return channel;
         }
-
-        // Create new channel
-        var channel = new Channel
+        catch (Exception ex)
         {
-            Url = url,
-            Name = "Loading...", // Will be updated when metadata is fetched
-            IsSubscribed = true,
-            AutoDownload = autoDownload,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        channel = await _channelRepository.AddAsync(channel);
-
-        // Fetch metadata in background (don't await to avoid blocking)
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await FetchChannelMetadataAsync(channel);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to fetch channel metadata for URL: {Url}", channel.Url);
-                // Metadata fetch failed, but subscription still created
-            }
-        });
-
-        return channel;
+            stopwatch.Stop();
+            _logger.LogError(ex, "Failed to subscribe to channel: URL={Url}, Duration={Duration}ms",
+                url, stopwatch.ElapsedMilliseconds);
+            throw;
+        }
     }
 
     public async Task UnsubscribeFromChannelAsync(int channelId)
@@ -281,11 +331,18 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<IEnumerable<Video>> CheckChannelForNewVideosAsync(int channelId)
     {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogDebug("CheckChannelForNewVideosAsync started: ChannelId={ChannelId}", channelId);
+
         var channel = await _channelRepository.GetByIdAsync(channelId);
         if (channel == null)
         {
+            _logger.LogWarning("Channel not found: ChannelId={ChannelId}", channelId);
             return Array.Empty<Video>();
         }
+
+        _logger.LogInformation("Checking channel for new videos: Name={Name}, ChannelId={ChannelId}, URL={Url}",
+            channel.Name, channelId, channel.Url);
 
         var newVideos = new List<Video>();
 
@@ -294,6 +351,8 @@ public class SubscriptionService : ISubscriptionService
             // Fetch latest videos from channel using yt-dlp data fetch
             // Note: For channels, we use flat-playlist option to get all videos efficiently
             var result = await _ytdl.RunVideoDataFetch(channel.Url);
+            _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
+                channelId, result.Success);
 
             if (result.Success && result.Data != null)
             {
@@ -346,11 +405,24 @@ public class SubscriptionService : ISubscriptionService
             channel.LastChecked = DateTime.UtcNow;
             await _channelRepository.UpdateAsync(channel);
 
-            _logger.LogInformation("Checked channel {ChannelName} - found {Count} new videos", channel.Name, newVideos.Count);
+            stopwatch.Stop();
+
+            _logger.LogPerformance("CheckChannelForNewVideos", stopwatch.Elapsed, new
+            {
+                ChannelId = channelId,
+                ChannelName = channel.Name,
+                NewVideosFound = newVideos.Count,
+                TotalEntriesProcessed = result.Data?.Entries?.Count() ?? 0
+            });
+
+            _logger.LogInformation("Checked channel {ChannelName} - found {Count} new videos in {Duration}s",
+                channel.Name, newVideos.Count, stopwatch.Elapsed.TotalSeconds);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to check channel {ChannelName} (ID: {ChannelId}) for new videos", channel.Name, channelId);
+            stopwatch.Stop();
+            _logger.LogError(ex, "Failed to check channel {ChannelName} (ID: {ChannelId}) for new videos after {Duration}ms",
+                channel.Name, channelId, stopwatch.ElapsedMilliseconds);
         }
 
         return newVideos;
@@ -474,25 +546,55 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync()
     {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogInformation("Checking all subscriptions for new videos...");
+
         var allNewVideos = new List<Video>();
 
-        // Check all subscribed channels
-        var channels = await _channelRepository.GetSubscribedAsync();
-        foreach (var channel in channels)
+        try
         {
-            var newVideos = await CheckChannelForNewVideosAsync(channel.Id);
-            allNewVideos.AddRange(newVideos);
-        }
+            // Check all subscribed channels
+            var channels = await _channelRepository.GetSubscribedAsync();
+            var channelCount = channels.Count();
+            _logger.LogDebug("Found {Count} subscribed channels to check", channelCount);
 
-        // Check all subscribed playlists
-        var playlists = await _playlistRepository.GetSubscribedAsync();
-        foreach (var playlist in playlists)
+            foreach (var channel in channels)
+            {
+                var newVideos = await CheckChannelForNewVideosAsync(channel.Id);
+                allNewVideos.AddRange(newVideos);
+            }
+
+            // Check all subscribed playlists
+            var playlists = await _playlistRepository.GetSubscribedAsync();
+            var playlistCount = playlists.Count();
+            _logger.LogDebug("Found {Count} subscribed playlists to check", playlistCount);
+
+            foreach (var playlist in playlists)
+            {
+                var newVideos = await CheckPlaylistForNewVideosAsync(playlist.Id);
+                allNewVideos.AddRange(newVideos);
+            }
+
+            stopwatch.Stop();
+
+            _logger.LogPerformance("CheckAllSubscriptions", stopwatch.Elapsed, new
+            {
+                ChannelsChecked = channelCount,
+                PlaylistsChecked = playlistCount,
+                TotalNewVideos = allNewVideos.Count
+            });
+
+            _logger.LogInformation("Checked all subscriptions - {ChannelCount} channels, {PlaylistCount} playlists, {NewVideoCount} new videos found in {Duration}s",
+                channelCount, playlistCount, allNewVideos.Count, stopwatch.Elapsed.TotalSeconds);
+
+            return allNewVideos;
+        }
+        catch (Exception ex)
         {
-            var newVideos = await CheckPlaylistForNewVideosAsync(playlist.Id);
-            allNewVideos.AddRange(newVideos);
+            stopwatch.Stop();
+            _logger.LogError(ex, "Failed to check all subscriptions after {Duration}ms", stopwatch.ElapsedMilliseconds);
+            throw;
         }
-
-        return allNewVideos;
     }
 
     #endregion

@@ -16,6 +16,7 @@ public class DownloadServiceTests : IDisposable
 {
     private readonly string _testDownloadFolder;
     private readonly AppSettings _testSettings;
+    private readonly Mock<ILoggerService> _mockLogger;
 
     public DownloadServiceTests()
     {
@@ -30,6 +31,9 @@ public class DownloadServiceTests : IDisposable
             YtDlpPath = "yt-dlp",
             FFmpegPath = "ffmpeg"
         };
+
+        // Create mock logger
+        _mockLogger = new Mock<ILoggerService>();
     }
 
     public void Dispose()
@@ -55,7 +59,7 @@ public class DownloadServiceTests : IDisposable
         var mockVideoRepository = new Mock<IVideoRepository>();
 
         // Act
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
 
         // Assert
         Directory.Exists(_testDownloadFolder).Should().BeTrue();
@@ -75,7 +79,7 @@ public class DownloadServiceTests : IDisposable
         var mockVideoRepository = new Mock<IVideoRepository>();
 
         // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object);
+        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
 
         // Assert
         Directory.Exists(_testDownloadFolder).Should().BeTrue();
@@ -86,7 +90,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = "https://www.youtube.com/watch?v=test",
@@ -109,7 +113,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = "https://www.youtube.com/watch?v=test",
@@ -141,7 +145,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = "https://invalid-url-for-testing.example.com/video",
@@ -167,7 +171,7 @@ public class DownloadServiceTests : IDisposable
             MaxConcurrentDownloads = 2 // Limit to 2 concurrent downloads
         };
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(settings, mockVideoRepository.Object);
+        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
 
         var items = new[]
         {
@@ -206,7 +210,7 @@ public class DownloadServiceTests : IDisposable
         var mockVideoRepository = new Mock<IVideoRepository>();
 
         // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object);
+        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
 
         // Assert
         Directory.Exists(nonExistentFolder).Should().BeTrue();
@@ -217,7 +221,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = "https://invalid-test-url.example.com/video",
@@ -237,7 +241,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = "https://completely-invalid-url.invalid/video",
@@ -258,7 +262,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = "https://example.com/video",
@@ -283,7 +287,7 @@ public class DownloadServiceTests : IDisposable
             MaxConcurrentDownloads = 3
         };
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(settings, mockVideoRepository.Object);
+        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
 
         var items = Enumerable.Range(1, 5).Select(i => new DownloadItem
         {
@@ -313,7 +317,7 @@ public class DownloadServiceTests : IDisposable
         var mockVideoRepository = new Mock<IVideoRepository>();
 
         // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object);
+        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
 
         // Assert
         Directory.Exists(invalidFolder).Should().BeTrue();
@@ -324,7 +328,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
 
         // Act
         var result = await service.CheckYtDlpAvailableAsync();
@@ -339,7 +343,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = null!,
@@ -365,7 +369,7 @@ public class DownloadServiceTests : IDisposable
     {
         // Arrange
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object);
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
         var item = new DownloadItem
         {
             Url = "",

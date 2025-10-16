@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,6 +47,9 @@ public class DownloadQueueManager : IDownloadQueueManager
             initialDelay: TimeSpan.FromSeconds(5),
             logger: logger);
 
+        _logger.LogInformation("DownloadQueueManager initialized: MaxConcurrentDownloads={MaxConcurrent}, RetryPolicy={MaxRetries}x{InitialDelay}s",
+            MaxConcurrentDownloads, 3, 5);
+
         // Load persisted queue on startup
         _ = LoadPersistedQueueAsync();
     }
@@ -55,11 +59,14 @@ public class DownloadQueueManager : IDownloadQueueManager
     /// </summary>
     private async Task LoadPersistedQueueAsync()
     {
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             _logger.LogInformation("Loading persisted queue from database...");
 
             var persistedItems = await _queueRepository.GetAllAsync();
+            _logger.LogDebug("Retrieved {Count} items from database in {Duration}ms",
+                persistedItems.Count(), stopwatch.ElapsedMilliseconds);
 
             // Reset any "Downloading" items to "Queued" (crash recovery)
             foreach (var dbItem in persistedItems)
@@ -91,9 +98,19 @@ public class DownloadQueueManager : IDownloadQueueManager
                     queueItem.Status);
             }
 
+            stopwatch.Stop();
+
+            _logger.LogPerformance("LoadPersistedQueue", stopwatch.Elapsed, new
+            {
+                TotalItems = QueueItems.Count,
+                QueuedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Queued),
+                DownloadingItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Downloading),
+                FailedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Failed)
+            });
+
             _logger.LogInformation(
-                "Loaded {Count} items from persisted queue",
-                QueueItems.Count);
+                "Loaded {Count} items from persisted queue in {Duration}ms",
+                QueueItems.Count, stopwatch.ElapsedMilliseconds);
 
             // Auto-start queue if there are queued items
             if (QueueItems.Any(q => q.Status == Models.DownloadStatus.Queued))
@@ -105,12 +122,16 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to load persisted queue");
+            stopwatch.Stop();
+            _logger.LogError(ex, "Failed to load persisted queue after {Duration}ms", stopwatch.ElapsedMilliseconds);
         }
     }
 
     public async Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal)
     {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogDebug("AddToQueueAsync started: URL={Url}, Priority={Priority}", url, priority);
+
         await _queueLock.WaitAsync();
         try
         {
@@ -133,21 +154,35 @@ public class DownloadQueueManager : IDownloadQueueManager
             // Persist to database
             var dbItem = await PersistQueueItemAsync(queueItem);
             queueItem.DatabaseId = dbItem.Id;
+            _logger.LogDebug("Queue item persisted to database: QueueId={QueueId}, DatabaseId={DatabaseId}",
+                queueItem.QueueId, dbItem.Id);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 QueueItems.Add(queueItem);
             });
 
+            stopwatch.Stop();
+
+            _logger.LogPerformance("AddToQueue", stopwatch.Elapsed, new
+            {
+                Url = url,
+                Priority = priority,
+                Position = dbItem.QueuePosition,
+                TotalQueueSize = QueueItems.Count
+            });
+
             _logger.LogInformation(
-                "Added to queue: {Url} (Priority: {Priority}, Position: {Position})",
+                "Added to queue: {Url} (Priority: {Priority}, Position: {Position}, Duration={Duration}ms)",
                 url,
                 priority,
-                dbItem.QueuePosition);
+                dbItem.QueuePosition,
+                stopwatch.ElapsedMilliseconds);
 
             // Start processing if not already running
             if (!_isProcessing)
             {
+                _logger.LogDebug("Starting queue processor");
                 await StartQueueAsync();
             }
         }
@@ -639,6 +674,10 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     private async Task DownloadItemAsync(DownloadItem item)
     {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogDebug("DownloadItemAsync started: QueueId={QueueId}, URL={Url}, Priority={Priority}",
+            item.QueueId, item.Url, item.Priority);
+
         try
         {
             item.StartedDate = DateTime.UtcNow;
@@ -646,10 +685,13 @@ public class DownloadQueueManager : IDownloadQueueManager
             item.ProgressInfo = "Starting download...";
 
             await UpdateQueueItemAsync(item);
+            _logger.LogDebug("Queue item status updated to Downloading: QueueId={QueueId}", item.QueueId);
 
             var result = await _downloadService.DownloadVideoAsync(
                 item,
                 item.CancellationTokenSource?.Token ?? CancellationToken.None);
+
+            stopwatch.Stop();
 
             if (result)
             {
@@ -658,7 +700,19 @@ public class DownloadQueueManager : IDownloadQueueManager
                 item.Progress = 100;
                 item.ProgressInfo = "Complete";
 
-                _logger.LogInformation("Download completed: {Title}", item.Title);
+                _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
+                {
+                    QueueId = item.QueueId,
+                    Title = item.Title,
+                    Url = item.Url,
+                    Priority = item.Priority,
+                    RetryCount = item.RetryCount,
+                    FileSize = item.FileSizeBytes,
+                    Success = true
+                });
+
+                _logger.LogInformation("Download completed: Title={Title}, QueueId={QueueId}, Duration={Duration}s, FileSize={FileSize}MB",
+                    item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds, item.FileSizeBytes / 1024.0 / 1024.0);
             }
             else
             {
@@ -666,29 +720,50 @@ public class DownloadQueueManager : IDownloadQueueManager
                 item.CompletedDate = DateTime.UtcNow;
                 item.ProgressInfo = "Failed";
 
-                _logger.LogWarning("Download failed: {Title}", item.Title);
+                _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
+                {
+                    QueueId = item.QueueId,
+                    Title = item.Title,
+                    Url = item.Url,
+                    Priority = item.Priority,
+                    RetryCount = item.RetryCount,
+                    Success = false
+                });
+
+                _logger.LogWarning("Download failed: Title={Title}, QueueId={QueueId}, Duration={Duration}s",
+                    item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds);
             }
         }
         catch (OperationCanceledException)
         {
+            stopwatch.Stop();
+
             // Check if this was a pause or cancel
             if (item.Status != Models.DownloadStatus.Paused)
             {
                 item.Status = Models.DownloadStatus.Cancelled;
                 item.ProgressInfo = "Cancelled";
             }
-            _logger.LogInformation("Download cancelled: {Title}", item.Title);
+
+            _logger.LogInformation("Download cancelled: Title={Title}, QueueId={QueueId}, Duration={Duration}s, Status={Status}",
+                item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds, item.Status);
         }
         catch (Exception ex)
         {
+            stopwatch.Stop();
+
             item.Status = Models.DownloadStatus.Failed;
             item.ErrorMessage = ex.Message;
             item.ProgressInfo = "Failed";
-            _logger.LogError(ex, "Download error: {Title}", item.Title);
+
+            _logger.LogError(ex, "Download error: Title={Title}, QueueId={QueueId}, Duration={Duration}s, ErrorType={ErrorType}",
+                item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds, ex.GetType().Name);
         }
         finally
         {
             _activeDownloads.Remove(item.QueueId);
+            _logger.LogDebug("Removed from active downloads: QueueId={QueueId}, RemainingActive={Count}",
+                item.QueueId, _activeDownloads.Count);
             await UpdateQueueItemAsync(item);
         }
 

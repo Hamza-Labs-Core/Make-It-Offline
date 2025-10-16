@@ -45,7 +45,7 @@ public class DownloadQueueManagerTests : IAsyncLifetime
             FFmpegPath = "ffmpeg"
         };
 
-        _downloadService = new DownloadService(_settings, _videoRepository);
+        _downloadService = new DownloadService(_settings, _videoRepository, _logger);
 
         _queueManager = new DownloadQueueManager(
             _queueRepository,

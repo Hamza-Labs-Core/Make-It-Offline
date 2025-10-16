@@ -1,0 +1,633 @@
+# Make-It-Offline User Guide
+
+## Table of Contents
+
+1. [Getting Started](#getting-started)
+2. [Downloading Videos](#downloading-videos)
+3. [Managing Your Queue](#managing-your-queue)
+4. [Download Profiles](#download-profiles)
+5. [Search & Library](#search--library)
+6. [Subscriptions](#subscriptions)
+7. [Settings & Configuration](#settings--configuration)
+8. [Keyboard Shortcuts](#keyboard-shortcuts)
+9. [Tips & Tricks](#tips--tricks)
+10. [Troubleshooting](#troubleshooting)
+
+---
+
+## Getting Started
+
+### System Requirements
+
+- **Operating System**: Windows 10/11, macOS 11+, Linux (Ubuntu 20.04+)
+- **Memory**: Minimum 4GB RAM (8GB recommended)
+- **Storage**: 500MB for application + space for downloads
+- **Internet**: Broadband connection for downloading videos
+- **.NET Runtime**: .NET 9.0 (included with installer)
+
+### Installation
+
+#### Windows
+1. Download `MakeItOffline-win-x64.zip` from [Releases](https://github.com/meywd/Make-It-Offline/releases)
+2. Extract to your preferred location (e.g., `C:\Program Files\MakeItOffline`)
+3. Run `MakeItOffline.exe`
+4. Optional: Create desktop shortcut
+
+#### macOS
+1. Download `MakeItOffline-osx-x64.tar.gz` from Releases
+2. Extract the archive
+3. Move `MakeItOffline.app` to Applications folder
+4. Right-click and select "Open" (first time only)
+
+#### Linux
+```bash
+# Download and extract
+wget https://github.com/meywd/Make-It-Offline/releases/latest/download/MakeItOffline-linux-x64.tar.gz
+tar -xzf MakeItOffline-linux-x64.tar.gz
+cd MakeItOffline
+
+# Make executable and run
+chmod +x MakeItOffline
+./MakeItOffline
+```
+
+### First Launch Configuration
+
+When you first launch Make-It-Offline, you'll need to configure a few essential settings:
+
+#### 1. Configure yt-dlp
+Make-It-Offline uses yt-dlp as its download engine. You have two options:
+
+**Option A: Use System yt-dlp**
+- Install yt-dlp globally: `pip install yt-dlp` or download from [yt-dlp releases](https://github.com/yt-dlp/yt-dlp/releases)
+- Leave the path field as `yt-dlp` (default)
+
+**Option B: Specify Custom Path**
+- Download yt-dlp executable
+- Go to Settings → Download Engine
+- Click "Browse" and select the yt-dlp executable
+- Click "Test" to verify it works
+
+#### 2. Set Download Folder
+- Go to Settings → General
+- Click "Browse" next to "Download Folder"
+- Select where you want videos saved
+- Subdirectories will be created based on your organization settings
+
+#### 3. Choose Default Quality
+- Go to Settings → Download Profiles
+- Select your preferred default profile:
+  - **Best Quality**: Maximum available quality
+  - **1080p HD**: Full HD videos
+  - **720p HD**: Standard HD, good balance
+  - **Audio Only**: Extract audio only (MP3/M4A)
+- Click "Set as Default"
+
+---
+
+## Downloading Videos
+
+### Adding Downloads
+
+#### Method 1: Add Download Button
+1. Click the **"Add Download"** button in the toolbar (or press `Ctrl+N`)
+2. Paste the video URL
+3. Select quality profile (optional)
+4. Choose destination folder (optional)
+5. Click "Download"
+
+#### Method 2: Paste from Clipboard
+- Copy a video URL
+- Press `Ctrl+Shift+V` to add from clipboard automatically
+
+#### Method 3: Batch Add
+1. Click "Add Download" → "Batch Add"
+2. Paste multiple URLs (one per line)
+3. Select profile to apply to all
+4. Click "Add All"
+
+### Supported Sites
+
+Make-It-Offline supports 1000+ websites through yt-dlp, including:
+- YouTube (videos, playlists, channels)
+- Vimeo
+- Dailymotion
+- Facebook
+- Instagram
+- Twitter/X
+- TikTok
+- Twitch
+- And many more!
+
+For a complete list, run: `yt-dlp --list-extractors`
+
+### Download Options
+
+When adding a download, you can configure:
+
+- **Quality Profile**: Choose from presets or custom
+- **Output Folder**: Override default location
+- **Filename Template**: Custom naming pattern
+- **Subtitles**: Download closed captions
+- **Thumbnail**: Save video thumbnail
+- **Description**: Save video description
+- **Comments**: Download video comments (YouTube)
+- **Priority**: High, Normal, or Low
+
+### Monitoring Downloads
+
+The main window shows real-time download progress:
+
+- **Progress Bar**: Visual completion percentage
+- **Speed**: Current download speed
+- **ETA**: Estimated time remaining
+- **Status Icons**:
+  - 🔄 Downloading
+  - ⏸️ Paused
+  - ✅ Completed
+  - ❌ Failed
+  - 🕐 Queued
+
+---
+
+## Managing Your Queue
+
+### Queue Features
+
+The download queue is persistent - it survives app restarts and system reboots!
+
+#### Queue Actions
+- **Pause/Resume**: Right-click → Pause/Resume (or press Space)
+- **Cancel**: Right-click → Cancel (or press Delete)
+- **Retry Failed**: Right-click → Retry
+- **Clear Completed**: Queue menu → Clear Completed
+- **Clear All**: Queue menu → Clear All
+
+#### Prioritization
+Change download priority to control order:
+
+1. **Right-click** on a download
+2. Select **"Set Priority"**
+3. Choose:
+   - **High**: Downloads first
+   - **Normal**: Standard priority
+   - **Low**: Downloads last
+
+#### Reordering
+Manually reorder queue items:
+
+- **Drag & Drop**: Click and drag items to new position
+- **Move to Top**: Right-click → Move to Top
+- **Move Up/Down**: Right-click → Move Up/Down
+- **Move to Bottom**: Right-click → Move to Bottom
+
+#### Concurrent Downloads
+Control how many videos download simultaneously:
+
+1. Go to Settings → Downloads
+2. Set "Max Concurrent Downloads" (1-10)
+3. Recommended: 3-5 for optimal performance
+
+### Queue Persistence
+
+Your download queue is automatically saved and includes:
+- Download URLs and settings
+- Progress information
+- Priority settings
+- Retry count
+- Error messages
+
+If the app crashes or your system restarts, simply relaunch Make-It-Offline and your queue will resume!
+
+---
+
+## Download Profiles
+
+Download profiles let you save quality presets for quick access.
+
+### Built-in Profiles
+
+| Profile | Video Quality | Audio Quality | Format | Use Case |
+|---------|--------------|---------------|---------|----------|
+| **Best Quality** | Best available | Best available | MP4 | Archival, maximum quality |
+| **1080p HD** | 1920×1080 | 192 kbps | MP4 | Full HD videos |
+| **720p HD** | 1280×720 | 128 kbps | MP4 | Good balance of quality/size |
+| **480p SD** | 854×480 | 128 kbps | MP4 | Smaller files, mobile |
+| **Audio Only** | None | Best available | MP3 | Music, podcasts |
+| **Thumbnail** | Best + thumbnail | Best | MP4 | Videos with cover art |
+
+### Creating Custom Profiles
+
+1. Go to Settings → Download Profiles
+2. Click "New Profile"
+3. Configure settings:
+   - **Name**: Profile name
+   - **Video Quality**: Resolution or "best"
+   - **Audio Quality**: Bitrate or "best"
+   - **Format**: MP4, MKV, WEBM, etc.
+   - **Embed Options**: Subtitles, thumbnail, metadata
+4. Click "Save Profile"
+
+### Advanced Profile Options
+
+- **Custom yt-dlp Arguments**: Add any yt-dlp command-line options
+- **Output Template**: Custom filename pattern (e.g., `%(title)s-%(id)s.%(ext)s`)
+- **Post-Processing**: Convert formats, extract audio, etc.
+
+### Applying Profiles
+
+- **Default Profile**: Automatically applied to new downloads
+- **Per-Download**: Select profile when adding download
+- **Bulk Apply**: Select multiple downloads → Right-click → Apply Profile
+- **Subscription Profile**: Set profile for channel/playlist subscriptions
+
+---
+
+## Search & Library
+
+### Library View
+
+The Library view shows all your downloaded videos with:
+- Thumbnail preview
+- Video title and duration
+- Channel/uploader name
+- Download date
+- File size
+- Video quality
+
+### Quick Search
+
+The search bar provides instant results as you type:
+
+1. Click search box (or press `Ctrl+F`)
+2. Start typing - results update instantly
+3. Results show with highlighted matches
+
+### Advanced Search
+
+Click the filter icon for advanced options:
+
+#### Search Operators
+- **Exact phrase**: Use quotes - `"exact phrase"`
+- **AND operator**: Space between words - `word1 word2`
+- **OR operator**: Use OR - `word1 OR word2`
+- **NOT operator**: Use minus - `word1 -word2`
+- **Wildcard**: Use asterisk - `travel*`
+
+#### Filters
+- **Date Range**: Videos from specific period
+- **Duration**: Short (<4min), Medium (4-20min), Long (>20min)
+- **Quality**: 4K, 1080p, 720p, etc.
+- **File Size**: Small, medium, large
+- **Status**: Downloaded, queued, failed
+- **Channel**: Filter by specific channel
+- **Has Subtitles**: Videos with captions
+- **Format**: MP4, MKV, WEBM, etc.
+
+### Search History & Saved Searches
+
+#### Recent Searches
+- Automatically saved
+- Access via dropdown arrow in search box
+- Clear history: Search menu → Clear History
+
+#### Saved Searches
+1. Perform a search
+2. Click star icon to save
+3. Name your search
+4. Access from Search menu → Saved Searches
+
+### Sorting Options
+
+Sort your library by:
+- **Date Added** (newest/oldest first)
+- **Title** (A-Z/Z-A)
+- **Duration** (longest/shortest)
+- **File Size** (largest/smallest)
+- **View Count** (most/least viewed)
+- **Upload Date** (newest/oldest)
+
+---
+
+## Subscriptions
+
+Subscribe to channels and playlists to automatically check for new content.
+
+### Adding Subscriptions
+
+#### Subscribe to Channel
+1. Click "Subscriptions" in sidebar
+2. Click "Add Channel"
+3. Paste channel URL
+4. Configure:
+   - **Auto-Download**: Automatically download new videos
+   - **Quality Profile**: Profile to use for downloads
+   - **Check Interval**: How often to check for new content
+5. Click "Subscribe"
+
+#### Subscribe to Playlist
+1. Click "Add Playlist"
+2. Paste playlist URL
+3. Configure settings (same as channel)
+4. Click "Subscribe"
+
+### Managing Subscriptions
+
+#### View Subscriptions
+The Subscriptions view shows:
+- Channel/playlist thumbnail
+- Name and subscriber count
+- Last checked time
+- Number of new videos
+- Auto-download status
+
+#### Check for New Videos
+- **Manual Check**: Click refresh icon on subscription
+- **Check All**: Click "Check All" button
+- **Automatic**: Configured in settings (hourly, daily, etc.)
+
+#### Subscription Settings
+Right-click on subscription for options:
+- **Enable/Disable Auto-Download**
+- **Change Quality Profile**
+- **Set Check Interval**
+- **View Channel/Playlist** (opens in browser)
+- **Unsubscribe**
+
+### Auto-Download Rules
+
+Configure when new videos should be downloaded:
+
+1. Right-click subscription → "Auto-Download Rules"
+2. Set conditions:
+   - **Title Contains**: Keywords in title
+   - **Duration**: Minimum/maximum length
+   - **Upload Date**: Within X days
+   - **Description Contains**: Keywords in description
+3. Set action:
+   - Download immediately
+   - Add to queue
+   - Notify only
+
+### Subscription Groups
+
+Organize subscriptions into groups:
+
+1. Click "New Group"
+2. Name the group (e.g., "Tech Channels", "Music")
+3. Drag subscriptions into group
+4. Apply group settings to all members
+
+---
+
+## Settings & Configuration
+
+### General Settings
+
+- **Download Folder**: Default save location
+- **Create Subfolders**: Organize by channel/date/playlist
+- **File Naming**: Template for filenames
+- **Language**: Application language
+- **Theme**: Light/Dark/Auto
+- **Start with Windows**: Launch on system startup
+- **Minimize to Tray**: Keep running in system tray
+
+### Download Settings
+
+- **Max Concurrent Downloads**: 1-10 simultaneous downloads
+- **Retry Failed Downloads**: Number of retry attempts
+- **Speed Limit**: Bandwidth throttling (KB/s)
+- **Prefer Free Formats**: Use open formats when available
+- **Write Metadata**: Embed video information
+- **Keep Partial Files**: Save incomplete downloads
+
+### Network Settings
+
+- **Proxy**: HTTP/SOCKS proxy configuration
+- **Authentication**: Username/password for sites
+- **Cookies**: Import browser cookies
+- **User Agent**: Custom user agent string
+- **Rate Limiting**: Delay between requests
+
+### Advanced Settings
+
+- **yt-dlp Path**: Location of yt-dlp executable
+- **FFmpeg Path**: Location of FFmpeg (for conversions)
+- **Database Location**: Where to store app database
+- **Log Level**: Debug, Info, Warning, Error
+- **Cache Size**: Thumbnail and metadata cache
+- **Update Check**: Automatic update notifications
+
+### Import/Export Settings
+
+- **Export**: Save all settings to file
+- **Import**: Load settings from file
+- **Reset**: Restore default settings
+- **Backup**: Automatic settings backup
+
+---
+
+## Keyboard Shortcuts
+
+### Global Shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+N` | Add new download |
+| `Ctrl+V` | Paste URL and download |
+| `Ctrl+Shift+V` | Paste multiple URLs |
+| `Ctrl+F` | Focus search box |
+| `Ctrl+Q` | Quit application |
+| `Ctrl+,` | Open settings |
+| `F1` | Show help |
+| `F5` | Refresh current view |
+
+### Queue Management
+
+| Shortcut | Action |
+|----------|--------|
+| `Space` | Pause/Resume selected |
+| `Delete` | Cancel selected |
+| `Ctrl+A` | Select all |
+| `Ctrl+Shift+A` | Deselect all |
+| `Ctrl+R` | Retry failed |
+| `Ctrl+Up` | Move up |
+| `Ctrl+Down` | Move down |
+| `Ctrl+Home` | Move to top |
+| `Ctrl+End` | Move to bottom |
+
+### Navigation
+
+| Shortcut | Action |
+|----------|--------|
+| `Alt+1` | Go to Downloads |
+| `Alt+2` | Go to Queue |
+| `Alt+3` | Go to Library |
+| `Alt+4` | Go to Subscriptions |
+| `Alt+5` | Go to Search |
+| `Ctrl+Tab` | Next tab |
+| `Ctrl+Shift+Tab` | Previous tab |
+
+---
+
+## Tips & Tricks
+
+### Performance Tips
+
+1. **Optimal Concurrent Downloads**: Use 3-5 concurrent downloads for best performance
+2. **Quality vs Size**: 720p provides good balance of quality and file size
+3. **Disable Thumbnails**: Turn off thumbnail embedding to save space
+4. **Use Profiles**: Create profiles for different use cases
+5. **Schedule Downloads**: Use auto-download during off-peak hours
+
+### Organization Tips
+
+1. **Use Subfolders**: Enable channel-based subfolders for organization
+2. **Custom Templates**: Use `%(channel)s/%(upload_date)s-%(title)s.%(ext)s`
+3. **Tag Videos**: Use the tagging system to categorize content
+4. **Create Playlists**: Organize downloaded videos into custom playlists
+5. **Regular Cleanup**: Use "Remove Completed" to clean queue
+
+### Advanced Features
+
+1. **Browser Integration**: Install browser extension for one-click downloads
+2. **Command Line**: Use CLI mode for scripting and automation
+3. **Watch Folder**: Set up folder monitoring for automatic imports
+4. **Remote Access**: Enable web interface for remote management
+5. **Backup Database**: Regularly backup your video database
+
+### Troubleshooting Common Issues
+
+#### "yt-dlp not found"
+- Ensure yt-dlp is installed: `pip install --upgrade yt-dlp`
+- Check path in Settings → Download Engine
+- Try using full path to executable
+
+#### Downloads Failing
+- Update yt-dlp: `yt-dlp -U`
+- Check internet connection
+- Try different quality profile
+- Check if site needs authentication
+
+#### Slow Performance
+- Reduce concurrent downloads
+- Check available disk space
+- Disable thumbnail embedding
+- Close other bandwidth-heavy applications
+
+#### Videos Not Playing
+- Install appropriate codecs
+- Try different format (MP4 usually most compatible)
+- Check if file downloaded completely
+
+---
+
+## Troubleshooting
+
+### Common Error Messages
+
+| Error | Cause | Solution |
+|-------|-------|----------|
+| **"Video unavailable"** | Video removed or private | Check if video is still accessible in browser |
+| **"403 Forbidden"** | Geographic restriction | Use VPN or proxy |
+| **"No space left"** | Disk full | Free up space or change download location |
+| **"Connection timeout"** | Network issue | Check internet connection, retry download |
+| **"Format not available"** | Quality not available | Try lower quality setting |
+| **"Age restricted"** | Needs login | Add YouTube cookies in settings |
+
+### Getting Help
+
+1. **Check Logs**: View → Logs (or `%APPDATA%/Make-It-Offline/logs`)
+2. **Debug Mode**: Enable in Settings → Advanced → Log Level → Debug
+3. **Community Forum**: [GitHub Discussions](https://github.com/meywd/Make-It-Offline/discussions)
+4. **Report Bug**: [GitHub Issues](https://github.com/meywd/Make-It-Offline/issues)
+5. **Documentation**: [Online Docs](https://github.com/meywd/Make-It-Offline/tree/main/docs)
+
+### Resetting the Application
+
+If you encounter persistent issues:
+
+1. **Reset Settings**: Settings → Advanced → Reset to Defaults
+2. **Clear Cache**: Settings → Advanced → Clear Cache
+3. **Fresh Start**:
+   - Close application
+   - Delete `%APPDATA%/Make-It-Offline`
+   - Restart application
+
+### Reporting Issues
+
+When reporting issues, please include:
+- Application version (Help → About)
+- Operating system
+- Steps to reproduce
+- Error messages
+- Log files (if applicable)
+
+---
+
+## Appendix
+
+### File Locations
+
+#### Windows
+- **Application**: `C:\Program Files\MakeItOffline\`
+- **Settings**: `%APPDATA%\Make-It-Offline\`
+- **Database**: `%APPDATA%\Make-It-Offline\database.db`
+- **Logs**: `%APPDATA%\Make-It-Offline\logs\`
+
+#### macOS
+- **Application**: `/Applications/MakeItOffline.app`
+- **Settings**: `~/Library/Application Support/Make-It-Offline/`
+- **Database**: `~/Library/Application Support/Make-It-Offline/database.db`
+- **Logs**: `~/Library/Logs/Make-It-Offline/`
+
+#### Linux
+- **Application**: `/opt/makeitoffline/` or user directory
+- **Settings**: `~/.config/Make-It-Offline/`
+- **Database**: `~/.local/share/Make-It-Offline/database.db`
+- **Logs**: `~/.local/share/Make-It-Offline/logs/`
+
+### Filename Templates
+
+Common template variables:
+- `%(title)s` - Video title
+- `%(id)s` - Video ID
+- `%(channel)s` - Channel name
+- `%(uploader)s` - Uploader name
+- `%(upload_date)s` - Upload date (YYYYMMDD)
+- `%(duration)s` - Duration in seconds
+- `%(resolution)s` - Video resolution
+- `%(ext)s` - File extension
+
+Example templates:
+- Default: `%(title)s.%(ext)s`
+- Organized: `%(channel)s/%(upload_date)s - %(title)s.%(ext)s`
+- Unique: `%(title)s - %(id)s.%(ext)s`
+- Minimal: `%(id)s.%(ext)s`
+
+### Command Line Usage
+
+Make-It-Offline supports command-line arguments:
+
+```bash
+# Add download from command line
+MakeItOffline --add-url "https://youtube.com/watch?v=..."
+
+# Add with specific profile
+MakeItOffline --add-url "..." --profile "720p HD"
+
+# Start minimized
+MakeItOffline --minimized
+
+# Check subscriptions
+MakeItOffline --check-subscriptions
+
+# Export queue
+MakeItOffline --export-queue queue.json
+```
+
+---
+
+*Last updated: October 2024 | Version 0.2.0-beta*
+
+For more information, visit our [GitHub repository](https://github.com/meywd/Make-It-Offline).

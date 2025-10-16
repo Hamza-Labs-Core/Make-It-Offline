@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,7 +13,7 @@ using YoutubeDLSharp.Options;
 namespace MakeItOffline.Avalonia.Services;
 
 /// <summary>
-/// Service for downloading videos using yt-dlp with database persistence
+/// Service for downloading videos using yt-dlp with database persistence and comprehensive telemetry
 /// </summary>
 public class DownloadService
 {
@@ -20,12 +21,17 @@ public class DownloadService
     private readonly SemaphoreSlim _throttle;
     private readonly string _downloadFolder;
     private readonly IVideoRepository _videoRepository;
+    private readonly ILoggerService _logger;
 
-    public DownloadService(AppSettings settings, IVideoRepository videoRepository)
+    public DownloadService(AppSettings settings, IVideoRepository videoRepository, ILoggerService logger)
     {
         _downloadFolder = settings.DownloadFolder;
         _videoRepository = videoRepository;
+        _logger = logger;
         _ytdl = new YoutubeDL();
+
+        _logger.LogInformation("Initializing DownloadService with settings: DownloadFolder={DownloadFolder}, MaxConcurrentDownloads={MaxConcurrent}, YtDlpPath={YtDlpPath}",
+            _downloadFolder, settings.MaxConcurrentDownloads, settings.YtDlpPath);
 
         // Configure yt-dlp path from settings
         _ytdl.YoutubeDLPath = settings.YtDlpPath;
@@ -36,7 +42,18 @@ public class DownloadService
         _throttle = new SemaphoreSlim(settings.MaxConcurrentDownloads);
 
         // Ensure download folder exists
-        Directory.CreateDirectory(_downloadFolder);
+        try
+        {
+            Directory.CreateDirectory(_downloadFolder);
+            _logger.LogDebug("Download folder created/verified: {DownloadFolder}", _downloadFolder);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create download folder: {DownloadFolder}", _downloadFolder);
+            throw;
+        }
+
+        _logger.LogInformation("DownloadService initialized successfully");
     }
 
     /// <summary>
@@ -46,10 +63,15 @@ public class DownloadService
         DownloadItem item,
         CancellationToken cancellationToken = default)
     {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogDebug("FetchVideoInfoAsync started for URL: {Url}", item.Url);
+
         try
         {
             item.Status = Models.DownloadStatus.Queued;
             item.ProgressInfo = "Fetching video info...";
+
+            _logger.LogInformation("Fetching video metadata: URL={Url}", item.Url);
 
             var result = await _ytdl.RunVideoDataFetch(item.Url, ct: cancellationToken);
 
@@ -59,19 +81,42 @@ public class DownloadService
                 item.Title = result.Data.Title ?? "Unknown Title";
                 item.ThumbnailUrl = result.Data.Thumbnail ?? "";
 
+                stopwatch.Stop();
+                _logger.LogPerformance("FetchVideoInfo", stopwatch.Elapsed, new
+                {
+                    Url = item.Url,
+                    Title = item.Title,
+                    Duration = result.Data.Duration,
+                    Uploader = result.Data.Uploader,
+                    ViewCount = result.Data.ViewCount
+                });
+
+                _logger.LogInformation("Video metadata fetched successfully: Title={Title}, Duration={Duration}s, Uploader={Uploader}",
+                    item.Title, result.Data.Duration, result.Data.Uploader);
+
                 return result.Data;
             }
             else
             {
+                stopwatch.Stop();
                 item.Status = Models.DownloadStatus.Failed;
                 item.ErrorMessage = "Failed to fetch video info";
+
+                _logger.LogWarning("Failed to fetch video metadata: URL={Url}, Duration={Duration}ms",
+                    item.Url, stopwatch.ElapsedMilliseconds);
+
                 return null;
             }
         }
         catch (Exception ex)
         {
+            stopwatch.Stop();
             item.Status = Models.DownloadStatus.Failed;
             item.ErrorMessage = ex.Message;
+
+            _logger.LogError(ex, "Exception while fetching video metadata: URL={Url}, Duration={Duration}ms, ErrorType={ErrorType}",
+                item.Url, stopwatch.ElapsedMilliseconds, ex.GetType().Name);
+
             return null;
         }
     }
@@ -94,18 +139,30 @@ public class DownloadService
         DownloadProfile? profile,
         CancellationToken cancellationToken = default)
     {
+        var stopwatch = Stopwatch.StartNew();
+        var downloadId = Guid.NewGuid();
+
+        _logger.LogInformation("Download started: DownloadId={DownloadId}, URL={Url}, Profile={ProfileName}",
+            downloadId, item.Url, profile?.Name ?? "Default");
+
         await _throttle.WaitAsync(cancellationToken);
+        _logger.LogDebug("Throttle acquired: DownloadId={DownloadId}, AvailableSlots={Available}",
+            downloadId, _throttle.CurrentCount);
 
         Video? videoEntity = null;
+        long? fileSizeBytes = null;
+        double? durationSeconds = null;
 
         try
         {
             // Check if video already exists in database
+            _logger.LogDebug("Checking database for existing video: URL={Url}", item.Url);
             videoEntity = await _videoRepository.GetByUrlAsync(item.Url);
 
             if (videoEntity == null)
             {
                 // Create new video entity
+                _logger.LogDebug("Creating new video entity in database: URL={Url}", item.Url);
                 videoEntity = new Video
                 {
                     Url = item.Url,
@@ -116,10 +173,14 @@ public class DownloadService
                     CreatedAt = DateTime.UtcNow
                 };
                 videoEntity = await _videoRepository.AddAsync(videoEntity);
+                _logger.LogInformation("Video entity created: VideoId={VideoId}, Title={Title}",
+                    videoEntity.Id, videoEntity.Title);
             }
             else
             {
                 // Update existing video status
+                _logger.LogInformation("Updating existing video entity: VideoId={VideoId}, PreviousStatus={PreviousStatus}",
+                    videoEntity.Id, videoEntity.Status);
                 videoEntity.Status = Models.Data.DownloadStatus.Downloading;
                 if (profile != null)
                 {
@@ -131,6 +192,7 @@ public class DownloadService
             item.Status = Models.DownloadStatus.Downloading;
             item.ProgressInfo = "Starting download...";
 
+            var lastProgressLog = DateTime.UtcNow;
             var progressReporter = new Progress<DownloadProgress>(p =>
             {
                 // Update download item with progress
@@ -138,15 +200,36 @@ public class DownloadService
                 {
                     item.Progress = p.Progress * 100;
                     item.ProgressInfo = $"Downloading... {item.Progress:F1}%";
+
+                    // Log progress every 10% or every 10 seconds
+                    var now = DateTime.UtcNow;
+                    if (item.Progress % 10 < 1 || (now - lastProgressLog).TotalSeconds > 10)
+                    {
+                        _logger.LogDebug("Download progress: DownloadId={DownloadId}, Progress={Progress}%, Speed={Speed}",
+                            downloadId, item.Progress, p.DownloadSpeed ?? "Unknown");
+                        lastProgressLog = now;
+                    }
                 }
             });
 
             // Build options from profile or use defaults
+            _logger.LogDebug("Building download options: Profile={ProfileName}", profile?.Name ?? "Default");
             var options = BuildOptionsFromProfile(profile);
 
             // Fetch video metadata before download
+            _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
             var metadataResult = await _ytdl.RunVideoDataFetch(item.Url, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
+
+            if (videoData != null)
+            {
+                durationSeconds = videoData.Duration;
+                _logger.LogInformation("Metadata fetched: Title={Title}, Duration={Duration}s",
+                    videoData.Title, videoData.Duration);
+            }
+
+            _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}",
+                downloadId, videoData?.Title ?? item.Title);
 
             var result = await _ytdl.RunVideoDownload(
                 item.Url,
@@ -159,9 +242,10 @@ public class DownloadService
                 // result.Data is the file path for RunVideoDownload
                 var outputPath = result.Data;
                 var fileInfo = new FileInfo(outputPath);
+                fileSizeBytes = fileInfo.Exists ? fileInfo.Length : null;
 
                 videoEntity.FilePath = outputPath;
-                videoEntity.FileSizeBytes = fileInfo.Exists ? fileInfo.Length : null;
+                videoEntity.FileSizeBytes = fileSizeBytes;
 
                 // Use metadata if available
                 if (videoData != null)
@@ -184,6 +268,24 @@ public class DownloadService
 
                 await _videoRepository.UpdateAsync(videoEntity);
 
+                stopwatch.Stop();
+
+                // Log detailed completion statistics
+                _logger.LogPerformance("DownloadVideo", stopwatch.Elapsed, new
+                {
+                    DownloadId = downloadId,
+                    VideoId = videoEntity.Id,
+                    Title = videoEntity.Title,
+                    Duration = durationSeconds,
+                    FileSize = fileSizeBytes,
+                    Uploader = videoEntity.Uploader,
+                    Profile = profile?.Name,
+                    Url = item.Url
+                });
+
+                _logger.LogInformation("Download completed successfully: DownloadId={DownloadId}, VideoId={VideoId}, Title={Title}, Duration={Duration}s, FileSize={FileSize}MB, DownloadTime={DownloadTime}s",
+                    downloadId, videoEntity.Id, videoEntity.Title, durationSeconds, fileSizeBytes / 1024.0 / 1024.0, stopwatch.Elapsed.TotalSeconds);
+
                 item.Status = Models.DownloadStatus.Complete;
                 item.Progress = 100;
                 item.CompletedDate = DateTime.Now;
@@ -192,6 +294,8 @@ public class DownloadService
             }
             else
             {
+                stopwatch.Stop();
+
                 // Update video entity with failure
                 var errorMessage = result.ErrorOutput?.Length > 0
                     ? string.Join("\n", result.ErrorOutput)
@@ -201,6 +305,9 @@ public class DownloadService
                 videoEntity.ErrorMessage = errorMessage;
                 await _videoRepository.UpdateAsync(videoEntity);
 
+                _logger.LogError("Download failed: DownloadId={DownloadId}, URL={Url}, Duration={Duration}s, Error={ErrorMessage}",
+                    downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, errorMessage);
+
                 item.Status = Models.DownloadStatus.Failed;
                 item.ErrorMessage = errorMessage;
                 return false;
@@ -208,11 +315,17 @@ public class DownloadService
         }
         catch (OperationCanceledException)
         {
+            stopwatch.Stop();
+
+            _logger.LogWarning("Download cancelled: DownloadId={DownloadId}, URL={Url}, VideoId={VideoId}, Duration={Duration}s",
+                downloadId, item.Url, videoEntity?.Id, stopwatch.Elapsed.TotalSeconds);
+
             // Update video entity with cancelled status
             if (videoEntity != null)
             {
                 videoEntity.Status = Models.Data.DownloadStatus.Cancelled;
                 await _videoRepository.UpdateAsync(videoEntity);
+                _logger.LogDebug("Video entity updated to Cancelled status: VideoId={VideoId}", videoEntity.Id);
             }
 
             item.Status = Models.DownloadStatus.Cancelled;
@@ -221,12 +334,19 @@ public class DownloadService
         }
         catch (Exception ex)
         {
+            stopwatch.Stop();
+
+            _logger.LogError(ex, "Download exception: DownloadId={DownloadId}, URL={Url}, VideoId={VideoId}, Duration={Duration}s, ErrorType={ErrorType}, Message={Message}",
+                downloadId, item.Url, videoEntity?.Id, stopwatch.Elapsed.TotalSeconds, ex.GetType().Name, ex.Message);
+
             // Update video entity with failure
             if (videoEntity != null)
             {
                 videoEntity.Status = Models.Data.DownloadStatus.Failed;
                 videoEntity.ErrorMessage = ex.Message;
                 await _videoRepository.UpdateAsync(videoEntity);
+                _logger.LogDebug("Video entity updated to Failed status: VideoId={VideoId}, ErrorMessage={ErrorMessage}",
+                    videoEntity.Id, ex.Message);
             }
 
             item.Status = Models.DownloadStatus.Failed;
@@ -237,6 +357,8 @@ public class DownloadService
         finally
         {
             _throttle.Release();
+            _logger.LogDebug("Throttle released: DownloadId={DownloadId}, AvailableSlots={Available}",
+                downloadId, _throttle.CurrentCount);
         }
     }
 
@@ -305,6 +427,27 @@ public class DownloadService
             }
         }
 
+        // Subtitle options
+        // Note: These options may require specific yt-dlp configuration
+        // if (!string.IsNullOrEmpty(profile.SubtitleLanguages) || profile.DownloadAllSubtitles)
+        // {
+        //     options.WriteSubtitles = true;
+
+        //     if (profile.IncludeAutoGeneratedSubtitles)
+        //     {
+        //         options.WriteAutoSub = true;
+        //     }
+
+        //     if (profile.DownloadAllSubtitles)
+        //     {
+        //         options.SubLang = "all";
+        //     }
+        //     else if (!string.IsNullOrEmpty(profile.SubtitleLanguages))
+        //     {
+        //         options.SubLang = profile.SubtitleLanguages;
+        //     }
+        // }
+
         // Embedding options
         if (profile.EmbedSubtitles)
         {
@@ -339,14 +482,35 @@ public class DownloadService
     /// </summary>
     public async Task<bool> CheckYtDlpAvailableAsync()
     {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogDebug("CheckYtDlpAvailableAsync started: YtDlpPath={YtDlpPath}", _ytdl.YoutubeDLPath);
+
         try
         {
             // Just try to fetch version, don't update
             var result = await _ytdl.RunVideoDataFetch("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-            return result != null;
+
+            stopwatch.Stop();
+            var isAvailable = result != null;
+
+            if (isAvailable)
+            {
+                _logger.LogInformation("yt-dlp is available: YtDlpPath={YtDlpPath}, CheckDuration={Duration}ms",
+                    _ytdl.YoutubeDLPath, stopwatch.ElapsedMilliseconds);
+            }
+            else
+            {
+                _logger.LogWarning("yt-dlp check returned null result: YtDlpPath={YtDlpPath}, CheckDuration={Duration}ms",
+                    _ytdl.YoutubeDLPath, stopwatch.ElapsedMilliseconds);
+            }
+
+            return isAvailable;
         }
-        catch
+        catch (Exception ex)
         {
+            stopwatch.Stop();
+            _logger.LogError(ex, "yt-dlp is NOT available: YtDlpPath={YtDlpPath}, CheckDuration={Duration}ms, ErrorType={ErrorType}, Message={Message}",
+                _ytdl.YoutubeDLPath, stopwatch.ElapsedMilliseconds, ex.GetType().Name, ex.Message);
             return false;
         }
     }

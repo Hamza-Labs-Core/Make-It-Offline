@@ -56,12 +56,16 @@ public class TartubeImportService : ITartubeImportService
                 };
             }
 
-            var jsonContent = await File.ReadAllTextAsync(filePath);
-            var export = JsonSerializer.Deserialize<TartubeExport>(jsonContent, new JsonSerializerOptions
+            // Offload CPU-intensive JSON deserialization to background thread
+            var export = await Task.Run(async () =>
             {
-                PropertyNameCaseInsensitive = true,
-                AllowTrailingCommas = true
-            });
+                var jsonContent = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
+                return JsonSerializer.Deserialize<TartubeExport>(jsonContent, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true,
+                    AllowTrailingCommas = true
+                });
+            }).ConfigureAwait(false);
 
             if (export == null)
             {
@@ -110,59 +114,71 @@ public class TartubeImportService : ITartubeImportService
             result.Warnings.Add($"Unknown script name: {data.Export.ScriptName}. Expected 'tartube'");
         }
 
-        // Recursively validate all media objects
-        await ValidateMediaObjectsAsync(data.Export.DbDict, result);
+        // Offload CPU-intensive tree traversal to background thread to avoid blocking UI
+        var (missingUrlCount, invalidUrlCount) = await Task.Run(() =>
+            CountValidationIssues(data.Export.DbDict)
+        ).ConfigureAwait(false);
+
+        // Add summary warnings instead of individual item warnings (performance optimization)
+        if (missingUrlCount > 0)
+        {
+            result.Warnings.Add($"{missingUrlCount} videos/channels/playlists have no URL and will be skipped during import");
+        }
+        if (invalidUrlCount > 0)
+        {
+            result.Warnings.Add($"{invalidUrlCount} items have invalid URLs and may fail during import");
+        }
 
         return result;
     }
 
-    private async Task ValidateMediaObjectsAsync(Dictionary<string, TartubeMediaObject>? dbDict, ValidationResult result)
+    /// <summary>
+    /// Lightweight validation that just counts issues instead of creating individual warning messages
+    /// This is much faster than creating thousands of warning strings
+    /// Runs synchronously on background thread (called via Task.Run)
+    /// </summary>
+    private (int missingUrlCount, int invalidUrlCount) CountValidationIssues(Dictionary<string, TartubeMediaObject>? dbDict)
     {
-        if (dbDict == null) return;
+        if (dbDict == null) return (0, 0);
+
+        int missingUrlCount = 0;
+        int invalidUrlCount = 0;
 
         foreach (var kvp in dbDict)
         {
             var obj = kvp.Value;
 
-            // Validate based on type
-            if (obj.IsVideo)
+            // Count validation issues (don't create warning strings - performance optimization)
+            if (obj.IsVideo || obj.IsChannel || obj.IsPlaylist)
             {
                 if (string.IsNullOrWhiteSpace(obj.Source))
                 {
-                    result.Errors.Add($"Video {obj.DbId} ({obj.Name}) has no URL");
-                    result.IsValid = false;
+                    missingUrlCount++;
                 }
                 else if (!_mapper.IsValidUrl(obj.Source))
                 {
-                    result.Warnings.Add($"Video {obj.DbId} has invalid URL: {obj.Source}");
-                }
-            }
-            else if (obj.IsChannel || obj.IsPlaylist)
-            {
-                if (string.IsNullOrWhiteSpace(obj.Source))
-                {
-                    result.Warnings.Add($"{obj.Type} {obj.DbId} ({obj.Name}) has no URL");
-                }
-                else if (!_mapper.IsValidUrl(obj.Source))
-                {
-                    result.Warnings.Add($"{obj.Type} {obj.DbId} has invalid URL: {obj.Source}");
+                    invalidUrlCount++;
                 }
             }
 
-            // Recursively validate children
+            // Recursively count children
             if (obj.DbDict != null && obj.DbDict.Count > 0)
             {
-                await ValidateMediaObjectsAsync(obj.DbDict, result);
+                var (childMissing, childInvalid) = CountValidationIssues(obj.DbDict);
+                missingUrlCount += childMissing;
+                invalidUrlCount += childInvalid;
             }
         }
+
+        return (missingUrlCount, invalidUrlCount);
     }
 
     public async Task<ImportStatistics> GetStatisticsAsync(TartubeExportData data, ImportOptions options)
     {
         var stats = new ImportStatistics();
 
-        // Recursively count all media objects
-        await CountMediaObjectsAsync(data.Export.DbDict, options, stats);
+        // Offload CPU-intensive tree traversal to background thread to avoid blocking UI
+        await Task.Run(() => CountMediaObjects(data.Export.DbDict, options, stats)).ConfigureAwait(false);
 
         _logger?.LogInformation("Preview: {Videos} videos, {Channels} channels, {Playlists} playlists",
             stats.TotalVideos, stats.TotalChannels, stats.TotalPlaylists);
@@ -170,7 +186,10 @@ public class TartubeImportService : ITartubeImportService
         return stats;
     }
 
-    private async Task CountMediaObjectsAsync(Dictionary<string, TartubeMediaObject>? dbDict, ImportOptions options, ImportStatistics stats)
+    /// <summary>
+    /// Recursively count all media objects - runs synchronously on background thread (called via Task.Run)
+    /// </summary>
+    private void CountMediaObjects(Dictionary<string, TartubeMediaObject>? dbDict, ImportOptions options, ImportStatistics stats)
     {
         if (dbDict == null) return;
 
@@ -208,7 +227,7 @@ public class TartubeImportService : ITartubeImportService
             // Recursively count children
             if (obj.DbDict != null && obj.DbDict.Count > 0)
             {
-                await CountMediaObjectsAsync(obj.DbDict, options, stats);
+                CountMediaObjects(obj.DbDict, options, stats);
             }
         }
     }
@@ -240,9 +259,10 @@ public class TartubeImportService : ITartubeImportService
 
             var allChannels = new List<TartubeMediaObject>();
             var allPlaylists = new List<TartubeMediaObject>();
-            var allVideos = new List<TartubeMediaObject>();
+            var allVideos = new List<(TartubeMediaObject Video, TartubeMediaObject? Parent)>();
 
-            await CollectMediaObjectsAsync(data.Export.DbDict, allChannels, allPlaylists, allVideos);
+            // Offload CPU-intensive tree collection to background thread to avoid blocking UI
+            await Task.Run(() => CollectMediaObjects(data.Export.DbDict, allChannels, allPlaylists, allVideos, null)).ConfigureAwait(false);
 
             stats.TotalChannels = allChannels.Count;
             stats.TotalPlaylists = options.ImportPlaylists ? allPlaylists.Count : 0;
@@ -333,12 +353,15 @@ public class TartubeImportService : ITartubeImportService
 
     /// <summary>
     /// Recursively collect all media objects into flat lists by type
+    /// Tracks parent context for videos to enable detailed logging
+    /// Runs synchronously on background thread (called via Task.Run)
     /// </summary>
-    private async Task CollectMediaObjectsAsync(
+    private void CollectMediaObjects(
         Dictionary<string, TartubeMediaObject>? dbDict,
         List<TartubeMediaObject> channels,
         List<TartubeMediaObject> playlists,
-        List<TartubeMediaObject> videos)
+        List<(TartubeMediaObject Video, TartubeMediaObject? Parent)> videos,
+        TartubeMediaObject? parent)
     {
         if (dbDict == null) return;
 
@@ -351,12 +374,13 @@ public class TartubeImportService : ITartubeImportService
             else if (obj.IsPlaylist)
                 playlists.Add(obj);
             else if (obj.IsVideo)
-                videos.Add(obj);
+                videos.Add((obj, parent));
 
-            // Recursively process children
+            // Recursively process children (use current object as parent if it's a container)
             if (obj.DbDict != null && obj.DbDict.Count > 0)
             {
-                await CollectMediaObjectsAsync(obj.DbDict, channels, playlists, videos);
+                var nextParent = obj.IsContainer ? obj : parent;
+                CollectMediaObjects(obj.DbDict, channels, playlists, videos, nextParent);
             }
         }
     }
@@ -385,8 +409,11 @@ public class TartubeImportService : ITartubeImportService
             {
                 if (string.IsNullOrWhiteSpace(tartubeChannel.Source))
                 {
-                    stats.FailedChannels++;
-                    stats.Errors.Add($"Channel {tartubeChannel.DbId} has no URL");
+                    stats.SkippedChannels++;
+                    _logger?.LogWarning(
+                        "Skipping channel {ChannelId} ({ChannelName}): No URL available",
+                        tartubeChannel.DbId,
+                        tartubeChannel.Nickname ?? tartubeChannel.Name);
                     continue;
                 }
 
@@ -453,8 +480,11 @@ public class TartubeImportService : ITartubeImportService
             {
                 if (string.IsNullOrWhiteSpace(tartubePlaylist.Source))
                 {
-                    stats.FailedPlaylists++;
-                    stats.Errors.Add($"Playlist {tartubePlaylist.DbId} has no URL");
+                    stats.SkippedPlaylists++;
+                    _logger?.LogWarning(
+                        "Skipping playlist {PlaylistId} ({PlaylistName}): No URL available",
+                        tartubePlaylist.DbId,
+                        tartubePlaylist.Nickname ?? tartubePlaylist.Name);
                     continue;
                 }
 
@@ -495,7 +525,7 @@ public class TartubeImportService : ITartubeImportService
     }
 
     private async Task ImportVideosAsync(
-        List<TartubeMediaObject> videos,
+        List<(TartubeMediaObject Video, TartubeMediaObject? Parent)> videos,
         ImportOptions options,
         ImportStatistics stats,
         TartubeIdMapping idMapping,
@@ -503,7 +533,7 @@ public class TartubeImportService : ITartubeImportService
     {
         int current = 0;
 
-        foreach (var tartubeVideo in videos)
+        foreach (var (tartubeVideo, parent) in videos)
         {
             current++;
 
@@ -522,8 +552,26 @@ public class TartubeImportService : ITartubeImportService
             {
                 if (string.IsNullOrWhiteSpace(tartubeVideo.Source))
                 {
-                    stats.FailedVideos++;
-                    stats.Errors.Add($"Video {tartubeVideo.DbId} has no URL");
+                    stats.SkippedVideos++;
+
+                    // Log with parent context for detailed Splunk tracking
+                    if (parent != null)
+                    {
+                        _logger?.LogWarning(
+                            "Skipping video {VideoId} ({VideoName}) from {ParentType} {ParentId} ({ParentName}): No URL available",
+                            tartubeVideo.DbId,
+                            tartubeVideo.Name,
+                            parent.Type,
+                            parent.DbId,
+                            parent.Nickname ?? parent.Name);
+                    }
+                    else
+                    {
+                        _logger?.LogWarning(
+                            "Skipping video {VideoId} ({VideoName}): No URL available (no parent container)",
+                            tartubeVideo.DbId,
+                            tartubeVideo.Name);
+                    }
                     continue;
                 }
 

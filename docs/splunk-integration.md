@@ -155,7 +155,7 @@ set MAKEITOFFLINE_SPLUNK_INDEX=main
 | Option | Description | Default | Required |
 |--------|-------------|---------|----------|
 | `Enabled` | Enable/disable Splunk logging | `false` | Yes |
-| `Host` | Splunk HEC endpoint URL | `https://127.0.0.1:8089` | Yes |
+| `Host` | Splunk HEC endpoint URL | `https://127.0.0.1:8088` | Yes |
 | `Token` | HEC authentication token | (empty) | Yes |
 | `Index` | Splunk index name | `main` | Yes |
 | `Source` | Source identifier for events | `makeitoffline` | No |
