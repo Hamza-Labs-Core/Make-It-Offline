@@ -50,6 +50,11 @@ public partial class ImportWizardView : Window
         }
     }
 
+    private void MinimizeWindow_Click(object? sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
     private void Close_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is ImportWizardViewModel viewModel)

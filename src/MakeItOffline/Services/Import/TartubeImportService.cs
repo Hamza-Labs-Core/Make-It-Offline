@@ -241,11 +241,9 @@ public class TartubeImportService : ITartubeImportService
         var stats = new ImportStatistics();
         var idMapping = new TartubeIdMapping();
 
-        _logger?.LogInformation("Starting Tartube import");
+        _logger?.LogInformation("Starting Tartube import - incremental commit mode");
 
-        // Use database transaction for atomic import
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
-
+        // NO TRANSACTION - commit each item immediately for incremental progress
         try
         {
             // Phase 1: First pass - collect all objects by type
@@ -310,9 +308,7 @@ public class TartubeImportService : ITartubeImportService
                 await ImportVideosAsync(allVideos, options, stats, idMapping, progress);
             }
 
-            // Commit transaction if all imports succeeded
-            await transaction.CommitAsync();
-
+            // No transaction commit needed - each item commits immediately
             stopwatch.Stop();
             stats.Duration = stopwatch.Elapsed;
 
@@ -336,9 +332,7 @@ public class TartubeImportService : ITartubeImportService
         {
             _logger?.LogError(ex, "Import failed");
 
-            // Rollback transaction on any error
-            await transaction.RollbackAsync();
-
+            // No rollback needed - already committed items remain in database
             stopwatch.Stop();
             stats.Duration = stopwatch.Elapsed;
 

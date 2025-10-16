@@ -237,11 +237,11 @@
             </ScrollViewer>
 
             <!-- Step 3: Import Progress -->
-            <StackPanel IsVisible="{Binding IsStep3}" 
+            <StackPanel IsVisible="{Binding IsStep3}"
                         Spacing="20"
                         VerticalAlignment="Center">
-                <TextBlock Text="Step 3: Importing..." 
-                           FontSize="18" 
+                <TextBlock Text="Step 3: Importing..."
+                           FontSize="18"
                            FontWeight="SemiBold"
                            HorizontalAlignment="Center"/>
 
@@ -255,10 +255,17 @@
                            TextWrapping="Wrap"
                            Foreground="#CCC"/>
 
-                <TextBlock Text="Please wait while your data is being imported..."
+                <TextBlock Text="You can minimize this window - the import will continue in the background."
                            HorizontalAlignment="Center"
                            Foreground="#888"
                            FontSize="12"/>
+
+                <Button Content="Minimize Window"
+                        Click="MinimizeWindow_Click"
+                        HorizontalAlignment="Center"
+                        Width="150"
+                        Margin="10,5,10,0"
+                        ToolTip.Tip="Hide this window while import continues in background"/>
             </StackPanel>
 
             <!-- Step 4: Results -->
