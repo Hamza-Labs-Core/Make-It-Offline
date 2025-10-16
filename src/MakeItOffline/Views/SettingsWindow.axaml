@@ -89,7 +89,8 @@
                                Classes="SecondaryButton"
                                Grid.Column="1"
                                Margin="12,0,0,0"
-                               Height="40"/>
+                               Height="40"
+                               Click="BrowseDownloadFolder_Click"/>
                     </Grid>
                 </StackPanel>
 
