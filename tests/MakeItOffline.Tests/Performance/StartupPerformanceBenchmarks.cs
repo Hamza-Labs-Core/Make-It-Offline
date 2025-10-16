@@ -108,7 +108,8 @@ public class StartupPerformanceBenchmarks
         var settings = await settingsService.LoadSettingsAsync();
 
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var downloadService = new DownloadService(settings, mockVideoRepository.Object);
+        // Logger is optional in DownloadService constructor (defaults to null)
+        var downloadService = new DownloadService(settings, mockVideoRepository.Object, null);
         // Service is ready to use immediately after construction
         await Task.CompletedTask;
     }
@@ -151,7 +152,7 @@ public class StartupPerformanceBenchmarks
 
         var mockVideoRepository = new Mock<IVideoRepository>().Object;
         services[typeof(IVideoRepository)] = mockVideoRepository;
-        services[typeof(DownloadService)] = new DownloadService(settings, mockVideoRepository);
+        services[typeof(DownloadService)] = new DownloadService(settings, mockVideoRepository, null);
 
         var searchLogger = new Mock<ILogger<SearchService>>().Object;
         services[typeof(SearchService)] = new SearchService(dbContext, searchLogger);
@@ -207,7 +208,8 @@ public class StartupPerformanceTests
         var settings = await settingsService.LoadSettingsAsync();
 
         var mockVideoRepository = new Mock<IVideoRepository>();
-        var downloadService = new DownloadService(settings, mockVideoRepository.Object);
+        // Logger is optional in DownloadService constructor (defaults to null)
+        var downloadService = new DownloadService(settings, mockVideoRepository.Object, null);
 
         var tempDbPath = Path.GetTempFileName();
         try

@@ -6,8 +6,6 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
-using Moq;
 
 namespace MakeItOffline.Tests.Data.Repositories;
 
@@ -19,7 +17,6 @@ public class WatchHistoryRepositoryTests : IDisposable
 {
     private readonly MakeItOfflineDbContext _context;
     private readonly WatchHistoryRepository _repository;
-    private readonly Mock<ILogger<WatchHistoryRepository>> _loggerMock;
 
     public WatchHistoryRepositoryTests()
     {
@@ -28,8 +25,8 @@ public class WatchHistoryRepositoryTests : IDisposable
             .Options;
 
         _context = new MakeItOfflineDbContext(options);
-        _loggerMock = new Mock<ILogger<WatchHistoryRepository>>();
-        _repository = new WatchHistoryRepository(_context, _loggerMock.Object);
+        // Logger is optional (defaults to null) - tests run without logging
+        _repository = new WatchHistoryRepository(_context);
     }
 
     [Fact]

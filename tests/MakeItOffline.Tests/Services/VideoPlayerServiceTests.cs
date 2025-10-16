@@ -1,7 +1,5 @@
 using FluentAssertions;
 using MakeItOffline.Avalonia.Services;
-using Microsoft.Extensions.Logging;
-using Moq;
 
 namespace MakeItOffline.Tests.Services;
 
@@ -12,12 +10,8 @@ namespace MakeItOffline.Tests.Services;
 /// </summary>
 public class VideoPlayerServiceTests
 {
-    private readonly Mock<ILogger<VideoPlayerService>> _loggerMock;
-
-    public VideoPlayerServiceTests()
-    {
-        _loggerMock = new Mock<ILogger<VideoPlayerService>>();
-    }
+    // Note: Logger is optional in VideoPlayerService constructor (defaults to null)
+    // Tests run without logging to avoid Splunk dependencies
 
     [Fact]
     public void Constructor_ShouldInitializeWithIdleState()
@@ -26,7 +20,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             service.State.Should().Be(PlayerState.Idle);
         }
         catch (InvalidOperationException)
@@ -48,7 +42,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             var defaultVolume = service.Volume;
 
             defaultVolume.Should().BeInRange(0.0, 1.0);
@@ -70,7 +64,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             service.PlaybackSpeed.Should().Be(1.0);
         }
         catch (InvalidOperationException)
@@ -90,7 +84,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             service.IsMuted.Should().BeFalse();
         }
         catch (InvalidOperationException)
@@ -110,7 +104,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             var act = () => service.LoadMedia(null!);
             act.Should().Throw<ArgumentNullException>();
         }
@@ -131,7 +125,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             var act = () => service.LoadMedia(string.Empty);
             act.Should().Throw<ArgumentNullException>();
         }
@@ -152,7 +146,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             var act = () => service.LoadMedia("/nonexistent/video.mp4");
             act.Should().Throw<FileNotFoundException>();
         }
@@ -173,7 +167,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             var act = () => service.Dispose();
             act.Should().NotThrow();
 
@@ -192,7 +186,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             service.Dispose();
             var act = () => service.Dispose();
             act.Should().NotThrow();
@@ -212,7 +206,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             service.Dispose();
 
             var playAct = () => service.Play();
@@ -238,7 +232,7 @@ public class VideoPlayerServiceTests
 
         try
         {
-            service = new VideoPlayerService(_loggerMock.Object);
+            service = new VideoPlayerService();
             var nativePlayer = service.GetNativePlayer();
 
             nativePlayer.Should().NotBeNull();

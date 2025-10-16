@@ -52,7 +52,8 @@ public class SimpleConcurrentDownloadTests
             DownloadFolder = "/tmp/downloads"
         };
 
-        var downloadService = new DownloadService(settings, videoRepository);
+        // Logger is optional in DownloadService constructor (defaults to null)
+        var downloadService = new DownloadService(settings, videoRepository, null);
         var loggerService = new LoggerService();
         var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, settings);
 
@@ -107,7 +108,8 @@ public class SimpleConcurrentDownloadTests
             DownloadFolder = "/tmp/downloads"
         };
 
-        var downloadService = new DownloadService(settings, videoRepository);
+        // Logger is optional in DownloadService constructor (defaults to null)
+        var downloadService = new DownloadService(settings, videoRepository, null);
         var loggerService = new LoggerService();
         var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, settings);
 
@@ -188,7 +190,8 @@ public class SimpleConcurrentDownloadTests
             DownloadFolder = "/tmp/downloads"
         };
 
-        var downloadService = new DownloadService(settings, videoRepository);
+        // Logger is optional in DownloadService constructor (defaults to null)
+        var downloadService = new DownloadService(settings, videoRepository, null);
         var loggerService = new LoggerService();
         var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, settings);
 
