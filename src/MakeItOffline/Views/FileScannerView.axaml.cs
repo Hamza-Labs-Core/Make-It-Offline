@@ -30,15 +30,48 @@ public partial class FileScannerView : Window
 
     private async void BrowseFolder_Click(object sender, RoutedEventArgs e)
     {
-        var folder = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
             Title = "Select Tartube Downloads Folder",
             AllowMultiple = false
         });
 
-        if (folder.Count > 0 && DataContext is FileScannerViewModel vm)
+        if (folders.Count > 0 && DataContext is FileScannerViewModel vm)
         {
-            vm.DownloadsPath = folder[0].Path.LocalPath;
+            var selectedFolder = folders[0];
+
+            // Try local path first (regular filesystems)
+            var folderPath = selectedFolder.TryGetLocalPath();
+
+            // If local path is null, try to get the network path from the Uri
+            if (string.IsNullOrEmpty(folderPath))
+            {
+                // Handle network locations (SMB, etc.)
+                var uri = selectedFolder.Path;
+                if (uri.IsAbsoluteUri)
+                {
+                    if (uri.IsUnc || uri.Scheme == "file")
+                    {
+                        // For UNC paths like \\server\share or file:///server/share
+                        folderPath = uri.LocalPath;
+                    }
+                    else if (uri.Scheme == "smb" || uri.Scheme == "afp" || uri.Scheme == "nfs")
+                    {
+                        // For network protocols, convert to local path format
+                        folderPath = uri.AbsolutePath;
+                    }
+                    else
+                    {
+                        // Fallback to absolute path
+                        folderPath = uri.AbsolutePath;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(folderPath))
+            {
+                vm.DownloadsPath = folderPath;
+            }
         }
     }
 

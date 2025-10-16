@@ -10,6 +10,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.Views;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -247,6 +248,22 @@ public partial class LibraryViewModel : ViewModelBase
     private async Task RefreshAsync()
     {
         await LoadInitialDataAsync();
+    }
+
+    [RelayCommand]
+    private void ScanFiles()
+    {
+        var fileScannerWindow = new FileScannerView();
+
+        // Subscribe to scan completed event to refresh library
+        fileScannerWindow.ScanCompleted += async (sender, args) =>
+        {
+            _logger.LogInformation("File scan completed from Library view - refreshing...");
+            await RefreshAsync();
+        };
+
+        fileScannerWindow.Show();
+        _logger.LogInformation("Opened file scanner from Library view");
     }
 
     // Video action commands
