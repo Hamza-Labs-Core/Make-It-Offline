@@ -1,21 +1,34 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MakeItOffline.Avalonia.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MakeItOffline.Avalonia.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly MainWindowViewModel? _viewModel;
+
     public MainWindow()
     {
         InitializeComponent();
     }
 
+    // Constructor for DI
+    public MainWindow(MainWindowViewModel viewModel) : this()
+    {
+        _viewModel = viewModel;
+        DataContext = viewModel;
+    }
+
     private async void ImportFromTartube_Click(object? sender, RoutedEventArgs e)
     {
+        // Resolve ImportWizardViewModel from DI container
+        var importViewModel = App.ServiceProvider?.GetRequiredService<ImportWizardViewModel>();
+
         var importWizard = new ImportWizardView
         {
-            DataContext = new ImportWizardViewModel()
+            DataContext = importViewModel
         };
 
         await importWizard.ShowDialog(this);

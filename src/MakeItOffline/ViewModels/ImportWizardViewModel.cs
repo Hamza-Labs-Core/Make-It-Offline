@@ -10,6 +10,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Services.Import;
 using Microsoft.Extensions.Logging;
+using Serilog.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -107,12 +108,18 @@ public partial class ImportWizardViewModel : ViewModelBase
             var playlistRepository = new PlaylistRepository(dbContext);
             var videoRepository = new VideoRepository(dbContext);
             var mapper = new TartubeDataMapper();
+
+            // Create logger using Serilog's static Log instance wrapped for Microsoft.Extensions.Logging
+            var loggerFactory = new SerilogLoggerFactory(Serilog.Log.Logger, dispose: false);
+            var importServiceLogger = loggerFactory.CreateLogger<TartubeImportService>();
+
             var importService = new TartubeImportService(
                 dbContext,
                 channelRepository,
                 playlistRepository,
                 videoRepository,
-                mapper);
+                mapper,
+                importServiceLogger);
 
             _coordinator = new TartubeImportCoordinator(importService);
         }
@@ -121,7 +128,16 @@ public partial class ImportWizardViewModel : ViewModelBase
             _coordinator = coordinator;
         }
 
-        _logger = logger;
+        // Create logger for ViewModel if not provided
+        if (logger == null)
+        {
+            var loggerFactory = new SerilogLoggerFactory(Serilog.Log.Logger, dispose: false);
+            _logger = loggerFactory.CreateLogger<ImportWizardViewModel>();
+        }
+        else
+        {
+            _logger = logger;
+        }
 
         // Set default Tartube downloads path based on OS
         TartubeDownloadsPath = GetDefaultTartubeDownloadsPath();
