@@ -108,6 +108,26 @@ public interface ITranslationProvider
 public class TranslationOptions
 {
     /// <summary>
+    /// Source language (null = auto-detect)
+    /// </summary>
+    public string? SourceLanguage { get; set; }
+
+    /// <summary>
+    /// Skip non-dialogue text
+    /// </summary>
+    public bool SkipNonDialogue { get; set; } = true;
+
+    /// <summary>
+    /// Use translation cache
+    /// </summary>
+    public bool UseCache { get; set; } = true;
+
+    /// <summary>
+    /// Batch size for translation
+    /// </summary>
+    public int BatchSize { get; set; } = 50;
+
+    /// <summary>
     /// Preserve formatting in translation
     /// </summary>
     public bool PreserveFormatting { get; set; } = true;

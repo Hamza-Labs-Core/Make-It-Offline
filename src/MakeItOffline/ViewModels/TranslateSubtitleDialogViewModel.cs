@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MakeItOffline.Avalonia.Models.Translation;
 using MakeItOffline.Avalonia.Services.Translation;
 using MakeItOffline.Models.Translation;
 using Microsoft.Extensions.Logging;
@@ -75,7 +74,7 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
     /// Cost estimate for translation
     /// </summary>
     [ObservableProperty]
-    private TranslationCostEstimate? _costEstimate;
+    private MakeItOffline.Avalonia.Services.Translation.TranslationCostEstimate? _costEstimate;
 
     /// <summary>
     /// Progress percentage (0-100)
@@ -253,14 +252,13 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
                 totalSavings += estimate.CacheSavings;
             }
 
-            CostEstimate = new TranslationCostEstimate
+            CostEstimate = new MakeItOffline.Avalonia.Services.Translation.TranslationCostEstimate
             {
                 TotalCharacters = totalChars,
                 CachedCharacters = cachedChars,
                 BillableCharacters = billableChars,
                 EstimatedCost = totalCost,
-                CacheSavings = totalSavings,
-                FileCount = SelectedSubtitles.Count
+                CacheSavings = totalSavings
             };
 
             _logger?.LogInformation(
@@ -305,7 +303,7 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
                 SelectedSubtitles.Count, SelectedTargetLanguage.Code);
 
             var subtitleIds = SelectedSubtitles.Select(s => s.Id).ToList();
-            var options = new TranslationOptions
+            var options = new MakeItOffline.Avalonia.Services.Translation.TranslationOptions
             {
                 SourceLanguage = SelectedSourceLanguage?.Code,
                 SkipNonDialogue = SkipNonDialogue,
@@ -430,15 +428,4 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
         _cancellationTokenSource?.Cancel();
         _cancellationTokenSource?.Dispose();
     }
-}
-
-/// <summary>
-/// Translation options for subtitle translation
-/// </summary>
-public class TranslationOptions
-{
-    public string? SourceLanguage { get; set; }
-    public bool SkipNonDialogue { get; set; } = true;
-    public bool UseCache { get; set; } = true;
-    public int BatchSize { get; set; } = 50;
 }
