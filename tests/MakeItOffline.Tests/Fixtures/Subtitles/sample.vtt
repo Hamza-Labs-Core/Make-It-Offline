@@ -1,0 +1,63 @@
+WEBVTT - Sample WebVTT File
+
+NOTE
+This is a sample WebVTT file for testing
+Created for Make-It-Offline subtitle translation
+
+00:00:00.500 --> 00:00:03.000
+Welcome to our tutorial
+on web development.
+
+00:00:03.500 --> 00:00:06.500 position:50% align:center
+Today we'll learn about
+HTML, CSS, and JavaScript.
+
+00:00:07.000 --> 00:00:10.000
+These are the core technologies
+of the modern web.
+
+00:00:10.500 --> 00:00:13.000
+[MUSIC PLAYING]
+
+00:00:13.500 --> 00:00:16.500 line:0
+HTML provides the structure
+of web pages.
+
+00:00:17.000 --> 00:00:20.000
+CSS handles the styling
+and visual presentation.
+
+00:00:20.500 --> 00:00:23.500
+JavaScript adds interactivity
+and dynamic behavior.
+
+00:00:24.000 --> 00:00:27.000 position:10% align:left
+Let's start with a simple
+HTML example.
+
+00:00:27.500 --> 00:00:30.500
+HTML uses tags to define
+content structure.
+
+00:00:31.000 --> 00:00:34.000
+These are the core technologies
+of the modern web.
+
+00:00:34.500 --> 00:00:37.500
+Every web page starts with
+a DOCTYPE declaration.
+
+00:00:38.000 --> 00:00:40.000
+[APPLAUSE]
+
+00:00:40.500 --> 00:00:43.500
+CSS can be inline, internal,
+or external.
+
+00:00:44.000 --> 00:00:47.000
+External stylesheets are
+the best practice.
+
+00:00:47.500 --> 00:00:50.500
+Thank you for joining
+our web development tutorial.

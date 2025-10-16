@@ -1,0 +1,525 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Models.Data;
+using MakeItOffline.Models.Translation;
+using MakeItOffline.Services.Translation;
+using MakeItOffline.ViewModels;
+using Moq;
+using Xunit;
+
+namespace MakeItOffline.Tests.ViewModels;
+
+public class TranslateSubtitleDialogViewModelTests
+{
+    private readonly Mock<ITranslationService> _mockTranslationService;
+
+    public TranslateSubtitleDialogViewModelTests()
+    {
+        _mockTranslationService = new Mock<ITranslationService>();
+    }
+
+    [Fact]
+    public void Constructor_ShouldInitializeWithDefaultValues()
+    {
+        // Act
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Assert
+        viewModel.SelectedSubtitles.Should().NotBeNull();
+        viewModel.SelectedSubtitles.Count.Should().Be(0);
+        viewModel.SourceLanguages.Should().NotBeNull();
+        viewModel.TargetLanguages.Should().NotBeNull();
+        viewModel.SkipNonDialogue.Should().BeTrue();
+        viewModel.UseCache.Should().BeTrue();
+        viewModel.IsTranslating.Should().BeFalse();
+        viewModel.IsEstimating.Should().BeFalse();
+        viewModel.ProgressPercentage.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task InitializeAsync_ShouldLoadSubtitlesAndLanguages()
+    {
+        // Arrange
+        var languages = new List<TranslationLanguage>
+        {
+            new TranslationLanguage { Code = "en", Name = "English" },
+            new TranslationLanguage { Code = "es", Name = "Spanish" },
+            new TranslationLanguage { Code = "fr", Name = "French" }
+        };
+
+        _mockTranslationService
+            .Setup(x => x.GetAvailableLanguagesAsync(It.IsAny<string?>()))
+            .ReturnsAsync(languages);
+
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Act
+        await viewModel.InitializeAsync(subtitles);
+
+        // Assert
+        viewModel.SelectedSubtitles.Count.Should().Be(1);
+        viewModel.SourceLanguages.Count.Should().Be(4); // null + 3 languages
+        viewModel.TargetLanguages.Count.Should().Be(3);
+        viewModel.SelectedSourceLanguage.Should().BeNull(); // Auto-detect
+        viewModel.SelectedTargetLanguage.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task LoadLanguagesAsync_ShouldPopulateLanguageLists()
+    {
+        // Arrange
+        var languages = new List<TranslationLanguage>
+        {
+            new TranslationLanguage { Code = "en", Name = "English" },
+            new TranslationLanguage { Code = "de", Name = "German" }
+        };
+
+        _mockTranslationService
+            .Setup(x => x.GetAvailableLanguagesAsync(It.IsAny<string?>()))
+            .ReturnsAsync(languages);
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Act
+        await viewModel.LoadLanguagesCommand.ExecuteAsync(null);
+
+        // Assert
+        viewModel.SourceLanguages.Count.Should().Be(3); // null + 2 languages
+        viewModel.TargetLanguages.Count.Should().Be(2);
+        viewModel.SourceLanguages.First().Should().BeNull(); // Auto-detect option
+    }
+
+    [Fact]
+    public async Task EstimateCostAsync_ShouldCalculateTotalCost()
+    {
+        // Arrange
+        var estimate1 = new TranslationCostEstimate
+        {
+            TotalCharacters = 1000,
+            CachedCharacters = 800,
+            BillableCharacters = 200,
+            EstimatedCost = 0.05m,
+            CacheSavings = 0.20m
+        };
+
+        var estimate2 = new TranslationCostEstimate
+        {
+            TotalCharacters = 2000,
+            CachedCharacters = 1500,
+            BillableCharacters = 500,
+            EstimatedCost = 0.10m,
+            CacheSavings = 0.30m
+        };
+
+        _mockTranslationService
+            .Setup(x => x.EstimateCostAsync(1, "es"))
+            .ReturnsAsync(estimate1);
+
+        _mockTranslationService
+            .Setup(x => x.EstimateCostAsync(2, "es"))
+            .ReturnsAsync(estimate2);
+
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            }),
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 2,
+                LanguageCode = "en",
+                FilePath = "test2.srt",
+                Format = "srt",
+                FileSizeBytes = 2048
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        await viewModel.InitializeAsync(subtitles);
+        viewModel.SelectedTargetLanguage = new TranslationLanguage { Code = "es", Name = "Spanish" };
+
+        // Act
+        await viewModel.EstimateCostCommand.ExecuteAsync(null);
+
+        // Assert
+        viewModel.CostEstimate.Should().NotBeNull();
+        viewModel.CostEstimate!.TotalCharacters.Should().Be(3000);
+        viewModel.CostEstimate.CachedCharacters.Should().Be(2300);
+        viewModel.CostEstimate.BillableCharacters.Should().Be(700);
+        viewModel.CostEstimate.EstimatedCost.Should().Be(0.15m);
+        viewModel.CostEstimate.CacheSavings.Should().Be(0.50m);
+        viewModel.CostEstimate.FileCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task EstimateCostAsync_WithNoTargetLanguage_ShouldNotExecute()
+    {
+        // Arrange
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        viewModel.SelectedTargetLanguage = null;
+
+        // Act
+        await viewModel.EstimateCostCommand.ExecuteAsync(null);
+
+        // Assert
+        viewModel.CostEstimate.Should().BeNull();
+        _mockTranslationService.Verify(
+            x => x.EstimateCostAsync(It.IsAny<int>(), It.IsAny<string>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task TranslateAsync_ShouldTranslateSubtitles()
+    {
+        // Arrange
+        var result = new BatchTranslationResult
+        {
+            Results = new List<TranslationResult>
+            {
+                new TranslationResult
+                {
+                    Success = true,
+                    SubtitleFileId = 1,
+                    TotalCharacters = 1000,
+                    EstimatedCost = 0.05m
+                }
+            }
+        };
+
+        _mockTranslationService
+            .Setup(x => x.TranslateSubtitleBatchAsync(
+                It.IsAny<IEnumerable<int>>(),
+                It.IsAny<string>(),
+                It.IsAny<TranslationOptions>(),
+                It.IsAny<IProgress<BatchTranslationProgress>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        await viewModel.InitializeAsync(subtitles);
+        viewModel.SelectedTargetLanguage = new TranslationLanguage { Code = "es", Name = "Spanish" };
+
+        // Act
+        await viewModel.TranslateCommand.ExecuteAsync(null);
+
+        // Assert
+        viewModel.IsComplete.Should().BeTrue();
+        viewModel.SuccessMessage.Should().NotBeNullOrEmpty();
+        viewModel.ProgressPercentage.Should().Be(100);
+        subtitles[0].Status.Should().Be(TranslationStatus.Completed);
+    }
+
+    [Fact]
+    public async Task TranslateAsync_WithFailure_ShouldShowError()
+    {
+        // Arrange
+        var result = new BatchTranslationResult
+        {
+            Results = new List<TranslationResult>
+            {
+                new TranslationResult
+                {
+                    Success = false,
+                    SubtitleFileId = 1,
+                    ErrorMessage = "Translation failed"
+                }
+            }
+        };
+
+        _mockTranslationService
+            .Setup(x => x.TranslateSubtitleBatchAsync(
+                It.IsAny<IEnumerable<int>>(),
+                It.IsAny<string>(),
+                It.IsAny<TranslationOptions>(),
+                It.IsAny<IProgress<BatchTranslationProgress>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        await viewModel.InitializeAsync(subtitles);
+        viewModel.SelectedTargetLanguage = new TranslationLanguage { Code = "es", Name = "Spanish" };
+
+        // Act
+        await viewModel.TranslateCommand.ExecuteAsync(null);
+
+        // Assert
+        subtitles[0].Status.Should().Be(TranslationStatus.Failed);
+        subtitles[0].ErrorMessage.Should().Be("Translation failed");
+    }
+
+    [Fact]
+    public async Task TranslateAsync_WhenCancelled_ShouldUpdateStatus()
+    {
+        // Arrange
+        var tcs = new TaskCompletionSource<BatchTranslationResult>();
+
+        _mockTranslationService
+            .Setup(x => x.TranslateSubtitleBatchAsync(
+                It.IsAny<IEnumerable<int>>(),
+                It.IsAny<string>(),
+                It.IsAny<TranslationOptions>(),
+                It.IsAny<IProgress<BatchTranslationProgress>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<IEnumerable<int>, string, TranslationOptions, IProgress<BatchTranslationProgress>, CancellationToken>(
+                (ids, lang, options, progress, ct) =>
+                {
+                    ct.Register(() => tcs.TrySetCanceled());
+                    return tcs.Task;
+                });
+
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        await viewModel.InitializeAsync(subtitles);
+        viewModel.SelectedTargetLanguage = new TranslationLanguage { Code = "es", Name = "Spanish" };
+
+        // Act
+        var translateTask = viewModel.TranslateCommand.ExecuteAsync(null);
+        await Task.Delay(50); // Let it start
+        viewModel.CancelCommand.Execute(null);
+        await translateTask;
+
+        // Assert
+        viewModel.ErrorMessage.Should().Contain("cancelled");
+    }
+
+    [Fact]
+    public void CanTranslate_WithNoSubtitles_ShouldReturnFalse()
+    {
+        // Arrange
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Assert
+        viewModel.CanTranslate.Should().BeFalse();
+    }
+
+    [Fact]
+    public void CanTranslate_WithSubtitlesAndTargetLanguage_ShouldReturnTrue()
+    {
+        // Arrange
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        viewModel.SelectedSubtitles.Add(subtitles[0]);
+        viewModel.SelectedTargetLanguage = new TranslationLanguage { Code = "es", Name = "Spanish" };
+
+        // Assert
+        viewModel.CanTranslate.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CanTranslate_WhenTranslating_ShouldReturnFalse()
+    {
+        // Arrange
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        viewModel.SelectedSubtitles.Add(subtitles[0]);
+        viewModel.SelectedTargetLanguage = new TranslationLanguage { Code = "es", Name = "Spanish" };
+        viewModel.IsTranslating = true;
+
+        // Assert
+        viewModel.CanTranslate.Should().BeFalse();
+    }
+
+    [Fact]
+    public void SelectedFilesText_WithOneFile_ShouldReturnSingular()
+    {
+        // Arrange
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        viewModel.SelectedSubtitles.Add(subtitles[0]);
+
+        // Assert
+        viewModel.SelectedFilesText.Should().Be("1 subtitle file selected");
+    }
+
+    [Fact]
+    public void SelectedFilesText_WithMultipleFiles_ShouldReturnPlural()
+    {
+        // Arrange
+        var subtitles = new List<SubtitleFileViewModel>
+        {
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 1,
+                LanguageCode = "en",
+                FilePath = "test1.srt",
+                Format = "srt",
+                FileSizeBytes = 1024
+            }),
+            new SubtitleFileViewModel(new SubtitleFile
+            {
+                Id = 2,
+                LanguageCode = "en",
+                FilePath = "test2.srt",
+                Format = "srt",
+                FileSizeBytes = 2048
+            })
+        };
+
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        foreach (var sub in subtitles)
+        {
+            viewModel.SelectedSubtitles.Add(sub);
+        }
+
+        // Assert
+        viewModel.SelectedFilesText.Should().Be("2 subtitle files selected");
+    }
+
+    [Fact]
+    public void SkipNonDialogue_ShouldBeTrue_ByDefault()
+    {
+        // Arrange & Act
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Assert
+        viewModel.SkipNonDialogue.Should().BeTrue();
+    }
+
+    [Fact]
+    public void UseCache_ShouldBeTrue_ByDefault()
+    {
+        // Arrange & Act
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Assert
+        viewModel.UseCache.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CloseCommand_ShouldExecute()
+    {
+        // Arrange
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Act
+        Action act = () => viewModel.CloseCommand.Execute(null);
+
+        // Assert
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void CancelCommand_CanExecute_WhenNotTranslating_ShouldReturnFalse()
+    {
+        // Arrange
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        viewModel.IsTranslating = false;
+
+        // Assert
+        viewModel.CancelCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public void CancelCommand_CanExecute_WhenTranslating_ShouldReturnTrue()
+    {
+        // Arrange
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+        viewModel.IsTranslating = true;
+
+        // Assert
+        viewModel.CancelCommand.CanExecute(null).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Dispose_ShouldCancelTranslation()
+    {
+        // Arrange
+        var viewModel = new TranslateSubtitleDialogViewModel(_mockTranslationService.Object);
+
+        // Act
+        viewModel.Dispose();
+
+        // Assert - should not throw
+        Action act = () => viewModel.Dispose();
+        act.Should().NotThrow();
+    }
+}

@@ -579,6 +579,175 @@ namespace MakeItOffline.Avalonia.Migrations
                     b.ToTable("Tags");
                 });
 
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.TranslationCache", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AccessCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CharacterCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastAccessedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Metadata")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderVersion")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceLanguage")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceTextHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetLanguage")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TranslatedText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccessCount");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("LastAccessedAt")
+                        .HasDatabaseName("IX_TranslationCache_Access");
+
+                    b.HasIndex("SourceTextHash", "SourceLanguage", "TargetLanguage")
+                        .HasDatabaseName("IX_TranslationCache_Lookup");
+
+                    b.HasIndex("SourceTextHash", "SourceLanguage", "TargetLanguage", "Provider")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TranslationCache_Unique");
+
+                    b.HasIndex(new[] { "LastAccessedAt" }, "IX_TranslationCache_Access");
+
+                    b.HasIndex(new[] { "SourceTextHash", "SourceLanguage", "TargetLanguage" }, "IX_TranslationCache_Lookup");
+
+                    b.HasIndex(new[] { "SourceTextHash", "SourceLanguage", "TargetLanguage", "Provider" }, "IX_TranslationCache_Unique")
+                        .IsUnique();
+
+                    b.ToTable("TranslationCache");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.TranslationHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("BillableCharacters")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("CacheHitRate")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("CachedCharacters")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EntriesTranslated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("EstimatedCost")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<string>("Metadata")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultFilePath")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ResultSubtitleFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceLanguage")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SubtitleFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TargetLanguage")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TotalCharacters")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UniqueTexts")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResultSubtitleFileId");
+
+                    b.HasIndex("StartedAt");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("SubtitleFileId");
+
+                    b.HasIndex("Status", "StartedAt");
+
+                    b.HasIndex(new[] { "StartedAt" }, "IX_TranslationHistory_StartedAt");
+
+                    b.HasIndex(new[] { "Status" }, "IX_TranslationHistory_Status");
+
+                    b.HasIndex(new[] { "SubtitleFileId" }, "IX_TranslationHistory_SubtitleFile");
+
+                    b.ToTable("TranslationHistory");
+                });
+
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.Video", b =>
                 {
                     b.Property<int>("Id")
@@ -949,6 +1118,24 @@ namespace MakeItOffline.Avalonia.Migrations
                         .IsRequired();
 
                     b.Navigation("Video");
+                });
+
+            modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.TranslationHistory", b =>
+                {
+                    b.HasOne("MakeItOffline.Avalonia.Models.Data.SubtitleFile", "ResultSubtitleFile")
+                        .WithMany()
+                        .HasForeignKey("ResultSubtitleFileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("MakeItOffline.Avalonia.Models.Data.SubtitleFile", "SubtitleFile")
+                        .WithMany()
+                        .HasForeignKey("SubtitleFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ResultSubtitleFile");
+
+                    b.Navigation("SubtitleFile");
                 });
 
             modelBuilder.Entity("MakeItOffline.Avalonia.Models.Data.Video", b =>

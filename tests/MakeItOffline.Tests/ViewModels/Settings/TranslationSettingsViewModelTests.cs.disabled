@@ -1,0 +1,327 @@
+using System;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Models;
+using MakeItOffline.Models.Translation;
+using MakeItOffline.Services;
+using MakeItOffline.Services.Translation;
+using MakeItOffline.ViewModels.Settings;
+using Moq;
+using Xunit;
+
+namespace MakeItOffline.Tests.ViewModels.Settings;
+
+public class TranslationSettingsViewModelTests
+{
+    private readonly Mock<ISettingsService> _mockSettingsService;
+    private readonly Mock<ITranslationService> _mockTranslationService;
+
+    public TranslationSettingsViewModelTests()
+    {
+        _mockSettingsService = new Mock<ISettingsService>();
+        _mockTranslationService = new Mock<ITranslationService>();
+
+        // Setup default settings
+        _mockSettingsService
+            .Setup(x => x.LoadSettingsAsync())
+            .ReturnsAsync(new AppSettings());
+    }
+
+    [Fact]
+    public void Constructor_ShouldInitializeWithDefaultValues()
+    {
+        // Act
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+
+        // Assert
+        viewModel.ApiKey.Should().BeEmpty();
+        viewModel.ShowApiKey.Should().BeFalse();
+        viewModel.UseFreeApi.Should().BeTrue();
+        viewModel.EnableCache.Should().BeTrue();
+        viewModel.CacheExpirationDays.Should().Be(365);
+        viewModel.MaxConcurrentRequests.Should().Be(5);
+        viewModel.BatchSize.Should().Be(50);
+        viewModel.DefaultSkipNonDialogue.Should().BeTrue();
+        viewModel.IsDirty.Should().BeFalse();
+        viewModel.IsTesting.Should().BeFalse();
+        viewModel.IsConnected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LoadSettingsAsync_ShouldLoadFromService()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+
+        // Act
+        await viewModel.LoadSettingsCommand.ExecuteAsync(null);
+
+        // Assert
+        _mockSettingsService.Verify(x => x.LoadSettingsAsync(), Times.Once);
+        viewModel.IsDirty.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LoadUsageStatsAsync_ShouldLoadFromTranslationService()
+    {
+        // Arrange
+        var stats = new TranslationUsageStats
+        {
+            CharactersUsedThisMonth = 50000,
+            CharacterLimit = 500000,
+            TotalTranslations = 42,
+            CacheHitRate = 85.5
+        };
+
+        _mockTranslationService
+            .Setup(x => x.GetUsageStatsAsync())
+            .ReturnsAsync(stats);
+
+        var viewModel = new TranslationSettingsViewModel(
+            _mockSettingsService.Object,
+            _mockTranslationService.Object);
+
+        // Act
+        await viewModel.LoadUsageStatsCommand.ExecuteAsync(null);
+
+        // Assert
+        viewModel.UsageStats.Should().NotBeNull();
+        viewModel.UsageStats!.CharactersUsedThisMonth.Should().Be(50000);
+        viewModel.UsageStats.CharacterLimit.Should().Be(500000);
+        viewModel.UsageStats.TotalTranslations.Should().Be(42);
+        viewModel.UsageStats.CacheHitRate.Should().Be(85.5);
+    }
+
+    [Fact]
+    public async Task TestConnectionAsync_WithEmptyApiKey_ShouldSetErrorStatus()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = string.Empty;
+
+        // Act
+        await viewModel.TestConnectionCommand.ExecuteAsync(null);
+
+        // Assert
+        viewModel.IsConnected.Should().BeFalse();
+        viewModel.ConnectionStatus.Should().Be("Please enter an API key");
+    }
+
+    [Fact]
+    public async Task TestConnectionAsync_WithValidApiKey_ShouldSetSuccessStatus()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = "test-api-key";
+
+        // Act
+        await viewModel.TestConnectionCommand.ExecuteAsync(null);
+
+        // Assert
+        viewModel.IsConnected.Should().BeTrue();
+        viewModel.ConnectionStatus.Should().Contain("success");
+    }
+
+    [Fact]
+    public void TestConnectionCommand_CanExecute_WithEmptyApiKey_ShouldReturnFalse()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = string.Empty;
+
+        // Assert
+        viewModel.TestConnectionCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TestConnectionCommand_CanExecute_WithApiKey_ShouldReturnTrue()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = "test-key";
+
+        // Assert
+        viewModel.TestConnectionCommand.CanExecute(null).Should().BeTrue();
+    }
+
+    [Fact]
+    public void TestConnectionCommand_CanExecute_WhenTesting_ShouldReturnFalse()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = "test-key";
+        viewModel.IsTesting = true;
+
+        // Assert
+        viewModel.TestConnectionCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SaveAsync_ShouldPersistSettings()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = "test-key";
+        viewModel.UseFreeApi = false;
+        viewModel.CacheExpirationDays = 180;
+
+        // Act
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        // Assert
+        _mockSettingsService.Verify(x => x.LoadSettingsAsync(), Times.Once);
+        _mockSettingsService.Verify(x => x.SaveSettingsAsync(It.IsAny<AppSettings>()), Times.Once);
+        viewModel.IsDirty.Should().BeFalse();
+    }
+
+    [Fact]
+    public void SaveCommand_CanExecute_WhenNotDirty_ShouldReturnFalse()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.IsDirty = false;
+
+        // Assert
+        viewModel.SaveCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public void SaveCommand_CanExecute_WhenDirty_ShouldReturnTrue()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = "changed";
+
+        // Assert
+        viewModel.SaveCommand.CanExecute(null).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ResetToDefaults_ShouldResetAllSettings()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ApiKey = "test-key";
+        viewModel.UseFreeApi = false;
+        viewModel.EnableCache = false;
+        viewModel.CacheExpirationDays = 90;
+        viewModel.MaxConcurrentRequests = 10;
+        viewModel.BatchSize = 25;
+        viewModel.DefaultSkipNonDialogue = false;
+
+        // Act
+        viewModel.ResetToDefaultsCommand.Execute(null);
+
+        // Assert
+        viewModel.ApiKey.Should().BeEmpty();
+        viewModel.UseFreeApi.Should().BeTrue();
+        viewModel.EnableCache.Should().BeTrue();
+        viewModel.CacheExpirationDays.Should().Be(365);
+        viewModel.MaxConcurrentRequests.Should().Be(5);
+        viewModel.BatchSize.Should().Be(50);
+        viewModel.DefaultSkipNonDialogue.Should().BeTrue();
+        viewModel.ShowApiKey.Should().BeFalse();
+        viewModel.ConnectionStatus.Should().BeNull();
+        viewModel.IsConnected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ClearCacheAsync_ShouldCallTranslationService()
+    {
+        // Arrange
+        _mockTranslationService
+            .Setup(x => x.ClearCacheAsync(It.IsAny<DateTime?>()))
+            .ReturnsAsync(150);
+
+        var viewModel = new TranslationSettingsViewModel(
+            _mockSettingsService.Object,
+            _mockTranslationService.Object);
+
+        // Act
+        await viewModel.ClearCacheCommand.ExecuteAsync(null);
+
+        // Assert
+        _mockTranslationService.Verify(x => x.ClearCacheAsync(null), Times.Once);
+    }
+
+    [Fact]
+    public void PropertyChanges_ShouldMarkAsDirty()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.IsDirty = false;
+
+        // Act
+        viewModel.ApiKey = "new-key";
+
+        // Assert
+        viewModel.IsDirty.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsDirty_WhenChangingConnectionStatus_ShouldNotMarkDirty()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.IsDirty = false;
+
+        // Act
+        viewModel.ConnectionStatus = "Testing...";
+
+        // Assert
+        viewModel.IsDirty.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ShowApiKey_ShouldToggle()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+        viewModel.ShowApiKey = false;
+
+        // Act
+        viewModel.ShowApiKey = true;
+
+        // Assert
+        viewModel.ShowApiKey.Should().BeTrue();
+    }
+
+    [Fact]
+    public void MaxConcurrentRequests_ShouldBeObservable()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+
+        // Act
+        viewModel.MaxConcurrentRequests = 10;
+
+        // Assert
+        viewModel.MaxConcurrentRequests.Should().Be(10);
+    }
+
+    [Fact]
+    public void BatchSize_ShouldBeObservable()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+
+        // Act
+        viewModel.BatchSize = 25;
+
+        // Assert
+        viewModel.BatchSize.Should().Be(25);
+    }
+
+    [Fact]
+    public void CacheExpirationDays_ShouldBeObservable()
+    {
+        // Arrange
+        var viewModel = new TranslationSettingsViewModel(_mockSettingsService.Object);
+
+        // Act
+        viewModel.CacheExpirationDays = 180;
+
+        // Assert
+        viewModel.CacheExpirationDays.Should().Be(180);
+    }
+}

@@ -44,4 +44,9 @@ public class AppSettings
     /// Subtitle download and management settings
     /// </summary>
     public SubtitleSettings Subtitle { get; set; } = new SubtitleSettings();
+
+    /// <summary>
+    /// Translation settings for subtitle translation feature
+    /// </summary>
+    public TranslationSettings Translation { get; set; } = new TranslationSettings();
 }

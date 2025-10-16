@@ -22,6 +22,11 @@
         <converters:PlayPauseIconConverter x:Key="PlayPauseIconConverter" />
         <converters:VolumeIconConverter x:Key="VolumeIconConverter" />
         <converters:EqualsConverter x:Key="EqualsConverter" />
+
+        <!-- Translation Converters -->
+        <converters:TranslationStatusToColorConverter x:Key="TranslationStatusToColorConverter" />
+        <converters:CostConverter x:Key="CostConverter" />
+        <converters:LanguageCodeToNameConverter x:Key="LanguageCodeToNameConverter" />
     </Application.Resources>
 
     <Application.Styles>

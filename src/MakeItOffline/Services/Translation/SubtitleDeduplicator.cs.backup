@@ -1,0 +1,237 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Extensions.Logging;
+using MakeItOffline.Models.Translation;
+
+namespace MakeItOffline.Services.Translation;
+
+/// <summary>
+/// Service for deduplicating subtitle entries to reduce translation costs
+/// </summary>
+public class SubtitleDeduplicator
+{
+    private readonly ILogger<SubtitleDeduplicator>? _logger;
+
+    public SubtitleDeduplicator(ILogger<SubtitleDeduplicator>? logger = null)
+    {
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Deduplicate subtitle entries by text content
+    /// </summary>
+    public DeduplicationResult DeduplicateEntries(IEnumerable<SubtitleEntry> entries)
+    {
+        var result = new DeduplicationResult();
+        var entryList = entries.ToList();
+
+        // Group entries by text
+        var textGroups = entryList.GroupBy(e => NormalizeText(e.Text));
+
+        foreach (var group in textGroups)
+        {
+            var text = group.First().Text; // Use original text from first occurrence
+            var occurrences = group.ToList();
+
+            result.UniqueTexts[text] = occurrences;
+            result.TotalOccurrences += occurrences.Count;
+
+            // Calculate characters saved (duplicates * text length)
+            if (occurrences.Count > 1)
+            {
+                result.CharactersSaved += (occurrences.Count - 1) * text.Length;
+                result.DuplicateCount += occurrences.Count - 1;
+            }
+        }
+
+        result.OriginalCount = entryList.Count;
+
+        var savingsPercent = result.OriginalCount > 0
+            ? (double)result.DuplicateCount / result.OriginalCount * 100
+            : 0;
+
+        _logger?.LogInformation(
+            "Deduplication: {Original} entries → {Unique} unique texts. " +
+            "Duplicates: {Duplicates} ({Percent:F1}%). Characters saved: {Saved:N0}",
+            result.OriginalCount,
+            result.UniqueTexts.Count,
+            result.DuplicateCount,
+            savingsPercent,
+            result.CharactersSaved);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Apply translations back to all occurrences
+    /// </summary>
+    public void ApplyTranslations(
+        DeduplicationResult deduplicationResult,
+        Dictionary<string, string> translations)
+    {
+        foreach (var kvp in deduplicationResult.UniqueTexts)
+        {
+            var originalText = kvp.Key;
+            var occurrences = kvp.Value;
+
+            if (translations.TryGetValue(originalText, out var translatedText))
+            {
+                foreach (var entry in occurrences)
+                {
+                    entry.Text = translatedText;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Normalize text for comparison (trim whitespace, normalize line endings)
+    /// </summary>
+    private string NormalizeText(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return string.Empty;
+
+        // Normalize line endings
+        text = text.Replace("\r\n", "\n").Replace("\r", "\n");
+
+        // Trim whitespace
+        text = text.Trim();
+
+        // Optionally normalize multiple spaces (be careful with formatting)
+        // text = Regex.Replace(text, @"\s+", " ");
+
+        return text;
+    }
+
+    /// <summary>
+    /// Analyze deduplication potential for a document
+    /// </summary>
+    public DeduplicationAnalysis AnalyzeDocument(SubtitleDocument document)
+    {
+        var analysis = new DeduplicationAnalysis();
+        var entries = document.GetDialogueEntries().ToList();
+
+        analysis.TotalEntries = entries.Count;
+        analysis.TotalCharacters = entries.Sum(e => e.Text.Length);
+
+        // Find duplicates
+        var textCounts = entries
+            .GroupBy(e => NormalizeText(e.Text))
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        analysis.UniqueTexts = textCounts.Count;
+
+        // Calculate duplicate statistics
+        foreach (var kvp in textCounts.Where(x => x.Value > 1))
+        {
+            var count = kvp.Value;
+            var text = entries.First(e => NormalizeText(e.Text) == kvp.Key).Text;
+            var charsSaved = (count - 1) * text.Length;
+
+            analysis.DuplicateTexts++;
+            analysis.TotalDuplicates += count - 1;
+            analysis.CharactersSaveable += charsSaved;
+
+            // Track most duplicated texts
+            if (analysis.TopDuplicates.Count < 10)
+            {
+                analysis.TopDuplicates.Add(new DuplicateInfo
+                {
+                    Text = text.Length > 50 ? text.Substring(0, 47) + "..." : text,
+                    Count = count,
+                    CharactersSaved = charsSaved
+                });
+            }
+        }
+
+        // Sort top duplicates by characters saved
+        analysis.TopDuplicates = analysis.TopDuplicates
+            .OrderByDescending(d => d.CharactersSaved)
+            .ToList();
+
+        analysis.DeduplicationRate = analysis.TotalEntries > 0
+            ? (double)analysis.TotalDuplicates / analysis.TotalEntries * 100
+            : 0;
+
+        analysis.CharacterSavingsRate = analysis.TotalCharacters > 0
+            ? (double)analysis.CharactersSaveable / analysis.TotalCharacters * 100
+            : 0;
+
+        _logger?.LogDebug(
+            "Deduplication analysis: {Entries} entries, {Unique} unique, " +
+            "{Duplicates} duplicates ({Rate:F1}%), {Saved:N0} chars saveable ({SaveRate:F1}%)",
+            analysis.TotalEntries,
+            analysis.UniqueTexts,
+            analysis.TotalDuplicates,
+            analysis.DeduplicationRate,
+            analysis.CharactersSaveable,
+            analysis.CharacterSavingsRate);
+
+        return analysis;
+    }
+}
+
+/// <summary>
+/// Result of deduplication operation
+/// </summary>
+public class DeduplicationResult
+{
+    /// <summary>
+    /// Unique texts mapped to their occurrences
+    /// </summary>
+    public Dictionary<string, List<SubtitleEntry>> UniqueTexts { get; set; } = new();
+
+    /// <summary>
+    /// Original number of entries
+    /// </summary>
+    public int OriginalCount { get; set; }
+
+    /// <summary>
+    /// Total number of occurrences (same as original count)
+    /// </summary>
+    public int TotalOccurrences { get; set; }
+
+    /// <summary>
+    /// Number of duplicate entries found
+    /// </summary>
+    public int DuplicateCount { get; set; }
+
+    /// <summary>
+    /// Characters saved through deduplication
+    /// </summary>
+    public int CharactersSaved { get; set; }
+
+    /// <summary>
+    /// Get deduplication efficiency percentage
+    /// </summary>
+    public double EfficiencyPercent => OriginalCount > 0
+        ? (double)DuplicateCount / OriginalCount * 100
+        : 0;
+}
+
+/// <summary>
+/// Analysis of deduplication potential
+/// </summary>
+public class DeduplicationAnalysis
+{
+    public int TotalEntries { get; set; }
+    public int UniqueTexts { get; set; }
+    public int DuplicateTexts { get; set; }
+    public int TotalDuplicates { get; set; }
+    public int TotalCharacters { get; set; }
+    public int CharactersSaveable { get; set; }
+    public double DeduplicationRate { get; set; }
+    public double CharacterSavingsRate { get; set; }
+    public List<DuplicateInfo> TopDuplicates { get; set; } = new();
+}
+
+/// <summary>
+/// Information about a duplicated text
+/// </summary>
+public class DuplicateInfo
+{
+    public string Text { get; set; } = string.Empty;
+    public int Count { get; set; }
+    public int CharactersSaved { get; set; }
+}

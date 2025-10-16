@@ -1,0 +1,443 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using MakeItOffline.Models.Translation;
+using MakeItOffline.Data.Repositories;
+
+namespace MakeItOffline.Services.Translation;
+
+/// <summary>
+/// Main translation service orchestrator
+/// </summary>
+public class TranslationService : ITranslationService
+{
+    private readonly ILogger<TranslationService>? _logger;
+    private readonly ISubtitleRepository _subtitleRepository;
+    private readonly ITranslationCacheRepository _cacheRepository;
+    private readonly ITranslationProvider _translationProvider;
+    private readonly SubtitleDeduplicator _deduplicator;
+    private readonly TranslationBatchProcessor _batchProcessor;
+    private readonly Dictionary<string, ISubtitleParser> _parsers;
+
+    public TranslationService(
+        ISubtitleRepository subtitleRepository,
+        ITranslationCacheRepository cacheRepository,
+        ITranslationProvider translationProvider,
+        SubtitleDeduplicator deduplicator,
+        TranslationBatchProcessor batchProcessor,
+        IEnumerable<ISubtitleParser> parsers,
+        ILogger<TranslationService>? logger = null)
+    {
+        _subtitleRepository = subtitleRepository;
+        _cacheRepository = cacheRepository;
+        _translationProvider = translationProvider;
+        _deduplicator = deduplicator;
+        _batchProcessor = batchProcessor;
+        _logger = logger;
+
+        // Build parser dictionary by format
+        _parsers = new Dictionary<string, ISubtitleParser>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parser in parsers)
+        {
+            if (parser is SrtSubtitleParser)
+                _parsers["srt"] = parser;
+            else if (parser is VttSubtitleParser)
+                _parsers["vtt"] = parser;
+            else if (parser is AssSubtitleParser)
+            {
+                _parsers["ass"] = parser;
+                _parsers["ssa"] = parser;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Translate a subtitle file to target language
+    /// </summary>
+    public async Task<TranslationResult> TranslateSubtitleAsync(
+        int subtitleFileId,
+        string targetLanguage,
+        TranslationOptions? options = null,
+        IProgress<TranslationProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        options ??= TranslationOptions.Default;
+        var startTime = DateTime.UtcNow;
+
+        try
+        {
+            _logger?.LogInformation("Starting translation of subtitle {SubtitleId} to {Language}",
+                subtitleFileId, targetLanguage);
+
+            // Initialize progress
+            var progressData = new TranslationProgress
+            {
+                Phase = TranslationPhase.Initializing,
+                Message = "Initializing translation..."
+            };
+            progress?.Report(progressData);
+
+            // Load subtitle file info
+            var subtitleFile = await _subtitleRepository.GetByIdAsync(subtitleFileId);
+            if (subtitleFile == null)
+            {
+                throw new InvalidOperationException($"Subtitle file {subtitleFileId} not found");
+            }
+
+            // Parse subtitle file
+            progressData.Phase = TranslationPhase.Parsing;
+            progressData.Message = "Parsing subtitle file...";
+            progressData.PercentComplete = 5;
+            progress?.Report(progressData);
+
+            var parser = GetParserForFile(subtitleFile.FilePath);
+            var document = await parser.ParseAsync(subtitleFile.FilePath);
+
+            _logger?.LogDebug("Parsed {Count} entries from subtitle file", document.Entries.Count);
+
+            // Filter entries if needed
+            var entriesToTranslate = options.SkipNonDialogue
+                ? document.GetDialogueEntries().ToList()
+                : document.Entries;
+
+            progressData.TotalEntries = entriesToTranslate.Count;
+            progressData.TotalCharacters = entriesToTranslate.Sum(e => e.Text.Length);
+
+            // Deduplicate texts
+            progressData.Phase = TranslationPhase.Deduplicating;
+            progressData.Message = "Deduplicating texts...";
+            progressData.PercentComplete = 10;
+            progress?.Report(progressData);
+
+            var deduplicationResult = _deduplicator.DeduplicateEntries(entriesToTranslate);
+            _logger?.LogInformation("Deduplication reduced {Original} texts to {Unique} unique texts",
+                entriesToTranslate.Count, deduplicationResult.UniqueTexts.Count);
+
+            // Check cache
+            progressData.Phase = TranslationPhase.CheckingCache;
+            progressData.Message = "Checking translation cache...";
+            progressData.PercentComplete = 15;
+            progress?.Report(progressData);
+
+            var cachedTranslations = new Dictionary<string, string>();
+            var textsToTranslate = new List<string>();
+
+            if (options.UseCache)
+            {
+                foreach (var text in deduplicationResult.UniqueTexts.Keys)
+                {
+                    var hash = ComputeTextHash(text);
+                    var cached = await _cacheRepository.GetCachedTranslationAsync(
+                        hash, options.SourceLanguage ?? "auto", targetLanguage);
+
+                    if (cached != null)
+                    {
+                        cachedTranslations[text] = cached.TranslatedText;
+                        progressData.CachedCharacters += text.Length;
+                    }
+                    else
+                    {
+                        textsToTranslate.Add(text);
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+            else
+            {
+                textsToTranslate.AddRange(deduplicationResult.UniqueTexts.Keys);
+            }
+
+            _logger?.LogInformation("Found {Cached} cached translations, {ToTranslate} texts to translate",
+                cachedTranslations.Count, textsToTranslate.Count);
+
+            // Translate remaining texts
+            progressData.Phase = TranslationPhase.Translating;
+            progressData.Message = $"Translating {textsToTranslate.Count} unique texts...";
+            progressData.PercentComplete = 20;
+            progress?.Report(progressData);
+
+            var translations = new Dictionary<string, string>(cachedTranslations);
+
+            if (textsToTranslate.Count > 0)
+            {
+                var batchProgress = new Progress<int>(processedCount =>
+                {
+                    progressData.EntriesProcessed = processedCount;
+                    progressData.PercentComplete = 20 + (processedCount / (double)textsToTranslate.Count * 60);
+                    progressData.Message = $"Translating text {processedCount}/{textsToTranslate.Count}...";
+                    progress?.Report(progressData);
+                });
+
+                var batchResult = await _batchProcessor.TranslateBatchAsync(
+                    textsToTranslate,
+                    targetLanguage,
+                    options,
+                    batchProgress,
+                    cancellationToken);
+
+                // Merge results
+                foreach (var kvp in batchResult.Translations)
+                {
+                    translations[kvp.Key] = kvp.Value;
+
+                    // Cache the translation
+                    if (options.UseCache)
+                    {
+                        var hash = ComputeTextHash(kvp.Key);
+                        await _cacheRepository.CacheTranslationAsync(
+                            kvp.Key, kvp.Value,
+                            options.SourceLanguage ?? "auto",
+                            targetLanguage,
+                            kvp.Key.Length);
+                    }
+                }
+
+                progressData.CharactersProcessed = batchResult.CharactersProcessed;
+            }
+
+            // Reconstruct subtitle with translations
+            progressData.Phase = TranslationPhase.Writing;
+            progressData.Message = "Writing translated subtitle file...";
+            progressData.PercentComplete = 85;
+            progress?.Report(progressData);
+
+            var translatedDocument = document.Clone();
+            foreach (var entry in translatedDocument.Entries)
+            {
+                if (translations.TryGetValue(entry.Text, out var translatedText))
+                {
+                    entry.Text = translatedText;
+                }
+            }
+
+            // Generate output file path
+            var outputPath = GenerateOutputPath(subtitleFile.FilePath, targetLanguage, document.Format, options);
+
+            // Write translated subtitle
+            await parser.WriteAsync(translatedDocument, outputPath);
+
+            _logger?.LogInformation("Translation completed successfully. Output: {Path}", outputPath);
+
+            // Save to repository
+            var newSubtitleFile = await _subtitleRepository.CreateAsync(new SubtitleFile
+            {
+                VideoId = subtitleFile.VideoId,
+                FilePath = outputPath,
+                Language = targetLanguage,
+                Format = document.Format,
+                IsAutoGenerated = false,
+                IsTranslated = true,
+                SourceSubtitleId = subtitleFileId
+            });
+
+            // Complete progress
+            progressData.Phase = TranslationPhase.Completed;
+            progressData.Message = "Translation completed successfully!";
+            progressData.PercentComplete = 100;
+            progress?.Report(progressData);
+
+            // Calculate statistics
+            var duration = DateTime.UtcNow - startTime;
+            var result = new TranslationResult
+            {
+                Success = true,
+                SubtitleFileId = subtitleFileId,
+                NewSubtitleFileId = newSubtitleFile.Id,
+                OutputFilePath = outputPath,
+                SourceLanguage = options.SourceLanguage ?? "auto",
+                TargetLanguage = targetLanguage,
+                TotalCharacters = progressData.TotalCharacters,
+                CachedCharacters = progressData.CachedCharacters,
+                BillableCharacters = progressData.TotalCharacters - progressData.CachedCharacters,
+                EstimatedCost = CalculateCost(progressData.TotalCharacters - progressData.CachedCharacters),
+                Duration = duration,
+                EntriesTranslated = entriesToTranslate.Count,
+                UniqueTextsTranslated = deduplicationResult.UniqueTexts.Count,
+                DeduplicatedCharacters = deduplicationResult.CharactersSaved,
+                Provider = _translationProvider.Name
+            };
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Translation failed for subtitle {SubtitleId}", subtitleFileId);
+
+            // Report failure
+            if (progress != null)
+            {
+                var errorProgress = new TranslationProgress
+                {
+                    Phase = TranslationPhase.Failed,
+                    Message = $"Translation failed: {ex.Message}"
+                };
+                progress.Report(errorProgress);
+            }
+
+            return TranslationResult.Failure(subtitleFileId, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Estimate translation cost
+    /// </summary>
+    public async Task<TranslationEstimate> EstimateCostAsync(int subtitleFileId, string targetLanguage)
+    {
+        try
+        {
+            // Load subtitle file
+            var subtitleFile = await _subtitleRepository.GetByIdAsync(subtitleFileId);
+            if (subtitleFile == null)
+            {
+                throw new InvalidOperationException($"Subtitle file {subtitleFileId} not found");
+            }
+
+            // Parse subtitle
+            var parser = GetParserForFile(subtitleFile.FilePath);
+            var document = await parser.ParseAsync(subtitleFile.FilePath);
+
+            // Get dialogue entries
+            var dialogueEntries = document.GetDialogueEntries().ToList();
+
+            // Deduplicate
+            var deduplicationResult = _deduplicator.DeduplicateEntries(dialogueEntries);
+
+            // Check cache
+            var cachedCount = 0;
+            var cachedCharacters = 0;
+
+            foreach (var text in deduplicationResult.UniqueTexts.Keys)
+            {
+                var hash = ComputeTextHash(text);
+                var cached = await _cacheRepository.GetCachedTranslationAsync(
+                    hash, "auto", targetLanguage);
+
+                if (cached != null)
+                {
+                    cachedCount++;
+                    cachedCharacters += text.Length * deduplicationResult.UniqueTexts[text].Count;
+                }
+            }
+
+            var totalCharacters = dialogueEntries.Sum(e => e.Text.Length);
+            var billableCharacters = totalCharacters - cachedCharacters;
+
+            return new TranslationEstimate
+            {
+                SubtitleFileId = subtitleFileId,
+                TargetLanguage = targetLanguage,
+                TotalEntries = document.Entries.Count,
+                DialogueEntries = dialogueEntries.Count,
+                TotalCharacters = totalCharacters,
+                CachedCharacters = cachedCharacters,
+                DeduplicatedCharacters = deduplicationResult.CharactersSaved,
+                BillableCharacters = billableCharacters,
+                UniqueTexts = deduplicationResult.UniqueTexts.Count,
+                EstimatedCost = CalculateCost(billableCharacters),
+                CacheSavings = CalculateCost(cachedCharacters),
+                DeduplicationSavings = CalculateCost(deduplicationResult.CharactersSaved),
+                EstimatedDuration = TimeSpan.FromSeconds(billableCharacters / 1000.0), // Rough estimate
+                EstimatedApiCalls = (deduplicationResult.UniqueTexts.Count - cachedCount + 49) / 50, // Batch size of 50
+                Provider = _translationProvider.Name
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Failed to estimate cost for subtitle {SubtitleId}", subtitleFileId);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Get available languages
+    /// </summary>
+    public async Task<IEnumerable<TranslationLanguage>> GetAvailableLanguagesAsync()
+    {
+        return await _translationProvider.GetSupportedLanguagesAsync();
+    }
+
+    /// <summary>
+    /// Get usage statistics
+    /// </summary>
+    public async Task<TranslationUsageStats> GetUsageStatsAsync()
+    {
+        var providerUsage = await _translationProvider.GetUsageInfoAsync();
+        var cacheStats = await _cacheRepository.GetStatisticsAsync();
+
+        return new TranslationUsageStats
+        {
+            Provider = _translationProvider.Name,
+            CharactersUsedThisMonth = providerUsage.CharactersUsed,
+            CharacterLimit = providerUsage.CharacterLimit,
+            ResetDate = providerUsage.ResetDate,
+            TotalTranslations = (int)cacheStats.TotalEntries,
+            CacheHitRate = cacheStats.HitRate * 100
+        };
+    }
+
+    /// <summary>
+    /// Get parser for file
+    /// </summary>
+    private ISubtitleParser GetParserForFile(string filePath)
+    {
+        var extension = Path.GetExtension(filePath).TrimStart('.').ToLowerInvariant();
+
+        if (_parsers.TryGetValue(extension, out var parser))
+        {
+            return parser;
+        }
+
+        throw new NotSupportedException($"Subtitle format '{extension}' is not supported");
+    }
+
+    /// <summary>
+    /// Compute SHA256 hash of text
+    /// </summary>
+    private string ComputeTextHash(string text)
+    {
+        using var sha256 = System.Security.Cryptography.SHA256.Create();
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        var hash = sha256.ComputeHash(bytes);
+        return Convert.ToBase64String(hash);
+    }
+
+    /// <summary>
+    /// Calculate cost based on character count
+    /// </summary>
+    private decimal CalculateCost(int characters)
+    {
+        const decimal freeLimit = 500000;
+        const decimal costPer1M = 20.00m;
+
+        if (characters <= freeLimit)
+            return 0;
+
+        return (characters - freeLimit) / 1000000m * costPer1M;
+    }
+
+    /// <summary>
+    /// Generate output file path
+    /// </summary>
+    private string GenerateOutputPath(string originalPath, string targetLanguage, string format, TranslationOptions options)
+    {
+        var directory = Path.GetDirectoryName(originalPath) ?? "";
+        var fileNameWithoutExt = Path.GetFileNameWithoutExtension(originalPath);
+
+        var outputFileName = options.OutputFilePattern
+            .Replace("{video}", fileNameWithoutExt)
+            .Replace("{lang}", targetLanguage)
+            .Replace("{format}", format);
+
+        if (!outputFileName.EndsWith($".{format}", StringComparison.OrdinalIgnoreCase))
+        {
+            outputFileName += $".{format}";
+        }
+
+        return Path.Combine(directory, outputFileName);
+    }
+}

@@ -1,0 +1,461 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using MakeItOffline.Models.Translation;
+
+namespace MakeItOffline.Services.Translation;
+
+/// <summary>
+/// Processes translations in optimized batches to minimize API calls
+/// </summary>
+public class TranslationBatchProcessor
+{
+    private readonly ITranslationProvider _translationProvider;
+    private readonly ILogger<TranslationBatchProcessor>? _logger;
+
+    public TranslationBatchProcessor(
+        ITranslationProvider translationProvider,
+        ILogger<TranslationBatchProcessor>? logger = null)
+    {
+        _translationProvider = translationProvider;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Translate texts in batches with progress reporting
+    /// </summary>
+    public async Task<BatchTranslationResult> TranslateBatchAsync(
+        IList<string> texts,
+        string targetLanguage,
+        TranslationOptions options,
+        IProgress<int>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (texts == null || texts.Count == 0)
+        {
+            return new BatchTranslationResult
+            {
+                Translations = new Dictionary<string, string>(),
+                Success = true
+            };
+        }
+
+        var result = new BatchTranslationResult
+        {
+            TotalTexts = texts.Count,
+            Translations = new Dictionary<string, string>()
+        };
+
+        try
+        {
+            // Split texts into batches
+            var batches = CreateBatches(texts, options);
+            result.TotalBatches = batches.Count;
+
+            _logger?.LogInformation("Processing {TextCount} texts in {BatchCount} batches",
+                texts.Count, batches.Count);
+
+            var processedCount = 0;
+
+            foreach (var batch in batches)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // Translate batch with retry logic
+                var batchResult = await TranslateBatchWithRetryAsync(
+                    batch,
+                    targetLanguage,
+                    options,
+                    cancellationToken);
+
+                // Store results
+                for (int i = 0; i < batch.Texts.Count; i++)
+                {
+                    if (i < batchResult.Count)
+                    {
+                        result.Translations[batch.Texts[i]] = batchResult[i];
+                        result.CharactersProcessed += batch.Texts[i].Length;
+                        result.SuccessfulTranslations++;
+                    }
+                    else
+                    {
+                        // Translation failed for this text
+                        result.Translations[batch.Texts[i]] = batch.Texts[i]; // Keep original
+                        result.FailedTranslations++;
+                        _logger?.LogWarning("Translation missing for text at index {Index}", i);
+                    }
+
+                    processedCount++;
+                    progress?.Report(processedCount);
+                }
+
+                result.BatchesProcessed++;
+                result.ApiCallsMade++;
+
+                // Add small delay between batches to avoid rate limiting
+                if (batches.IndexOf(batch) < batches.Count - 1)
+                {
+                    await Task.Delay(100, cancellationToken);
+                }
+            }
+
+            result.Success = result.FailedTranslations == 0;
+
+            _logger?.LogInformation(
+                "Batch translation completed. Success: {Success}/{Total}, " +
+                "Characters: {Chars:N0}, API calls: {Calls}",
+                result.SuccessfulTranslations,
+                result.TotalTexts,
+                result.CharactersProcessed,
+                result.ApiCallsMade);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Batch translation failed");
+            result.Success = false;
+            result.ErrorMessage = ex.Message;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Create optimized batches based on text count and character limits
+    /// </summary>
+    private List<TranslationBatch> CreateBatches(IList<string> texts, TranslationOptions options)
+    {
+        var batches = new List<TranslationBatch>();
+        var currentBatch = new TranslationBatch();
+
+        foreach (var text in texts)
+        {
+            // Check if text needs to be split
+            if (text.Length > options.MaxTextLength)
+            {
+                if (options.SplitLongTexts)
+                {
+                    // Split long text into chunks
+                    var chunks = SplitText(text, options.MaxTextLength);
+                    foreach (var chunk in chunks)
+                    {
+                        if (!TryAddToBatch(currentBatch, chunk, options))
+                        {
+                            if (currentBatch.Texts.Count > 0)
+                            {
+                                batches.Add(currentBatch);
+                                currentBatch = new TranslationBatch();
+                            }
+                            currentBatch.Texts.Add(chunk);
+                            currentBatch.TotalCharacters += chunk.Length;
+                        }
+                    }
+                }
+                else
+                {
+                    _logger?.LogWarning("Text exceeds max length ({Length} > {Max}), truncating",
+                        text.Length, options.MaxTextLength);
+                    var truncated = text.Substring(0, options.MaxTextLength);
+                    if (!TryAddToBatch(currentBatch, truncated, options))
+                    {
+                        if (currentBatch.Texts.Count > 0)
+                        {
+                            batches.Add(currentBatch);
+                            currentBatch = new TranslationBatch();
+                        }
+                        currentBatch.Texts.Add(truncated);
+                        currentBatch.TotalCharacters += truncated.Length;
+                    }
+                }
+            }
+            else
+            {
+                // Normal text
+                if (!TryAddToBatch(currentBatch, text, options))
+                {
+                    // Current batch is full, start new batch
+                    if (currentBatch.Texts.Count > 0)
+                    {
+                        batches.Add(currentBatch);
+                        currentBatch = new TranslationBatch();
+                    }
+                    currentBatch.Texts.Add(text);
+                    currentBatch.TotalCharacters += text.Length;
+                }
+            }
+        }
+
+        // Add final batch
+        if (currentBatch.Texts.Count > 0)
+        {
+            batches.Add(currentBatch);
+        }
+
+        _logger?.LogDebug("Created {Count} batches from {TextCount} texts",
+            batches.Count, texts.Count);
+
+        return batches;
+    }
+
+    /// <summary>
+    /// Try to add text to batch, respecting size limits
+    /// </summary>
+    private bool TryAddToBatch(TranslationBatch batch, string text, TranslationOptions options)
+    {
+        // Check batch size limit
+        if (batch.Texts.Count >= options.BatchSize)
+            return false;
+
+        // Check total character limit (API restriction)
+        const int maxBatchCharacters = 50000; // Conservative limit
+        if (batch.TotalCharacters + text.Length > maxBatchCharacters)
+            return false;
+
+        batch.Texts.Add(text);
+        batch.TotalCharacters += text.Length;
+        return true;
+    }
+
+    /// <summary>
+    /// Split long text into manageable chunks
+    /// </summary>
+    private List<string> SplitText(string text, int maxLength)
+    {
+        var chunks = new List<string>();
+        var sentences = SplitIntoSentences(text);
+        var currentChunk = "";
+
+        foreach (var sentence in sentences)
+        {
+            if (sentence.Length > maxLength)
+            {
+                // Sentence itself is too long, split by words
+                var words = sentence.Split(' ');
+                var wordChunk = "";
+
+                foreach (var word in words)
+                {
+                    if ((wordChunk + " " + word).Length > maxLength)
+                    {
+                        if (!string.IsNullOrEmpty(wordChunk))
+                        {
+                            chunks.Add(wordChunk.Trim());
+                        }
+                        wordChunk = word;
+                    }
+                    else
+                    {
+                        wordChunk = string.IsNullOrEmpty(wordChunk)
+                            ? word
+                            : wordChunk + " " + word;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(wordChunk))
+                {
+                    if ((currentChunk + " " + wordChunk).Length > maxLength)
+                    {
+                        if (!string.IsNullOrEmpty(currentChunk))
+                        {
+                            chunks.Add(currentChunk.Trim());
+                        }
+                        currentChunk = wordChunk;
+                    }
+                    else
+                    {
+                        currentChunk = string.IsNullOrEmpty(currentChunk)
+                            ? wordChunk
+                            : currentChunk + " " + wordChunk;
+                    }
+                }
+            }
+            else if ((currentChunk + " " + sentence).Length > maxLength)
+            {
+                if (!string.IsNullOrEmpty(currentChunk))
+                {
+                    chunks.Add(currentChunk.Trim());
+                }
+                currentChunk = sentence;
+            }
+            else
+            {
+                currentChunk = string.IsNullOrEmpty(currentChunk)
+                    ? sentence
+                    : currentChunk + " " + sentence;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(currentChunk))
+        {
+            chunks.Add(currentChunk.Trim());
+        }
+
+        return chunks;
+    }
+
+    /// <summary>
+    /// Split text into sentences (simple implementation)
+    /// </summary>
+    private List<string> SplitIntoSentences(string text)
+    {
+        // Simple sentence splitting - can be improved with better NLP
+        var sentences = new List<string>();
+        var current = "";
+
+        foreach (var ch in text)
+        {
+            current += ch;
+
+            if (ch == '.' || ch == '!' || ch == '?')
+            {
+                // Check if next character is space or end of text
+                var index = text.IndexOf(ch);
+                if (index == text.Length - 1 || char.IsWhiteSpace(text[index + 1]))
+                {
+                    sentences.Add(current.Trim());
+                    current = "";
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(current))
+        {
+            sentences.Add(current.Trim());
+        }
+
+        return sentences;
+    }
+
+    /// <summary>
+    /// Translate batch with retry logic
+    /// </summary>
+    private async Task<IList<string>> TranslateBatchWithRetryAsync(
+        TranslationBatch batch,
+        string targetLanguage,
+        TranslationOptions options,
+        CancellationToken cancellationToken)
+    {
+        Exception? lastException = null;
+
+        for (int attempt = 0; attempt <= options.MaxRetries; attempt++)
+        {
+            try
+            {
+                _logger?.LogDebug("Translating batch of {Count} texts (attempt {Attempt}/{Max})",
+                    batch.Texts.Count, attempt + 1, options.MaxRetries + 1);
+
+                var result = await _translationProvider.TranslateBatchAsync(
+                    batch.Texts,
+                    targetLanguage,
+                    options.SourceLanguage,
+                    cancellationToken);
+
+                return result;
+            }
+            catch (Exception ex) when (IsRetryableError(ex))
+            {
+                lastException = ex;
+                _logger?.LogWarning(ex, "Batch translation attempt {Attempt} failed", attempt + 1);
+
+                if (attempt < options.MaxRetries)
+                {
+                    // Exponential backoff
+                    var delay = options.RetryDelayMs * (int)Math.Pow(2, attempt);
+                    await Task.Delay(delay, cancellationToken);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Non-retryable error
+                _logger?.LogError(ex, "Batch translation failed with non-retryable error");
+                throw;
+            }
+        }
+
+        throw new TranslationException(
+            $"Batch translation failed after {options.MaxRetries + 1} attempts",
+            lastException!);
+    }
+
+    /// <summary>
+    /// Check if error is retryable
+    /// </summary>
+    private bool IsRetryableError(Exception ex)
+    {
+        // Check for specific retryable conditions
+        if (ex is TranslationException translationEx)
+        {
+            return translationEx.ErrorCode switch
+            {
+                "429" => true, // Rate limit
+                "503" => true, // Service unavailable
+                "504" => true, // Gateway timeout
+                _ => false
+            };
+        }
+
+        if (ex is TaskCanceledException || ex is TimeoutException)
+        {
+            return true;
+        }
+
+        // Check inner exception
+        if (ex.InnerException != null)
+        {
+            return IsRetryableError(ex.InnerException);
+        }
+
+        return false;
+    }
+}
+
+/// <summary>
+/// Represents a batch of texts for translation
+/// </summary>
+public class TranslationBatch
+{
+    public List<string> Texts { get; set; } = new();
+    public int TotalCharacters { get; set; }
+}
+
+/// <summary>
+/// Result of batch translation
+/// </summary>
+public class BatchTranslationResult
+{
+    public bool Success { get; set; }
+    public string? ErrorMessage { get; set; }
+    public Dictionary<string, string> Translations { get; set; } = new();
+    public int TotalTexts { get; set; }
+    public int TotalBatches { get; set; }
+    public int BatchesProcessed { get; set; }
+    public int SuccessfulTranslations { get; set; }
+    public int FailedTranslations { get; set; }
+    public int CharactersProcessed { get; set; }
+    public int ApiCallsMade { get; set; }
+}
+
+/// <summary>
+/// Translation exception
+/// </summary>
+public class TranslationException : Exception
+{
+    public string? ErrorCode { get; set; }
+
+    public TranslationException(string message) : base(message)
+    {
+    }
+
+    public TranslationException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public TranslationException(string message, string errorCode) : base(message)
+    {
+        ErrorCode = errorCode;
+    }
+}
