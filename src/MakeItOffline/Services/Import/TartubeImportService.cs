@@ -586,17 +586,69 @@ public class TartubeImportService : ITartubeImportService
 
                 var addedVideo = await _videoRepository.AddAsync(video);
 
-                // Track file statistics
+                // Track file statistics and log every video import
                 if (video.Status == DownloadStatus.Complete)
+                {
                     stats.FilesFound++;
+
+                    // Log successful file match with parent context
+                    if (parent != null)
+                    {
+                        _logger?.LogInformation(
+                            "Video imported WITH file: VideoId={VideoId}, Title=\"{Title}\", FilePath=\"{Path}\", ParentType={ParentType}, ParentName=\"{ParentName}\"",
+                            addedVideo.Id,
+                            video.Title,
+                            video.FilePath,
+                            parent.Type,
+                            parent.Nickname ?? parent.Name);
+                    }
+                    else
+                    {
+                        _logger?.LogInformation(
+                            "Video imported WITH file: VideoId={VideoId}, Title=\"{Title}\", FilePath=\"{Path}\"",
+                            addedVideo.Id,
+                            video.Title,
+                            video.FilePath);
+                    }
+                }
                 else if (tartubeVideo.DlFlag == true)
+                {
                     stats.FilesMissing++;
+
+                    // Log missing file with parent context
+                    if (parent != null)
+                    {
+                        _logger?.LogWarning(
+                            "Video imported WITHOUT file: VideoId={VideoId}, Title=\"{Title}\", TartubeId={TartubeId}, ParentType={ParentType}, ParentName=\"{ParentName}\"",
+                            addedVideo.Id,
+                            video.Title,
+                            tartubeVideo.DbId,
+                            parent.Type,
+                            parent.Nickname ?? parent.Name);
+                    }
+                    else
+                    {
+                        _logger?.LogWarning(
+                            "Video imported WITHOUT file: VideoId={VideoId}, Title=\"{Title}\", TartubeId={TartubeId}\"",
+                            addedVideo.Id,
+                            video.Title,
+                            tartubeVideo.DbId);
+                    }
+                }
+                else
+                {
+                    // Log videos not marked as downloaded in Tartube
+                    _logger?.LogDebug(
+                        "Video imported (not downloaded in Tartube): VideoId={VideoId}, Title=\"{Title}\"",
+                        addedVideo.Id,
+                        video.Title);
+                }
 
                 stats.ImportedVideos++;
 
-                if (current % 100 == 0)
+                if (current % 1000 == 0)
                 {
-                    _logger?.LogDebug("Imported {Count} videos so far...", current);
+                    _logger?.LogInformation("Import progress: {Count}/{Total} videos processed", current, stats.TotalVideos);
                 }
             }
             catch (Exception ex)

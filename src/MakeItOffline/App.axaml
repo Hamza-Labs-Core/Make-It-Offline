@@ -32,15 +32,17 @@
     <Application.Styles>
         <FluentTheme />
 
-        <!-- Custom Styles Matching Penpot Design -->
+        <!-- Modern Design System with Enhanced Colors -->
+        <!-- Primary Action Buttons -->
         <Style Selector="Button.PrimaryButton">
             <Setter Property="Background" Value="#0078D4"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="20,12"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="14"/>
         </Style>
         <Style Selector="Button.PrimaryButton:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="#1084E0"/>
@@ -49,73 +51,190 @@
             <Setter Property="Background" Value="#006AC1"/>
         </Style>
 
+        <!-- Secondary Buttons -->
         <Style Selector="Button.SecondaryButton">
-            <Setter Property="Background" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="#2D2D2D"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="20,12"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#505050"/>
+            <Setter Property="BorderBrush" Value="#4A4A4A"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="14"/>
         </Style>
         <Style Selector="Button.SecondaryButton:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#484848"/>
+            <Setter Property="Background" Value="#3A3A3A"/>
+        </Style>
+        <Style Selector="Button.SecondaryButton:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="#252525"/>
         </Style>
 
+        <!-- Sidebar Navigation Buttons -->
         <Style Selector="Button.SidebarButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#B0B0B0"/>
+            <Setter Property="Foreground" Value="#A0A0A0"/>
             <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
-            <Setter Property="Padding" Value="16,12"/>
-            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="8,4"/>
         </Style>
         <Style Selector="Button.SidebarButton:pointerover">
-            <Setter Property="Background" Value="#2D2D2D"/>
+            <Setter Property="Background" Value="#2A2A2A"/>
             <Setter Property="Foreground" Value="White"/>
         </Style>
         <Style Selector="Button.SidebarButton:pressed">
-            <Setter Property="Background" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="#333333"/>
         </Style>
 
+        <!-- Active Sidebar Button -->
+        <Style Selector="Button.SidebarButton.Active">
+            <Setter Property="Background" Value="#0078D4"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.SidebarButton.Active:pointerover">
+            <Setter Property="Background" Value="#1084E0"/>
+        </Style>
+
+        <!-- Icon Buttons (compact) -->
         <Style Selector="Button.IconButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#B0B0B0"/>
+            <Setter Property="Foreground" Value="#A0A0A0"/>
             <Setter Property="FontSize" Value="16"/>
-            <Setter Property="Width" Value="36"/>
-            <Setter Property="Height" Value="36"/>
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="40"/>
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style Selector="Button.IconButton:pointerover">
-            <Setter Property="Background" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="#2D2D2D"/>
             <Setter Property="Foreground" Value="White"/>
         </Style>
-
-        <Style Selector="TextBox.DarkTextBox">
+        <Style Selector="Button.IconButton:pressed">
             <Setter Property="Background" Value="#3A3A3A"/>
+        </Style>
+
+        <!-- Danger Button (for delete actions) -->
+        <Style Selector="Button.DangerButton">
+            <Setter Property="Background" Value="#E81123"/>
             <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#505050"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="20,12"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.DangerButton:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#F1313E"/>
+        </Style>
+
+        <!-- Text Input Fields -->
+        <Style Selector="TextBox.DarkTextBox">
+            <Setter Property="Background" Value="#2D2D2D"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#4A4A4A"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="14,10"/>
             <Setter Property="FontSize" Value="14"/>
         </Style>
         <Style Selector="TextBox.DarkTextBox:focus /template/ Border#PART_BorderElement">
             <Setter Property="BorderBrush" Value="#0078D4"/>
             <Setter Property="BorderThickness" Value="2"/>
         </Style>
+        <Style Selector="TextBox.DarkTextBox:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="#5A5A5A"/>
+        </Style>
 
+        <!-- Search Box -->
+        <Style Selector="TextBox.SearchBox">
+            <Setter Property="Background" Value="#2D2D2D"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="38,10,14,10"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="MinHeight" Value="44"/>
+        </Style>
+
+        <!-- Progress Bars -->
         <Style Selector="ProgressBar">
             <Setter Property="Foreground" Value="#0078D4"/>
+            <Setter Property="Background" Value="#2D2D2D"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Height" Value="8"/>
+        </Style>
+
+        <!-- Cards -->
+        <Style Selector="Border.Card">
+            <Setter Property="Background" Value="#252525"/>
+            <Setter Property="BorderBrush" Value="#3A3A3A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="20"/>
+        </Style>
+        <Style Selector="Border.Card:pointerover">
+            <Setter Property="Background" Value="#2A2A2A"/>
+            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+        </Style>
+
+        <!-- Compact Cards -->
+        <Style Selector="Border.CardCompact">
+            <Setter Property="Background" Value="#252525"/>
+            <Setter Property="BorderBrush" Value="#3A3A3A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16"/>
+        </Style>
+
+        <!-- ComboBox (Dropdowns) -->
+        <Style Selector="ComboBox">
+            <Setter Property="Background" Value="#2D2D2D"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="MinHeight" Value="40"/>
+        </Style>
+
+        <!-- TabControl -->
+        <Style Selector="TabControl">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="TabItem">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#A0A0A0"/>
+            <Setter Property="Padding" Value="16,12"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="BorderThickness" Value="0,0,0,2"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+        <Style Selector="TabItem:selected">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#0078D4"/>
+        </Style>
+        <Style Selector="TabItem:pointerover">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <!-- Separator -->
+        <Style Selector="Separator">
             <Setter Property="Background" Value="#3A3A3A"/>
-            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Height" Value="1"/>
+        </Style>
+
+        <!-- ScrollViewer -->
+        <Style Selector="ScrollViewer ScrollBar">
+            <Setter Property="AllowAutoHide" Value="True"/>
         </Style>
     </Application.Styles>
 </Application>

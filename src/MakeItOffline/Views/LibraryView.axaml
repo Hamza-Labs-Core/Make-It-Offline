@@ -98,10 +98,36 @@
                           CornerRadius="4"
                           ClipToBounds="True">
                     <Grid>
+                      <!-- Loading indicator (shown while image is loading) -->
+                      <Border Background="#2A2A2A">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                          <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
+                                    Width="24"
+                                    Height="24"
+                                    Foreground="#404040" />
+                        </StackPanel>
+                      </Border>
+
                       <!-- Thumbnail image with async loading and optimized rendering -->
                       <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
                              Stretch="UniformToFill"
-                             RenderOptions.BitmapInterpolationMode="LowQuality" />
+                             RenderOptions.BitmapInterpolationMode="LowQuality"
+                             IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                      <!-- Placeholder when thumbnail is missing or failed to load -->
+                      <Border Background="#2A2A2A"
+                              IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
+                          <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
+                                    Width="32"
+                                    Height="32"
+                                    Foreground="#555555" />
+                          <TextBlock Text="No Thumbnail"
+                                     FontSize="10"
+                                     Foreground="#555555"
+                                     HorizontalAlignment="Center" />
+                        </StackPanel>
+                      </Border>
 
                       <!-- Duration overlay -->
                       <Border Background="#CC000000"

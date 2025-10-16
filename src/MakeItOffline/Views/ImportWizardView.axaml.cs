@@ -13,6 +13,16 @@ public partial class ImportWizardView : Window
     public ImportWizardView()
     {
         InitializeComponent();
+
+        // Subscribe to DataContextChanged to wire up hide event
+        DataContextChanged += (s, e) =>
+        {
+            if (DataContext is ImportWizardViewModel vm)
+            {
+                // When ViewModel requests hide, hide the window
+                vm.RequestHideWindow += (_, __) => Hide();
+            }
+        };
     }
 
     private async void BrowseFile_Click(object? sender, RoutedEventArgs e)
@@ -50,10 +60,6 @@ public partial class ImportWizardView : Window
         }
     }
 
-    private void MinimizeWindow_Click(object? sender, RoutedEventArgs e)
-    {
-        WindowState = WindowState.Minimized;
-    }
 
     private void Close_Click(object? sender, RoutedEventArgs e)
     {

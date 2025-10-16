@@ -255,17 +255,17 @@
                            TextWrapping="Wrap"
                            Foreground="#CCC"/>
 
-                <TextBlock Text="You can minimize this window - the import will continue in the background."
+                <TextBlock Text="You can hide this window - the import will continue and progress shows in the main window."
                            HorizontalAlignment="Center"
                            Foreground="#888"
                            FontSize="12"/>
 
-                <Button Content="Minimize Window"
-                        Click="MinimizeWindow_Click"
+                <Button Content="Hide Import Window"
+                        Command="{Binding HideWindowCommand}"
                         HorizontalAlignment="Center"
-                        Width="150"
+                        Width="180"
                         Margin="10,5,10,0"
-                        ToolTip.Tip="Hide this window while import continues in background"/>
+                        ToolTip.Tip="Hide this window - import continues and progress shows in main window"/>
             </StackPanel>
 
             <!-- Step 4: Results -->

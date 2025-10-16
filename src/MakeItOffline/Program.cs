@@ -22,6 +22,20 @@ class Program
 
         try
         {
+            // Check for diagnostics mode
+            if (args.Length > 0 && args[0] == "--diagnose")
+            {
+                RunDiagnostics(args).Wait();
+                return;
+            }
+
+            // Check for file scan mode
+            if (args.Length > 0 && args[0] == "--scan")
+            {
+                RunFileScanner(args).Wait();
+                return;
+            }
+
             Log.Information("Starting Make-It-Offline application");
             BuildAvaloniaApp()
                 .StartWithClassicDesktopLifetime(args);
@@ -33,6 +47,63 @@ class Program
         finally
         {
             Log.CloseAndFlush();
+        }
+    }
+
+    /// <summary>
+    /// Run database diagnostics
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunDiagnostics(string[] args)
+    {
+        Log.Information("Running database diagnostics...");
+        Console.WriteLine("Make-It-Offline Database Diagnostics\n");
+
+        var dbContext = new Data.MakeItOfflineDbContext();
+        var diagnostics = new Tools.DatabaseDiagnostics(dbContext);
+
+        await diagnostics.RunDiagnosticsAsync();
+
+        // Check for --fix flag
+        if (args.Length > 1 && args[1] == "--fix")
+        {
+            Console.WriteLine("\n\nApplying fixes...\n");
+            await diagnostics.FixFileStatusesAsync(dryRun: false);
+        }
+        else
+        {
+            Console.WriteLine("\n\nTo apply fixes, run with: --diagnose --fix");
+            await diagnostics.FixFileStatusesAsync(dryRun: true);
+        }
+    }
+
+    /// <summary>
+    /// Scan directory for video files and match them to database records
+    /// Usage: --scan "C:\path\to\tartube\downloads" [--fix]
+    /// </summary>
+    private static async System.Threading.Tasks.Task RunFileScanner(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.WriteLine("Usage: MakeItOffline --scan \"path\\to\\tartube\\downloads\" [--fix]");
+            Console.WriteLine("\nScans the specified directory for video files and matches them to videos in the database.");
+            Console.WriteLine("Use --fix flag to actually update the database (without it, runs in dry-run mode).");
+            return;
+        }
+
+        string downloadsPath = args[1];
+        bool applyFix = args.Length > 2 && args[2] == "--fix";
+
+        Log.Information("Running file scanner on: {DownloadsPath}", downloadsPath);
+        Console.WriteLine("Make-It-Offline File Scanner\n");
+
+        var dbContext = new Data.MakeItOfflineDbContext();
+        var diagnostics = new Tools.DatabaseDiagnostics(dbContext);
+
+        await diagnostics.ScanAndMatchFilesAsync(downloadsPath, dryRun: !applyFix);
+
+        if (!applyFix)
+        {
+            Console.WriteLine($"\n\nTo apply changes, run with: --scan \"{downloadsPath}\" --fix");
         }
     }
 

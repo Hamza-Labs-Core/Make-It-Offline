@@ -22,6 +22,10 @@ public partial class ImportWizardViewModel : ViewModelBase
 {
     private readonly TartubeImportCoordinator _coordinator;
     private readonly ILogger<ImportWizardViewModel>? _logger;
+    private BackgroundImportService? _backgroundImportService;
+
+    // Event to request hiding the window
+    public event EventHandler? RequestHideWindow;
 
     [ObservableProperty]
     private int _currentStep = 1;
@@ -305,7 +309,7 @@ public partial class ImportWizardViewModel : ViewModelBase
 
             _logger?.LogInformation("Starting import for: {Path}", SelectedFilePath);
 
-            // Create progress reporter
+            // Create progress reporter for UI updates
             var progress = new Progress<ImportProgress>(p =>
             {
                 ProgressPercent = p.PercentComplete;
@@ -318,12 +322,22 @@ public partial class ImportWizardViewModel : ViewModelBase
                     p.Message);
             });
 
-            // Execute import using coordinator
+            // Execute import using background service if available, otherwise use coordinator directly
             var options = CreateImportOptions();
-            var result = await _coordinator.ImportFromTartubeAsync(
-                SelectedFilePath,
-                options,
-                progress);
+            ImportResult<ImportStatistics> result;
+
+            if (_backgroundImportService != null)
+            {
+                // Use background service (allows hiding window)
+                _logger?.LogInformation("Using background import service");
+                result = await _backgroundImportService.StartImportAsync(SelectedFilePath, options, progress);
+            }
+            else
+            {
+                // Fallback to direct coordinator (for testing/design-time)
+                _logger?.LogInformation("Using direct coordinator import");
+                result = await _coordinator.ImportFromTartubeAsync(SelectedFilePath, options, progress);
+            }
 
             // Update results
             ImportSuccessful = result.Success;
@@ -451,5 +465,24 @@ public partial class ImportWizardViewModel : ViewModelBase
     {
         // Cleanup if needed (e.g., dispose coordinator, cancel operations)
         _logger?.LogInformation("Import wizard closed");
+    }
+
+    /// <summary>
+    /// Set the background import service (called by MainWindow)
+    /// </summary>
+    public void SetBackgroundImportService(BackgroundImportService service)
+    {
+        _backgroundImportService = service;
+        _logger?.LogInformation("Background import service connected to wizard");
+    }
+
+    /// <summary>
+    /// Hide the import wizard window (import continues in background)
+    /// </summary>
+    [RelayCommand]
+    private void HideWindow()
+    {
+        _logger?.LogInformation("Hiding import wizard window");
+        RequestHideWindow?.Invoke(this, EventArgs.Empty);
     }
 }

@@ -6,8 +6,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.Services.Import;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Views;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -55,6 +57,19 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private AppSettings _settings = new();
 
+    // Background import tracking
+    [ObservableProperty]
+    private bool _isBackgroundImportActive = false;
+
+    [ObservableProperty]
+    private double _importProgressPercent = 0;
+
+    [ObservableProperty]
+    private string _importProgressMessage = string.Empty;
+
+    private ImportWizardView? _importWizardWindow;
+    private readonly BackgroundImportService _backgroundImportService;
+
     public MainWindowViewModel()
     {
         // Initialize logger
@@ -91,6 +106,14 @@ public partial class MainWindowViewModel : ViewModelBase
             _logger.LogError(ex, "Failed to initialize queue management. Queue view will not be available.");
             _queueViewModel = null;
         }
+
+        // Initialize background import service
+        var importService = new TartubeImportService(_dbContext, channelRepo, playlistRepo, _videoRepository, new TartubeDataMapper());
+        var importCoordinator = new TartubeImportCoordinator(importService);
+        _backgroundImportService = new BackgroundImportService(importCoordinator);
+
+        // Subscribe to import completion events
+        _backgroundImportService.ImportCompleted += OnImportCompleted;
 
         // Set default view to Downloads (this MainWindowViewModel)
         _currentContentViewModel = this;
@@ -399,5 +422,87 @@ public partial class MainWindowViewModel : ViewModelBase
             Status = DownloadStatus.Queued,
             ProgressInfo = "Waiting in queue..."
         });
+    }
+
+    // ===== Background Import Management =====
+
+    /// <summary>
+    /// Store reference to import wizard window for reopening
+    /// </summary>
+    public void SetImportWizardWindow(ImportWizardView window)
+    {
+        _importWizardWindow = window;
+
+        // Subscribe to background import service property changes
+        _backgroundImportService.PropertyChanged += (s, e) =>
+        {
+            if (e.PropertyName == nameof(BackgroundImportService.IsImporting))
+            {
+                IsBackgroundImportActive = _backgroundImportService.IsImporting;
+            }
+            else if (e.PropertyName == nameof(BackgroundImportService.ProgressPercent))
+            {
+                ImportProgressPercent = _backgroundImportService.ProgressPercent;
+            }
+            else if (e.PropertyName == nameof(BackgroundImportService.ProgressMessage))
+            {
+                ImportProgressMessage = _backgroundImportService.ProgressMessage;
+            }
+        };
+    }
+
+    /// <summary>
+    /// Get the background import service (for ImportWizardViewModel to use)
+    /// </summary>
+    public BackgroundImportService GetBackgroundImportService() => _backgroundImportService;
+
+    /// <summary>
+    /// Show/reopen the import wizard window
+    /// </summary>
+    [RelayCommand]
+    private void ShowImportProgress()
+    {
+        if (_importWizardWindow != null)
+        {
+            _importWizardWindow.Show();
+            _importWizardWindow.Activate();
+            _logger.LogInformation("Reopened import wizard window");
+        }
+    }
+
+    /// <summary>
+    /// Hide import progress indicator (import continues in background)
+    /// </summary>
+    [RelayCommand]
+    private void HideImportProgress()
+    {
+        IsBackgroundImportActive = false;
+        _logger.LogInformation("Hidden import progress indicator");
+    }
+
+    /// <summary>
+    /// Handle import completion event
+    /// </summary>
+    private void OnImportCompleted(object? sender, ImportCompletedEventArgs e)
+    {
+        _logger.LogInformation("Import completed event received. Success: {Success}", e.Result.Success);
+
+        // Auto-hide progress indicator after 5 seconds on completion
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(5000);
+            IsBackgroundImportActive = false;
+        });
+    }
+
+    /// <summary>
+    /// Open the File Scanner window to match video files to database records
+    /// </summary>
+    [RelayCommand]
+    private void ShowFileScanner()
+    {
+        var fileScannerWindow = new FileScannerView();
+        fileScannerWindow.Show();
+        _logger.LogInformation("Opened file scanner window");
     }
 }

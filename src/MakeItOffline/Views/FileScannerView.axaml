@@ -1,0 +1,168 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="650" d:DesignHeight="450"
+        x:Class="MakeItOffline.Avalonia.Views.FileScannerView"
+        x:DataType="vm:FileScannerViewModel"
+        Title="Scan for Video Files"
+        Width="650" Height="450"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False">
+
+    <Design.DataContext>
+        <vm:FileScannerViewModel/>
+    </Design.DataContext>
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="20">
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,20">
+            <TextBlock Text="Scan for Video Files"
+                       FontSize="24"
+                       FontWeight="Bold"/>
+            <TextBlock Text="Match video files on disk to database records"
+                       Foreground="#888"
+                       Margin="0,5,0,0"/>
+        </StackPanel>
+
+        <!-- Content Area -->
+        <Border Grid.Row="1"
+                BorderBrush="#333"
+                BorderThickness="1"
+                CornerRadius="4"
+                Background="#1E1E1E"
+                Padding="20">
+
+            <Panel>
+                <!-- Configuration (before scan) -->
+                <StackPanel IsVisible="{Binding !IsScanning}" Spacing="15">
+                    <TextBlock Text="Downloads Folder:" FontWeight="Medium"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Grid.Column="0"
+                                 Text="{Binding DownloadsPath}"
+                                 Watermark="Path to Tartube downloads folder..."
+                                 IsReadOnly="False"/>
+                        <Button Grid.Column="1"
+                                Content="Browse..."
+                                Margin="5,0,0,0"
+                                Click="BrowseFolder_Click"/>
+                    </Grid>
+                    <TextBlock Text="💡 Tip: This should be the folder where Tartube downloaded your videos"
+                               FontSize="11"
+                               Foreground="#888"/>
+
+                    <TextBlock Text="The scanner will:" Margin="0,10,0,0" FontWeight="Medium"/>
+                    <StackPanel Margin="10,0,0,0" Spacing="5">
+                        <TextBlock Text="• Find all video files in the folder (and subfolders)" Foreground="#AAA"/>
+                        <TextBlock Text="• Match files to database records using fuzzy title matching" Foreground="#AAA"/>
+                        <TextBlock Text="• Update FilePath and Status for matched videos" Foreground="#AAA"/>
+                        <TextBlock Text="• Save changes to the database" Foreground="#AAA"/>
+                    </StackPanel>
+
+                    <!-- Show results if scan completed -->
+                    <Border BorderBrush="#444"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="15"
+                            Background="#252525"
+                            Margin="0,10,0,0"
+                            IsVisible="{Binding ScanComplete}">
+                        <StackPanel Spacing="10">
+                            <!-- Success -->
+                            <StackPanel IsVisible="{Binding ScanSuccessful}" Spacing="5">
+                                <TextBlock Text="✓ Scan Complete!"
+                                           FontSize="16"
+                                           FontWeight="Bold"
+                                           Foreground="LimeGreen"/>
+                                <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Videos without paths:" Foreground="#AAA" Margin="0,2"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding TotalVideosWithoutPaths}" Margin="0,2"/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Files found:" Foreground="#AAA" Margin="0,2"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TotalFilesFound}" Margin="0,2"/>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Successfully matched:" Foreground="#AAA" Margin="0,2"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding MatchedVideos}" Margin="0,2" FontWeight="Bold" Foreground="LimeGreen"/>
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Duration:" Foreground="#AAA" Margin="0,2"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Duration}" Margin="0,2"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Error -->
+                            <StackPanel IsVisible="{Binding !ScanSuccessful}" Spacing="5">
+                                <TextBlock Text="✗ Scan Failed"
+                                           FontSize="16"
+                                           FontWeight="Bold"
+                                           Foreground="OrangeRed"/>
+                                <TextBlock Text="{Binding ErrorMessage}"
+                                           TextWrapping="Wrap"
+                                           Foreground="OrangeRed"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Progress (during scan) -->
+                <StackPanel IsVisible="{Binding IsScanning}"
+                            Spacing="20"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="Scanning..."
+                               FontSize="18"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"/>
+
+                    <ProgressBar Value="{Binding ProgressPercent}"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Height="30"/>
+
+                    <TextBlock Text="{Binding StatusMessage}"
+                               HorizontalAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Foreground="#CCC"/>
+
+                    <TextBlock HorizontalAlignment="Center"
+                               Foreground="#888"
+                               FontSize="12"
+                               IsVisible="{Binding TotalItems}">
+                        <Run Text="{Binding ProcessedItems}"/>
+                        <Run Text="/"/>
+                        <Run Text="{Binding TotalItems}"/>
+                        <Run Text="items processed"/>
+                    </TextBlock>
+
+                    <Button Content="Cancel"
+                            Command="{Binding CancelScanCommand}"
+                            HorizontalAlignment="Center"
+                            Width="120"
+                            Margin="10,5,10,0"/>
+                </StackPanel>
+            </Panel>
+        </Border>
+
+        <!-- Footer - Action Buttons -->
+        <Grid Grid.Row="2"
+              ColumnDefinitions="*,Auto,Auto"
+              Margin="0,20,0,0">
+
+            <Button Grid.Column="1"
+                    Content="Start Scan"
+                    Command="{Binding StartScanCommand}"
+                    IsVisible="{Binding !IsScanning}"
+                    Width="120"
+                    Margin="5,0"
+                    Classes="accent"/>
+
+            <Button Grid.Column="2"
+                    Content="Close"
+                    Click="Close_Click"
+                    IsEnabled="{Binding !IsScanning}"
+                    Width="100"
+                    Margin="5,0"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -31,6 +31,13 @@ public partial class MainWindow : Window
             DataContext = importViewModel
         };
 
+        // Store reference and connect background service (if MainWindowViewModel is available)
+        if (_viewModel != null && importViewModel != null)
+        {
+            _viewModel.SetImportWizardWindow(importWizard);
+            importViewModel.SetBackgroundImportService(_viewModel.GetBackgroundImportService());
+        }
+
         await importWizard.ShowDialog(this);
     }
 
