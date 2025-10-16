@@ -43,12 +43,13 @@
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBox Grid.Column="0"
                                  Text="{Binding DownloadsPath}"
-                                 Watermark="Path to Tartube downloads folder..."
+                                 Watermark="e.g., /home/user/tartube-downloads or smb://server/videos"
                                  IsReadOnly="False"/>
                         <Button Grid.Column="1"
                                 Content="Browse..."
                                 Margin="5,0,0,0"
-                                Click="BrowseFolder_Click"/>
+                                Click="BrowseFolder_Click"
+                                ToolTip.Tip="Browse for folder (or type network path directly in text box)"/>
                     </Grid>
                     <TextBlock Text="💡 Tip: This should be the folder where Tartube downloaded your videos"
                                FontSize="11"

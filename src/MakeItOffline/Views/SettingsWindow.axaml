@@ -84,13 +84,15 @@
                         <TextBox Text="{Binding Settings.DownloadFolder}"
                                 Classes="DarkTextBox"
                                 Height="40"
-                                Grid.Column="0"/>
+                                Grid.Column="0"
+                                Watermark="e.g., /home/user/Videos or smb://server/share"/>
                         <Button Content="Browse..."
                                Classes="SecondaryButton"
                                Grid.Column="1"
                                Margin="12,0,0,0"
                                Height="40"
-                               Click="BrowseDownloadFolder_Click"/>
+                               Click="BrowseDownloadFolder_Click"
+                               ToolTip.Tip="Browse for folder (or type network path directly in text box)"/>
                     </Grid>
                 </StackPanel>
 
