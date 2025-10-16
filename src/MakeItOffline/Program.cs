@@ -109,10 +109,28 @@ class Program
 
     // Avalonia configuration, don't remove; also used by visual designer.
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
-            .UsePlatformDetect()
+    {
+        var builder = AppBuilder.Configure<App>();
+
+        // On Linux, use GTK file picker instead of DBus for better GVFS network location support
+        if (OperatingSystem.IsLinux())
+        {
+            builder = builder
+                .UseX11()
+                .With(new X11PlatformOptions
+                {
+                    UseDBusFilePicker = false // Use GTK file picker for better network mount visibility
+                });
+        }
+        else
+        {
+            builder = builder.UsePlatformDetect();
+        }
+
+        return builder
             .WithInterFont()
             .LogToTrace();
+    }
 
     /// <summary>
     /// Configure Serilog with file, console, and optionally Splunk sinks
