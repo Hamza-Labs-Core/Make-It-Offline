@@ -31,6 +31,9 @@ public partial class SettingsWindow : Window
             if (!string.IsNullOrEmpty(folderPath) && DataContext is MainWindowViewModel viewModel)
             {
                 viewModel.Settings.DownloadFolder = folderPath;
+
+                // Auto-save settings after browsing
+                await viewModel.SaveSettingsCommand.ExecuteAsync(null);
             }
         }
     }
