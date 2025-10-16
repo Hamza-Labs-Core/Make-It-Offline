@@ -120,9 +120,6 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Load settings asynchronously and recreate service
         _ = InitializeAsync();
-
-        // Add sample download items for testing
-        AddSampleDownloads();
     }
 
     private async Task InitializeAsync()
@@ -373,55 +370,6 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Failed to open log directory");
         }
-    }
-
-    private void AddSampleDownloads()
-    {
-        // Sample downloading item (70% complete)
-        DownloadItems.Add(new DownloadItem
-        {
-            Title = "Amazing Video Tutorial - Part 1",
-            Url = "https://example.com/video1",
-            Status = DownloadStatus.Downloading,
-            Progress = 70.0,
-            DownloadedBytes = 150 * 1024 * 1024, // 150 MB
-            TotalBytes = 215 * 1024 * 1024, // 215 MB
-            DownloadSpeed = 2.5 * 1024 * 1024, // 2.5 MB/s
-            ThumbnailUrl = "",
-            ProgressInfo = "Downloading..."
-        });
-
-        // Sample complete item
-        DownloadItems.Add(new DownloadItem
-        {
-            Title = "Complete Video - Already Downloaded",
-            Url = "https://example.com/video2",
-            Status = DownloadStatus.Complete,
-            Progress = 100.0,
-            TotalBytes = 180 * 1024 * 1024,
-            CompletedDate = DateTime.Now.AddMinutes(-5),
-            ProgressInfo = "Complete"
-        });
-
-        // Sample failed item
-        DownloadItems.Add(new DownloadItem
-        {
-            Title = "Failed Download - Network Error",
-            Url = "https://example.com/video3",
-            Status = DownloadStatus.Failed,
-            Progress = 45.0,
-            ErrorMessage = "Network connection lost",
-            ProgressInfo = "Failed"
-        });
-
-        // Sample queued item
-        DownloadItems.Add(new DownloadItem
-        {
-            Title = "Queued Video - Waiting to Start",
-            Url = "https://example.com/video4",
-            Status = DownloadStatus.Queued,
-            ProgressInfo = "Waiting in queue..."
-        });
     }
 
     // ===== Background Import Management =====
