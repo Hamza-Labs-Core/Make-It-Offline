@@ -116,7 +116,7 @@ class Program
         if (OperatingSystem.IsLinux())
         {
             builder = builder
-                .UseX11()
+                .UsePlatformDetect() // Let Avalonia detect platform (X11/Wayland)
                 .With(new X11PlatformOptions
                 {
                     UseDBusFilePicker = false // Use GTK file picker for better network mount visibility
