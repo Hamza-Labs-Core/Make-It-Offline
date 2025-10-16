@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace MakeItOffline.Models.Translation;
 
@@ -126,4 +128,47 @@ public class TranslationResult
             OutputFilePath = outputPath
         };
     }
+}
+
+/// <summary>
+/// Result of a batch translation operation
+/// </summary>
+public class BatchTranslationResult
+{
+    /// <summary>
+    /// Individual translation results for each subtitle file
+    /// </summary>
+    public List<TranslationResult> Results { get; set; } = new();
+
+    /// <summary>
+    /// Number of successfully translated files
+    /// </summary>
+    public int SuccessCount => Results.Count(r => r.Success);
+
+    /// <summary>
+    /// Total estimated cost for all translations
+    /// </summary>
+    public decimal TotalEstimatedCost => Results.Sum(r => r.EstimatedCost);
+
+    /// <summary>
+    /// Total characters processed across all files
+    /// </summary>
+    public int TotalCharacters => Results.Sum(r => r.TotalCharacters);
+
+    /// <summary>
+    /// Total characters retrieved from cache
+    /// </summary>
+    public int TotalCachedCharacters => Results.Sum(r => r.CachedCharacters);
+
+    /// <summary>
+    /// Total billable characters across all files
+    /// </summary>
+    public int TotalBillableCharacters => Results.Sum(r => r.BillableCharacters);
+
+    /// <summary>
+    /// Overall cache hit rate percentage
+    /// </summary>
+    public double OverallCacheHitRate => TotalCharacters > 0
+        ? (double)TotalCachedCharacters / TotalCharacters * 100
+        : 0;
 }

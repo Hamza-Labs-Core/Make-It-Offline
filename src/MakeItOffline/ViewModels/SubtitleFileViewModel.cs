@@ -55,7 +55,13 @@ public partial class SubtitleFileViewModel : ViewModelBase
     /// Translation status
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsInProgress))]
     private TranslationStatus _status = TranslationStatus.Pending;
+
+    /// <summary>
+    /// Whether translation is in progress for this file
+    /// </summary>
+    public bool IsInProgress => Status == TranslationStatus.InProgress;
 
     /// <summary>
     /// Error message if translation failed

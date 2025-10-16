@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Models.Translation;
 
 namespace MakeItOffline.Avalonia.Services.Translation;
 
@@ -369,52 +370,6 @@ public class TranslationCostCalculator
         public int CharacterCount { get; set; }
         public int OccurrenceCount { get; set; }
     }
-}
-
-/// <summary>
-/// Subtitle document model for cost estimation
-/// </summary>
-public class SubtitleDocument
-{
-    public string Format { get; set; } = string.Empty;
-    public List<SubtitleEntry> Entries { get; set; } = new();
-}
-
-/// <summary>
-/// Subtitle entry model
-/// </summary>
-public class SubtitleEntry
-{
-    public int Index { get; set; }
-    public TimeSpan StartTime { get; set; }
-    public TimeSpan EndTime { get; set; }
-    public string Text { get; set; } = string.Empty;
-}
-
-/// <summary>
-/// Translation cost estimate
-/// </summary>
-public class TranslationCostEstimate
-{
-    public string Provider { get; set; } = "DeepL";
-    public string SourceLanguage { get; set; } = string.Empty;
-    public string TargetLanguage { get; set; } = string.Empty;
-    public int TotalEntries { get; set; }
-    public int UniqueTexts { get; set; }
-    public int DuplicateTexts { get; set; }
-    public int NewTexts { get; set; }
-    public int CachedTexts { get; set; }
-    public long TotalCharacters { get; set; }
-    public long CachedCharacters { get; set; }
-    public long BillableCharacters { get; set; }
-    public int DeduplicationSavings { get; set; }
-    public decimal EstimatedCost { get; set; }
-    public decimal CostWithoutCache { get; set; }
-    public decimal CacheSavings { get; set; }
-    public double CacheHitRate { get; set; }
-    public double CompressionRatio { get; set; }
-    public List<string> Warnings { get; set; } = new();
-    public List<string> Recommendations { get; set; } = new();
 }
 
 /// <summary>

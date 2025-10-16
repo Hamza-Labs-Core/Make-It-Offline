@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace MakeItOffline.Models.Translation;
 
 /// <summary>
@@ -31,19 +33,82 @@ public class TranslationCostEstimate
     public decimal CacheSavings { get; set; }
 
     /// <summary>
-    /// Cache hit rate (0-1)
+    /// Cost without cache savings
     /// </summary>
-    public double CacheHitRate => TotalCharacters > 0
-        ? (double)CachedCharacters / TotalCharacters
-        : 0;
+    public decimal CostWithoutCache { get; set; }
 
     /// <summary>
-    /// Cache hit rate as percentage
+    /// Cache hit rate as percentage (0-100)
     /// </summary>
-    public double CacheHitRatePercentage => CacheHitRate * 100;
+    public double CacheHitRate { get; set; }
+
+    /// <summary>
+    /// Cache hit rate as percentage (0-100) - alias for CacheHitRate
+    /// </summary>
+    public double CacheHitRatePercentage => CacheHitRate;
 
     /// <summary>
     /// Number of subtitle files being estimated
     /// </summary>
     public int FileCount { get; set; } = 1;
+
+    /// <summary>
+    /// Total number of subtitle entries
+    /// </summary>
+    public int TotalEntries { get; set; }
+
+    /// <summary>
+    /// Number of unique texts
+    /// </summary>
+    public int UniqueTexts { get; set; }
+
+    /// <summary>
+    /// Number of duplicate texts
+    /// </summary>
+    public int DuplicateTexts { get; set; }
+
+    /// <summary>
+    /// Number of cached texts
+    /// </summary>
+    public int CachedTexts { get; set; }
+
+    /// <summary>
+    /// Number of new texts to translate
+    /// </summary>
+    public int NewTexts { get; set; }
+
+    /// <summary>
+    /// Character savings from deduplication
+    /// </summary>
+    public int DeduplicationSavings { get; set; }
+
+    /// <summary>
+    /// Compression ratio (billable/total as percentage)
+    /// </summary>
+    public double CompressionRatio { get; set; }
+
+    /// <summary>
+    /// Translation provider name
+    /// </summary>
+    public string Provider { get; set; } = "DeepL";
+
+    /// <summary>
+    /// Source language code
+    /// </summary>
+    public string SourceLanguage { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Target language code
+    /// </summary>
+    public string TargetLanguage { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Warning messages
+    /// </summary>
+    public List<string> Warnings { get; set; } = new();
+
+    /// <summary>
+    /// Recommendation messages
+    /// </summary>
+    public List<string> Recommendations { get; set; } = new();
 }

@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Services.Translation;
 using MakeItOffline.Models.Translation;
+using MakeItOffline.Services.Translation;
 using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.ViewModels;
@@ -74,7 +75,8 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
     /// Cost estimate for translation
     /// </summary>
     [ObservableProperty]
-    private MakeItOffline.Avalonia.Services.Translation.TranslationCostEstimate? _costEstimate;
+    [NotifyPropertyChangedFor(nameof(HasCostEstimate))]
+    private TranslationCostEstimate? _costEstimate;
 
     /// <summary>
     /// Progress percentage (0-100)
@@ -92,6 +94,7 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
     /// Current file being translated
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCurrentFile))]
     private string? _currentFile;
 
     /// <summary>
@@ -116,12 +119,14 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
     /// Error message if operation failed
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasErrorMessage))]
     private string? _errorMessage;
 
     /// <summary>
     /// Success message after translation
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSuccessMessage))]
     private string? _successMessage;
 
     /// <summary>
@@ -150,6 +155,26 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
         SelectedSubtitles.Count == 1
             ? "1 subtitle file selected"
             : $"{SelectedSubtitles.Count} subtitle files selected";
+
+    /// <summary>
+    /// Whether cost estimate exists
+    /// </summary>
+    public bool HasCostEstimate => CostEstimate != null;
+
+    /// <summary>
+    /// Whether current file is set
+    /// </summary>
+    public bool HasCurrentFile => !string.IsNullOrEmpty(CurrentFile);
+
+    /// <summary>
+    /// Whether error message exists
+    /// </summary>
+    public bool HasErrorMessage => !string.IsNullOrEmpty(ErrorMessage);
+
+    /// <summary>
+    /// Whether success message exists
+    /// </summary>
+    public bool HasSuccessMessage => !string.IsNullOrEmpty(SuccessMessage);
 
     #endregion
 
@@ -252,13 +277,14 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
                 totalSavings += estimate.CacheSavings;
             }
 
-            CostEstimate = new MakeItOffline.Avalonia.Services.Translation.TranslationCostEstimate
+            CostEstimate = new TranslationCostEstimate
             {
                 TotalCharacters = totalChars,
                 CachedCharacters = cachedChars,
                 BillableCharacters = billableChars,
                 EstimatedCost = totalCost,
-                CacheSavings = totalSavings
+                CacheSavings = totalSavings,
+                FileCount = SelectedSubtitles.Count
             };
 
             _logger?.LogInformation(
@@ -303,7 +329,7 @@ public partial class TranslateSubtitleDialogViewModel : ViewModelBase
                 SelectedSubtitles.Count, SelectedTargetLanguage.Code);
 
             var subtitleIds = SelectedSubtitles.Select(s => s.Id).ToList();
-            var options = new MakeItOffline.Avalonia.Services.Translation.TranslationOptions
+            var options = new MakeItOffline.Models.Translation.TranslationOptions
             {
                 SourceLanguage = SelectedSourceLanguage?.Code,
                 SkipNonDialogue = SkipNonDialogue,

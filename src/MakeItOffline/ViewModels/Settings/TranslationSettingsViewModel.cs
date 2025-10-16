@@ -3,10 +3,10 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models;
-using MakeItOffline.Avalonia.Models.Translation;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.Services.Translation;
 using MakeItOffline.Models.Translation;
+using MakeItOffline.Services.Translation;
 using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.ViewModels.Settings;
@@ -33,6 +33,7 @@ public partial class TranslationSettingsViewModel : ViewModelBase
     /// Whether to show the API key
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowApiKeyText))]
     private bool _showApiKey;
 
     /// <summary>
@@ -75,12 +76,14 @@ public partial class TranslationSettingsViewModel : ViewModelBase
     /// Connection test status message
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasConnectionStatus))]
     private string? _connectionStatus;
 
     /// <summary>
     /// Whether connection test was successful
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConnectionStatusColor))]
     private bool _isConnected;
 
     /// <summary>
@@ -94,6 +97,9 @@ public partial class TranslationSettingsViewModel : ViewModelBase
     /// Usage statistics
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUsageStats))]
+    [NotifyPropertyChangedFor(nameof(UsageBarColor))]
+    [NotifyPropertyChangedFor(nameof(HasResetDate))]
     private TranslationUsageStats? _usageStats;
 
     /// <summary>
@@ -102,6 +108,40 @@ public partial class TranslationSettingsViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private bool _isDirty;
+
+    #endregion
+
+    #region Computed Properties
+
+    /// <summary>
+    /// Text for show/hide API key button
+    /// </summary>
+    public string ShowApiKeyText => ShowApiKey ? "Hide" : "Show";
+
+    /// <summary>
+    /// Background color for connection status
+    /// </summary>
+    public string ConnectionStatusColor => IsConnected ? "#4CAF50" : "#F44336";
+
+    /// <summary>
+    /// Whether connection status message exists
+    /// </summary>
+    public bool HasConnectionStatus => !string.IsNullOrEmpty(ConnectionStatus);
+
+    /// <summary>
+    /// Whether usage stats are available
+    /// </summary>
+    public bool HasUsageStats => UsageStats != null;
+
+    /// <summary>
+    /// Color for usage progress bar
+    /// </summary>
+    public string UsageBarColor => UsageStats?.IsNearQuotaLimit == true ? "#FF9800" : "#0078D4";
+
+    /// <summary>
+    /// Whether reset date exists
+    /// </summary>
+    public bool HasResetDate => UsageStats?.ResetDate != null;
 
     #endregion
 
@@ -183,6 +223,15 @@ public partial class TranslationSettingsViewModel : ViewModelBase
         {
             _logger?.LogError(ex, "Failed to load usage statistics");
         }
+    }
+
+    /// <summary>
+    /// Toggle API key visibility
+    /// </summary>
+    [RelayCommand]
+    private void ToggleShowApiKey()
+    {
+        ShowApiKey = !ShowApiKey;
     }
 
     /// <summary>

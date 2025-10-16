@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Models.Translation;
 
-namespace MakeItOffline.Avalonia.Services.Translation;
+namespace MakeItOffline.Services.Translation;
 
 /// <summary>
 /// Service for translating subtitle files
@@ -22,9 +22,19 @@ public interface ITranslationService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Translate multiple subtitle files in batch
+    /// </summary>
+    Task<BatchTranslationResult> TranslateSubtitleBatchAsync(
+        List<int> subtitleFileIds,
+        string targetLanguage,
+        TranslationOptions? options = null,
+        IProgress<BatchTranslationProgress>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Estimate translation cost before executing
     /// </summary>
-    Task<TranslationEstimate> EstimateCostAsync(
+    Task<TranslationCostEstimate> EstimateCostAsync(
         int subtitleFileId,
         string targetLanguage);
 
@@ -39,25 +49,7 @@ public interface ITranslationService
     Task<TranslationUsageStats> GetUsageStatsAsync();
 
     /// <summary>
-    /// Clear translation cache
+    /// Clear the translation cache
     /// </summary>
     Task<int> ClearCacheAsync();
-
-    /// <summary>
-    /// Translate multiple subtitle files in batch
-    /// </summary>
-    Task<BatchTranslationResult> TranslateSubtitleBatchAsync(
-        List<int> subtitleFileIds,
-        string targetLanguage,
-        TranslationOptions? options = null,
-        IProgress<MakeItOffline.Models.Translation.BatchTranslationProgress>? progress = null,
-        CancellationToken cancellationToken = default);
-}
-
-// Batch translation result - temporary until full implementation
-public class BatchTranslationResult
-{
-    public List<TranslationResult> Results { get; set; } = new();
-    public int SuccessCount { get; set; }
-    public decimal TotalEstimatedCost { get; set; }
 }
