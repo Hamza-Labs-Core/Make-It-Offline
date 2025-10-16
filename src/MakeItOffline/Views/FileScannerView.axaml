@@ -7,9 +7,10 @@
         x:Class="MakeItOffline.Avalonia.Views.FileScannerView"
         x:DataType="vm:FileScannerViewModel"
         Title="Scan for Video Files"
-        Width="650" Height="450"
+        Width="900" Height="650"
+        MinWidth="800" MinHeight="600"
         WindowStartupLocation="CenterOwner"
-        CanResize="False">
+        CanResize="True">
 
     <Design.DataContext>
         <vm:FileScannerViewModel/>
@@ -69,37 +70,68 @@
                             Background="#252525"
                             Margin="0,10,0,0"
                             IsVisible="{Binding ScanComplete}">
-                        <StackPanel Spacing="10">
+                        <StackPanel Spacing="15">
                             <!-- Success -->
-                            <StackPanel IsVisible="{Binding ScanSuccessful}" Spacing="5">
+                            <StackPanel IsVisible="{Binding ScanSuccessful}" Spacing="10">
                                 <TextBlock Text="✓ Scan Complete!"
-                                           FontSize="16"
+                                           FontSize="18"
                                            FontWeight="Bold"
-                                           Foreground="LimeGreen"/>
-                                <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,Auto">
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Videos without paths:" Foreground="#AAA" Margin="0,2"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding TotalVideosWithoutPaths}" Margin="0,2"/>
+                                           Foreground="#4CAF50"/>
 
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Files found:" Foreground="#AAA" Margin="0,2"/>
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TotalFilesFound}" Margin="0,2"/>
+                                <!-- Summary Grid -->
+                                <Grid ColumnDefinitions="220,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                                    <!-- Videos without paths -->
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Videos without paths:" Foreground="#AAA" Margin="0,3"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding TotalVideosWithoutPaths}" Margin="10,3" FontWeight="SemiBold"/>
 
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Successfully matched:" Foreground="#AAA" Margin="0,2"/>
-                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding MatchedVideos}" Margin="0,2" FontWeight="Bold" Foreground="LimeGreen"/>
+                                    <!-- Files found -->
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Video files found on disk:" Foreground="#AAA" Margin="0,3"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TotalFilesFound}" Margin="10,3" FontWeight="SemiBold"/>
 
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Duration:" Foreground="#AAA" Margin="0,2"/>
-                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Duration}" Margin="0,2"/>
+                                    <!-- Successfully matched -->
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Successfully matched:" Foreground="#AAA" Margin="0,3"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding MatchedVideos}" Margin="10,3" FontWeight="Bold" Foreground="#4CAF50"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="2"
+                                               Text="{Binding MatchPercentage, StringFormat='({0:F1}%)'}"
+                                               Foreground="#4CAF50"
+                                               Margin="5,3"/>
+
+                                    <!-- Failed to match -->
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Failed to match:" Foreground="#AAA" Margin="0,3"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding UnmatchedVideos}" Margin="10,3" FontWeight="SemiBold" Foreground="#FF9800"/>
+
+                                    <!-- Duration -->
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Scan duration:" Foreground="#AAA" Margin="0,3"/>
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Duration}" Margin="10,3"/>
+
+                                    <!-- Match rate -->
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Match rate:" Foreground="#AAA" Margin="0,3"/>
+                                    <ProgressBar Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2"
+                                                 Value="{Binding MatchPercentage}"
+                                                 Maximum="100"
+                                                 Height="8"
+                                                 Margin="10,5"
+                                                 Foreground="#4CAF50"
+                                                 Background="#333"/>
                                 </Grid>
+
+                                <!-- View Details Button -->
+                                <Button Content="View Detailed Results"
+                                        Command="{Binding ViewDetailsCommand}"
+                                        HorizontalAlignment="Left"
+                                        Margin="0,5,0,0"/>
                             </StackPanel>
 
                             <!-- Error -->
                             <StackPanel IsVisible="{Binding !ScanSuccessful}" Spacing="5">
                                 <TextBlock Text="✗ Scan Failed"
-                                           FontSize="16"
+                                           FontSize="18"
                                            FontWeight="Bold"
-                                           Foreground="OrangeRed"/>
+                                           Foreground="#F44336"/>
                                 <TextBlock Text="{Binding ErrorMessage}"
                                            TextWrapping="Wrap"
-                                           Foreground="OrangeRed"/>
+                                           Foreground="#F44336"
+                                           Margin="0,5,0,0"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -107,9 +139,8 @@
 
                 <!-- Progress (during scan) -->
                 <StackPanel IsVisible="{Binding IsScanning}"
-                            Spacing="20"
-                            VerticalAlignment="Center">
-                    <TextBlock Text="Scanning..."
+                            Spacing="15">
+                    <TextBlock Text="Scanning for Video Files..."
                                FontSize="18"
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center"/>
@@ -117,29 +148,64 @@
                     <ProgressBar Value="{Binding ProgressPercent}"
                                  Minimum="0"
                                  Maximum="100"
-                                 Height="30"/>
+                                 Height="12"
+                                 ShowProgressText="False"/>
 
-                    <TextBlock Text="{Binding StatusMessage}"
-                               HorizontalAlignment="Center"
-                               TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               Foreground="#CCC"/>
+                    <!-- Progress Details -->
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Status:" Foreground="#AAA" Margin="0,2" VerticalAlignment="Top"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1"
+                                   Text="{Binding StatusMessage}"
+                                   TextWrapping="Wrap"
+                                   Foreground="#CCC"
+                                   Margin="10,2"/>
 
-                    <TextBlock HorizontalAlignment="Center"
-                               Foreground="#888"
-                               FontSize="12"
-                               IsVisible="{Binding TotalItems}">
-                        <Run Text="{Binding ProcessedItems}"/>
-                        <Run Text="/"/>
-                        <Run Text="{Binding TotalItems}"/>
-                        <Run Text="items processed"/>
-                    </TextBlock>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Progress:" Foreground="#AAA" Margin="0,2" IsVisible="{Binding !!TotalItems}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Margin="10,2" IsVisible="{Binding !!TotalItems}">
+                            <Run Text="{Binding ProcessedItems}"/>
+                            <Run Text="/" Foreground="#AAA"/>
+                            <Run Text="{Binding TotalItems}"/>
+                            <Run Text="videos processed" Foreground="#AAA"/>
+                        </TextBlock>
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Matched:" Foreground="#AAA" Margin="0,2" IsVisible="{Binding !!MatchedVideos}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1"
+                                   Text="{Binding MatchedVideos}"
+                                   Margin="10,2"
+                                   Foreground="#4CAF50"
+                                   FontWeight="Bold"
+                                   IsVisible="{Binding !!MatchedVideos}"/>
+                    </Grid>
+
+                    <!-- Recent Matches (Live Feed) -->
+                    <Border BorderBrush="#333"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Background="#1A1A1A"
+                            Padding="10"
+                            MaxHeight="150"
+                            IsVisible="{Binding !!RecentMatches.Count}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding RecentMatches}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}"
+                                                   Foreground="#888"
+                                                   FontSize="11"
+                                                   FontFamily="Consolas,Courier New,monospace"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,1"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
 
                     <Button Content="Cancel"
                             Command="{Binding CancelScanCommand}"
                             HorizontalAlignment="Center"
                             Width="120"
-                            Margin="10,5,10,0"/>
+                            Margin="10,10,10,0"/>
                 </StackPanel>
             </Panel>
         </Border>

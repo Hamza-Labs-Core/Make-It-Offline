@@ -502,6 +502,20 @@ public partial class MainWindowViewModel : ViewModelBase
     private void ShowFileScanner()
     {
         var fileScannerWindow = new FileScannerView();
+
+        // Subscribe to scan completed event to refresh library
+        fileScannerWindow.ScanCompleted += async (sender, args) =>
+        {
+            _logger.LogInformation("File scan completed - refreshing library view");
+
+            // Refresh the library view if it's currently displayed or initialized
+            if (_libraryViewModel != null)
+            {
+                await _libraryViewModel.RefreshCommand.ExecuteAsync(null);
+                _logger.LogInformation("Library view refreshed after file scan");
+            }
+        };
+
         fileScannerWindow.Show();
         _logger.LogInformation("Opened file scanner window");
     }

@@ -146,8 +146,43 @@ public class FileScannerService
 
                 processedCount++;
 
-                // Report progress every 100 videos
-                if (processedCount % 100 == 0)
+                // Try to find a matching file by video title
+                var matchingFile = FindMatchingFile(video.Title, allVideoFiles);
+
+                string? matchLog = null;
+                if (matchingFile != null)
+                {
+                    video.FilePath = matchingFile;
+                    video.Status = DownloadStatus.Complete;
+                    matchedCount++;
+
+                    var fileInfo = new FileInfo(matchingFile);
+                    matchLog = $"✓ MATCHED: \"{video.Title}\" → {System.IO.Path.GetFileName(matchingFile)} ({fileInfo.Length / 1024 / 1024}MB)";
+
+                    // Log every match for detailed tracking (Splunk/Seq)
+                    _logger?.LogInformation(
+                        "File matched successfully | VideoId={VideoId} | Title=\"{Title}\" | FilePath=\"{Path}\" | FileSize={Size} | ChannelId={ChannelId}",
+                        video.Id,
+                        video.Title,
+                        matchingFile,
+                        fileInfo.Length,
+                        video.ChannelId);
+                }
+                else
+                {
+                    matchLog = $"✗ NOT MATCHED: \"{video.Title}\"";
+
+                    // Log every failed match for detailed tracking
+                    _logger?.LogWarning(
+                        "File NOT matched | VideoId={VideoId} | Title=\"{Title}\" | Url=\"{Url}\" | ChannelId={ChannelId}",
+                        video.Id,
+                        video.Title ?? "(no title)",
+                        video.Url ?? "(no url)",
+                        video.ChannelId);
+                }
+
+                // Report progress more frequently (every 10 videos) with match updates
+                if (processedCount % 10 == 0 || matchingFile != null)
                 {
                     var percent = 20 + (int)((processedCount / (double)videosNeedingFiles.Count) * 70);
                     progress?.Report(new FileScanProgress
@@ -156,35 +191,10 @@ public class FileScannerService
                         Message = $"Matching files... {processedCount}/{videosNeedingFiles.Count}",
                         ProgressPercent = percent,
                         ProcessedItems = processedCount,
-                        TotalItems = videosNeedingFiles.Count
+                        TotalItems = videosNeedingFiles.Count,
+                        MatchedCount = matchedCount,
+                        LastMatchLog = matchLog
                     });
-                }
-
-                // Try to find a matching file by video title
-                var matchingFile = FindMatchingFile(video.Title, allVideoFiles);
-
-                if (matchingFile != null)
-                {
-                    video.FilePath = matchingFile;
-                    video.Status = DownloadStatus.Complete;
-                    matchedCount++;
-
-                    // Log every match for detailed Splunk tracking
-                    _logger?.LogInformation(
-                        "File matched: VideoId={VideoId}, Title=\"{Title}\", FilePath=\"{Path}\", FileSize={Size}",
-                        video.Id,
-                        video.Title,
-                        matchingFile,
-                        new FileInfo(matchingFile).Length);
-                }
-                else
-                {
-                    // Log every failed match for detailed Splunk tracking
-                    _logger?.LogWarning(
-                        "File NOT matched: VideoId={VideoId}, Title=\"{Title}\", Url={Url}",
-                        video.Id,
-                        video.Title,
-                        video.Url);
                 }
             }
 
@@ -329,6 +339,8 @@ public class FileScanProgress
     public int ProgressPercent { get; set; }
     public int ProcessedItems { get; set; }
     public int TotalItems { get; set; }
+    public int MatchedCount { get; set; }
+    public string? LastMatchLog { get; set; }
 }
 
 /// <summary>

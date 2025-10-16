@@ -9,10 +9,23 @@ namespace MakeItOffline.Avalonia.Views;
 
 public partial class FileScannerView : Window
 {
+    /// <summary>
+    /// Event raised when scan completes successfully and changes were saved
+    /// </summary>
+    public event EventHandler? ScanCompleted;
+
     public FileScannerView()
     {
         InitializeComponent();
-        DataContext = new FileScannerViewModel();
+        var viewModel = new FileScannerViewModel();
+        viewModel.ScanCompletedSuccessfully += OnScanCompletedSuccessfully;
+        DataContext = viewModel;
+    }
+
+    private void OnScanCompletedSuccessfully(object? sender, EventArgs e)
+    {
+        // Raise event to notify parent window that scan completed
+        ScanCompleted?.Invoke(this, EventArgs.Empty);
     }
 
     private async void BrowseFolder_Click(object sender, RoutedEventArgs e)
