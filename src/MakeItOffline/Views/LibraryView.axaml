@@ -4,10 +4,16 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models.Data"
+             xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
              x:Class="MakeItOffline.Avalonia.Views.LibraryView"
              x:DataType="vm:LibraryViewModel">
+
+  <UserControl.Resources>
+    <converters:IsHttpUrlConverter x:Key="IsHttpUrlConverter"/>
+    <converters:IsLocalFileConverter x:Key="IsLocalFileConverter"/>
+  </UserControl.Resources>
 
   <Design.DataContext>
     <vm:LibraryViewModel/>
@@ -35,6 +41,7 @@
         <ComboBoxItem Content="File Size" Tag="FileSize" />
         <ComboBoxItem Content="Duration" Tag="Duration" />
         <ComboBoxItem Content="Uploader" Tag="Uploader" />
+        <ComboBoxItem Content="Has Thumbnail" Tag="HasThumbnail" />
       </ComboBox>
 
       <!-- Status Filter -->
@@ -121,11 +128,18 @@
                         </StackPanel>
                       </Border>
 
-                      <!-- Thumbnail image with async loading and optimized rendering -->
+                      <!-- Thumbnail image - supports both HTTP URLs and local file paths -->
+                      <!-- For HTTP/HTTPS URLs, use AsyncImageLoader for better performance -->
                       <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
                              Stretch="UniformToFill"
                              RenderOptions.BitmapInterpolationMode="LowQuality"
-                             IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                             IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
+
+                      <!-- For local file paths, use regular Image control -->
+                      <Image Source="{Binding ThumbnailUrl}"
+                             Stretch="UniformToFill"
+                             RenderOptions.BitmapInterpolationMode="LowQuality"
+                             IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsLocalFileConverter}}" />
 
                       <!-- Placeholder when thumbnail is missing or failed to load -->
                       <Border Background="#2A2A2A"

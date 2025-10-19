@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using MakeItOffline.Avalonia.Models.Data;
@@ -10,14 +11,18 @@ namespace MakeItOffline.Avalonia.Services.Import;
 /// <summary>
 /// Maps Tartube JSON models to Make-It-Offline database entities
 /// Supports all 45+ Tartube video fields
+/// Uses EnhancedFileScanner for intelligent file discovery
 /// </summary>
 public class TartubeDataMapper
 {
     private readonly ILogger<TartubeDataMapper>? _logger;
+    private readonly EnhancedFileScanner _fileScanner;
 
     public TartubeDataMapper(ILogger<TartubeDataMapper>? logger = null)
     {
         _logger = logger;
+        // Create file scanner without logger to avoid type mismatch - EnhancedFileScanner has its own logging
+        _fileScanner = new EnhancedFileScanner();
     }
     /// <summary>
     /// Map Tartube media object (channel type) to Make-It-Offline channel entity
@@ -67,8 +72,105 @@ public class TartubeDataMapper
     /// </summary>
     /// <param name="source">Tartube video data</param>
     /// <param name="tartubeDownloadsPath">Path to Tartube downloads directory</param>
-    public Video MapVideo(TartubeMediaObject source, string? tartubeDownloadsPath)
+    /// <param name="parent">Parent container (Channel/Playlist/Folder) - used to build relative path</param>
+    /// <param name="idMapping">Mapping of Tartube IDs to Make-It-Offline IDs</param>
+    public Video MapVideo(TartubeMediaObject source, string? tartubeDownloadsPath, TartubeMediaObject? parent = null, TartubeIdMapping? idMapping = null)
     {
+        // Log ALL properties from the Tartube database for this video
+        _logger?.LogInformation(
+            "=== Processing Tartube Video (DbId={DbId}) ===\n" +
+            "  Basic Info:\n" +
+            "    - Name: {Name}\n" +
+            "    - Nickname: {Nickname}\n" +
+            "    - Source (URL): {Source}\n" +
+            "    - Vid (YouTube ID): {Vid}\n" +
+            "    - Type: {Type}\n" +
+            "  File Info:\n" +
+            "    - File (complete filename): {File}\n" +
+            "    - FileName: {FileName}\n" +
+            "    - FileExt: {FileExt}\n" +
+            "    - FileDir: {FileDir}\n" +
+            "    - FileSize: {FileSize} bytes\n" +
+            "  Download Status Flags:\n" +
+            "    - DlFlag (downloaded): {DlFlag}\n" +
+            "    - DlSimFlag (simulated download): {DlSimFlag}\n" +
+            "    - DlDisableFlag: {DlDisableFlag}\n" +
+            "    - DlAutoFlag: {DlAutoFlag}\n" +
+            "    - WaitingFlag: {WaitingFlag}\n" +
+            "    - MissingFlag: {MissingFlag}\n" +
+            "    - BlockFlag: {BlockFlag}\n" +
+            "    - NewFlag: {NewFlag}\n" +
+            "  User Flags:\n" +
+            "    - BookmarkFlag: {BookmarkFlag}\n" +
+            "    - FavFlag (favorite): {FavFlag}\n" +
+            "    - ArchiveFlag: {ArchiveFlag}\n" +
+            "  Timestamps:\n" +
+            "    - UploadTime (Unix): {UploadTime}\n" +
+            "    - ReceiveTime (Unix): {ReceiveTime}\n" +
+            "    - LastCheck: {LastCheck}\n" +
+            "  Metadata:\n" +
+            "    - Duration (seconds): {Duration}\n" +
+            "    - Description: {Description}\n" +
+            "    - ShortDescription: {ShortDescription}\n" +
+            "    - Uploader: {Uploader}\n" +
+            "    - UploaderUrl: {UploaderUrl}\n" +
+            "    - ViewCount: {ViewCount}\n" +
+            "    - LikeCount: {LikeCount}\n" +
+            "    - ThumbnailUrl: {ThumbnailUrl}\n" +
+            "  Live Stream Info:\n" +
+            "    - LiveMode: {LiveMode}\n" +
+            "    - LiveDebutFlag: {LiveDebutFlag}\n" +
+            "    - WasLiveFlag: {WasLiveFlag}\n" +
+            "  Channel/Playlist Info:\n" +
+            "    - ChannelId: {ChannelId}\n" +
+            "    - PlaylistId: {PlaylistId}\n" +
+            "    - Rss: {Rss}\n" +
+            "  Other:\n" +
+            "    - Index: {Index}\n" +
+            "    - TartubeDownloadsPath: {TartubeDownloadsPath}",
+            source.DbId,
+            source.Name,
+            source.Nickname ?? "(null)",
+            source.Source ?? "(null)",
+            source.Vid ?? "(null)",
+            source.Type,
+            source.File ?? "(null)",
+            source.FileName ?? "(null)",
+            source.FileExt ?? "(null)",
+            source.FileDir ?? "(null)",
+            source.FileSize?.ToString() ?? "(null)",
+            source.DlFlag?.ToString() ?? "(null)",
+            source.DlSimFlag?.ToString() ?? "(null)",
+            source.DownloadDisabled?.ToString() ?? "(null)",
+            source.AutoDownload?.ToString() ?? "(null)",
+            source.WaitingFlag?.ToString() ?? "(null)",
+            source.MissingFlag?.ToString() ?? "(null)",
+            source.BlockFlag?.ToString() ?? "(null)",
+            source.NewFlag?.ToString() ?? "(null)",
+            source.BookmarkFlag?.ToString() ?? "(null)",
+            source.FavFlag?.ToString() ?? "(null)",
+            source.ArchiveFlag?.ToString() ?? "(null)",
+            source.UploadTime?.ToString() ?? "(null)",
+            source.ReceiveTime?.ToString() ?? "(null)",
+            source.LastChecked ?? "(null)",
+            source.Duration?.ToString() ?? "(null)",
+            source.Description ?? "(null)",
+            source.ShortDescription ?? "(null)",
+            source.Uploader ?? "(null)",
+            source.UploaderUrl ?? "(null)",
+            source.ViewCount?.ToString() ?? "(null)",
+            source.LikeCount?.ToString() ?? "(null)",
+            source.ThumbnailUrl ?? "(null)",
+            source.LiveMode?.ToString() ?? "(null)",
+            source.LiveDebutFlag?.ToString() ?? "(null)",
+            source.WasLiveFlag?.ToString() ?? "(null)",
+            source.ChannelId ?? "(null)",
+            source.PlaylistId ?? "(null)",
+            source.Rss ?? "(null)",
+            source.Index?.ToString() ?? "(null)",
+            tartubeDownloadsPath ?? "(null)"
+        );
+
         var video = new Video
         {
             // Basic info
@@ -94,30 +196,102 @@ public class TartubeDataMapper
             // Download info
             DownloadedAt = source.GetReceiveDateTime(),
             CreatedAt = source.GetReceiveDateTime() ?? DateTime.UtcNow,
+
+            // Parent relationship - map Tartube parent to Make-It-Offline Channel ID
+            ChannelId = GetChannelId(parent, idMapping)
+            // Note: Video model doesn't have PlaylistId - videos belong to playlists via junction table
         };
 
-        // Determine file path and download status
+        // Determine file path and download status using EnhancedFileScanner
         if (source.DlFlag == true)
         {
-            // Video was downloaded in Tartube
-            var filePath = ConstructFilePath(tartubeDownloadsPath, source);
-
-            if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+            // Build directory path from parent hierarchy
+            string? scanDirectory = tartubeDownloadsPath;
+            if (parent != null && !string.IsNullOrWhiteSpace(parent.Name))
             {
-                video.FilePath = filePath;
-                video.Status = DownloadStatus.Complete;
+                scanDirectory = string.IsNullOrEmpty(tartubeDownloadsPath)
+                    ? parent.Name
+                    : Path.Combine(tartubeDownloadsPath, parent.Name);
             }
-            else if (source.MissingFlag == true)
+
+            // Use EnhancedFileScanner to find the video file and related metadata
+            var videoTitle = source.Nickname ?? source.Name ?? "Unknown";
+
+            if (!string.IsNullOrEmpty(scanDirectory) && Directory.Exists(scanDirectory))
             {
-                video.FilePath = null;
-                video.Status = DownloadStatus.Failed;
-                video.ErrorMessage = "File was marked as missing in Tartube";
+                // Run the enhanced file scanner asynchronously
+                var scanResult = _fileScanner.ScanForVideoFilesAsync(
+                    scanDirectory,
+                    videoTitle,
+                    minSimilarity: 0.75
+                ).GetAwaiter().GetResult();
+
+                if (scanResult.HasVideo)
+                {
+                    // Store the relative path for portability
+                    var relativePath = BuildRelativePathFromFullPath(scanResult.VideoFilePath!, tartubeDownloadsPath);
+                    video.FilePath = relativePath;
+                    video.FileSizeBytes = scanResult.FileSizeBytes;
+                    video.Status = DownloadStatus.Complete;
+
+                    // Store thumbnail paths
+                    video.ThumbnailFilePath = scanResult.ThumbnailPath ?? scanResult.ThumbsFolderPath;
+
+                    // Store info.json path
+                    video.InfoJsonPath = scanResult.InfoJsonPath;
+
+                    // Log comprehensive scan results
+                    _logger?.LogInformation(
+                        "✓ Enhanced scan SUCCESS for video {VideoId}: Title=\"{Title}\", " +
+                        "VideoFile=\"{VideoFile}\", " +
+                        "FileSize={FileSize} bytes, " +
+                        "ThumbnailPath=\"{ThumbnailPath}\", " +
+                        "ThumbsFolderPath=\"{ThumbsFolderPath}\", " +
+                        "InfoJsonPath=\"{InfoJsonPath}\", " +
+                        "ParentName=\"{ParentName}\", " +
+                        "ScanDirectory=\"{ScanDirectory}\"",
+                        source.DbId,
+                        videoTitle,
+                        Path.GetFileName(scanResult.VideoFilePath),
+                        scanResult.FileSizeBytes ?? 0,
+                        scanResult.ThumbnailPath != null ? Path.GetFileName(scanResult.ThumbnailPath) : "(none)",
+                        scanResult.ThumbsFolderPath != null ? Path.GetFileName(scanResult.ThumbsFolderPath) : "(none)",
+                        scanResult.InfoJsonPath != null ? Path.GetFileName(scanResult.InfoJsonPath) : "(none)",
+                        parent?.Name ?? "(root)",
+                        scanDirectory);
+                }
+                else
+                {
+                    // Enhanced scanner found no video file
+                    video.FilePath = null;
+                    video.Status = source.MissingFlag == true ? DownloadStatus.Failed : DownloadStatus.Queued;
+                    video.ErrorMessage = source.MissingFlag == true
+                        ? "File was marked as missing in Tartube"
+                        : "File not found via enhanced scanning";
+
+                    _logger?.LogWarning(
+                        "✗ Enhanced scan FAILED for video {VideoId}: Title=\"{Title}\", " +
+                        "ParentName=\"{ParentName}\", " +
+                        "ScanDirectory=\"{ScanDirectory}\", " +
+                        "TartubeMissingFlag={MissingFlag}",
+                        source.DbId,
+                        videoTitle,
+                        parent?.Name ?? "(root)",
+                        scanDirectory,
+                        source.MissingFlag ?? false);
+                }
             }
             else
             {
+                // Directory doesn't exist
                 video.FilePath = null;
                 video.Status = DownloadStatus.Queued;
-                video.ErrorMessage = "File not found at expected location";
+                video.ErrorMessage = $"Scan directory not found: {scanDirectory}";
+
+                _logger?.LogWarning(
+                    "✗ Cannot scan for video {VideoId}: Directory not found: {Directory}",
+                    source.DbId,
+                    scanDirectory);
             }
         }
         else if (source.BlockFlag == true)
@@ -159,13 +333,117 @@ public class TartubeDataMapper
         // in the Make-It-Offline database, as they're not part of the Video entity
         // This would require additional repositories and tables
 
+        // Log final mapping result
+        _logger?.LogInformation(
+            "=== Video Mapping Result (DbId={DbId}) ===\n" +
+            "  Mapped Properties:\n" +
+            "    - Title: {Title}\n" +
+            "    - FilePath (relative): {FilePath}\n" +
+            "    - ParentName: {ParentName}\n" +
+            "    - Status: {Status}\n" +
+            "    - ErrorMessage: {ErrorMessage}\n" +
+            "    - Format: {Format}\n" +
+            "    - Duration: {Duration}\n" +
+            "    - FileSizeBytes: {FileSizeBytes}",
+            source.DbId,
+            video.Title,
+            video.FilePath ?? "(null)",
+            parent?.Name ?? "(no parent - root level)",
+            video.Status,
+            video.ErrorMessage ?? "(none)",
+            video.Format ?? "(null)",
+            video.Duration?.ToString() ?? "(null)",
+            video.FileSizeBytes?.ToString() ?? "(null)"
+        );
+
         return video;
+    }
+
+    /// <summary>
+    /// Get Make-It-Offline Channel ID from Tartube parent if it's a channel
+    /// </summary>
+    private int? GetChannelId(TartubeMediaObject? parent, TartubeIdMapping? idMapping)
+    {
+        if (parent == null || idMapping == null)
+            return null;
+
+        if (parent.IsChannel)
+        {
+            return idMapping.GetChannelId(parent.DbId);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Build relative file path from parent hierarchy (channel/folder names)
+    /// Mimics how Tartube constructs paths: parent_folder/parent_channel/filename
+    /// This creates portable paths that work across different mount points
+    /// </summary>
+    private string? BuildRelativePath(TartubeMediaObject video, TartubeMediaObject? parent)
+    {
+        // Get the filename
+        if (string.IsNullOrWhiteSpace(video.File))
+            return null;
+
+        // If no parent, just return the filename (video at root level)
+        if (parent == null)
+            return video.File;
+
+        // Build path from parent hierarchy: ParentName/FileName
+        // In Tartube, this would traverse up the parent_obj chain, but we only have immediate parent
+        // Example: "AntiShubohat/video.webm" or "Islamic Content/AntiShubohat/video.webm"
+        var pathSegments = new List<string>();
+
+        // Add parent name (channel or folder)
+        if (!string.IsNullOrWhiteSpace(parent.Name))
+        {
+            pathSegments.Add(parent.Name);
+        }
+
+        // Add filename
+        pathSegments.Add(video.File);
+
+        // Combine into relative path
+        return Path.Combine(pathSegments.ToArray());
+    }
+
+    /// <summary>
+    /// Build relative path from full path by removing the base directory
+    /// Used with EnhancedFileScanner results to create portable paths
+    /// </summary>
+    private string? BuildRelativePathFromFullPath(string fullPath, string? baseDirectory)
+    {
+        if (string.IsNullOrEmpty(fullPath))
+            return null;
+
+        // If no base directory, just return the filename
+        if (string.IsNullOrEmpty(baseDirectory))
+            return Path.GetFileName(fullPath);
+
+        // Make sure paths have consistent directory separators
+        fullPath = fullPath.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        baseDirectory = baseDirectory.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+
+        // Ensure base directory ends with separator
+        if (!baseDirectory.EndsWith(Path.DirectorySeparatorChar.ToString()))
+            baseDirectory += Path.DirectorySeparatorChar;
+
+        // If the full path starts with the base directory, remove it
+        if (fullPath.StartsWith(baseDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            return fullPath.Substring(baseDirectory.Length);
+        }
+
+        // Otherwise just return the filename
+        return Path.GetFileName(fullPath);
     }
 
     /// <summary>
     /// Construct file path from Tartube downloads directory and video info
     /// Public so it can be used by ImportService for file existence checks
     /// Supports fuzzy matching to find files with different extensions
+    /// DEPRECATED: Use BuildRelativePath + parent context instead for better hierarchy support
     /// </summary>
     public string? ConstructFilePath(string? tartubeDownloadsPath, TartubeMediaObject video)
     {
@@ -202,14 +480,14 @@ public class TartubeDataMapper
 
             // Step 1: Try exact filename match in direct path
             var directPath = Path.Combine(tartubeDownloadsPath, fileName);
-            if (File.Exists(directPath))
+            if (IsFileAccessible(directPath))
                 return directPath;
 
             // Step 2: Try exact filename match one level deep (most common case)
             foreach (var dir in Directory.EnumerateDirectories(tartubeDownloadsPath))
             {
                 var subPath = Path.Combine(dir, fileName);
-                if (File.Exists(subPath))
+                if (IsFileAccessible(subPath))
                     return subPath;
             }
 
@@ -331,5 +609,32 @@ public class TartubeDataMapper
 
         return Uri.TryCreate(url, UriKind.Absolute, out var uriResult)
             && (uriResult.Scheme == Uri.UriSchemeHttp || uriResult.Scheme == Uri.UriSchemeHttps);
+    }
+
+    /// <summary>
+    /// Check if a file is accessible, with better handling for network paths
+    /// Uses FileStream to actually open the file instead of File.Exists() which may fail on network paths
+    /// </summary>
+    private bool IsFileAccessible(string filePath)
+    {
+        try
+        {
+            // Try to open the file for reading to verify it's actually accessible
+            // This works better than File.Exists() for network paths (GVFS, SMB, NFS)
+            using var fs = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                1); // Use minimal buffer size since we just want to check accessibility
+
+            // If we can open it, it's accessible
+            return true;
+        }
+        catch
+        {
+            // File doesn't exist or isn't accessible
+            return false;
+        }
     }
 }

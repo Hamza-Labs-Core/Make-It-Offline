@@ -19,6 +19,10 @@ public class Video
     public string? Format { get; set; }
     public string? Quality { get; set; }
 
+    // Enhanced file metadata paths
+    public string? ThumbnailFilePath { get; set; }      // Local thumbnail file path (.webp, .jpg in .thumbs)
+    public string? InfoJsonPath { get; set; }           // Path to .info.json file (yt-dlp metadata)
+
     // Metadata
     public string? Uploader { get; set; }
     public DateTime? UploadDate { get; set; }

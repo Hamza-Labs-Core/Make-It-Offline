@@ -84,13 +84,23 @@ class TartubeConverter:
             db_dict = self._load_pickle()
 
             print("Converting media objects...")
+            print(f"DEBUG: Database keys: {list(db_dict.keys())[:20]}")
+            print(f"DEBUG: Database has {len(db_dict)} top-level keys")
 
             # Extract media registry
             media_reg = db_dict.get('media_reg_dict', {})
 
             if not media_reg:
-                print("WARNING: No media objects found in database")
-                media_reg = {}
+                print(f"WARNING: No media objects found in 'media_reg_dict'")
+                print(f"DEBUG: Trying alternative keys...")
+                # Try alternative keys
+                for key in ['media_registry', 'media_dict', 'registry']:
+                    if key in db_dict:
+                        media_reg = db_dict[key]
+                        print(f"DEBUG: Found media registry in '{key}'")
+                        break
+
+            print(f"DEBUG: Media registry has {len(media_reg)} items")
 
             # Convert to export format
             export = self._create_export_dict(media_reg)
@@ -141,6 +151,7 @@ class TartubeConverter:
         root_objects = {}
         all_objects = {}
 
+        sample_count = 0
         for dbid, obj in media_reg.items():
             try:
                 # Convert media object to dictionary
@@ -152,6 +163,14 @@ class TartubeConverter:
                         'dict': obj_dict,
                         'parent_dbid': self._get_parent_dbid(obj)
                     }
+                elif sample_count < 3:
+                    # Debug: why did conversion fail?
+                    print(f"DEBUG: Object {dbid} returned None from conversion")
+                    print(f"  Class: {obj.__class__.__name__}")
+                    print(f"  Has __dict__: {hasattr(obj, '__dict__')}")
+                    if hasattr(obj, 'name'):
+                        print(f"  Name: {getattr(obj, 'name', 'N/A')[:50]}")
+                    sample_count += 1
 
             except Exception as e:
                 print(f"WARNING: Failed to convert object {dbid}: {e}")
@@ -192,24 +211,11 @@ class TartubeConverter:
             if obj_type is None:
                 return None
 
-            # Use prepare_export() method if available
-            if hasattr(obj, 'prepare_export'):
-                try:
-                    # Call without arguments (export everything)
-                    result = obj.prepare_export(
-                        include_video_flag=True,
-                        include_channel_flag=True,
-                        include_playlist_flag=True
-                    )
-                    self._update_stats(obj_type)
-                    return result
-                except TypeError:
-                    # Try without arguments
-                    result = obj.prepare_export()
-                    self._update_stats(obj_type)
-                    return result
+            # DON'T use prepare_export() - it returns incomplete data
+            # Use manual extraction to get ALL fields from __dict__
+            # This ensures we capture thumbnails, dl_flag, and all metadata
 
-            # Fallback: manual extraction
+            # Fallback: manual extraction with ALL important fields
             obj_dict = {
                 'type': obj_type,
                 'dbid': getattr(obj, 'dbid', None),
@@ -219,10 +225,45 @@ class TartubeConverter:
                 'db_dict': {}
             }
 
-            # Video-specific fields
+            # Extract ALL fields from object's __dict__ for comprehensive import
+            # This ensures we don't lose any data from Tartube
+            if hasattr(obj, '__dict__'):
+                for key, value in obj.__dict__.items():
+                    # Skip internal/private fields and parent references
+                    if key.startswith('_') or key == 'parent_obj' or key == 'master_dbid':
+                        continue
+
+                    # Skip already added fields
+                    if key in obj_dict:
+                        continue
+
+                    # Only add JSON-serializable types
+                    try:
+                        obj_dict[key] = self._make_serializable(value)
+                    except:
+                        # Skip non-serializable fields
+                        pass
+
+            # Ensure video-specific critical fields
             if obj_type == 'video':
-                obj_dict['vid'] = getattr(obj, 'vid', None)
-                obj_dict['file'] = self._get_video_filename(obj)
+                if 'vid' not in obj_dict:
+                    obj_dict['vid'] = getattr(obj, 'vid', None)
+                if 'file' not in obj_dict:
+                    obj_dict['file'] = self._get_video_filename(obj)
+
+                # Ensure download status fields
+                if 'dl_flag' not in obj_dict:
+                    obj_dict['dl_flag'] = getattr(obj, 'dl_flag', None)
+                if 'file_name' not in obj_dict:
+                    obj_dict['file_name'] = getattr(obj, 'file_name', None)
+                if 'file_ext' not in obj_dict:
+                    obj_dict['file_ext'] = getattr(obj, 'file_ext', None)
+                if 'file_dir' not in obj_dict:
+                    obj_dict['file_dir'] = getattr(obj, 'file_dir', None)
+
+                # Ensure thumbnail
+                if 'thumbnail' not in obj_dict:
+                    obj_dict['thumbnail'] = getattr(obj, 'thumbnail', None)
 
             self._update_stats(obj_type)
             return obj_dict
@@ -231,9 +272,45 @@ class TartubeConverter:
             print(f"WARNING: Error converting object: {e}")
             return None
 
+    def _make_serializable(self, value: Any) -> Any:
+        """
+        Convert a value to JSON-serializable type
+
+        Args:
+            value: Any Python value
+
+        Returns:
+            JSON-serializable version of the value
+
+        Raises:
+            ValueError: If value cannot be serialized
+        """
+        # Simple types
+        if isinstance(value, (str, int, float, bool, type(None))):
+            return value
+
+        # Lists/tuples
+        if isinstance(value, (list, tuple)):
+            return [self._make_serializable(item) for item in value]
+
+        # Dictionaries
+        if isinstance(value, dict):
+            return {k: self._make_serializable(v) for k, v in value.items()}
+
+        # Everything else is not serializable
+        raise ValueError(f"Cannot serialize type {type(value)}")
+
+    _debug_sample_count = 0  # Class variable for debug sampling
+    _type_check_count = 0
+
     def _get_object_type(self, obj: Any) -> Optional[str]:
         """Determine object type from class name"""
         class_name = obj.__class__.__name__.lower()
+
+        # Debug first few calls
+        if TartubeConverter._type_check_count < 5:
+            print(f"DEBUG _get_object_type called: class_name='{class_name}'")
+            TartubeConverter._type_check_count += 1
 
         if 'video' in class_name:
             return 'video'
@@ -247,9 +324,20 @@ class TartubeConverter:
             # Try get_type() method
             if hasattr(obj, 'get_type'):
                 try:
-                    return obj.get_type()
+                    obj_type = obj.get_type()
+                    return obj_type
                 except:
                     pass
+
+            # Debug: sample first few unknown types
+            if TartubeConverter._debug_sample_count < 5:
+                print(f"DEBUG _get_object_type: Unknown type for class '{obj.__class__.__name__}'")
+                if hasattr(obj, 'get_type'):
+                    try:
+                        print(f"  get_type() returned: {obj.get_type()}")
+                    except Exception as e:
+                        print(f"  get_type() failed: {e}")
+                TartubeConverter._debug_sample_count += 1
 
             return None
 

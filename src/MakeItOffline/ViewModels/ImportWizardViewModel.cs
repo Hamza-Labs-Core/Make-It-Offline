@@ -233,10 +233,17 @@ public partial class ImportWizardViewModel : ViewModelBase
         if (CurrentStep == 1 && !string.IsNullOrWhiteSpace(SelectedFilePath))
         {
             // Moving from Step 1 (File Selection) to Step 2 (Preview)
+            // Show loading indicator immediately by moving to Step 2 first
+            CurrentStep++;
+            IsLoadingPreview = true;
+
+            // Then load preview data
             await LoadPreviewStatisticsAsync();
-            if (PreviewStatistics != null)
+
+            // If preview failed, go back to step 1
+            if (PreviewStatistics == null)
             {
-                CurrentStep++;
+                CurrentStep--;
             }
         }
         await Task.CompletedTask;
@@ -246,7 +253,7 @@ public partial class ImportWizardViewModel : ViewModelBase
     {
         try
         {
-            IsLoadingPreview = true;
+            // IsLoadingPreview is set by GoNextAsync() before calling this method
             ErrorMessage = string.Empty;
             ProgressMessage = "Analyzing database structure...";
 

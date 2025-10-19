@@ -74,6 +74,9 @@ public class TartubeMediaObject
     [JsonPropertyName("file_ext")]
     public string? FileExt { get; set; }
 
+    [JsonPropertyName("file_dir")]
+    public string? FileDir { get; set; }
+
     [JsonPropertyName("file_size")]
     public long? FileSize { get; set; }
 

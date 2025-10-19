@@ -16,6 +16,9 @@ public class Channel
     public string? ThumbnailUrl { get; set; }
     public long? SubscriberCount { get; set; }
 
+    // Enhanced file metadata
+    public string? ThumbnailFilePath { get; set; }      // Local channel thumbnail file path
+
     // Subscription settings
     public bool IsSubscribed { get; set; }
     public bool AutoDownload { get; set; }

@@ -88,12 +88,28 @@ public class FileScannerService
 
             // Build a list of all video files in the directory and subdirectories
             var allVideoFiles = new List<string>();
+            int extensionIndex = 0;
             foreach (var ext in videoExtensions)
             {
                 try
                 {
+                    extensionIndex++;
+                    var progressPercent = 10 + (extensionIndex * 10 / videoExtensions.Length);
+
+                    // Report progress for each extension being scanned
+                    progress?.Report(new FileScanProgress
+                    {
+                        Stage = ScanStage.ScanningDirectory,
+                        Message = $"Scanning for {ext} files... ({extensionIndex}/{videoExtensions.Length})",
+                        ProgressPercent = progressPercent
+                    });
+
+                    _logger?.LogDebug("Scanning for {Extension} files ({Index}/{Total})", ext, extensionIndex, videoExtensions.Length);
+
                     var files = Directory.GetFiles(downloadsPath, ext, SearchOption.AllDirectories);
                     allVideoFiles.AddRange(files);
+
+                    _logger?.LogDebug("Found {Count} {Extension} files", files.Length, ext);
 
                     if (cancellationToken.IsCancellationRequested)
                     {

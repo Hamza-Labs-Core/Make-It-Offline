@@ -56,6 +56,11 @@ public partial class SearchViewModel : ViewModelBase
     [ObservableProperty]
     private bool _showSearchSyntaxHelp = false;
 
+    /// <summary>
+    /// Whether there are no saved searches (for empty state visibility)
+    /// </summary>
+    public bool HasNoSavedSearches => SavedSearches.Count == 0;
+
     // Advanced filter properties
     [ObservableProperty]
     private DownloadStatus? _selectedStatus;
@@ -122,6 +127,7 @@ public partial class SearchViewModel : ViewModelBase
         {
             var searches = await _savedSearchService.LoadAsync();
             SavedSearches = new ObservableCollection<SavedSearch>(searches);
+            OnPropertyChanged(nameof(HasNoSavedSearches));
             _logger.LogInformation("Loaded {Count} saved searches", SavedSearches.Count);
         }
         catch (Exception ex)
@@ -356,6 +362,7 @@ public partial class SearchViewModel : ViewModelBase
 
             await _savedSearchService.AddAsync(savedSearch);
             SavedSearches.Add(savedSearch);
+            OnPropertyChanged(nameof(HasNoSavedSearches));
 
             _logger.LogInformation("Saved search: {Name}", searchName);
         }
@@ -426,6 +433,7 @@ public partial class SearchViewModel : ViewModelBase
         {
             await _savedSearchService.DeleteAsync(savedSearch.Id);
             SavedSearches.Remove(savedSearch);
+            OnPropertyChanged(nameof(HasNoSavedSearches));
 
             _logger.LogInformation("Deleted saved search: {Name}", savedSearch.Name);
         }

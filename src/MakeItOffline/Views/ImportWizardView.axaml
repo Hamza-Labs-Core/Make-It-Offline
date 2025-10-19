@@ -189,10 +189,18 @@
                         
                         <StackPanel Spacing="8">
                             <TextBlock Text="Tartube Downloads Folder:" FontWeight="Medium"/>
-                            <TextBox Text="{Binding TartubeDownloadsPath}"
-                                     Watermark="Path to Tartube downloads folder..."/>
-                            <TextBlock Text="Used to validate if downloaded files still exist" 
-                                       FontSize="11" 
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBox Grid.Column="0"
+                                         Text="{Binding TartubeDownloadsPath}"
+                                         Watermark="Path to Tartube downloads folder (supports network paths)..."/>
+                                <Button Grid.Column="1"
+                                        Content="Browse..."
+                                        Margin="5,0,0,0"
+                                        Click="BrowseDownloadsFolder_Click"
+                                        ToolTip.Tip="Browse for Tartube downloads folder"/>
+                            </Grid>
+                            <TextBlock Text="💡 Used to validate downloaded files. Supports network paths (SMB, NFS, GVFS mounts)"
+                                       FontSize="11"
                                        Foreground="#888"/>
                         </StackPanel>
 

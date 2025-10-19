@@ -265,27 +265,43 @@ public class VideoRepository : IVideoRepository
     {
         return sortBy switch
         {
+            // Nullable DateTime - nulls last in ascending, first in descending
             VideoSortBy.DateDownloaded => descending
-                ? query.OrderByDescending(v => v.DownloadedAt)
-                : query.OrderBy(v => v.DownloadedAt),
+                ? query.OrderByDescending(v => v.DownloadedAt.HasValue).ThenByDescending(v => v.DownloadedAt)
+                : query.OrderBy(v => v.DownloadedAt.HasValue).ThenBy(v => v.DownloadedAt),
+
             VideoSortBy.DateCreated => descending
                 ? query.OrderByDescending(v => v.CreatedAt)
                 : query.OrderBy(v => v.CreatedAt),
+
             VideoSortBy.Title => descending
                 ? query.OrderByDescending(v => v.Title)
                 : query.OrderBy(v => v.Title),
+
+            // Nullable long - nulls last in ascending, first in descending
             VideoSortBy.FileSize => descending
-                ? query.OrderByDescending(v => v.FileSizeBytes)
-                : query.OrderBy(v => v.FileSizeBytes),
+                ? query.OrderByDescending(v => v.FileSizeBytes.HasValue).ThenByDescending(v => v.FileSizeBytes)
+                : query.OrderBy(v => v.FileSizeBytes.HasValue).ThenBy(v => v.FileSizeBytes),
+
+            // Nullable TimeSpan - nulls last in ascending, first in descending
             VideoSortBy.Duration => descending
-                ? query.OrderByDescending(v => v.Duration)
-                : query.OrderBy(v => v.Duration),
+                ? query.OrderByDescending(v => v.Duration.HasValue).ThenByDescending(v => v.Duration)
+                : query.OrderBy(v => v.Duration.HasValue).ThenBy(v => v.Duration),
+
+            // Nullable string - nulls last in ascending, first in descending
             VideoSortBy.Uploader => descending
-                ? query.OrderByDescending(v => v.Uploader)
-                : query.OrderBy(v => v.Uploader),
+                ? query.OrderByDescending(v => v.Uploader != null).ThenByDescending(v => v.Uploader)
+                : query.OrderBy(v => v.Uploader != null).ThenBy(v => v.Uploader),
+
+            VideoSortBy.HasThumbnail => descending
+                ? query.OrderByDescending(v => v.ThumbnailUrl != null && v.ThumbnailUrl != "")
+                      .ThenByDescending(v => v.DownloadedAt.HasValue).ThenByDescending(v => v.DownloadedAt)
+                : query.OrderBy(v => v.ThumbnailUrl != null && v.ThumbnailUrl != "")
+                      .ThenBy(v => v.DownloadedAt.HasValue).ThenBy(v => v.DownloadedAt),
+
             _ => descending
-                ? query.OrderByDescending(v => v.DownloadedAt)
-                : query.OrderBy(v => v.DownloadedAt)
+                ? query.OrderByDescending(v => v.DownloadedAt.HasValue).ThenByDescending(v => v.DownloadedAt)
+                : query.OrderBy(v => v.DownloadedAt.HasValue).ThenBy(v => v.DownloadedAt)
         };
     }
 }

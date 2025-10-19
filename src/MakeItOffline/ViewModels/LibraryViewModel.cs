@@ -99,13 +99,29 @@ public partial class LibraryViewModel : ViewModelBase
                 descending: SortDescending,
                 statusFilter: StatusFilter);
 
+            var thumbnailSampleCount = 0;
             foreach (var video in firstPage)
             {
                 Videos.Add(video);
+
+                // [THUMBNAIL DEBUG] Log first 5 thumbnail URLs for diagnostic purposes
+                if (thumbnailSampleCount < 5)
+                {
+                    var titleLength = video.Title?.Length ?? 0;
+                    _logger.LogInformation("[THUMBNAIL] Video: {Title}, ThumbnailUrl: {ThumbnailUrl}",
+                        video.Title?.Substring(0, Math.Min(50, titleLength)),
+                        video.ThumbnailUrl ?? "(null)");
+                    thumbnailSampleCount++;
+                }
             }
 
             LoadedCount = Videos.Count;
             HasMore = LoadedCount < TotalCount;
+
+            // [THUMBNAIL DEBUG] Summary
+            var videosWithThumbnails = firstPage.Count(v => !string.IsNullOrEmpty(v.ThumbnailUrl));
+            _logger.LogInformation("[THUMBNAIL] Loaded {Count} videos, {WithThumbnails} have thumbnail URLs ({Percentage:F1}%)",
+                firstPage.Count(), videosWithThumbnails, (videosWithThumbnails * 100.0 / Math.Max(1, firstPage.Count())));
         }
         catch (Exception ex)
         {

@@ -14,7 +14,8 @@ public enum VideoSortBy
     Title,
     FileSize,
     Duration,
-    Uploader
+    Uploader,
+    HasThumbnail
 }
 
 /// <summary>

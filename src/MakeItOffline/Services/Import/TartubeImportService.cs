@@ -581,8 +581,8 @@ public class TartubeImportService : ITartubeImportService
                     }
                 }
 
-                // Map video
-                var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath);
+                // Map video with parent context for relative path construction and channel/playlist linking
+                var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, parent, idMapping);
 
                 var addedVideo = await _videoRepository.AddAsync(video);
 
