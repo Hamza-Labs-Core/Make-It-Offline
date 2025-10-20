@@ -663,6 +663,170 @@ public class TartubeImportService : ITartubeImportService
             stats.ImportedVideos, stats.SkippedVideos, stats.FailedVideos);
     }
 
+    public async Task<ImportResult<ImportStatistics>> ImportFromDirectoryAsync(
+        string directoryPath,
+        ImportOptions options,
+        IProgress<ImportProgress>? progress = null)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var stats = new ImportStatistics();
+
+        _logger?.LogInformation("Starting memory-efficient directory import from: {Path}", directoryPath);
+
+        try
+        {
+            if (!Directory.Exists(directoryPath))
+            {
+                return new ImportResult<ImportStatistics>
+                {
+                    Success = false,
+                    ErrorMessage = $"Directory not found: {directoryPath}"
+                };
+            }
+
+            // Get all JSON files
+            var jsonFiles = Directory.GetFiles(directoryPath, "*.json")
+                .Where(f => !Path.GetFileName(f).StartsWith("_"))  // Skip orphans file
+                .ToArray();
+
+            if (jsonFiles.Length == 0)
+            {
+                return new ImportResult<ImportStatistics>
+                {
+                    Success = false,
+                    ErrorMessage = $"No JSON files found in directory: {directoryPath}"
+                };
+            }
+
+            _logger?.LogInformation("Found {Count} channel files to import", jsonFiles.Length);
+
+            // Process each channel file individually (memory efficient - only one channel in memory at a time)
+            for (int i = 0; i < jsonFiles.Length; i++)
+            {
+                var filePath = jsonFiles[i];
+                var fileName = Path.GetFileName(filePath);
+
+                progress?.Report(new ImportProgress
+                {
+                    Phase = ImportPhase.Importing,
+                    Current = i + 1,
+                    Total = jsonFiles.Length,
+                    Message = $"Importing channel file {i + 1}/{jsonFiles.Length}: {fileName}"
+                });
+
+                try
+                {
+                    _logger?.LogInformation("Processing channel file {Index}/{Total}: {File}",
+                        i + 1, jsonFiles.Length, fileName);
+
+                    // Load this channel file (only one channel in memory)
+                    var channelResult = await LoadExportAsync(filePath);
+                    if (!channelResult.Success || channelResult.Data == null)
+                    {
+                        _logger?.LogError("Failed to load channel file {File}: {Error}",
+                            fileName, channelResult.ErrorMessage);
+                        stats.Errors.Add($"Failed to load {fileName}: {channelResult.ErrorMessage}");
+                        continue;
+                    }
+
+                    // Import this channel using existing ImportAsync method
+                    var idMapping = new TartubeIdMapping();  // Fresh mapping for each channel
+                    var channelData = channelResult.Data;
+
+                    // Collect objects for this channel
+                    var allChannels = new List<TartubeMediaObject>();
+                    var allPlaylists = new List<TartubeMediaObject>();
+                    var allVideos = new List<(TartubeMediaObject Video, TartubeMediaObject? Parent)>();
+
+                    await Task.Run(() => CollectMediaObjects(
+                        channelData.Export.DbDict,
+                        allChannels,
+                        allPlaylists,
+                        allVideos,
+                        null)).ConfigureAwait(false);
+
+                    // Update totals
+                    stats.TotalChannels += allChannels.Count;
+                    stats.TotalPlaylists += options.ImportPlaylists ? allPlaylists.Count : 0;
+                    stats.TotalVideos += options.ImportVideos ? allVideos.Count : 0;
+
+                    // Import channel
+                    if (allChannels.Count > 0)
+                    {
+                        await ImportChannelsAsync(allChannels, options, stats, idMapping, null);
+                    }
+
+                    // Import playlists
+                    if (options.ImportPlaylists && allPlaylists.Count > 0)
+                    {
+                        await ImportPlaylistsAsync(allPlaylists, options, stats, idMapping, null);
+                    }
+
+                    // Import videos
+                    if (options.ImportVideos && allVideos.Count > 0)
+                    {
+                        await ImportVideosAsync(allVideos, options, stats, idMapping, null);
+                    }
+
+                    // Free memory by clearing channel data
+                    allChannels.Clear();
+                    allPlaylists.Clear();
+                    allVideos.Clear();
+
+                    // Force garbage collection after each channel to reclaim memory
+                    if (i % 10 == 0)  // Every 10 channels
+                    {
+                        GC.Collect();
+                        GC.WaitForPendingFinalizers();
+                    }
+
+                    _logger?.LogInformation(
+                        "Completed channel file {Index}/{Total}: {Channels} channels, {Playlists} playlists, {Videos} videos",
+                        i + 1, jsonFiles.Length,
+                        allChannels.Count, allPlaylists.Count, allVideos.Count);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Error processing channel file: {File}", fileName);
+                    stats.Errors.Add($"Error processing {fileName}: {ex.Message}");
+                }
+            }
+
+            stopwatch.Stop();
+            stats.Duration = stopwatch.Elapsed;
+
+            _logger?.LogInformation("Directory import completed: {Summary}", GetStatisticsSummary(stats));
+
+            progress?.Report(new ImportProgress
+            {
+                Phase = ImportPhase.Complete,
+                Current = jsonFiles.Length,
+                Total = jsonFiles.Length,
+                Message = "Import complete!"
+            });
+
+            return new ImportResult<ImportStatistics>
+            {
+                Success = true,
+                Data = stats
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Directory import failed");
+
+            stopwatch.Stop();
+            stats.Duration = stopwatch.Elapsed;
+
+            return new ImportResult<ImportStatistics>
+            {
+                Success = false,
+                ErrorMessage = $"Import failed: {ex.Message}",
+                Data = stats
+            };
+        }
+    }
+
     private string GetStatisticsSummary(ImportStatistics stats)
     {
         var totalImported = stats.ImportedChannels + stats.ImportedPlaylists + stats.ImportedVideos;

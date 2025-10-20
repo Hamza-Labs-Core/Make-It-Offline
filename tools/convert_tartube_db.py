@@ -59,26 +59,31 @@ class TartubeUnpickler(pickle.Unpickler):
 class TartubeConverter:
     """Converts Tartube pickle database to JSON format"""
 
-    def __init__(self, pickle_path: str, json_path: str):
+    def __init__(self, pickle_path: str, output_dir: str):
         self.pickle_path = Path(pickle_path)
-        self.json_path = Path(json_path)
+        self.output_dir = Path(output_dir)
         self.stats = {
             'videos': 0,
             'channels': 0,
             'playlists': 0,
             'folders': 0,
-            'errors': 0
+            'errors': 0,
+            'files_created': 0
         }
 
     def convert(self) -> bool:
         """
-        Main conversion method
+        Main conversion method - creates one JSON file per channel for memory efficiency
 
         Returns:
             bool: True if conversion successful, False otherwise
         """
         try:
             print(f"Loading Tartube database: {self.pickle_path}")
+
+            # Create output directory
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            print(f"Output directory: {self.output_dir}")
 
             # Load pickle file
             db_dict = self._load_pickle()
@@ -102,17 +107,13 @@ class TartubeConverter:
 
             print(f"DEBUG: Media registry has {len(media_reg)} items")
 
-            # Convert to export format
-            export = self._create_export_dict(media_reg)
-
-            # Write JSON
-            print(f"Writing JSON export: {self.json_path}")
-            self._write_json(export)
+            # Convert to individual channel files (memory efficient)
+            self._create_channel_files(media_reg)
 
             # Print statistics
             self._print_stats()
 
-            print(f"\nConversion complete! Exported to: {self.json_path}")
+            print(f"\nConversion complete! Created {self.stats['files_created']} channel files in: {self.output_dir}")
             return True
 
         except Exception as e:
@@ -135,21 +136,15 @@ class TartubeConverter:
         except Exception as e:
             raise Exception(f"Failed to load pickle file: {e}")
 
-    def _create_export_dict(self, media_reg: Dict[int, Any]) -> Dict[str, Any]:
-        """Create export dictionary from media registry"""
-
-        export = {
-            'script_name': 'tartube',
-            'script_version': 'unknown',
-            'save_date': datetime.now().strftime('%Y-%m-%d'),
-            'save_time': datetime.now().strftime('%H:%M:%S'),
-            'file_type': 'db_export',
-            'db_dict': {}
-        }
-
-        # Build hierarchy - first pass: identify root objects
-        root_objects = {}
+    def _create_channel_files(self, media_reg: Dict[int, Any]):
+        """
+        Create individual JSON files per channel for memory efficiency
+        Each file contains: channel metadata + all playlists + all videos
+        """
+        # First pass: convert all objects and categorize
         all_objects = {}
+        channels = {}
+        orphans = []  # Videos/playlists without a channel parent
 
         sample_count = 0
         for dbid, obj in media_reg.items():
@@ -158,11 +153,21 @@ class TartubeConverter:
                 obj_dict = self._convert_media_object(obj)
 
                 if obj_dict:
+                    obj_type = obj_dict.get('type')
                     all_objects[dbid] = {
                         'obj': obj,
                         'dict': obj_dict,
-                        'parent_dbid': self._get_parent_dbid(obj)
+                        'parent_dbid': self._get_parent_dbid(obj),
+                        'type': obj_type
                     }
+
+                    # Track channels separately
+                    if obj_type == 'channel':
+                        channels[dbid] = {
+                            'dict': obj_dict,
+                            'children': {}  # Will hold playlists and videos
+                        }
+
                 elif sample_count < 3:
                     # Debug: why did conversion fail?
                     print(f"DEBUG: Object {dbid} returned None from conversion")
@@ -176,23 +181,146 @@ class TartubeConverter:
                 print(f"WARNING: Failed to convert object {dbid}: {e}")
                 self.stats['errors'] += 1
 
-        # Second pass: build hierarchy
+        # Second pass: build channel hierarchies
+        print(f"\nBuilding channel hierarchies...")
         for dbid, data in all_objects.items():
             parent_dbid = data['parent_dbid']
+            obj_type = data['type']
 
-            if parent_dbid is None or parent_dbid not in all_objects:
-                # Root object (no parent or parent not in registry)
-                root_objects[str(dbid)] = data['dict']
+            # Skip channels (already tracked)
+            if obj_type == 'channel':
+                continue
+
+            # Find channel parent (may be indirect through folder/playlist)
+            channel_dbid = self._find_channel_parent(dbid, parent_dbid, all_objects)
+
+            if channel_dbid and channel_dbid in channels:
+                # Add to channel's children
+                channels[channel_dbid]['children'][str(dbid)] = data['dict']
             else:
-                # Child object - add to parent's db_dict
-                parent_dict = all_objects[parent_dbid]['dict']
-                if 'db_dict' not in parent_dict:
-                    parent_dict['db_dict'] = {}
-                parent_dict['db_dict'][str(dbid)] = data['dict']
+                # Orphaned object (no channel parent)
+                orphans.append((dbid, data['dict']))
 
-        export['db_dict'] = root_objects
+        # Third pass: write each channel to its own file
+        print(f"\nWriting channel files...")
+        for channel_dbid, channel_data in channels.items():
+            self._write_channel_file(channel_dbid, channel_data)
 
-        return export
+        # Write orphaned objects to a separate file
+        if orphans:
+            self._write_orphans_file(orphans)
+
+        print(f"\nCreated {self.stats['files_created']} files")
+
+    def _find_channel_parent(self, dbid: int, parent_dbid: Optional[int],
+                            all_objects: Dict[int, Any]) -> Optional[int]:
+        """
+        Find the channel parent for an object (may be indirect through folders/playlists)
+
+        Args:
+            dbid: Current object's dbid
+            parent_dbid: Immediate parent's dbid
+            all_objects: All converted objects
+
+        Returns:
+            Channel dbid or None if no channel parent found
+        """
+        if parent_dbid is None:
+            return None
+
+        # Check if parent exists
+        if parent_dbid not in all_objects:
+            return None
+
+        parent_type = all_objects[parent_dbid]['type']
+
+        # If parent is a channel, we found it
+        if parent_type == 'channel':
+            return parent_dbid
+
+        # Otherwise, recursively search parent's parent
+        grandparent_dbid = all_objects[parent_dbid]['parent_dbid']
+        return self._find_channel_parent(parent_dbid, grandparent_dbid, all_objects)
+
+    def _write_channel_file(self, channel_dbid: int, channel_data: Dict[str, Any]):
+        """Write a single channel and its children to a JSON file"""
+        try:
+            # Create export structure for this channel
+            export = {
+                'script_name': 'tartube',
+                'script_version': 'unknown',
+                'save_date': datetime.now().strftime('%Y-%m-%d'),
+                'save_time': datetime.now().strftime('%H:%M:%S'),
+                'file_type': 'db_export',
+                'db_dict': {}
+            }
+
+            # Add channel with its children
+            channel_dict = channel_data['dict'].copy()
+            channel_dict['db_dict'] = channel_data['children']
+            export['db_dict'][str(channel_dbid)] = channel_dict
+
+            # Generate filename from channel name
+            channel_name = channel_dict.get('name', f'channel_{channel_dbid}')
+            safe_name = self._sanitize_filename(channel_name)
+            filename = f"{safe_name}_{channel_dbid}.json"
+            filepath = self.output_dir / filename
+
+            # Write JSON file
+            with open(filepath, 'w', encoding='utf-8') as f:
+                json.dump(export, f, indent=2, ensure_ascii=False)
+
+            self.stats['files_created'] += 1
+            print(f"  ✓ Created: {filename} ({len(channel_data['children'])} children)")
+
+        except Exception as e:
+            print(f"  ✗ ERROR writing channel {channel_dbid}: {e}")
+            self.stats['errors'] += 1
+
+    def _write_orphans_file(self, orphans: list):
+        """Write orphaned objects (no channel parent) to a separate file"""
+        try:
+            export = {
+                'script_name': 'tartube',
+                'script_version': 'unknown',
+                'save_date': datetime.now().strftime('%Y-%m-%d'),
+                'save_time': datetime.now().strftime('%H:%M:%S'),
+                'file_type': 'db_export',
+                'db_dict': {}
+            }
+
+            # Add all orphaned objects
+            for dbid, obj_dict in orphans:
+                export['db_dict'][str(dbid)] = obj_dict
+
+            filename = "_orphaned_objects.json"
+            filepath = self.output_dir / filename
+
+            with open(filepath, 'w', encoding='utf-8') as f:
+                json.dump(export, f, indent=2, ensure_ascii=False)
+
+            self.stats['files_created'] += 1
+            print(f"  ✓ Created: {filename} ({len(orphans)} orphaned objects)")
+
+        except Exception as e:
+            print(f"  ✗ ERROR writing orphans file: {e}")
+            self.stats['errors'] += 1
+
+    def _sanitize_filename(self, name: str) -> str:
+        """Sanitize a string to be safe for use as a filename"""
+        # Remove or replace unsafe characters
+        safe = name.replace('/', '_').replace('\\', '_').replace(':', '_')
+        safe = safe.replace('*', '_').replace('?', '_').replace('"', '_')
+        safe = safe.replace('<', '_').replace('>', '_').replace('|', '_')
+
+        # Limit length
+        if len(safe) > 100:
+            safe = safe[:100]
+
+        # Remove leading/trailing whitespace and dots
+        safe = safe.strip('. ')
+
+        return safe if safe else 'unnamed'
 
     def _convert_media_object(self, obj: Any) -> Optional[Dict[str, Any]]:
         """
@@ -372,24 +500,17 @@ class TartubeConverter:
         if obj_type in self.stats:
             self.stats[obj_type + 's'] += 1
 
-    def _write_json(self, export: Dict[str, Any]):
-        """Write export dictionary to JSON file"""
-        try:
-            with open(self.json_path, 'w', encoding='utf-8') as f:
-                json.dump(export, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            raise Exception(f"Failed to write JSON file: {e}")
-
     def _print_stats(self):
         """Print conversion statistics"""
         print("\n" + "="*50)
         print("Conversion Statistics:")
         print("="*50)
-        print(f"Videos:    {self.stats['videos']}")
-        print(f"Channels:  {self.stats['channels']}")
-        print(f"Playlists: {self.stats['playlists']}")
-        print(f"Folders:   {self.stats['folders']}")
-        print(f"Errors:    {self.stats['errors']}")
+        print(f"Videos:       {self.stats['videos']}")
+        print(f"Channels:     {self.stats['channels']}")
+        print(f"Playlists:    {self.stats['playlists']}")
+        print(f"Folders:      {self.stats['folders']}")
+        print(f"Files Created:{self.stats['files_created']}")
+        print(f"Errors:       {self.stats['errors']}")
         print("="*50)
 
 
@@ -418,27 +539,27 @@ def find_tartube_database() -> Optional[Path]:
 
 def main():
     """Main entry point"""
-    print("Tartube Database Converter")
+    print("Tartube Database Converter (Per-Channel Export)")
     print("="*50)
 
     # Parse command line arguments
     if len(sys.argv) < 2:
-        print("Usage: python convert_tartube_db.py <tartube.db> [output.json]")
+        print("Usage: python convert_tartube_db.py <tartube.db> [output_directory]")
         print("\nTrying to find Tartube database automatically...")
 
         auto_db = find_tartube_database()
         if auto_db:
             print(f"Found database: {auto_db}")
             pickle_path = str(auto_db)
-            json_path = "tartube_export.json"
+            output_dir = "tartube_export"
         else:
             print("ERROR: Could not find Tartube database")
             print("Please specify the path manually:")
-            print("  python convert_tartube_db.py <path/to/tartube.db> [output.json]")
+            print("  python convert_tartube_db.py <path/to/tartube.db> [output_directory]")
             sys.exit(1)
     else:
         pickle_path = sys.argv[1]
-        json_path = sys.argv[2] if len(sys.argv) > 2 else "tartube_export.json"
+        output_dir = sys.argv[2] if len(sys.argv) > 2 else "tartube_export"
 
     # Validate input file
     if not os.path.exists(pickle_path):
@@ -446,7 +567,7 @@ def main():
         sys.exit(1)
 
     # Create converter and run
-    converter = TartubeConverter(pickle_path, json_path)
+    converter = TartubeConverter(pickle_path, output_dir)
     success = converter.convert()
 
     sys.exit(0 if success else 1)

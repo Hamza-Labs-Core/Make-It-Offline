@@ -42,6 +42,19 @@ public interface ITartubeImportService
         TartubeExportData data,
         ImportOptions options,
         IProgress<ImportProgress>? progress = null);
+
+    /// <summary>
+    /// Import from directory of per-channel JSON files (memory efficient)
+    /// Each file contains one channel with all its playlists and videos
+    /// </summary>
+    /// <param name="directoryPath">Path to directory containing channel JSON files</param>
+    /// <param name="options">Import options</param>
+    /// <param name="progress">Progress reporter (optional)</param>
+    /// <returns>Import result with statistics</returns>
+    Task<ImportResult<ImportStatistics>> ImportFromDirectoryAsync(
+        string directoryPath,
+        ImportOptions options,
+        IProgress<ImportProgress>? progress = null);
 }
 
 /// <summary>
