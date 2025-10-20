@@ -141,13 +141,30 @@ class TartubeConverter:
         Create individual JSON files per channel for memory efficiency
         Each file contains: channel metadata + all playlists + all videos
         """
+        print(f"\n{'='*60}")
+        print("PHASE 1: Converting and Categorizing Objects")
+        print(f"{'='*60}")
+
         # First pass: convert all objects and categorize
         all_objects = {}
         channels = {}
         orphans = []  # Videos/playlists without a channel parent
 
         sample_count = 0
+        total_objects = len(media_reg)
+        processed = 0
+
+        print(f"Processing {total_objects} media objects from Tartube database...")
+
         for dbid, obj in media_reg.items():
+            processed += 1
+
+            # Log progress every 100 objects
+            if processed % 100 == 0 or processed == total_objects:
+                print(f"  Progress: {processed}/{total_objects} objects processed " +
+                      f"({processed/total_objects*100:.1f}%) - " +
+                      f"Channels: {len(channels)}, Objects: {len(all_objects)}")
+
             try:
                 # Convert media object to dictionary
                 obj_dict = self._convert_media_object(obj)
@@ -161,12 +178,14 @@ class TartubeConverter:
                         'type': obj_type
                     }
 
-                    # Track channels separately
+                    # Track channels separately with logging
                     if obj_type == 'channel':
+                        channel_name = obj_dict.get('name', f'channel_{dbid}')
                         channels[dbid] = {
                             'dict': obj_dict,
                             'children': {}  # Will hold playlists and videos
                         }
+                        print(f"  ✓ Found channel {dbid}: {channel_name[:60]}")
 
                 elif sample_count < 3:
                     # Debug: why did conversion fail?
@@ -178,11 +197,17 @@ class TartubeConverter:
                     sample_count += 1
 
             except Exception as e:
-                print(f"WARNING: Failed to convert object {dbid}: {e}")
+                print(f"  ✗ ERROR: Failed to convert object {dbid}: {e}")
                 self.stats['errors'] += 1
 
-        # Second pass: build channel hierarchies
-        print(f"\nBuilding channel hierarchies...")
+        print(f"\n{'='*60}")
+        print("PHASE 2: Building Channel Hierarchies")
+        print(f"{'='*60}")
+        print(f"Total objects: {len(all_objects)}")
+        print(f"Total channels: {len(channels)}")
+        print(f"Building parent-child relationships...")
+
+        hierarchy_count = 0
         for dbid, data in all_objects.items():
             parent_dbid = data['parent_dbid']
             obj_type = data['type']
@@ -197,20 +222,36 @@ class TartubeConverter:
             if channel_dbid and channel_dbid in channels:
                 # Add to channel's children
                 channels[channel_dbid]['children'][str(dbid)] = data['dict']
+                hierarchy_count += 1
+
+                # Log every 500 relationships
+                if hierarchy_count % 500 == 0:
+                    print(f"  Progress: {hierarchy_count} objects linked to channels...")
             else:
                 # Orphaned object (no channel parent)
                 orphans.append((dbid, data['dict']))
 
+        print(f"  ✓ Linked {hierarchy_count} objects to channels")
+        print(f"  ✓ Found {len(orphans)} orphaned objects (no channel parent)")
+
+        print(f"\n{'='*60}")
+        print("PHASE 3: Writing Channel Files")
+        print(f"{'='*60}")
+
         # Third pass: write each channel to its own file
-        print(f"\nWriting channel files...")
-        for channel_dbid, channel_data in channels.items():
+        channel_list = list(channels.items())
+        for idx, (channel_dbid, channel_data) in enumerate(channel_list, 1):
+            print(f"  [{idx}/{len(channel_list)}] ", end='')
             self._write_channel_file(channel_dbid, channel_data)
 
         # Write orphaned objects to a separate file
         if orphans:
+            print(f"\n  Writing orphaned objects file...")
             self._write_orphans_file(orphans)
 
-        print(f"\nCreated {self.stats['files_created']} files")
+        print(f"\n{'='*60}")
+        print(f"✓ Successfully created {self.stats['files_created']} files")
+        print(f"{'='*60}")
 
     def _find_channel_parent(self, dbid: int, parent_dbid: Optional[int],
                             all_objects: Dict[int, Any]) -> Optional[int]:
