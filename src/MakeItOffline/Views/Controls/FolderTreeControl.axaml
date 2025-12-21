@@ -1,0 +1,155 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="250" d:DesignHeight="600"
+             x:Class="MakeItOffline.Avalonia.Views.Controls.FolderTreeControl"
+             x:DataType="vm:FolderTreeViewModel">
+
+  <Design.DataContext>
+    <vm:FolderTreeViewModel/>
+  </Design.DataContext>
+
+  <Grid RowDefinitions="Auto,*,Auto">
+    <!-- Search Box -->
+    <TextBox Grid.Row="0"
+             Text="{Binding SearchQuery}"
+             Watermark="Search folders..."
+             Margin="0,0,0,8"
+             VerticalAlignment="Center">
+      <TextBox.InnerLeftContent>
+        <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z"
+                  Width="16" Height="16"
+                  Margin="8,0,0,0"
+                  Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+      </TextBox.InnerLeftContent>
+    </TextBox>
+
+    <!-- Tree View -->
+    <Border Grid.Row="1"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                    VerticalScrollBarVisibility="Auto">
+        <TreeView x:Name="FolderTree"
+                  ItemsSource="{Binding RootFolders}"
+                  SelectedItem="{Binding SelectedFolder}"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Padding="4">
+
+          <TreeView.DataTemplates>
+            <TreeDataTemplate DataType="vm:FolderViewModel" ItemsSource="{Binding Children}">
+              <Border Background="Transparent"
+                      CornerRadius="4"
+                      Padding="4,6">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <!-- Folder Icon with Color -->
+                  <Border Grid.Column="0"
+                          Width="20"
+                          Height="20"
+                          Background="{Binding Color, FallbackValue=#6366F1}"
+                          CornerRadius="3"
+                          Margin="0,0,8,0"
+                          VerticalAlignment="Center">
+                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+                              Width="12"
+                              Height="12"
+                              Foreground="White" />
+                  </Border>
+
+                  <!-- Folder Name -->
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding Name}"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" />
+
+                  <!-- Video Count Badge -->
+                  <Border Grid.Column="2"
+                          Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                          BorderThickness="1"
+                          CornerRadius="10"
+                          Padding="6,2"
+                          Margin="4,0,0,0"
+                          VerticalAlignment="Center"
+                          IsVisible="{Binding VideoCount, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <TextBlock Text="{Binding VideoCount}"
+                               FontSize="11"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                  </Border>
+                </Grid>
+
+                <!-- Context Menu -->
+                <Border.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="New Subfolder"
+                              Command="{Binding $parent[TreeView].((vm:FolderTreeViewModel)DataContext).CreateFolderCommand}"
+                              CommandParameter="{Binding}">
+                      <MenuItem.Icon>
+                        <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
+                      </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="Rename"
+                              Command="{Binding $parent[TreeView].((vm:FolderTreeViewModel)DataContext).RenameFolderCommand}"
+                              CommandParameter="{Binding}">
+                      <MenuItem.Icon>
+                        <PathIcon Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+                      </MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="Delete"
+                              Command="{Binding $parent[TreeView].((vm:FolderTreeViewModel)DataContext).DeleteFolderCommand}"
+                              CommandParameter="{Binding}">
+                      <MenuItem.Icon>
+                        <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
+                                  Foreground="#EF4444" />
+                      </MenuItem.Icon>
+                    </MenuItem>
+                  </ContextMenu>
+                </Border.ContextMenu>
+              </Border>
+            </TreeDataTemplate>
+          </TreeView.DataTemplates>
+
+          <!-- TreeView item container style for selection and hover -->
+          <TreeView.Styles>
+            <Style Selector="TreeViewItem">
+              <!-- IsExpanded binding disabled due to XAML compiler issue with source-generated properties -->
+              <!-- <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" /> -->
+            </Style>
+            <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+              <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+            </Style>
+            <Style Selector="TreeViewItem:pointerover /template/ Border#PART_LayoutRoot">
+              <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+            </Style>
+          </TreeView.Styles>
+        </TreeView>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Actions -->
+    <StackPanel Grid.Row="2"
+                Orientation="Horizontal"
+                Spacing="6"
+                Margin="0,8,0,0">
+      <Button Command="{Binding CreateFolderCommand}"
+              ToolTip.Tip="Create new folder"
+              MinWidth="100">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+                    Width="14" Height="14" />
+          <TextBlock Text="New" />
+        </StackPanel>
+      </Button>
+      <Button Content="Collapse All"
+              Command="{Binding CollapseAllCommand}"
+              ToolTip.Tip="Collapse all folders"
+              MinWidth="100" />
+    </StackPanel>
+  </Grid>
+</UserControl>

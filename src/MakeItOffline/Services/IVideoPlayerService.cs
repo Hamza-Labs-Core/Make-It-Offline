@@ -63,6 +63,17 @@ public interface IVideoPlayerService : IDisposable
     int SelectedSubtitleTrack { get; set; }
 
     /// <summary>
+    /// Gets whether LibVLC is available and the player is ready to use
+    /// </summary>
+    bool IsLibVLCAvailable { get; }
+
+    /// <summary>
+    /// Gets the initialization error message with platform-specific install instructions
+    /// Returns null if LibVLC initialized successfully
+    /// </summary>
+    string? GetInitializationError();
+
+    /// <summary>
     /// Fires when the playback state changes
     /// </summary>
     event EventHandler<PlayerStateChangedEventArgs>? StateChanged;

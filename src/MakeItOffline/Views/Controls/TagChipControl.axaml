@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="150" d:DesignHeight="32"
+             x:Class="MakeItOffline.Avalonia.Views.Controls.TagChipControl"
+             x:DataType="vm:TagViewModel">
+
+  <Design.DataContext>
+    <vm:TagViewModel/>
+  </Design.DataContext>
+
+  <Border x:Name="ChipBorder"
+          Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+          BorderBrush="{Binding Color, FallbackValue=#6366F1}"
+          BorderThickness="1"
+          CornerRadius="12"
+          Padding="10,4"
+          Margin="2"
+          Cursor="Hand"
+          Classes.selected="{Binding IsSelected}">
+
+    <Grid ColumnDefinitions="*,Auto">
+      <!-- Tag Name -->
+      <TextBlock Grid.Column="0"
+                 Text="{Binding Name}"
+                 FontSize="12"
+                 VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis"
+                 Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+      <!-- Remove Button (optional, shown via property) -->
+      <Button Grid.Column="1"
+              x:Name="RemoveButton"
+              Background="Transparent"
+              BorderThickness="0"
+              Padding="4,0,0,0"
+              Margin="4,0,0,0"
+              FontSize="11"
+              VerticalAlignment="Center"
+              IsVisible="False"
+              ToolTip.Tip="Remove tag">
+        <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                  Width="12"
+                  Height="12"
+                  Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+      </Button>
+    </Grid>
+
+    <!-- Hover and selected states -->
+    <Border.Styles>
+      <Style Selector="Border.selected">
+        <Setter Property="Background" Value="{Binding Color, FallbackValue=#6366F1}" />
+      </Style>
+      <Style Selector="Border.selected TextBlock">
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+      <Style Selector="Border.selected PathIcon">
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+      <Style Selector="Border:pointerover">
+        <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+      </Style>
+      <Style Selector="Border.selected:pointerover">
+        <Setter Property="Background" Value="{Binding Color, FallbackValue=#6366F1}" />
+        <Setter Property="Opacity" Value="0.9" />
+      </Style>
+    </Border.Styles>
+  </Border>
+</UserControl>

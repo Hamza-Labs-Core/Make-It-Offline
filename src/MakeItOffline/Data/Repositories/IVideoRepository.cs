@@ -51,4 +51,8 @@ public interface IVideoRepository
 
     Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null);
     Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null);
+
+    // Tag-related methods for video-tag relationships
+    Task<IEnumerable<Video>> GetByIdsAsync(IEnumerable<int> ids);
+    Task UpdateTagsAsync(int videoId, IEnumerable<int> tagIds);
 }

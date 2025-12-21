@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -259,6 +260,47 @@ public class VideoRepository : IVideoRepository
         }
 
         return await directQuery.CountAsync();
+    }
+
+    public async Task<IEnumerable<Video>> GetByIdsAsync(IEnumerable<int> ids)
+    {
+        var idList = ids.ToList();
+        if (!idList.Any())
+        {
+            return Enumerable.Empty<Video>();
+        }
+
+        return await _context.Videos
+            .Where(v => idList.Contains(v.Id))
+            .ToListAsync();
+    }
+
+    public async Task UpdateTagsAsync(int videoId, IEnumerable<int> tagIds)
+    {
+        var video = await _context.Videos
+            .Include(v => v.Tags)
+            .FirstOrDefaultAsync(v => v.Id == videoId);
+
+        if (video == null)
+        {
+            throw new ArgumentException($"Video with ID {videoId} not found", nameof(videoId));
+        }
+
+        var tagIdList = tagIds.ToList();
+        var tags = await _context.Tags
+            .Where(t => tagIdList.Contains(t.Id))
+            .ToListAsync();
+
+        video.Tags.Clear();
+        foreach (var tag in tags)
+        {
+            video.Tags.Add(tag);
+        }
+
+        await _context.SaveChangesAsync();
+
+        // Invalidate cache for this video
+        _cacheService?.Invalidate($"video_{videoId}");
     }
 
     private IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)

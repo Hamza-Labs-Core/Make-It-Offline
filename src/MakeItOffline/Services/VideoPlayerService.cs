@@ -19,6 +19,8 @@ public class VideoPlayerService : IVideoPlayerService
     private bool _isDisposed;
     private System.Timers.Timer? _positionTimer;
     private double _lastReportedPosition;
+    private bool _libVLCAvailable;
+    private string? _initializationError;
 
     public PlayerState State
     {
@@ -174,14 +176,63 @@ public class VideoPlayerService : IVideoPlayerService
             AttachEventHandlers();
             InitializePositionTimer();
 
+            _libVLCAvailable = true;
             _logger.LogInformation("VideoPlayerService initialized successfully. LibVLC version: {Version}",
                 _libVLC.Version);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to initialize VideoPlayerService");
-            throw new InvalidOperationException("Failed to initialize video player. LibVLC may not be installed.", ex);
+            _libVLCAvailable = false;
+            _initializationError = GetLibVLCInstallInstructions(ex);
+            _logger.LogError(ex, "Failed to initialize VideoPlayerService: {Error}", _initializationError);
+
+            // Don't throw - allow the service to be created but in a non-functional state
+            // The UI can check IsLibVLCAvailable and show appropriate messaging
         }
+    }
+
+    /// <summary>
+    /// Gets whether LibVLC is available and the player is ready to use
+    /// </summary>
+    public bool IsLibVLCAvailable => _libVLCAvailable;
+
+    /// <summary>
+    /// Gets the initialization error message with platform-specific install instructions
+    /// </summary>
+    public string? GetInitializationError() => _initializationError;
+
+    /// <summary>
+    /// Generates platform-specific installation instructions for LibVLC
+    /// </summary>
+    private static string GetLibVLCInstallInstructions(Exception ex)
+    {
+        var platform = Environment.OSVersion.Platform;
+        var instructions = "LibVLC is not installed or could not be initialized.\n\n";
+
+        if (OperatingSystem.IsWindows())
+        {
+            instructions += "Windows Installation:\n" +
+                           "1. The VideoLAN.LibVLC.Windows package should install automatically via NuGet\n" +
+                           "2. If missing, download VLC from: https://www.videolan.org/vlc/\n" +
+                           "3. Ensure libvlc.dll and libvlccore.dll are in your application directory\n\n";
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            instructions += "macOS Installation:\n" +
+                           "1. Install via Homebrew: brew install --cask vlc\n" +
+                           "2. Or download from: https://www.videolan.org/vlc/\n" +
+                           "3. The VideoLAN.LibVLC.Mac package provides the necessary libraries\n\n";
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            instructions += "Linux Installation:\n" +
+                           "Ubuntu/Debian: sudo apt-get install vlc libvlc-dev\n" +
+                           "Fedora/RHEL: sudo dnf install vlc vlc-devel\n" +
+                           "Arch: sudo pacman -S vlc\n\n";
+        }
+
+        instructions += $"Technical Details:\n{ex.Message}";
+        return instructions;
     }
 
     private void AttachEventHandlers()
@@ -262,6 +313,13 @@ public class VideoPlayerService : IVideoPlayerService
         if (_isDisposed)
             throw new ObjectDisposedException(nameof(VideoPlayerService));
 
+        if (!_libVLCAvailable)
+        {
+            var error = "Cannot load media - LibVLC is not available. " + (_initializationError ?? "");
+            _logger.LogError(error);
+            throw new InvalidOperationException(error);
+        }
+
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentNullException(nameof(filePath));
 
@@ -300,6 +358,12 @@ public class VideoPlayerService : IVideoPlayerService
     {
         if (_isDisposed)
             throw new ObjectDisposedException(nameof(VideoPlayerService));
+
+        if (!_libVLCAvailable)
+        {
+            _logger.LogWarning("Cannot play - LibVLC is not available");
+            return;
+        }
 
         if (_mediaPlayer?.Media == null)
         {

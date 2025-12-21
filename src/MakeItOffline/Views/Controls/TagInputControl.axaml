@@ -1,0 +1,150 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="300"
+             x:Class="MakeItOffline.Avalonia.Views.Controls.TagInputControl"
+             x:DataType="vm:TagSelectionViewModel">
+
+  <Design.DataContext>
+    <vm:TagSelectionViewModel/>
+  </Design.DataContext>
+
+  <Grid RowDefinitions="Auto,Auto,Auto">
+    <!-- Selected Tags (chips display) -->
+    <Border Grid.Row="0"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="8"
+            MinHeight="40"
+            IsVisible="{Binding SelectedTags.Count}">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    MaxHeight="120">
+        <ItemsControl ItemsSource="{Binding SelectedTags}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:TagViewModel">
+              <controls:TagChipControl ShowRemove="True"
+                                       RemoveCommand="{Binding $parent[UserControl].((vm:TagSelectionViewModel)DataContext).ToggleTagCommand}"
+                                       Margin="2" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Search/Add Input with Icon -->
+    <TextBox Grid.Row="1"
+             x:Name="SearchTextBox"
+             Text="{Binding SearchQuery}"
+             Watermark="Add tag..."
+             Margin="0,8,0,0"
+             VerticalAlignment="Center">
+      <TextBox.InnerLeftContent>
+        <PathIcon Data="M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16z"
+                  Width="16" Height="16"
+                  Margin="8,0,0,0"
+                  Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+      </TextBox.InnerLeftContent>
+    </TextBox>
+
+    <!-- Suggestions Dropdown (autocomplete) -->
+    <Border Grid.Row="2"
+            x:Name="SuggestionsPopup"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Margin="0,4,0,0"
+            IsVisible="{Binding AvailableTags.Count}"
+            MaxHeight="200"
+            BoxShadow="0 4 12 0 #40000000">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding AvailableTags}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:TagViewModel">
+              <Button Background="Transparent"
+                      BorderThickness="0"
+                      HorizontalContentAlignment="Stretch"
+                      HorizontalAlignment="Stretch"
+                      Padding="12,8"
+                      Command="{Binding $parent[UserControl].((vm:TagSelectionViewModel)DataContext).ToggleTagCommand}"
+                      CommandParameter="{Binding}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <!-- Tag color indicator -->
+                  <Border Grid.Column="0"
+                          Width="4"
+                          Height="16"
+                          Background="{Binding Color, FallbackValue=#6366F1}"
+                          CornerRadius="2"
+                          Margin="0,0,8,0"
+                          VerticalAlignment="Center" />
+
+                  <!-- Tag name -->
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding Name}"
+                             VerticalAlignment="Center"
+                             FontSize="13" />
+
+                  <!-- Video count badge -->
+                  <Border Grid.Column="2"
+                          Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                          BorderThickness="1"
+                          CornerRadius="10"
+                          Padding="6,2"
+                          Margin="8,0,0,0"
+                          VerticalAlignment="Center"
+                          IsVisible="{Binding VideoCount, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <TextBlock Text="{Binding VideoCount}"
+                               FontSize="10"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                  </Border>
+                </Grid>
+
+                <!-- Hover effect -->
+                <Button.Styles>
+                  <Style Selector="Button:pointerover">
+                    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                  </Style>
+                </Button.Styles>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <!-- "Create new tag" option when no exact match -->
+    <Border Grid.Row="2"
+            x:Name="CreateNewTagHint"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Margin="0,4,0,0"
+            Padding="12,8"
+            IsVisible="False"
+            BoxShadow="0 4 12 0 #40000000">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
+                  Width="16"
+                  Height="16"
+                  Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+        <TextBlock VerticalAlignment="Center">
+          <Run Text="Create new tag:" />
+          <Run Text="{Binding SearchQuery}" FontWeight="SemiBold" />
+        </TextBlock>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>
