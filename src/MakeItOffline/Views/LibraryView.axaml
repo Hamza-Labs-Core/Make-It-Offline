@@ -24,6 +24,7 @@
     <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" Margin="20,20,20,10">
       <!-- Search Box -->
       <TextBox Grid.Column="0"
+               x:Name="SearchBox"
                Text="{Binding SearchQuery}"
                Watermark="Search videos..."
                Margin="0,0,10,0"
