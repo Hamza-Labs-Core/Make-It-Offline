@@ -157,9 +157,9 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 
 ---
 
-### 🚧 Phase 2: Essential Features (In Progress - Months 4-6)
+### ✅ Phase 2: Essential Features (COMPLETED - December 2024)
 **Goal**: Implement core features for daily use
-**Status**: 70% Complete
+**Status**: 95% Complete
 
 #### Milestone 2.1: Content Organization ✅
 - [x] Add video library view (Completed in Phase 1 - virtualization for 100k+ videos)
@@ -167,23 +167,23 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 - [x] Add sorting and filtering (Completed in Phase 1 - multiple sort options)
 - [x] Implement folder/category system (FolderTreeControl with hierarchical navigation)
 - [x] Complete tagging system UI (TagRepository, TagViewModel, TagChipControl, TagInputControl)
-- [ ] Add custom collections/playlists
+- [x] Add custom collections/playlists (Collection entity, CollectionRepository, CollectionViewModel)
 
-#### Milestone 2.2: Enhanced Downloads
+#### Milestone 2.2: Enhanced Downloads ✅
 - [x] Channel subscription support (Completed in Phase 1)
 - [x] Quality selection via profiles (Completed in Phase 1)
 - [x] Automatic updates for subscriptions (Completed in Phase 1)
-- [ ] Full playlist download UI
-- [ ] Subtitle downloading interface
-- [ ] Thumbnail gallery view
-- [ ] Batch URL import from file
+- [x] Full playlist download UI (PlaylistInfoService, playlist detection, download options)
+- [x] Subtitle downloading interface (SubtitleSettings, 60+ languages, format options)
+- [x] Thumbnail gallery view (ViewMode toggle, Gallery view with WrapPanel)
+- [x] Batch URL import from file (BatchImportService, .txt/.csv support)
 
-#### Milestone 2.3: Media Player Integration 🚧
+#### Milestone 2.3: Media Player Integration ✅
 - [x] Integrate video player (LibVLCSharp cross-platform - Windows/macOS/Linux)
 - [x] Add playback controls (VideoPlayerService with play/pause/seek/volume)
 - [x] Implement watch history tracking (WatchHistoryRepository)
-- [ ] Create favorites system
-- [ ] Add video preview on hover
+- [x] Create favorites system (IsFavorite property, heart icons, Favorites filter)
+- [ ] Add video preview on hover (deferred to Phase 3)
 
 **Deliverable**: Full-featured version with complete media management
 

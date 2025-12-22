@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using DiffEngine;
 using VerifyTests;
 using VerifyXunit;
 
@@ -9,6 +10,10 @@ public static class ModuleInitializer
     [ModuleInitializer]
     public static void Init()
     {
+        // Disable DiffEngine from launching external diff tools (e.g., Beyond Compare)
+        // This prevents unexpected application launches during test runs
+        DiffRunner.Disabled = true;
+
         // Initialize Verify.Xunit with ImageSharp support
         VerifyImageSharp.Initialize();
 
