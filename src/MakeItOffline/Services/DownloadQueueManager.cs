@@ -22,6 +22,7 @@ public class DownloadQueueManager : IDownloadQueueManager
     private readonly IDownloadQueueRepository _queueRepository;
     private readonly DownloadService _downloadService;
     private readonly ILoggerService _logger;
+    private readonly IDownloadThrottleService _throttleService;
     private readonly SemaphoreSlim _queueLock = new(1, 1);
     private readonly Dictionary<Guid, DownloadItem> _activeDownloads = new();
     private readonly RetryPolicy _retryPolicy;
@@ -36,19 +37,21 @@ public class DownloadQueueManager : IDownloadQueueManager
         IDownloadQueueRepository queueRepository,
         DownloadService downloadService,
         ILoggerService logger,
+        IDownloadThrottleService throttleService,
         AppSettings settings)
     {
         _queueRepository = queueRepository;
         _downloadService = downloadService;
         _logger = logger;
+        _throttleService = throttleService;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
         _retryPolicy = new RetryPolicy(
             maxRetries: 3,
             initialDelay: TimeSpan.FromSeconds(5),
             logger: logger);
 
-        _logger.LogInformation("DownloadQueueManager initialized: MaxConcurrentDownloads={MaxConcurrent}, RetryPolicy={MaxRetries}x{InitialDelay}s",
-            MaxConcurrentDownloads, 3, 5);
+        _logger.LogInformation("DownloadQueueManager initialized: MaxConcurrentDownloads={MaxConcurrent}, PerDomainLimit={PerDomainLimit}, RetryPolicy={MaxRetries}x{InitialDelay}s",
+            MaxConcurrentDownloads, _throttleService.PerDomainLimit, 3, 5);
 
         // Load persisted queue on startup
         _ = LoadPersistedQueueAsync();
@@ -145,6 +148,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var queueItem = new DownloadItem
             {
                 Url = url,
+                Domain = ExtractDomain(url),
                 Status = Models.DownloadStatus.Queued,
                 Priority = priority,
                 QueuedDate = DateTime.UtcNow,
@@ -601,6 +605,12 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     public async Task<DownloadQueueStatistics> GetStatisticsAsync()
     {
+        // Get per-domain queue counts
+        var domainQueueCounts = QueueItems
+            .Where(q => q.Status == Models.DownloadStatus.Queued && !string.IsNullOrEmpty(q.Domain))
+            .GroupBy(q => q.Domain)
+            .ToDictionary(g => g.Key, g => g.Count());
+
         return new DownloadQueueStatistics
         {
             TotalItems = QueueItems.Count,
@@ -613,7 +623,10 @@ public class DownloadQueueManager : IDownloadQueueManager
             TotalFileSizeBytes = QueueItems.Sum(q => q.FileSizeBytes),
             AverageSpeed = _activeDownloads.Values.Any()
                 ? _activeDownloads.Values.Average(q => q.DownloadSpeedBytesPerSecond)
-                : 0.0
+                : 0.0,
+            DomainStatistics = _throttleService.GetDomainStatistics(),
+            ActiveDomains = _throttleService.GetActiveDownloadDomains(),
+            DomainQueueCounts = domainQueueCounts
         };
     }
 
@@ -650,15 +663,58 @@ public class DownloadQueueManager : IDownloadQueueManager
         await _queueLock.WaitAsync();
         try
         {
-            // Get next item by priority and position
-            var nextItem = QueueItems
+            // Get queued items sorted by priority and intelligent domain spreading
+            var queuedItems = QueueItems
                 .Where(q => q.Status == Models.DownloadStatus.Queued)
                 .OrderByDescending(q => q.Priority)
                 .ThenBy(q => q.QueuedDate)
-                .FirstOrDefault();
+                .ToList();
+
+            if (!queuedItems.Any())
+                return;
+
+            // Try to find an item that can be started (respects per-domain limits)
+            DownloadItem? nextItem = null;
+            foreach (var item in queuedItems)
+            {
+                // Check if domain has capacity
+                if (!_throttleService.IsDomainAtLimit(item.Domain))
+                {
+                    nextItem = item;
+                    break;
+                }
+            }
+
+            // If no item can be started due to domain limits, try least-loaded domain
+            if (nextItem == null)
+            {
+                var domainStats = _throttleService.GetDomainStatistics();
+                nextItem = queuedItems
+                    .OrderBy(q => domainStats.ContainsKey(q.Domain) ? domainStats[q.Domain] : 0)
+                    .ThenByDescending(q => q.Priority)
+                    .ThenBy(q => q.QueuedDate)
+                    .FirstOrDefault();
+
+                if (nextItem != null && _throttleService.IsDomainAtLimit(nextItem.Domain))
+                {
+                    _logger.LogDebug("All domains at limit, waiting for slot to free up");
+                    return;
+                }
+            }
 
             if (nextItem == null)
                 return;
+
+            // Try to acquire throttle slot
+            var acquired = await _throttleService.TryAcquireSlotAsync(nextItem.Domain, nextItem.QueueId);
+            if (!acquired)
+            {
+                _logger.LogDebug(
+                    "Could not acquire throttle slot: Domain={Domain}, QueueId={QueueId}",
+                    nextItem.Domain,
+                    nextItem.QueueId);
+                return;
+            }
 
             // Start download
             nextItem.CancellationTokenSource = new CancellationTokenSource();
@@ -764,6 +820,10 @@ public class DownloadQueueManager : IDownloadQueueManager
             _activeDownloads.Remove(item.QueueId);
             _logger.LogDebug("Removed from active downloads: QueueId={QueueId}, RemainingActive={Count}",
                 item.QueueId, _activeDownloads.Count);
+
+            // Release throttle slot
+            await _throttleService.ReleaseSlotAsync(item.Domain, item.QueueId);
+
             await UpdateQueueItemAsync(item);
         }
 
@@ -896,5 +956,26 @@ public class DownloadQueueManager : IDownloadQueueManager
             Models.Data.DownloadPriority.High => Models.DownloadPriority.High,
             _ => Models.DownloadPriority.Normal
         };
+    }
+
+    /// <summary>
+    /// Extracts the domain from a URL for throttling purposes
+    /// </summary>
+    /// <param name="url">The URL to extract domain from</param>
+    /// <returns>Domain string (e.g., "youtube.com") or "unknown" if extraction fails</returns>
+    private static string ExtractDomain(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return "unknown";
+
+        try
+        {
+            var uri = new Uri(url);
+            return uri.Host.ToLowerInvariant();
+        }
+        catch
+        {
+            return "unknown";
+        }
     }
 }

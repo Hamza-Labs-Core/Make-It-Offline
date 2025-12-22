@@ -144,6 +144,64 @@
 
                 <Separator Background="#3A3A3A"/>
 
+                <!-- Bandwidth Limiting Section -->
+                <StackPanel>
+                    <TextBlock Text="Bandwidth Limiting"
+                              FontSize="16"
+                              FontWeight="SemiBold"
+                              Foreground="White"
+                              Margin="0,0,0,8"/>
+                    <TextBlock Text="Control download speed to prevent network congestion"
+                              FontSize="12"
+                              Foreground="#B0B0B0"
+                              Margin="0,0,0,12"/>
+
+                    <CheckBox Content="Enable bandwidth limiting"
+                             IsChecked="{Binding Settings.Bandwidth.LimitEnabled}"
+                             Foreground="White"
+                             Margin="0,0,0,12"
+                             ToolTip.Tip="Limit download speed for all videos"/>
+
+                    <StackPanel Margin="20,0,0,0" Spacing="8" IsEnabled="{Binding Settings.Bandwidth.LimitEnabled}">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <TextBlock Grid.Column="0"
+                                      Text="Speed limit:"
+                                      FontSize="12"
+                                      Foreground="#B0B0B0"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,10,0"/>
+
+                            <Slider Grid.Column="1"
+                                   Minimum="128"
+                                   Maximum="10240"
+                                   Value="{Binding Settings.Bandwidth.LimitKbps}"
+                                   TickFrequency="128"
+                                   IsSnapToTickEnabled="True"/>
+
+                            <TextBlock Grid.Column="2"
+                                      Text="{Binding BandwidthDisplay}"
+                                      FontSize="12"
+                                      Foreground="White"
+                                      VerticalAlignment="Center"
+                                      Margin="10,0,0,0"
+                                      MinWidth="80"/>
+                        </Grid>
+
+                        <CheckBox Content="Enable scheduling (limit only during specific hours)"
+                                 IsChecked="{Binding Settings.Bandwidth.ScheduleEnabled}"
+                                 Foreground="White"
+                                 Margin="0,8,0,0"/>
+
+                        <TextBlock Text="Click 'Advanced Settings' for detailed bandwidth configuration"
+                                  FontSize="11"
+                                  Foreground="#808080"
+                                  FontStyle="Italic"
+                                  Margin="0,8,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <Separator Background="#3A3A3A"/>
+
                 <!-- Subtitle Settings Section -->
                 <StackPanel>
                     <TextBlock Text="Subtitle Settings"

@@ -55,7 +55,8 @@ public class SimpleConcurrentDownloadTests
         // Logger is optional in DownloadService constructor (defaults to null)
         var downloadService = new DownloadService(settings, videoRepository, null);
         var loggerService = new LoggerService();
-        var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, settings);
+        var throttleService = new DownloadThrottleService(settings, loggerService);
+        var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, throttleService, settings);
 
         // Generate test URLs
         var testUrls = new List<string>();
@@ -111,7 +112,8 @@ public class SimpleConcurrentDownloadTests
         // Logger is optional in DownloadService constructor (defaults to null)
         var downloadService = new DownloadService(settings, videoRepository, null);
         var loggerService = new LoggerService();
-        var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, settings);
+        var throttleService = new DownloadThrottleService(settings, loggerService);
+        var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, throttleService, settings);
 
         const int threadCount = 10;
         const int downloadsPerThread = 20;
@@ -193,7 +195,8 @@ public class SimpleConcurrentDownloadTests
         // Logger is optional in DownloadService constructor (defaults to null)
         var downloadService = new DownloadService(settings, videoRepository, null);
         var loggerService = new LoggerService();
-        var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, settings);
+        var throttleService = new DownloadThrottleService(settings, loggerService);
+        var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, throttleService, settings);
 
         const int batchSize = 25;
         const int batches = 4;

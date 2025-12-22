@@ -23,6 +23,17 @@ public class CollectionRepository : ICollectionRepository
     /// <inheritdoc/>
     public async Task<Collection?> GetByIdAsync(int id)
     {
+        // Check if entity is already tracked to avoid conflicts
+        var localEntry = _context.ChangeTracker.Entries<Collection>()
+            .FirstOrDefault(e => e.Entity.Id == id);
+
+        if (localEntry != null)
+        {
+            // Load navigation properties if not already loaded
+            await _context.Entry(localEntry.Entity).Collection(c => c.Videos).LoadAsync();
+            return localEntry.Entity;
+        }
+
         return await _context.Collections
             .Include(c => c.Videos)
             .FirstOrDefaultAsync(c => c.Id == id);

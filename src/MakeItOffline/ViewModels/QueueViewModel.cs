@@ -21,6 +21,7 @@ public partial class QueueViewModel : ViewModelBase
     private readonly ILoggerService _logger;
     private readonly IBatchImportService _batchImportService;
     private readonly IPlaylistInfoService? _playlistInfoService;
+    private readonly IDuplicateDetectionService? _duplicateDetectionService;
     private readonly DispatcherTimer _statisticsTimer;
 
     [ObservableProperty]
@@ -65,16 +66,27 @@ public partial class QueueViewModel : ViewModelBase
     [ObservableProperty]
     private bool _downloadSubtitles = false;
 
+    [ObservableProperty]
+    private bool _hasDuplicateWarning = false;
+
+    [ObservableProperty]
+    private string _duplicateWarningMessage = string.Empty;
+
+    [ObservableProperty]
+    private DuplicateCheckResult? _duplicateCheckResult = null;
+
     public QueueViewModel(
         IDownloadQueueManager queueManager,
         ILoggerService logger,
         IBatchImportService batchImportService,
-        IPlaylistInfoService? playlistInfoService = null)
+        IPlaylistInfoService? playlistInfoService = null,
+        IDuplicateDetectionService? duplicateDetectionService = null)
     {
         _queueManager = queueManager;
         _logger = logger;
         _batchImportService = batchImportService;
         _playlistInfoService = playlistInfoService;
+        _duplicateDetectionService = duplicateDetectionService;
         _queueItems = _queueManager.QueueItems;
         _maxConcurrentDownloads = _queueManager.MaxConcurrentDownloads;
 
@@ -122,6 +134,9 @@ public partial class QueueViewModel : ViewModelBase
         PlaylistTitle = string.Empty;
         DownloadThumbnails = false;
         DownloadSubtitles = false;
+        HasDuplicateWarning = false;
+        DuplicateWarningMessage = string.Empty;
+        DuplicateCheckResult = null;
         IsAddUrlDialogOpen = true;
     }
 
@@ -144,6 +159,27 @@ public partial class QueueViewModel : ViewModelBase
         try
         {
             var trimmedUrl = NewUrl.Trim();
+
+            // Check for duplicates if service is available
+            if (_duplicateDetectionService != null)
+            {
+                var duplicateResult = await _duplicateDetectionService.CheckForDuplicatesAsync(trimmedUrl);
+
+                if (duplicateResult.HasDuplicates)
+                {
+                    // Show duplicate warning
+                    HasDuplicateWarning = true;
+                    DuplicateCheckResult = duplicateResult;
+
+                    var topMatch = duplicateResult.Matches.OrderByDescending(m => m.Confidence).First();
+                    DuplicateWarningMessage = $"Potential duplicate found: '{topMatch.VideoTitle}' ({topMatch.MatchType}, {topMatch.Confidence}% confidence). Found {duplicateResult.Matches.Count} match(es).";
+
+                    _logger.LogWarning("Duplicate detected for URL: {Url} - {MatchCount} matches found",
+                        trimmedUrl, duplicateResult.Matches.Count);
+
+                    return;
+                }
+            }
 
             // Check if this is a playlist URL
             if (IsPlaylistUrl(trimmedUrl) && _playlistInfoService != null)
@@ -177,6 +213,7 @@ public partial class QueueViewModel : ViewModelBase
             IsAddUrlDialogOpen = false;
             NewUrl = string.Empty;
             IsPlaylistMode = false;
+            HasDuplicateWarning = false;
         }
         catch (Exception ex)
         {
@@ -230,6 +267,47 @@ public partial class QueueViewModel : ViewModelBase
         IsPlaylistMode = false;
         PlaylistTitle = string.Empty;
         PlaylistVideoCount = 0;
+    }
+
+    [RelayCommand]
+    private void SkipDuplicate()
+    {
+        _logger.LogInformation("User chose to skip duplicate URL: {Url}", NewUrl);
+        HasDuplicateWarning = false;
+        DuplicateWarningMessage = string.Empty;
+        DuplicateCheckResult = null;
+        IsAddUrlDialogOpen = false;
+        NewUrl = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task DownloadAnywayAsync()
+    {
+        if (string.IsNullOrWhiteSpace(NewUrl))
+        {
+            _logger.LogWarning("Cannot download anyway: URL is empty");
+            return;
+        }
+
+        try
+        {
+            var trimmedUrl = NewUrl.Trim();
+            _logger.LogInformation("User chose to download anyway despite duplicates: {Url}", trimmedUrl);
+
+            // Add to queue without checking duplicates again
+            await _queueManager.AddToQueueAsync(trimmedUrl);
+            _logger.LogInformation("Added URL to queue (override duplicates): {Url}", trimmedUrl);
+
+            IsAddUrlDialogOpen = false;
+            NewUrl = string.Empty;
+            HasDuplicateWarning = false;
+            DuplicateWarningMessage = string.Empty;
+            DuplicateCheckResult = null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to add URL to queue (download anyway): {Url}", NewUrl);
+        }
     }
 
     [RelayCommand]

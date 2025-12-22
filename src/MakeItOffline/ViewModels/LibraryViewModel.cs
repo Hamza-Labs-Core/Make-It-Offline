@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.Views;
@@ -50,7 +51,7 @@ public partial class LibraryViewModel : ViewModelBase
     private bool _sortDescending = true;
 
     [ObservableProperty]
-    private DownloadStatus? _statusFilter = null;
+    private Models.Data.DownloadStatus? _statusFilter = null;
 
     [ObservableProperty]
     private int _totalCount;
@@ -93,17 +94,65 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private ViewMode _currentViewMode = ViewMode.List;
 
-    private CancellationTokenSource? _searchCts;
+    // Batch selection properties
+    [ObservableProperty]
+    private bool _isSelectionMode = false;
 
-    public LibraryViewModel() : this(null, null)
+    [ObservableProperty]
+    private ObservableCollection<Video> _selectedVideos = new();
+
+    [ObservableProperty]
+    private int _selectedCount;
+
+    [ObservableProperty]
+    private bool _isPerformingBatchOperation = false;
+
+    [ObservableProperty]
+    private string? _batchOperationStatus;
+
+    [ObservableProperty]
+    private double _batchOperationProgress;
+
+    private CancellationTokenSource? _searchCts;
+    private readonly IBatchOperationService? _batchOperationService;
+
+    public LibraryViewModel() : this(null, null, null)
     {
     }
 
-    public LibraryViewModel(IVideoRepository? videoRepository = null, MakeItOfflineDbContext? dbContext = null)
+    public LibraryViewModel(
+        IVideoRepository? videoRepository = null,
+        MakeItOfflineDbContext? dbContext = null,
+        IBatchOperationService? batchOperationService = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
         _dbContext = dbContext ?? new MakeItOfflineDbContext();
         _videoRepository = videoRepository ?? new VideoRepository(_dbContext);
+
+        // Initialize batch operation service if not provided
+        if (batchOperationService == null && dbContext != null)
+        {
+            var tagRepository = new TagRepository(dbContext);
+            var collectionRepository = new CollectionRepository(dbContext);
+            var folderRepository = new FolderRepository(dbContext);
+            _batchOperationService = new BatchOperationService(
+                _videoRepository,
+                tagRepository,
+                collectionRepository,
+                folderRepository,
+                _logger);
+        }
+        else
+        {
+            _batchOperationService = batchOperationService;
+        }
+
+        // Subscribe to SelectedVideos collection changes
+        SelectedVideos.CollectionChanged += (s, e) =>
+        {
+            SelectedCount = SelectedVideos.Count;
+            UpdateBatchCommandStates();
+        };
 
         _ = InitializeAsync();
     }
@@ -433,7 +482,7 @@ public partial class LibraryViewModel : ViewModelBase
         try
         {
             // Update status to queued for re-download
-            video.Status = DownloadStatus.Queued;
+            video.Status = Models.Data.DownloadStatus.Queued;
             video.FilePath = null;
             video.FileSizeBytes = null;
             await _videoRepository.UpdateAsync(video);
@@ -528,5 +577,292 @@ public partial class LibraryViewModel : ViewModelBase
     {
         CurrentViewMode = CurrentViewMode == ViewMode.List ? ViewMode.Gallery : ViewMode.List;
         _logger.LogInformation("View mode toggled to: {ViewMode}", CurrentViewMode);
+    }
+
+    // Batch selection commands
+    [RelayCommand]
+    private void ToggleSelectionMode()
+    {
+        IsSelectionMode = !IsSelectionMode;
+        if (!IsSelectionMode)
+        {
+            // Clear selection when exiting selection mode
+            SelectedVideos.Clear();
+        }
+        _logger.LogInformation("Selection mode: {IsSelectionMode}", IsSelectionMode);
+    }
+
+    [RelayCommand]
+    private void SelectAll()
+    {
+        SelectedVideos.Clear();
+        foreach (var video in Videos)
+        {
+            SelectedVideos.Add(video);
+        }
+        _logger.LogInformation("Selected all {Count} videos", SelectedVideos.Count);
+    }
+
+    [RelayCommand]
+    private void ClearSelection()
+    {
+        SelectedVideos.Clear();
+        _logger.LogInformation("Cleared selection");
+    }
+
+    [RelayCommand]
+    private void ToggleVideoSelection(Video video)
+    {
+        if (SelectedVideos.Contains(video))
+        {
+            SelectedVideos.Remove(video);
+        }
+        else
+        {
+            SelectedVideos.Add(video);
+        }
+    }
+
+    // Batch operation commands
+    [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
+    private async Task DeleteSelectedAsync()
+    {
+        if (_batchOperationService == null || SelectedVideos.Count == 0)
+            return;
+
+        IsPerformingBatchOperation = true;
+        BatchOperationStatus = $"Deleting {SelectedVideos.Count} videos...";
+
+        try
+        {
+            var progress = new Progress<BatchOperationProgress>(p =>
+            {
+                BatchOperationProgress = p.PercentageComplete;
+                BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
+            });
+
+            var videoIds = SelectedVideos.Select(v => v.Id).ToList();
+            var deletedCount = await _batchOperationService.DeleteVideosAsync(videoIds, progress);
+
+            // Remove deleted videos from UI
+            foreach (var video in SelectedVideos.ToList())
+            {
+                Videos.Remove(video);
+            }
+
+            TotalCount -= deletedCount;
+            LoadedCount = Videos.Count;
+            SelectedVideos.Clear();
+
+            _logger.LogInformation("Batch delete completed: {DeletedCount} videos deleted", deletedCount);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error during batch delete");
+            BatchOperationStatus = "Delete failed";
+        }
+        finally
+        {
+            IsPerformingBatchOperation = false;
+            BatchOperationStatus = null;
+            BatchOperationProgress = 0;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
+    private async Task AddToCollectionAsync(int collectionId)
+    {
+        if (_batchOperationService == null || SelectedVideos.Count == 0)
+            return;
+
+        IsPerformingBatchOperation = true;
+        BatchOperationStatus = $"Adding {SelectedVideos.Count} videos to collection...";
+
+        try
+        {
+            var progress = new Progress<BatchOperationProgress>(p =>
+            {
+                BatchOperationProgress = p.PercentageComplete;
+                BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
+            });
+
+            var videoIds = SelectedVideos.Select(v => v.Id).ToList();
+            var addedCount = await _batchOperationService.AddToCollectionAsync(videoIds, collectionId, progress);
+
+            _logger.LogInformation("Batch add to collection completed: {AddedCount} videos added", addedCount);
+            SelectedVideos.Clear();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error adding videos to collection");
+            BatchOperationStatus = "Add to collection failed";
+        }
+        finally
+        {
+            IsPerformingBatchOperation = false;
+            BatchOperationStatus = null;
+            BatchOperationProgress = 0;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
+    private async Task AddTagsAsync(IEnumerable<int> tagIds)
+    {
+        if (_batchOperationService == null || SelectedVideos.Count == 0)
+            return;
+
+        IsPerformingBatchOperation = true;
+        BatchOperationStatus = $"Adding tags to {SelectedVideos.Count} videos...";
+
+        try
+        {
+            var progress = new Progress<BatchOperationProgress>(p =>
+            {
+                BatchOperationProgress = p.PercentageComplete;
+                BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
+            });
+
+            var videoIds = SelectedVideos.Select(v => v.Id).ToList();
+            var taggedCount = await _batchOperationService.AddTagsAsync(videoIds, tagIds, progress);
+
+            _logger.LogInformation("Batch add tags completed: {TaggedCount} videos tagged", taggedCount);
+            SelectedVideos.Clear();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error adding tags to videos");
+            BatchOperationStatus = "Add tags failed";
+        }
+        finally
+        {
+            IsPerformingBatchOperation = false;
+            BatchOperationStatus = null;
+            BatchOperationProgress = 0;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
+    private async Task MoveToFolderAsync(int? folderId)
+    {
+        if (_batchOperationService == null || SelectedVideos.Count == 0)
+            return;
+
+        IsPerformingBatchOperation = true;
+        BatchOperationStatus = $"Moving {SelectedVideos.Count} videos to folder...";
+
+        try
+        {
+            var progress = new Progress<BatchOperationProgress>(p =>
+            {
+                BatchOperationProgress = p.PercentageComplete;
+                BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
+            });
+
+            var videoIds = SelectedVideos.Select(v => v.Id).ToList();
+            var movedCount = await _batchOperationService.MoveToFolderAsync(videoIds, folderId, progress);
+
+            _logger.LogInformation("Batch move to folder completed: {MovedCount} videos moved", movedCount);
+            SelectedVideos.Clear();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error moving videos to folder");
+            BatchOperationStatus = "Move to folder failed";
+        }
+        finally
+        {
+            IsPerformingBatchOperation = false;
+            BatchOperationStatus = null;
+            BatchOperationProgress = 0;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
+    private async Task ExportSelectedAsync(string exportPath)
+    {
+        if (_batchOperationService == null || SelectedVideos.Count == 0)
+            return;
+
+        IsPerformingBatchOperation = true;
+        BatchOperationStatus = $"Exporting {SelectedVideos.Count} videos...";
+
+        try
+        {
+            var progress = new Progress<BatchOperationProgress>(p =>
+            {
+                BatchOperationProgress = p.PercentageComplete;
+                BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
+            });
+
+            var videoIds = SelectedVideos.Select(v => v.Id).ToList();
+            var exportedCount = await _batchOperationService.ExportMetadataAsync(videoIds, exportPath, progress);
+
+            _logger.LogInformation("Batch export completed: {ExportedCount} videos exported", exportedCount);
+            SelectedVideos.Clear();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error exporting videos");
+            BatchOperationStatus = "Export failed";
+        }
+        finally
+        {
+            IsPerformingBatchOperation = false;
+            BatchOperationStatus = null;
+            BatchOperationProgress = 0;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
+    private async Task ReDownloadSelectedAsync()
+    {
+        if (_batchOperationService == null || SelectedVideos.Count == 0)
+            return;
+
+        IsPerformingBatchOperation = true;
+        BatchOperationStatus = $"Queueing {SelectedVideos.Count} videos for re-download...";
+
+        try
+        {
+            var progress = new Progress<BatchOperationProgress>(p =>
+            {
+                BatchOperationProgress = p.PercentageComplete;
+                BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
+            });
+
+            var videoIds = SelectedVideos.Select(v => v.Id).ToList();
+            var queuedCount = await _batchOperationService.ReDownloadVideosAsync(videoIds, progress);
+
+            _logger.LogInformation("Batch re-download queued: {QueuedCount} videos queued", queuedCount);
+            SelectedVideos.Clear();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error queueing videos for re-download");
+            BatchOperationStatus = "Re-download queue failed";
+        }
+        finally
+        {
+            IsPerformingBatchOperation = false;
+            BatchOperationStatus = null;
+            BatchOperationProgress = 0;
+        }
+    }
+
+    private bool CanExecuteBatchOperation() => SelectedVideos.Count > 0 && !IsPerformingBatchOperation;
+
+    private void UpdateBatchCommandStates()
+    {
+        DeleteSelectedCommand.NotifyCanExecuteChanged();
+        AddToCollectionCommand.NotifyCanExecuteChanged();
+        AddTagsCommand.NotifyCanExecuteChanged();
+        MoveToFolderCommand.NotifyCanExecuteChanged();
+        ExportSelectedCommand.NotifyCanExecuteChanged();
+        ReDownloadSelectedCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsSelectionModeChanged(bool value)
+    {
+        _logger.LogInformation("Selection mode changed to: {IsSelectionMode}", value);
     }
 }

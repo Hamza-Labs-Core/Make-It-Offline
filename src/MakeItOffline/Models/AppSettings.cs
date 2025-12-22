@@ -15,6 +15,20 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty]
     private int _maxConcurrentDownloads = 3;
 
+    /// <summary>
+    /// Delay in milliseconds between starting downloads
+    /// Default: 1000ms (1 second)
+    /// </summary>
+    [ObservableProperty]
+    private int _delayBetweenDownloadsMs = 1000;
+
+    /// <summary>
+    /// Maximum concurrent downloads per domain (e.g., youtube.com)
+    /// Default: 2
+    /// </summary>
+    [ObservableProperty]
+    private int _perDomainConcurrentLimit = 2;
+
     [ObservableProperty]
     private string _preferredQuality = "best";
 
@@ -62,4 +76,26 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private TranslationSettings _translation = new TranslationSettings();
+
+    /// <summary>
+    /// Automatically resume incomplete downloads on startup
+    /// Default: true
+    /// </summary>
+    [ObservableProperty]
+    private bool _autoResumeEnabled = true;
+
+    /// <summary>
+    /// Keep partial download (.part) files when downloads fail or are cancelled
+    /// If true, partial files are preserved for future resume attempts
+    /// If false, partial files are cleaned up on failure/cancellation
+    /// Default: true
+    /// </summary>
+    [ObservableProperty]
+    private bool _keepPartialDownloads = true;
+
+    /// <summary>
+    /// Bandwidth limiting settings for download throttling
+    /// </summary>
+    [ObservableProperty]
+    private BandwidthSettings _bandwidth = new BandwidthSettings();
 }

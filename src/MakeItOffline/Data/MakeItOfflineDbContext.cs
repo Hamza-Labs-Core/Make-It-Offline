@@ -31,6 +31,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<TranslationCache> TranslationCache { get; set; } = null!;
     public DbSet<TranslationHistory> TranslationHistories { get; set; } = null!;
     public DbSet<Collection> Collections { get; set; } = null!;
+    public DbSet<ScheduledDownload> ScheduledDownloads { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -434,6 +435,32 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(c => c.Name);
             entity.HasIndex(c => c.CreatedAt);
             entity.HasIndex(c => c.UpdatedAt);
+        });
+
+        // ScheduledDownload configuration
+        modelBuilder.Entity<ScheduledDownload>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Name).IsRequired().HasMaxLength(200);
+            entity.Property(s => s.Url).HasMaxLength(2000);
+            entity.Property(s => s.CronExpression).HasMaxLength(100);
+
+            entity.HasOne(s => s.Channel)
+                .WithMany()
+                .HasForeignKey(s => s.ChannelId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(s => s.DownloadProfile)
+                .WithMany()
+                .HasForeignKey(s => s.DownloadProfileId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            // Indexes for performance
+            entity.HasIndex(s => s.Name);
+            entity.HasIndex(s => s.IsEnabled);
+            entity.HasIndex(s => s.NextRunTime);
+            entity.HasIndex(s => s.ChannelId);
+            entity.HasIndex(s => new { s.IsEnabled, s.NextRunTime }); // For finding due schedules efficiently
         });
     }
 

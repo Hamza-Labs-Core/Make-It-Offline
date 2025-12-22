@@ -22,6 +22,9 @@ public partial class DownloadItem : ObservableObject
     private string _url = string.Empty;
 
     [ObservableProperty]
+    private string _domain = string.Empty;
+
+    [ObservableProperty]
     private string _title = "Loading...";
 
     [ObservableProperty]

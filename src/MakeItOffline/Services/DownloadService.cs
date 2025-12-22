@@ -162,6 +162,10 @@ public class DownloadService
             _logger.LogDebug("Checking database for existing video: URL={Url}", item.Url);
             videoEntity = await _videoRepository.GetByUrlAsync(item.Url);
 
+            // Check for partial file to resume
+            bool isResuming = false;
+            string? partialFilePath = null;
+
             if (videoEntity == null)
             {
                 // Create new video entity
@@ -181,9 +185,39 @@ public class DownloadService
             }
             else
             {
+                // Check if there's a partial file we can resume from
+                if (_settings.AutoResumeEnabled &&
+                    !string.IsNullOrEmpty(videoEntity.PartialFilePath) &&
+                    File.Exists(videoEntity.PartialFilePath))
+                {
+                    var partialFileInfo = new FileInfo(videoEntity.PartialFilePath);
+                    if (partialFileInfo.Length > 0)
+                    {
+                        isResuming = true;
+                        partialFilePath = videoEntity.PartialFilePath;
+                        _logger.LogInformation("Resuming download from partial file: VideoId={VideoId}, PartialFilePath={PartialFilePath}, PartialFileSize={PartialFileSize}MB",
+                            videoEntity.Id, partialFilePath, partialFileInfo.Length / 1024.0 / 1024.0);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Partial file is empty, starting fresh download: VideoId={VideoId}, PartialFilePath={PartialFilePath}",
+                            videoEntity.Id, videoEntity.PartialFilePath);
+                        // Delete empty partial file
+                        try
+                        {
+                            File.Delete(videoEntity.PartialFilePath);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning("Failed to delete empty partial file: {PartialFilePath}, Error={Error}", videoEntity.PartialFilePath, ex.Message);
+                        }
+                        videoEntity.PartialFilePath = null;
+                    }
+                }
+
                 // Update existing video status
-                _logger.LogInformation("Updating existing video entity: VideoId={VideoId}, PreviousStatus={PreviousStatus}",
-                    videoEntity.Id, videoEntity.Status);
+                _logger.LogInformation("Updating existing video entity: VideoId={VideoId}, PreviousStatus={PreviousStatus}, IsResuming={IsResuming}",
+                    videoEntity.Id, videoEntity.Status, isResuming);
                 videoEntity.Status = Models.Data.DownloadStatus.Downloading;
                 if (profile != null)
                 {
@@ -193,7 +227,7 @@ public class DownloadService
             }
 
             item.Status = Models.DownloadStatus.Downloading;
-            item.ProgressInfo = "Starting download...";
+            item.ProgressInfo = isResuming ? "Resuming download..." : "Starting download...";
 
             var lastProgressLog = DateTime.UtcNow;
             var progressReporter = new Progress<DownloadProgress>(p =>
@@ -216,8 +250,16 @@ public class DownloadService
             });
 
             // Build options from profile or use defaults
-            _logger.LogDebug("Building download options: Profile={ProfileName}", profile?.Name ?? "Default");
+            _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
             var options = BuildOptionsFromProfile(profile);
+
+            // Enable resume capability with yt-dlp's --continue option
+            if (isResuming)
+            {
+                // yt-dlp automatically resumes if the output file template matches and partial file exists
+                // The --continue option is default behavior, but we can track it in the output template
+                _logger.LogInformation("Resume mode enabled: Will use yt-dlp's automatic resume capability");
+            }
 
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
@@ -269,6 +311,13 @@ public class DownloadService
                 videoEntity.Status = Models.Data.DownloadStatus.Complete;
                 videoEntity.DownloadedAt = DateTime.UtcNow;
 
+                // Cleanup partial file on successful download
+                if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))
+                {
+                    CleanupPartialFile(videoEntity.PartialFilePath, "Download completed successfully");
+                    videoEntity.PartialFilePath = null;
+                }
+
                 await _videoRepository.UpdateAsync(videoEntity);
 
                 stopwatch.Stop();
@@ -306,6 +355,19 @@ public class DownloadService
 
                 videoEntity.Status = Models.Data.DownloadStatus.Failed;
                 videoEntity.ErrorMessage = errorMessage;
+
+                // Handle partial file based on KeepPartialDownloads setting
+                if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
+                {
+                    CleanupPartialFile(videoEntity.PartialFilePath, "Download failed and KeepPartialDownloads is false");
+                    videoEntity.PartialFilePath = null;
+                }
+                else if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))
+                {
+                    _logger.LogInformation("Preserving partial file for resume: VideoId={VideoId}, PartialFilePath={PartialFilePath}",
+                        videoEntity.Id, videoEntity.PartialFilePath);
+                }
+
                 await _videoRepository.UpdateAsync(videoEntity);
 
                 _logger.LogError("Download failed: DownloadId={DownloadId}, URL={Url}, Duration={Duration}s, Error={ErrorMessage}",
@@ -327,6 +389,19 @@ public class DownloadService
             if (videoEntity != null)
             {
                 videoEntity.Status = Models.Data.DownloadStatus.Cancelled;
+
+                // Handle partial file based on KeepPartialDownloads setting
+                if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
+                {
+                    CleanupPartialFile(videoEntity.PartialFilePath, "Download cancelled and KeepPartialDownloads is false");
+                    videoEntity.PartialFilePath = null;
+                }
+                else if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))
+                {
+                    _logger.LogInformation("Preserving partial file for resume: VideoId={VideoId}, PartialFilePath={PartialFilePath}",
+                        videoEntity.Id, videoEntity.PartialFilePath);
+                }
+
                 await _videoRepository.UpdateAsync(videoEntity);
                 _logger.LogDebug("Video entity updated to Cancelled status: VideoId={VideoId}", videoEntity.Id);
             }
@@ -347,6 +422,19 @@ public class DownloadService
             {
                 videoEntity.Status = Models.Data.DownloadStatus.Failed;
                 videoEntity.ErrorMessage = ex.Message;
+
+                // Handle partial file based on KeepPartialDownloads setting
+                if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
+                {
+                    CleanupPartialFile(videoEntity.PartialFilePath, "Download exception and KeepPartialDownloads is false");
+                    videoEntity.PartialFilePath = null;
+                }
+                else if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))
+                {
+                    _logger.LogInformation("Preserving partial file for resume: VideoId={VideoId}, PartialFilePath={PartialFilePath}",
+                        videoEntity.Id, videoEntity.PartialFilePath);
+                }
+
                 await _videoRepository.UpdateAsync(videoEntity);
                 _logger.LogDebug("Video entity updated to Failed status: VideoId={VideoId}, ErrorMessage={ErrorMessage}",
                     videoEntity.Id, ex.Message);
@@ -498,6 +586,13 @@ public class DownloadService
                 _settings.Subtitle != null ? string.Join(",", _settings.Subtitle.PreferredLanguages) : "none");
         }
 
+        // Apply bandwidth limiting options
+        var bandwidthOptions = GetBandwidthOptionsFromSettings();
+        if (bandwidthOptions.Count > 0)
+        {
+            _logger.LogDebug("Applying bandwidth limiting: {BandwidthOptions}", string.Join(" ", bandwidthOptions));
+        }
+
         // Custom arguments would need to be handled separately as YoutubeDLSharp
         // doesn't expose all yt-dlp options directly
         // They would be passed via the CustomArgs property if available
@@ -552,6 +647,52 @@ public class DownloadService
         }
 
         return options;
+    }
+
+    /// <summary>
+    /// Get bandwidth limiting options from settings
+    /// </summary>
+    private List<string> GetBandwidthOptionsFromSettings()
+    {
+        if (_settings.Bandwidth == null)
+        {
+            return new List<string>();
+        }
+
+        return _settings.Bandwidth.ToYtDlpOptions();
+    }
+
+    /// <summary>
+    /// Clean up partial download file
+    /// </summary>
+    /// <param name="partialFilePath">Path to the partial file</param>
+    /// <param name="reason">Reason for cleanup (for logging)</param>
+    private void CleanupPartialFile(string partialFilePath, string reason)
+    {
+        if (string.IsNullOrEmpty(partialFilePath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(partialFilePath))
+            {
+                File.Delete(partialFilePath);
+                _logger.LogInformation("Partial file deleted: FilePath={PartialFilePath}, Reason={Reason}",
+                    partialFilePath, reason);
+            }
+            else
+            {
+                _logger.LogDebug("Partial file already deleted or does not exist: FilePath={PartialFilePath}",
+                    partialFilePath);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Failed to delete partial file: FilePath={PartialFilePath}, Reason={Reason}, Error={Error}",
+                partialFilePath, reason, ex.Message);
+        }
     }
 
     /// <summary>

@@ -98,9 +98,9 @@
     </Border>
 
     <!-- Main Content Area -->
-    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto">
+    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto">
     <!-- Header with Search and Filters -->
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="20,20,20,10">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="20,20,20,10">
       <!-- Sidebar Toggle Button -->
       <Button Grid.Column="0"
               Command="{Binding ToggleSidebarCommand}"
@@ -121,8 +121,22 @@
                   Width="18" Height="18" />
       </Button>
 
+      <!-- Selection Mode Toggle Button -->
+      <ToggleButton Grid.Column="2"
+                    IsChecked="{Binding IsSelectionMode}"
+                    VerticalAlignment="Center"
+                    Margin="0,0,10,0"
+                    ToolTip.Tip="Toggle selection mode">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Data="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
+                    Width="18" Height="18" />
+          <TextBlock Text="Select" IsVisible="{Binding !IsSelectionMode}" />
+          <TextBlock Text="Cancel" IsVisible="{Binding IsSelectionMode}" />
+        </StackPanel>
+      </ToggleButton>
+
       <!-- Search Box -->
-      <TextBox Grid.Column="2"
+      <TextBox Grid.Column="3"
                x:Name="SearchBox"
                Text="{Binding SearchQuery}"
                Watermark="Search videos..."
@@ -130,7 +144,7 @@
                VerticalAlignment="Center" />
 
       <!-- Sort Dropdown -->
-      <ComboBox Grid.Column="3"
+      <ComboBox Grid.Column="4"
                 SelectedItem="{Binding SelectedSort}"
                 Margin="0,0,10,0"
                 VerticalAlignment="Center"
@@ -145,7 +159,7 @@
       </ComboBox>
 
       <!-- Status Filter -->
-      <ComboBox Grid.Column="4"
+      <ComboBox Grid.Column="5"
                 x:Name="StatusFilterComboBox"
                 Margin="0,0,10,0"
                 VerticalAlignment="Center"
@@ -160,7 +174,7 @@
       </ComboBox>
 
       <!-- Scan Files Button -->
-      <Button Grid.Column="5"
+      <Button Grid.Column="6"
               Command="{Binding ScanFilesCommand}"
               VerticalAlignment="Center"
               Margin="0,0,10,0"
@@ -172,7 +186,7 @@
       </Button>
 
       <!-- Refresh Button -->
-      <Button Grid.Column="6"
+      <Button Grid.Column="7"
               Command="{Binding RefreshCommand}"
               VerticalAlignment="Center"
               ToolTip.Tip="Refresh library">
@@ -180,8 +194,79 @@
       </Button>
     </Grid>
 
-    <!-- Video Library - List and Gallery Views -->
+    <!-- Batch Action Toolbar (visible when items selected) -->
     <Border Grid.Row="1"
+            Background="{DynamicResource AccentFillColorDefaultBrush}"
+            Padding="20,10"
+            IsVisible="{Binding IsSelectionMode}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <!-- Selection count and actions -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+          <TextBlock Text="{Binding SelectedCount, StringFormat='{}{0} selected'}"
+                     FontWeight="SemiBold"
+                     Foreground="White"
+                     VerticalAlignment="Center" />
+
+          <Button Content="Select All"
+                  Command="{Binding SelectAllCommand}"
+                  Background="Transparent"
+                  Foreground="White"
+                  BorderThickness="1"
+                  BorderBrush="White" />
+
+          <Button Content="Clear"
+                  Command="{Binding ClearSelectionCommand}"
+                  Background="Transparent"
+                  Foreground="White"
+                  BorderThickness="1"
+                  BorderBrush="White" />
+        </StackPanel>
+
+        <!-- Batch operation status -->
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="10"
+                    HorizontalAlignment="Center"
+                    IsVisible="{Binding IsPerformingBatchOperation}">
+          <ProgressBar Value="{Binding BatchOperationProgress}"
+                       Width="200"
+                       Height="20"
+                       VerticalAlignment="Center" />
+          <TextBlock Text="{Binding BatchOperationStatus}"
+                     Foreground="White"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Batch action buttons -->
+        <StackPanel Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    IsVisible="{Binding !IsPerformingBatchOperation}">
+          <Button Content="Delete"
+                  Command="{Binding DeleteSelectedCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  Background="#E74C3C"
+                  Foreground="White">
+            <Button.Styles>
+              <Style Selector="Button:disabled">
+                <Setter Property="Opacity" Value="0.5" />
+              </Style>
+            </Button.Styles>
+          </Button>
+
+          <Button Content="Re-Download"
+                  Command="{Binding ReDownloadSelectedCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  Background="Transparent"
+                  Foreground="White"
+                  BorderThickness="1"
+                  BorderBrush="White" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Video Library - List and Gallery Views -->
+    <Border Grid.Row="2"
             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
@@ -214,9 +299,17 @@
                       Padding="12"
                       Height="100"
                       RenderOptions.BitmapInterpolationMode="LowQuality">
-                <Grid ColumnDefinitions="140,*,Auto">
+                <Grid ColumnDefinitions="Auto,140,*,Auto">
+                  <!-- Selection Checkbox (visible in selection mode) -->
+                  <CheckBox Grid.Column="0"
+                            IsChecked="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).SelectedVideos, Converter={StaticResource CollectionContainsConverter}, ConverterParameter={Binding}}"
+                            Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ToggleVideoSelectionCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).IsSelectionMode}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,12,0" />
                   <!-- Thumbnail -->
-                  <Border Grid.Column="0"
+                  <Border Grid.Column="1"
                           Width="140"
                           Height="80"
                           Background="#1E1E1E"
@@ -277,7 +370,7 @@
                   </Border>
 
                   <!-- Video Info with Favorite Icon -->
-                  <Grid Grid.Column="1" Margin="12,0" VerticalAlignment="Center" ColumnDefinitions="*,Auto">
+                  <Grid Grid.Column="2" Margin="12,0" VerticalAlignment="Center" ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0">
                       <!-- Combined title and metadata for simpler rendering -->
                       <TextBlock FontSize="14"
@@ -346,7 +439,7 @@
                   </Grid>
 
                   <!-- Action Buttons -->
-                  <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4">
+                  <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
                     <Button Content="Play"
                             Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenVideoFileCommand}"
                             CommandParameter="{Binding}"
@@ -531,7 +624,7 @@
     </Border>
 
     <!-- Footer with Status and Load More -->
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="20,10,20,20">
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="20,10,20,20">
       <TextBlock Grid.Column="0"
                  VerticalAlignment="Center"
                  Foreground="{DynamicResource TextFillColorSecondaryBrush}">
@@ -563,7 +656,7 @@
     </Grid>
 
     <!-- Loading Overlay -->
-    <Border Grid.Row="0" Grid.RowSpan="3"
+    <Border Grid.Row="0" Grid.RowSpan="4"
             Background="#AA000000"
             IsVisible="{Binding IsLoading}">
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">

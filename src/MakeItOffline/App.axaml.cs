@@ -62,11 +62,17 @@ public partial class App : Application
             builder.AddSerilog(Log.Logger, dispose: false);
         });
 
+        // Load and register AppSettings
+        var settingsService = new SettingsService();
+        var appSettings = settingsService.LoadSettingsAsync().Result;
+        services.AddSingleton(appSettings);
+
         // Register DbContext and Repositories
         services.AddScoped<MakeItOfflineDbContext>();
         services.AddScoped<IChannelRepository, ChannelRepository>();
         services.AddScoped<IPlaylistRepository, PlaylistRepository>();
         services.AddScoped<IVideoRepository, VideoRepository>();
+        services.AddScoped<IDownloadQueueRepository, DownloadQueueRepository>();
 
         // Register Import Services
         services.AddTransient<TartubeDataMapper>();
@@ -78,6 +84,7 @@ public partial class App : Application
         services.AddSingleton<DatabaseService>();
         services.AddSingleton<DownloadService>();
         services.AddSingleton<SettingsService>();
+        services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();
         services.AddSingleton<DownloadQueueManager>();
         services.AddSingleton<SubscriptionService>();
         services.AddSingleton<BackgroundPollingService>();

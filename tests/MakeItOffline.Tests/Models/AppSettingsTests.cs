@@ -122,4 +122,36 @@ public class AppSettingsTests
         // Assert
         settings.AutomaticallyDownloadSubtitles.Should().Be(!initialValue);
     }
+
+    [Fact]
+    public void Bandwidth_ShouldInitializeWithDefaults()
+    {
+        // Act
+        var settings = new AppSettings();
+
+        // Assert
+        settings.Bandwidth.Should().NotBeNull();
+        settings.Bandwidth.LimitEnabled.Should().BeFalse();
+        settings.Bandwidth.LimitKbps.Should().Be(1024);
+    }
+
+    [Fact]
+    public void Bandwidth_ShouldBeSettable()
+    {
+        // Arrange
+        var settings = new AppSettings();
+        var newBandwidthSettings = new BandwidthSettings
+        {
+            LimitEnabled = true,
+            LimitKbps = 2048
+        };
+
+        // Act
+        settings.Bandwidth = newBandwidthSettings;
+
+        // Assert
+        settings.Bandwidth.Should().BeSameAs(newBandwidthSettings);
+        settings.Bandwidth.LimitEnabled.Should().BeTrue();
+        settings.Bandwidth.LimitKbps.Should().Be(2048);
+    }
 }

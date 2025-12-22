@@ -56,7 +56,33 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
+    [NotifyPropertyChangedFor(nameof(BandwidthDisplay))]
     private AppSettings _settings = new();
+
+    /// <summary>
+    /// Display string for bandwidth limit
+    /// </summary>
+    public string BandwidthDisplay
+    {
+        get
+        {
+            if (Settings?.Bandwidth == null || !Settings.Bandwidth.LimitEnabled)
+            {
+                return "Unlimited";
+            }
+
+            var kbps = Settings.Bandwidth.LimitKbps;
+            if (kbps >= 1024)
+            {
+                var mbps = kbps / 1024.0;
+                return $"{mbps:F1} MB/s";
+            }
+            else
+            {
+                return $"{kbps:F1} KB/s";
+            }
+        }
+    }
 
     /// <summary>
     /// Display string for subtitle languages
@@ -131,7 +157,8 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             var queueRepo = new Data.Repositories.DownloadQueueRepository(_dbContext);
-            var queueManager = new Services.DownloadQueueManager(queueRepo, _downloadService, _logger, Settings);
+            var throttleService = new Services.DownloadThrottleService(Settings, _logger);
+            var queueManager = new Services.DownloadQueueManager(queueRepo, _downloadService, _logger, throttleService, Settings);
             var batchImportService = new Services.BatchImportService(_logger);
             _queueViewModel = new QueueViewModel(queueManager, _logger, batchImportService);
             _logger.LogInformation("Queue management initialized successfully");

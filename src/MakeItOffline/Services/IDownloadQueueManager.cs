@@ -56,4 +56,19 @@ public class DownloadQueueStatistics
     public long TotalDownloadedBytes { get; set; }
     public long TotalFileSizeBytes { get; set; }
     public double AverageSpeed { get; set; }
+
+    /// <summary>
+    /// Per-domain download statistics (domain -> count of active downloads)
+    /// </summary>
+    public IReadOnlyDictionary<string, int> DomainStatistics { get; set; } = new Dictionary<string, int>();
+
+    /// <summary>
+    /// List of domains currently downloading
+    /// </summary>
+    public IReadOnlyList<string> ActiveDomains { get; set; } = new List<string>();
+
+    /// <summary>
+    /// Per-domain queue counts (domain -> count of queued items)
+    /// </summary>
+    public IReadOnlyDictionary<string, int> DomainQueueCounts { get; set; } = new Dictionary<string, int>();
 }

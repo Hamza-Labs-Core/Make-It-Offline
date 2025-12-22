@@ -14,6 +14,7 @@ public class Video
     public string? Description { get; set; }
     public string? ThumbnailUrl { get; set; }
     public string? FilePath { get; set; }
+    public string? PartialFilePath { get; set; }  // Path to .part file for resume capability
     public long? FileSizeBytes { get; set; }
     public TimeSpan? Duration { get; set; }
     public string? Format { get; set; }
@@ -22,6 +23,7 @@ public class Video
     // Enhanced file metadata paths
     public string? ThumbnailFilePath { get; set; }      // Local thumbnail file path (.webp, .jpg in .thumbs)
     public string? InfoJsonPath { get; set; }           // Path to .info.json file (yt-dlp metadata)
+    public string? FileHash { get; set; }               // SHA256 hash of video file for duplicate detection
 
     // Metadata
     public string? Uploader { get; set; }

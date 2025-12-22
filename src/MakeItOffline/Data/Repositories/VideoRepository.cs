@@ -31,6 +31,33 @@ public class VideoRepository : IVideoRepository
             .FirstOrDefaultAsync(v => v.Id == id);
     }
 
+    /// <summary>
+    /// Get video by ID with change tracking enabled for editing operations.
+    /// Use this when you need to modify navigation collections (Tags, Collections).
+    /// </summary>
+    public async Task<Video?> GetByIdForEditAsync(int id)
+    {
+        // Check if entity is already tracked to avoid conflicts
+        var localEntry = _context.ChangeTracker.Entries<Video>()
+            .FirstOrDefault(e => e.Entity.Id == id);
+
+        if (localEntry != null)
+        {
+            // Load navigation properties if not already loaded
+            await _context.Entry(localEntry.Entity).Collection(v => v.Tags).LoadAsync();
+            if (localEntry.Entity.ChannelId.HasValue)
+            {
+                await _context.Entry(localEntry.Entity).Reference(v => v.Channel).LoadAsync();
+            }
+            return localEntry.Entity;
+        }
+
+        return await _context.Videos
+            .Include(v => v.Channel)
+            .Include(v => v.Tags)
+            .FirstOrDefaultAsync(v => v.Id == id);
+    }
+
     public async Task<Video?> GetByUrlAsync(string url)
     {
         return await _context.Videos

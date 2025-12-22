@@ -20,6 +20,7 @@ public class DownloadQueueManagerTests : IAsyncLifetime
     private IVideoRepository _videoRepository = null!;
     private DownloadService _downloadService = null!;
     private ILoggerService _logger = null!;
+    private IDownloadThrottleService _throttleService = null!;
     private DownloadQueueManager _queueManager = null!;
     private AppSettings _settings = null!;
 
@@ -42,15 +43,19 @@ public class DownloadQueueManagerTests : IAsyncLifetime
             MaxConcurrentDownloads = 3,
             DownloadFolder = "/tmp/test-downloads",
             YtDlpPath = "yt-dlp",
-            FFmpegPath = "ffmpeg"
+            FFmpegPath = "ffmpeg",
+            PerDomainConcurrentLimit = 2,
+            DelayBetweenDownloadsMs = 100
         };
 
         _downloadService = new DownloadService(_settings, _videoRepository, _logger);
+        _throttleService = new DownloadThrottleService(_settings, _logger);
 
         _queueManager = new DownloadQueueManager(
             _queueRepository,
             _downloadService,
             _logger,
+            _throttleService,
             _settings);
 
         // Give a moment for initialization
@@ -300,10 +305,12 @@ public class DownloadQueueManagerTests : IAsyncLifetime
         await Task.Delay(200);
 
         // Simulate app restart - create new queue manager with same repository
+        var newThrottleService = new DownloadThrottleService(_settings, _logger);
         var newQueueManager = new DownloadQueueManager(
             _queueRepository,
             _downloadService,
             _logger,
+            newThrottleService,
             _settings);
 
         await Task.Delay(200); // Wait for loading
@@ -332,6 +339,55 @@ public class DownloadQueueManagerTests : IAsyncLifetime
     {
         // Assert
         Assert.Equal(0, _queueManager.ActiveDownloadCount);
+    }
+
+    [Fact]
+    public async Task AddToQueueAsync_ShouldExtractDomain()
+    {
+        // Arrange
+        var url = "https://www.youtube.com/watch?v=test123";
+
+        // Act
+        await _queueManager.AddToQueueAsync(url);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Single(_queueManager.QueueItems);
+        Assert.Equal("www.youtube.com", _queueManager.QueueItems[0].Domain);
+    }
+
+    [Fact]
+    public async Task GetStatisticsAsync_ShouldIncludeDomainStatistics()
+    {
+        // Arrange
+        await _queueManager.AddToQueueAsync("https://www.youtube.com/watch?v=test1");
+        await _queueManager.AddToQueueAsync("https://www.youtube.com/watch?v=test2");
+        await _queueManager.AddToQueueAsync("https://vimeo.com/video1");
+        await Task.Delay(300);
+
+        // Act
+        var stats = await _queueManager.GetStatisticsAsync();
+
+        // Assert
+        Assert.Equal(3, stats.TotalItems);
+        Assert.NotNull(stats.DomainQueueCounts);
+        Assert.Equal(2, stats.DomainQueueCounts["www.youtube.com"]);
+        Assert.Equal(1, stats.DomainQueueCounts["vimeo.com"]);
+    }
+
+    [Fact]
+    public async Task AddToQueueAsync_WithInvalidUrl_ShouldUseUnknownDomain()
+    {
+        // Arrange
+        var invalidUrl = "not-a-valid-url";
+
+        // Act
+        await _queueManager.AddToQueueAsync(invalidUrl);
+        await Task.Delay(100);
+
+        // Assert
+        Assert.Single(_queueManager.QueueItems);
+        Assert.Equal("unknown", _queueManager.QueueItems[0].Domain);
     }
 }
 

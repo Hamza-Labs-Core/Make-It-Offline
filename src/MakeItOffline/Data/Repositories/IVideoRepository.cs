@@ -24,6 +24,10 @@ public enum VideoSortBy
 public interface IVideoRepository
 {
     Task<Video?> GetByIdAsync(int id);
+    /// <summary>
+    /// Get video by ID with change tracking enabled for editing navigation collections.
+    /// </summary>
+    Task<Video?> GetByIdForEditAsync(int id);
     Task<Video?> GetByUrlAsync(string url);
     Task<IEnumerable<Video>> GetAllAsync();
     Task<IEnumerable<Video>> GetByStatusAsync(DownloadStatus status);
