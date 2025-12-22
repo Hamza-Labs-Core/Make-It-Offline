@@ -133,7 +133,7 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 - [x] Create download manager (DownloadService with queue persistence)
 - [x] Implement queue system (Priority-based with concurrent downloads)
 - [x] Add comprehensive error handling and logging (Serilog with multiple sinks)
-- [x] Write unit tests (328 tests, 85%+ coverage achieved)
+- [x] Write unit tests (427 tests, 85%+ coverage achieved)
 
 #### Milestone 1.3: Enhanced Features ✅
 - [x] Full-text search with SQLite FTS5 (sub-100ms for 100k+ videos)
@@ -159,14 +159,14 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 
 ### 🚧 Phase 2: Essential Features (In Progress - Months 4-6)
 **Goal**: Implement core features for daily use
-**Status**: 45% Complete
+**Status**: 70% Complete
 
-#### Milestone 2.1: Content Organization
+#### Milestone 2.1: Content Organization ✅
 - [x] Add video library view (Completed in Phase 1 - virtualization for 100k+ videos)
 - [x] Create search functionality (Completed in Phase 1 - FTS5 with advanced filters)
 - [x] Add sorting and filtering (Completed in Phase 1 - multiple sort options)
-- [ ] Implement folder/category system (Database ready, UI pending)
-- [ ] Complete tagging system UI (Database schema ready)
+- [x] Implement folder/category system (FolderTreeControl with hierarchical navigation)
+- [x] Complete tagging system UI (TagRepository, TagViewModel, TagChipControl, TagInputControl)
 - [ ] Add custom collections/playlists
 
 #### Milestone 2.2: Enhanced Downloads
@@ -178,10 +178,10 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 - [ ] Thumbnail gallery view
 - [ ] Batch URL import from file
 
-#### Milestone 2.3: Media Player Integration
-- [ ] Integrate video player (mpv or VLC)
-- [ ] Add playback controls
-- [ ] Implement watch history tracking
+#### Milestone 2.3: Media Player Integration 🚧
+- [x] Integrate video player (LibVLCSharp cross-platform - Windows/macOS/Linux)
+- [x] Add playback controls (VideoPlayerService with play/pause/seek/volume)
+- [x] Implement watch history tracking (WatchHistoryRepository)
 - [ ] Create favorites system
 - [ ] Add video preview on hover
 
