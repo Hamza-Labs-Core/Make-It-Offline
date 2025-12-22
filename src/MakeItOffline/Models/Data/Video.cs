@@ -35,6 +35,10 @@ public class Video
     public DateTime? DownloadedAt { get; set; }
     public string? ErrorMessage { get; set; }
 
+    // Favorites
+    public bool IsFavorite { get; set; } = false;
+    public DateTime? FavoriteChangedAt { get; set; }
+
     // Download profile
     public int? DownloadProfileId { get; set; }
     public DownloadProfile? DownloadProfile { get; set; }

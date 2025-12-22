@@ -608,4 +608,140 @@ public class LibraryViewModelTests : IDisposable
     }
 
     #endregion
+
+    #region Favorites Tests
+
+    [Fact]
+    public async Task ToggleFavoriteCommand_WhenNotFavorite_ShouldSetToFavorite()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/favorite",
+            Title = "Video to Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = false,
+            FavoriteChangedAt = null
+        };
+        await _repository.AddAsync(video);
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+        var testVideo = viewModel.Videos[0];
+
+        // Act
+        await viewModel.ToggleFavoriteCommand.ExecuteAsync(testVideo);
+        await Task.Delay(200);
+
+        // Assert
+        var result = await _repository.GetByIdAsync(testVideo.Id);
+        result.Should().NotBeNull();
+        result!.IsFavorite.Should().BeTrue();
+        result.FavoriteChangedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ToggleFavoriteCommand_WhenFavorite_ShouldUnsetFavorite()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/unfavorite",
+            Title = "Video to Unfavorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = DateTime.UtcNow.AddHours(-1)
+        };
+        await _repository.AddAsync(video);
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+        var testVideo = viewModel.Videos[0];
+
+        // Act
+        await viewModel.ToggleFavoriteCommand.ExecuteAsync(testVideo);
+        await Task.Delay(200);
+
+        // Assert
+        var result = await _repository.GetByIdAsync(testVideo.Id);
+        result.Should().NotBeNull();
+        result!.IsFavorite.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ToggleFavoriteCommand_ShouldUpdateVideoInList()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/update",
+            Title = "Video to Update",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = false,
+            FavoriteChangedAt = null
+        };
+        await _repository.AddAsync(video);
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+        var testVideo = viewModel.Videos[0];
+        var initialFavoriteState = testVideo.IsFavorite;
+
+        // Act
+        await viewModel.ToggleFavoriteCommand.ExecuteAsync(testVideo);
+        await Task.Delay(200);
+
+        // Assert
+        testVideo.IsFavorite.Should().Be(!initialFavoriteState);
+    }
+
+    [Fact]
+    public async Task ApplyFilterAsync_WithFavorites_ShouldShowOnlyFavorites()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/fav1",
+            Title = "Favorite 1",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/notfav",
+            Title = "Not Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = false,
+            FavoriteChangedAt = null
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/fav2",
+            Title = "Favorite 2",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _context);
+        await Task.Delay(500);
+
+        // Act - We'll need to add a Favorites filter value
+        viewModel.IsFavoritesFilter = true;
+        await viewModel.ApplyFilterCommand.ExecuteAsync(null);
+        await Task.Delay(200);
+
+        // Assert
+        viewModel.Videos.Should().HaveCount(2);
+        viewModel.Videos.Should().OnlyContain(v => v.IsFavorite);
+    }
+
+    #endregion
 }

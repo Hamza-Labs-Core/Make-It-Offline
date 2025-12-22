@@ -303,6 +303,44 @@ public class VideoRepository : IVideoRepository
         _cacheService?.Invalidate($"video_{videoId}");
     }
 
+    public async Task<IEnumerable<Video>> GetFavoritesAsync(int skip, int take)
+    {
+        return await _context.Videos
+            .AsNoTracking()
+            .Include(v => v.Channel)
+            .Include(v => v.Tags)
+            .Where(v => v.IsFavorite)
+            .OrderByDescending(v => v.FavoriteChangedAt.HasValue)
+            .ThenByDescending(v => v.FavoriteChangedAt)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+    }
+
+    public async Task<int> GetFavoritesCountAsync()
+    {
+        return await _context.Videos
+            .Where(v => v.IsFavorite)
+            .CountAsync();
+    }
+
+    public async Task ToggleFavoriteAsync(int videoId)
+    {
+        var video = await _context.Videos.FindAsync(videoId);
+        if (video == null)
+        {
+            throw new InvalidOperationException($"Video with ID {videoId} not found");
+        }
+
+        video.IsFavorite = !video.IsFavorite;
+        video.FavoriteChangedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync();
+
+        _cacheService?.InvalidateGroup("videos");
+        _cacheService?.InvalidateGroup("counts");
+    }
+
     private IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
     {
         return sortBy switch

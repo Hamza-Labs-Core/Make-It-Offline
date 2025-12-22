@@ -27,9 +27,10 @@ public class QueueViewTests : AvaloniaTestBase
         var queueManager = Substitute.For<IDownloadQueueManager>();
         queueManager.QueueItems.Returns(new ObservableCollection<DownloadItem>());
         var logger = Substitute.For<ILoggerService>();
-        
-        var viewModel = new QueueViewModel(queueManager, logger);
-        
+        var batchImportService = Substitute.For<IBatchImportService>();
+
+        var viewModel = new QueueViewModel(queueManager, logger, batchImportService);
+
         // Act
         var view = RunOnUIThread(() => new QueueView { DataContext = viewModel });
 
@@ -48,9 +49,10 @@ public class QueueViewTests : AvaloniaTestBase
         var queueManager = Substitute.For<IDownloadQueueManager>();
         queueManager.QueueItems.Returns(new ObservableCollection<DownloadItem>());
         var logger = Substitute.For<ILoggerService>();
-        
-        var viewModel = new QueueViewModel(queueManager, logger);
-        
+        var batchImportService = Substitute.For<IBatchImportService>();
+
+        var viewModel = new QueueViewModel(queueManager, logger, batchImportService);
+
         // Act
         var view = RunOnUIThread(() => new QueueView { DataContext = viewModel });
 
@@ -69,9 +71,10 @@ public class QueueViewTests : AvaloniaTestBase
         var queueManager = Substitute.For<IDownloadQueueManager>();
         queueManager.QueueItems.Returns(new ObservableCollection<DownloadItem>());
         var logger = Substitute.For<ILoggerService>();
-        
-        var viewModel = new QueueViewModel(queueManager, logger);
-        
+        var batchImportService = Substitute.For<IBatchImportService>();
+
+        var viewModel = new QueueViewModel(queueManager, logger, batchImportService);
+
         // Act
         var view = RunOnUIThread(() => new QueueView { DataContext = viewModel });
 

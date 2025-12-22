@@ -2,6 +2,8 @@ using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,6 +19,7 @@ public partial class QueueViewModel : ViewModelBase
 {
     private readonly IDownloadQueueManager _queueManager;
     private readonly ILoggerService _logger;
+    private readonly IBatchImportService _batchImportService;
     private readonly DispatcherTimer _statisticsTimer;
 
     [ObservableProperty]
@@ -46,10 +49,11 @@ public partial class QueueViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isAddMultipleDialogOpen = false;
 
-    public QueueViewModel(IDownloadQueueManager queueManager, ILoggerService logger)
+    public QueueViewModel(IDownloadQueueManager queueManager, ILoggerService logger, IBatchImportService batchImportService)
     {
         _queueManager = queueManager;
         _logger = logger;
+        _batchImportService = batchImportService;
         _queueItems = _queueManager.QueueItems;
         _maxConcurrentDownloads = _queueManager.MaxConcurrentDownloads;
 
@@ -166,6 +170,77 @@ public partial class QueueViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to add multiple URLs to queue");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportUrlsFromFileAsync()
+    {
+        try
+        {
+            _logger.LogInformation("Opening file picker for URL import");
+
+            var topLevel = global::Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
+                ? desktop.MainWindow
+                : null;
+
+            if (topLevel == null)
+            {
+                _logger.LogError("Could not get top level window for file picker");
+                return;
+            }
+
+            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import URLs from File",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("Text Files")
+                    {
+                        Patterns = new[] { "*.txt" }
+                    },
+                    new FilePickerFileType("CSV Files")
+                    {
+                        Patterns = new[] { "*.csv" }
+                    },
+                    new FilePickerFileType("All Files")
+                    {
+                        Patterns = new[] { "*.*" }
+                    }
+                }
+            });
+
+            if (files.Count == 0)
+            {
+                _logger.LogDebug("File picker cancelled by user");
+                return;
+            }
+
+            var filePath = files[0].Path.LocalPath;
+            _logger.LogInformation("Selected file for import: {FilePath}", filePath);
+
+            var urls = await _batchImportService.ParseUrlFileAsync(filePath);
+
+            if (urls.Count == 0)
+            {
+                _logger.LogWarning("No valid URLs found in file: {FilePath}", filePath);
+                return;
+            }
+
+            var beforeCount = QueueItems.Count;
+            await _queueManager.AddBatchToQueueAsync(urls);
+            var afterCount = QueueItems.Count;
+            var addedCount = afterCount - beforeCount;
+
+            _logger.LogInformation(
+                "Import completed: {ImportedCount} URLs imported from file, {AddedCount} URLs added to queue (duplicates skipped)",
+                urls.Count,
+                addedCount);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to import URLs from file");
         }
     }
 

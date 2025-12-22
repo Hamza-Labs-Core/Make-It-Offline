@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -76,6 +77,9 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private FolderTreeViewModel? _folderTreeViewModel;
 
+    [ObservableProperty]
+    private bool _isFavoritesFilter = false;
+
     private CancellationTokenSource? _searchCts;
 
     public LibraryViewModel() : this(null, null)
@@ -104,16 +108,27 @@ public partial class LibraryViewModel : ViewModelBase
         {
             Videos.Clear();
 
-            // Get total count
-            TotalCount = await _videoRepository.GetTotalCountAsync(StatusFilter);
+            IEnumerable<Video> firstPage;
 
-            // Load first page
-            var firstPage = await _videoRepository.GetPagedAsync(
-                skip: 0,
-                take: PageSize,
-                sortBy: SelectedSort,
-                descending: SortDescending,
-                statusFilter: StatusFilter);
+            if (IsFavoritesFilter)
+            {
+                // Get favorites count and load favorites
+                TotalCount = await _videoRepository.GetFavoritesCountAsync();
+                firstPage = await _videoRepository.GetFavoritesAsync(skip: 0, take: PageSize);
+            }
+            else
+            {
+                // Get total count
+                TotalCount = await _videoRepository.GetTotalCountAsync(StatusFilter);
+
+                // Load first page
+                firstPage = await _videoRepository.GetPagedAsync(
+                    skip: 0,
+                    take: PageSize,
+                    sortBy: SelectedSort,
+                    descending: SortDescending,
+                    statusFilter: StatusFilter);
+            }
 
             var thumbnailSampleCount = 0;
             foreach (var video in firstPage)
@@ -159,20 +174,33 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var nextPage = string.IsNullOrWhiteSpace(SearchQuery)
-                ? await _videoRepository.GetPagedAsync(
+            IEnumerable<Video> nextPage;
+
+            if (IsFavoritesFilter)
+            {
+                nextPage = await _videoRepository.GetFavoritesAsync(
+                    skip: LoadedCount,
+                    take: PageSize);
+            }
+            else if (string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                nextPage = await _videoRepository.GetPagedAsync(
                     skip: LoadedCount,
                     take: PageSize,
                     sortBy: SelectedSort,
                     descending: SortDescending,
-                    statusFilter: StatusFilter)
-                : await _videoRepository.SearchPagedAsync(
+                    statusFilter: StatusFilter);
+            }
+            else
+            {
+                nextPage = await _videoRepository.SearchPagedAsync(
                     searchQuery: SearchQuery,
                     skip: LoadedCount,
                     take: PageSize,
                     sortBy: SelectedSort,
                     descending: SortDescending,
                     statusFilter: StatusFilter);
+            }
 
             foreach (var video in nextPage)
             {
@@ -402,6 +430,32 @@ public partial class LibraryViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error queuing video for re-download: {VideoId}", video.Id);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleFavoriteAsync(Video video)
+    {
+        if (video == null)
+            return;
+
+        try
+        {
+            await _videoRepository.ToggleFavoriteAsync(video.Id);
+
+            var updatedVideo = await _videoRepository.GetByIdAsync(video.Id);
+            if (updatedVideo != null)
+            {
+                video.IsFavorite = updatedVideo.IsFavorite;
+                video.FavoriteChangedAt = updatedVideo.FavoriteChangedAt;
+            }
+
+            _logger.LogInformation("Toggled favorite for video {Title}: {IsFavorite}",
+                video.Title, video.IsFavorite);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error toggling favorite for video: {VideoId}", video.Id);
         }
     }
 

@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.ViewModels;
 
 namespace MakeItOffline.Avalonia.Views;
@@ -77,5 +79,37 @@ public partial class LibraryView : UserControl
         {
             _ = viewModel.LoadMoreCommand.ExecuteAsync(null);
         }
+    }
+
+    /// <summary>
+    /// Handle status filter selection changes
+    /// </summary>
+    private void StatusFilterComboBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox comboBox || DataContext is not LibraryViewModel viewModel)
+            return;
+
+        if (comboBox.SelectedItem is not ComboBoxItem selectedItem)
+            return;
+
+        var tag = selectedItem.Tag as string;
+
+        if (tag == "Favorites")
+        {
+            viewModel.IsFavoritesFilter = true;
+            viewModel.StatusFilter = null;
+        }
+        else if (tag == "All")
+        {
+            viewModel.IsFavoritesFilter = false;
+            viewModel.StatusFilter = null;
+        }
+        else if (!string.IsNullOrEmpty(tag) && System.Enum.TryParse<DownloadStatus>(tag, out var status))
+        {
+            viewModel.IsFavoritesFilter = false;
+            viewModel.StatusFilter = status;
+        }
+
+        _ = viewModel.ApplyFilterCommand.ExecuteAsync(null);
     }
 }

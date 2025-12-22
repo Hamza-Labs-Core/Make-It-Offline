@@ -46,6 +46,11 @@
                            Command="{Binding ShowAddMultipleDialogCommand}"
                            Classes="SecondaryButton"
                            Height="36"/>
+                    <Button Content="📁 Import"
+                           Command="{Binding ImportUrlsFromFileCommand}"
+                           Classes="SecondaryButton"
+                           Height="36"
+                           ToolTip.Tip="Import URLs from file (.txt or .csv)"/>
                     <Separator Width="1" Background="#3A3A3A" Margin="8,0"/>
                     <Button Content="▶ Start"
                            x:Name="StartQueueButton"

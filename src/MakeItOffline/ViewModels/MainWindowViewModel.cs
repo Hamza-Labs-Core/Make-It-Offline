@@ -98,7 +98,8 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             var queueRepo = new Data.Repositories.DownloadQueueRepository(_dbContext);
             var queueManager = new Services.DownloadQueueManager(queueRepo, _downloadService, _logger, Settings);
-            _queueViewModel = new QueueViewModel(queueManager, _logger);
+            var batchImportService = new Services.BatchImportService(_logger);
+            _queueViewModel = new QueueViewModel(queueManager, _logger, batchImportService);
             _logger.LogInformation("Queue management initialized successfully");
         }
         catch (Exception ex)

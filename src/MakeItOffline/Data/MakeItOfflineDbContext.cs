@@ -70,6 +70,8 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(v => v.Status);
             entity.HasIndex(v => v.DownloadedAt);
             entity.HasIndex(v => v.ChannelId);
+            entity.HasIndex(v => v.IsFavorite);
+            entity.HasIndex(v => v.FavoriteChangedAt);
 
             // Composite indexes for performance with 100k+ videos
             entity.HasIndex(v => new { v.Status, v.CreatedAt });
@@ -77,6 +79,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(v => new { v.Status, v.Title });
             entity.HasIndex(v => new { v.ChannelId, v.CreatedAt });
             entity.HasIndex(v => new { v.Uploader, v.CreatedAt });
+            entity.HasIndex(v => new { v.IsFavorite, v.FavoriteChangedAt });
 
             entity.HasOne(v => v.Channel)
                 .WithMany(c => c.Videos)

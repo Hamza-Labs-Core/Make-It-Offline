@@ -55,4 +55,9 @@ public interface IVideoRepository
     // Tag-related methods for video-tag relationships
     Task<IEnumerable<Video>> GetByIdsAsync(IEnumerable<int> ids);
     Task UpdateTagsAsync(int videoId, IEnumerable<int> tagIds);
+
+    // Favorites methods
+    Task<IEnumerable<Video>> GetFavoritesAsync(int skip, int take);
+    Task<int> GetFavoritesCountAsync();
+    Task ToggleFavoriteAsync(int videoId);
 }

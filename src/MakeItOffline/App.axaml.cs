@@ -74,12 +74,14 @@ public partial class App : Application
         services.AddTransient<TartubeImportCoordinator>();
 
         // Register other services
+        services.AddSingleton<ILoggerService, LoggerService>();
         services.AddSingleton<DatabaseService>();
         services.AddSingleton<DownloadService>();
         services.AddSingleton<SettingsService>();
         services.AddSingleton<DownloadQueueManager>();
         services.AddSingleton<SubscriptionService>();
         services.AddSingleton<BackgroundPollingService>();
+        services.AddSingleton<IBatchImportService, BatchImportService>();
 
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();

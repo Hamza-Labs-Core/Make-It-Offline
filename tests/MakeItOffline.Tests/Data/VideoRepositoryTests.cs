@@ -452,4 +452,241 @@ public class VideoRepositoryTests : IDisposable
         // Assert
         results.Should().BeEmpty();
     }
+
+    #region Favorites Tests
+
+    [Fact]
+    public async Task ToggleFavoriteAsync_WhenNotFavorite_ShouldSetToFavorite()
+    {
+        // Arrange
+        var video = new Video
+        {
+            Url = "https://example.com/favorite",
+            Title = "Video to Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = false,
+            FavoriteChangedAt = null
+        };
+        await _repository.AddAsync(video);
+
+        // Act
+        await _repository.ToggleFavoriteAsync(video.Id);
+
+        // Assert
+        var result = await _repository.GetByIdAsync(video.Id);
+        result.Should().NotBeNull();
+        result!.IsFavorite.Should().BeTrue();
+        result.FavoriteChangedAt.Should().NotBeNull();
+        result.FavoriteChangedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task ToggleFavoriteAsync_WhenFavorite_ShouldUnsetFavorite()
+    {
+        // Arrange
+        var now = DateTime.UtcNow;
+        var video = new Video
+        {
+            Url = "https://example.com/unfavorite",
+            Title = "Video to Unfavorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = now.AddHours(-1)
+        };
+        await _repository.AddAsync(video);
+
+        // Act
+        await _repository.ToggleFavoriteAsync(video.Id);
+
+        // Assert
+        var result = await _repository.GetByIdAsync(video.Id);
+        result.Should().NotBeNull();
+        result!.IsFavorite.Should().BeFalse();
+        result.FavoriteChangedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task GetFavoritesAsync_ShouldReturnOnlyFavoriteVideos()
+    {
+        // Arrange
+        var now = DateTime.UtcNow;
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/fav1",
+            Title = "Favorite 1",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = now.AddHours(-3)
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/notfav",
+            Title = "Not Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = false,
+            FavoriteChangedAt = null
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/fav2",
+            Title = "Favorite 2",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = now.AddHours(-1)
+        });
+
+        // Act
+        var results = (await _repository.GetFavoritesAsync(skip: 0, take: 10)).ToList();
+
+        // Assert
+        results.Should().HaveCount(2);
+        results.Should().OnlyContain(v => v.IsFavorite);
+    }
+
+    [Fact]
+    public async Task GetFavoritesAsync_ShouldOrderByFavoriteChangedAtDescending()
+    {
+        // Arrange
+        var now = DateTime.UtcNow;
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/oldest",
+            Title = "Oldest Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = now.AddHours(-5)
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/newest",
+            Title = "Newest Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = now
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/middle",
+            Title = "Middle Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = now.AddHours(-2)
+        });
+
+        // Act
+        var results = (await _repository.GetFavoritesAsync(skip: 0, take: 10)).ToList();
+
+        // Assert
+        results[0].Title.Should().Be("Newest Favorite");
+        results[1].Title.Should().Be("Middle Favorite");
+        results[2].Title.Should().Be("Oldest Favorite");
+    }
+
+    [Fact]
+    public async Task GetFavoritesAsync_ShouldSupportPagination()
+    {
+        // Arrange
+        var now = DateTime.UtcNow;
+        for (int i = 0; i < 10; i++)
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/fav{i}",
+                Title = $"Favorite {i}",
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow,
+                IsFavorite = true,
+                FavoriteChangedAt = now.AddHours(-i)
+            });
+        }
+
+        // Act
+        var firstPage = (await _repository.GetFavoritesAsync(skip: 0, take: 5)).ToList();
+        var secondPage = (await _repository.GetFavoritesAsync(skip: 5, take: 5)).ToList();
+
+        // Assert
+        firstPage.Should().HaveCount(5);
+        secondPage.Should().HaveCount(5);
+        firstPage.Should().NotIntersectWith(secondPage);
+    }
+
+    [Fact]
+    public async Task GetFavoritesCountAsync_ShouldReturnCorrectCount()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/fav1",
+            Title = "Favorite 1",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = DateTime.UtcNow
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/notfav",
+            Title = "Not Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = false,
+            FavoriteChangedAt = null
+        });
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/fav2",
+            Title = "Favorite 2",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = true,
+            FavoriteChangedAt = DateTime.UtcNow
+        });
+
+        // Act
+        var count = await _repository.GetFavoritesCountAsync();
+
+        // Assert
+        count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetFavoritesCountAsync_WhenNoFavorites_ShouldReturnZero()
+    {
+        // Arrange
+        await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/notfav",
+            Title = "Not Favorite",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow,
+            IsFavorite = false,
+            FavoriteChangedAt = null
+        });
+
+        // Act
+        var count = await _repository.GetFavoritesCountAsync();
+
+        // Assert
+        count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ToggleFavoriteAsync_WithInvalidId_ShouldThrowException()
+    {
+        // Act
+        Func<Task> act = async () => await _repository.ToggleFavoriteAsync(999);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    #endregion
 }
