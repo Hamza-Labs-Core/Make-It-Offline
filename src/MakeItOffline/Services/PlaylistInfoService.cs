@@ -1,0 +1,142 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using YoutubeDLSharp;
+using YoutubeDLSharp.Metadata;
+using YoutubeDLSharp.Options;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Service for fetching playlist information using yt-dlp
+/// </summary>
+public class PlaylistInfoService : IPlaylistInfoService
+{
+    private readonly YoutubeDL _ytdl;
+    private readonly ILoggerService _logger;
+
+    public PlaylistInfoService(string ytDlpPath, ILoggerService logger)
+    {
+        _logger = logger;
+        _ytdl = new YoutubeDL
+        {
+            YoutubeDLPath = ytDlpPath
+        };
+
+        _logger.LogDebug("PlaylistInfoService initialized with yt-dlp path: {YtDlpPath}", ytDlpPath);
+    }
+
+    /// <inheritdoc/>
+    public async Task<PlaylistInfo?> GetPlaylistInfoAsync(string playlistUrl, CancellationToken cancellationToken = default)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogInformation("Fetching playlist info: URL={Url}", playlistUrl);
+
+        try
+        {
+            // Use flat-playlist to quickly get playlist metadata without downloading video info
+            var options = new OptionSet
+            {
+                FlatPlaylist = true
+            };
+
+            var result = await _ytdl.RunVideoDataFetch(playlistUrl, ct: cancellationToken, overrideOptions: options);
+
+            if (result.Success && result.Data != null)
+            {
+                var data = result.Data;
+
+                var playlistInfo = new PlaylistInfo
+                {
+                    Title = data.Title ?? "Unknown Playlist",
+                    VideoCount = data.Entries?.Count() ?? 0,
+                    Uploader = data.Uploader ?? data.Channel,
+                    Description = data.Description,
+                    Id = data.ID
+                };
+
+                stopwatch.Stop();
+                _logger.LogInformation("Playlist info fetched successfully: Title={Title}, VideoCount={Count}, Duration={Duration}ms",
+                    playlistInfo.Title, playlistInfo.VideoCount, stopwatch.ElapsedMilliseconds);
+
+                return playlistInfo;
+            }
+            else
+            {
+                stopwatch.Stop();
+                _logger.LogWarning("Failed to fetch playlist info: URL={Url}, Duration={Duration}ms",
+                    playlistUrl, stopwatch.ElapsedMilliseconds);
+                return null;
+            }
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            _logger.LogError(ex, "Exception while fetching playlist info: URL={Url}, Duration={Duration}ms",
+                playlistUrl, stopwatch.ElapsedMilliseconds);
+            return null;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<List<PlaylistVideoEntry>> GetPlaylistVideosAsync(string playlistUrl, CancellationToken cancellationToken = default)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogInformation("Fetching playlist videos: URL={Url}", playlistUrl);
+
+        try
+        {
+            // Use flat-playlist to get video list without full metadata
+            var options = new OptionSet
+            {
+                FlatPlaylist = true
+            };
+
+            var result = await _ytdl.RunVideoDataFetch(playlistUrl, ct: cancellationToken, overrideOptions: options);
+
+            if (result.Success && result.Data != null && result.Data.Entries != null)
+            {
+                var videos = new List<PlaylistVideoEntry>();
+                int index = 1;
+
+                foreach (var entry in result.Data.Entries)
+                {
+                    var videoEntry = new PlaylistVideoEntry
+                    {
+                        Url = entry.Url ?? $"https://www.youtube.com/watch?v={entry.ID}",
+                        Title = entry.Title ?? "Unknown Title",
+                        Id = entry.ID,
+                        Duration = entry.Duration,
+                        Uploader = entry.Uploader ?? entry.Channel,
+                        PlaylistIndex = index++
+                    };
+
+                    videos.Add(videoEntry);
+                }
+
+                stopwatch.Stop();
+                _logger.LogInformation("Playlist videos fetched successfully: VideoCount={Count}, Duration={Duration}ms",
+                    videos.Count, stopwatch.ElapsedMilliseconds);
+
+                return videos;
+            }
+            else
+            {
+                stopwatch.Stop();
+                _logger.LogWarning("Failed to fetch playlist videos: URL={Url}, Duration={Duration}ms",
+                    playlistUrl, stopwatch.ElapsedMilliseconds);
+                return new List<PlaylistVideoEntry>();
+            }
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            _logger.LogError(ex, "Exception while fetching playlist videos: URL={Url}, Duration={Duration}ms",
+                playlistUrl, stopwatch.ElapsedMilliseconds);
+            return new List<PlaylistVideoEntry>();
+        }
+    }
+}

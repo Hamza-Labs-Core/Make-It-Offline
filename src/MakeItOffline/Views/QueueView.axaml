@@ -405,8 +405,8 @@
                IsVisible="{Binding IsAddUrlDialogOpen}">
             <Border Background="#252525"
                    CornerRadius="12"
-                   Width="600"
-                   Height="300"
+                   Width="700"
+                   MaxHeight="550"
                    BorderBrush="#3A3A3A"
                    BorderThickness="1"
                    Padding="32">
@@ -417,24 +417,90 @@
                                   FontSize="24"
                                   FontWeight="Bold"
                                   Foreground="White"/>
-                        <TextBlock Text="Enter a video URL to add to the download queue"
+                        <TextBlock Text="Enter a video or playlist URL to add to the download queue"
                                   FontSize="14"
                                   Foreground="#B0B0B0"
                                   Margin="0,8,0,0"/>
                     </StackPanel>
 
                     <!-- Dialog Content -->
-                    <StackPanel Grid.Row="1">
-                        <TextBlock Text="URL"
-                                  FontSize="14"
-                                  Foreground="White"
-                                  Margin="0,0,0,8"/>
-                        <TextBox Text="{Binding NewUrl}"
-                                x:Name="UrlTextBox"
-                                Watermark="https://www.youtube.com/watch?v=..."
-                                Classes="DarkTextBox"
-                                Height="40"/>
-                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <!-- URL Input -->
+                            <TextBlock Text="URL"
+                                      FontSize="14"
+                                      Foreground="White"
+                                      Margin="0,0,0,8"/>
+                            <TextBox Text="{Binding NewUrl}"
+                                    x:Name="UrlTextBox"
+                                    Watermark="https://www.youtube.com/watch?v=... or playlist URL"
+                                    Classes="DarkTextBox"
+                                    Height="40"
+                                    Margin="0,0,0,16"/>
+
+                            <!-- Playlist Info Panel (Shown when playlist detected) -->
+                            <Border IsVisible="{Binding IsPlaylistMode}"
+                                   Background="#2A2A2A"
+                                   CornerRadius="8"
+                                   Padding="16"
+                                   BorderBrush="#3A3A3A"
+                                   BorderThickness="1"
+                                   Margin="0,0,0,16">
+                                <StackPanel Spacing="12">
+                                    <!-- Playlist Icon & Title -->
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Text="📋"
+                                                  FontSize="32"
+                                                  VerticalAlignment="Center"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Playlist Detected"
+                                                      FontSize="16"
+                                                      FontWeight="Bold"
+                                                      Foreground="#4EC9B0"/>
+                                            <TextBlock Text="{Binding PlaylistTitle}"
+                                                      FontSize="14"
+                                                      Foreground="White"
+                                                      TextWrapping="Wrap"
+                                                      MaxWidth="500"
+                                                      Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- Video Count -->
+                                    <Border Background="#1E1E1E"
+                                           CornerRadius="6"
+                                           Padding="12">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="🎬"
+                                                      FontSize="18"
+                                                      VerticalAlignment="Center"/>
+                                            <TextBlock FontSize="14" Foreground="White" VerticalAlignment="Center">
+                                                <Run Text="{Binding PlaylistVideoCount}"/>
+                                                <Run Text=" videos will be added to queue"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Download Options -->
+                                    <TextBlock Text="Download Options"
+                                              FontSize="14"
+                                              FontWeight="SemiBold"
+                                              Foreground="White"
+                                              Margin="0,8,0,4"/>
+
+                                    <CheckBox IsChecked="{Binding DownloadThumbnails}"
+                                             Content="Download thumbnails"
+                                             Foreground="White"
+                                             Margin="0,4"/>
+
+                                    <CheckBox IsChecked="{Binding DownloadSubtitles}"
+                                             Content="Download subtitles"
+                                             Foreground="White"
+                                             Margin="0,4"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <!-- Dialog Actions -->
                     <StackPanel Grid.Row="2"
@@ -442,16 +508,36 @@
                                HorizontalAlignment="Right"
                                Spacing="12"
                                Margin="0,24,0,0">
+                        <!-- Cancel Button -->
                         <Button Content="Cancel"
                                Command="{Binding CloseAddUrlDialogCommand}"
                                Classes="SecondaryButton"
                                Width="120"
                                Height="40"/>
+
+                        <!-- Back Button (Only in Playlist Mode) -->
+                        <Button Content="← Back"
+                               Command="{Binding CancelPlaylistModeCommand}"
+                               Classes="SecondaryButton"
+                               Width="120"
+                               Height="40"
+                               IsVisible="{Binding IsPlaylistMode}"/>
+
+                        <!-- Download All Button (Only in Playlist Mode) -->
+                        <Button Content="Download All"
+                               Command="{Binding DownloadPlaylistCommand}"
+                               Classes="PrimaryButton"
+                               Width="160"
+                               Height="40"
+                               IsVisible="{Binding IsPlaylistMode}"/>
+
+                        <!-- Add to Queue Button (Only when NOT in Playlist Mode) -->
                         <Button Content="Add to Queue"
                                Command="{Binding AddUrlCommand}"
                                Classes="PrimaryButton"
                                Width="140"
-                               Height="40"/>
+                               Height="40"
+                               IsVisible="{Binding !IsPlaylistMode}"/>
                     </StackPanel>
                 </Grid>
             </Border>

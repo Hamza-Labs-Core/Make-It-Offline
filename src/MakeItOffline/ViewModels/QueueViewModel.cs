@@ -20,6 +20,7 @@ public partial class QueueViewModel : ViewModelBase
     private readonly IDownloadQueueManager _queueManager;
     private readonly ILoggerService _logger;
     private readonly IBatchImportService _batchImportService;
+    private readonly IPlaylistInfoService? _playlistInfoService;
     private readonly DispatcherTimer _statisticsTimer;
 
     [ObservableProperty]
@@ -49,11 +50,31 @@ public partial class QueueViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isAddMultipleDialogOpen = false;
 
-    public QueueViewModel(IDownloadQueueManager queueManager, ILoggerService logger, IBatchImportService batchImportService)
+    [ObservableProperty]
+    private bool _isPlaylistMode = false;
+
+    [ObservableProperty]
+    private int _playlistVideoCount = 0;
+
+    [ObservableProperty]
+    private string _playlistTitle = string.Empty;
+
+    [ObservableProperty]
+    private bool _downloadThumbnails = false;
+
+    [ObservableProperty]
+    private bool _downloadSubtitles = false;
+
+    public QueueViewModel(
+        IDownloadQueueManager queueManager,
+        ILoggerService logger,
+        IBatchImportService batchImportService,
+        IPlaylistInfoService? playlistInfoService = null)
     {
         _queueManager = queueManager;
         _logger = logger;
         _batchImportService = batchImportService;
+        _playlistInfoService = playlistInfoService;
         _queueItems = _queueManager.QueueItems;
         _maxConcurrentDownloads = _queueManager.MaxConcurrentDownloads;
 
@@ -96,6 +117,11 @@ public partial class QueueViewModel : ViewModelBase
     private void ShowAddUrlDialog()
     {
         NewUrl = string.Empty;
+        IsPlaylistMode = false;
+        PlaylistVideoCount = 0;
+        PlaylistTitle = string.Empty;
+        DownloadThumbnails = false;
+        DownloadSubtitles = false;
         IsAddUrlDialogOpen = true;
     }
 
@@ -103,6 +129,7 @@ public partial class QueueViewModel : ViewModelBase
     private void CloseAddUrlDialog()
     {
         IsAddUrlDialogOpen = false;
+        IsPlaylistMode = false;
     }
 
     [RelayCommand]
@@ -116,15 +143,93 @@ public partial class QueueViewModel : ViewModelBase
 
         try
         {
-            await _queueManager.AddToQueueAsync(NewUrl.Trim());
-            _logger.LogInformation("Added URL to queue: {Url}", NewUrl);
+            var trimmedUrl = NewUrl.Trim();
+
+            // Check if this is a playlist URL
+            if (IsPlaylistUrl(trimmedUrl) && _playlistInfoService != null)
+            {
+                _logger.LogInformation("Detected playlist URL, fetching info: {Url}", trimmedUrl);
+
+                // Fetch playlist info
+                var playlistInfo = await _playlistInfoService.GetPlaylistInfoAsync(trimmedUrl);
+
+                if (playlistInfo != null)
+                {
+                    // Switch to playlist mode and show info
+                    IsPlaylistMode = true;
+                    PlaylistTitle = playlistInfo.Title;
+                    PlaylistVideoCount = playlistInfo.VideoCount;
+
+                    _logger.LogInformation("Playlist detected: Title={Title}, VideoCount={Count}",
+                        playlistInfo.Title, playlistInfo.VideoCount);
+
+                    return;
+                }
+                else
+                {
+                    _logger.LogWarning("Failed to fetch playlist info, treating as single URL: {Url}", trimmedUrl);
+                }
+            }
+
+            // Add as single URL
+            await _queueManager.AddToQueueAsync(trimmedUrl);
+            _logger.LogInformation("Added URL to queue: {Url}", trimmedUrl);
             IsAddUrlDialogOpen = false;
             NewUrl = string.Empty;
+            IsPlaylistMode = false;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to add URL to queue: {Url}", NewUrl);
         }
+    }
+
+    [RelayCommand]
+    private async Task DownloadPlaylistAsync()
+    {
+        if (string.IsNullOrWhiteSpace(NewUrl) || _playlistInfoService == null)
+        {
+            _logger.LogWarning("Cannot download playlist: URL is empty or playlist service not available");
+            return;
+        }
+
+        try
+        {
+            var trimmedUrl = NewUrl.Trim();
+            _logger.LogInformation("Downloading playlist: URL={Url}, DownloadThumbnails={Thumbnails}, DownloadSubtitles={Subtitles}",
+                trimmedUrl, DownloadThumbnails, DownloadSubtitles);
+
+            // Fetch all videos in the playlist
+            var videos = await _playlistInfoService.GetPlaylistVideosAsync(trimmedUrl);
+
+            if (videos.Count == 0)
+            {
+                _logger.LogWarning("No videos found in playlist: {Url}", trimmedUrl);
+                return;
+            }
+
+            // Add all video URLs to the queue
+            var videoUrls = videos.Select(v => v.Url).ToList();
+            await _queueManager.AddBatchToQueueAsync(videoUrls);
+
+            _logger.LogInformation("Added {Count} videos from playlist to queue", videos.Count);
+
+            IsAddUrlDialogOpen = false;
+            NewUrl = string.Empty;
+            IsPlaylistMode = false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to download playlist: {Url}", NewUrl);
+        }
+    }
+
+    [RelayCommand]
+    private void CancelPlaylistMode()
+    {
+        IsPlaylistMode = false;
+        PlaylistTitle = string.Empty;
+        PlaylistVideoCount = 0;
     }
 
     [RelayCommand]
@@ -553,6 +658,42 @@ public partial class QueueViewModel : ViewModelBase
             len /= 1024;
         }
         return $"{len:0.##} {sizes[order]}";
+    }
+
+    /// <summary>
+    /// Detects if a URL is a playlist URL (primarily YouTube playlists)
+    /// </summary>
+    /// <param name="url">The URL to check</param>
+    /// <returns>True if the URL is a playlist URL, false otherwise</returns>
+    public bool IsPlaylistUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+
+        try
+        {
+            // YouTube playlist detection
+            // Matches: youtube.com/playlist?list= or youtube.com/watch?v=...&list=
+            if (url.Contains("youtube.com", StringComparison.OrdinalIgnoreCase) ||
+                url.Contains("youtu.be", StringComparison.OrdinalIgnoreCase))
+            {
+                // Check for playlist parameter
+                if (url.Contains("playlist?list=", StringComparison.OrdinalIgnoreCase) ||
+                    url.Contains("&list=", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch
+        {
+            // If URL parsing fails, assume it's not a playlist
+            return false;
+        }
     }
 
     #endregion

@@ -55,7 +55,41 @@ public partial class MainWindowViewModel : ViewModelBase
     private string _newDownloadUrl = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
     private AppSettings _settings = new();
+
+    /// <summary>
+    /// Display string for subtitle languages
+    /// </summary>
+    public string SubtitleLanguagesDisplay
+    {
+        get
+        {
+            if (Settings?.Subtitle == null || !Settings.Subtitle.AutoDownload)
+            {
+                return "Disabled";
+            }
+
+            if (Settings.Subtitle.DownloadAllLanguages)
+            {
+                return "All available languages";
+            }
+
+            if (Settings.Subtitle.PreferredLanguages.Count == 0)
+            {
+                return "No languages selected";
+            }
+
+            var languageNames = new System.Collections.Generic.List<string>();
+            foreach (var code in Settings.Subtitle.PreferredLanguages)
+            {
+                var lang = SubtitleLanguage.GetByCode(code);
+                languageNames.Add(lang?.Name ?? code.ToUpperInvariant());
+            }
+
+            return string.Join(", ", languageNames);
+        }
+    }
 
     // Background import tracking
     [ObservableProperty]
