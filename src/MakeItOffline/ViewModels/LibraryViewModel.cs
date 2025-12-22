@@ -60,6 +60,22 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private Video? _selectedVideo;
 
+    // Sidebar properties
+    [ObservableProperty]
+    private bool _isSidebarVisible = true;
+
+    [ObservableProperty]
+    private string _tagSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    private ObservableCollection<TagViewModel> _allTags = new();
+
+    [ObservableProperty]
+    private ObservableCollection<TagViewModel> _filteredTags = new();
+
+    [ObservableProperty]
+    private FolderTreeViewModel? _folderTreeViewModel;
+
     private CancellationTokenSource? _searchCts;
 
     public LibraryViewModel() : this(null, null)
@@ -404,5 +420,38 @@ public partial class LibraryViewModel : ViewModelBase
     {
         // Trigger search when query changes
         _ = SearchAsync();
+    }
+
+    // Sidebar commands and methods
+    [RelayCommand]
+    private void ToggleSidebar()
+    {
+        IsSidebarVisible = !IsSidebarVisible;
+    }
+
+    [RelayCommand]
+    private void ManageTags()
+    {
+        // Open tag manager dialog
+        _logger.LogInformation("Opening tag manager");
+    }
+
+    partial void OnTagSearchQueryChanged(string value)
+    {
+        FilterTags();
+    }
+
+    private void FilterTags()
+    {
+        if (string.IsNullOrWhiteSpace(TagSearchQuery))
+        {
+            FilteredTags = new ObservableCollection<TagViewModel>(AllTags);
+        }
+        else
+        {
+            var filtered = AllTags.Where(t =>
+                t.Name.Contains(TagSearchQuery, StringComparison.OrdinalIgnoreCase));
+            FilteredTags = new ObservableCollection<TagViewModel>(filtered);
+        }
     }
 }

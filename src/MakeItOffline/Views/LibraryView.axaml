@@ -5,6 +5,7 @@
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models.Data"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
              x:Class="MakeItOffline.Avalonia.Views.LibraryView"
@@ -19,11 +20,99 @@
     <vm:LibraryViewModel/>
   </Design.DataContext>
 
-  <Grid RowDefinitions="Auto,*,Auto">
+  <!-- Main layout with sidebar toggle -->
+  <Grid ColumnDefinitions="Auto,*">
+    <!-- Left Sidebar (Folders & Tags) -->
+    <Border Grid.Column="0"
+            Width="260"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,0,1,0"
+            IsVisible="{Binding IsSidebarVisible}">
+      <Grid RowDefinitions="*,Auto,Auto" Margin="12">
+        <!-- Folder Tree -->
+        <Grid Grid.Row="0" RowDefinitions="Auto,*">
+          <TextBlock Grid.Row="0"
+                     Text="Folders"
+                     FontSize="14"
+                     FontWeight="SemiBold"
+                     Margin="0,0,0,8" />
+          <controls:FolderTreeControl Grid.Row="1"
+                                      DataContext="{Binding FolderTreeViewModel}" />
+        </Grid>
+
+        <!-- Separator -->
+        <Border Grid.Row="1"
+                Height="1"
+                Background="{DynamicResource CardStrokeColorDefaultBrush}"
+                Margin="0,12" />
+
+        <!-- Tags Section -->
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*" MinHeight="150">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+            <TextBlock Grid.Column="0"
+                       Text="Tags"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Content="Manage"
+                    Command="{Binding ManageTagsCommand}"
+                    FontSize="11"
+                    Padding="8,4"
+                    ToolTip.Tip="Manage tags" />
+          </Grid>
+
+          <!-- Tag Search -->
+          <TextBox Grid.Row="1"
+                   Text="{Binding TagSearchQuery}"
+                   Watermark="Filter tags..."
+                   Margin="0,0,0,8">
+            <TextBox.InnerLeftContent>
+              <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z"
+                        Width="14" Height="14"
+                        Margin="8,0,0,0"
+                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            </TextBox.InnerLeftContent>
+          </TextBox>
+
+          <!-- Tag List -->
+          <ScrollViewer Grid.Row="2"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding FilteredTags}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:TagViewModel">
+                  <controls:TagChipControl DataContext="{Binding}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- Main Content Area -->
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto">
     <!-- Header with Search and Filters -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" Margin="20,20,20,10">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="20,20,20,10">
+      <!-- Sidebar Toggle Button -->
+      <Button Grid.Column="0"
+              Command="{Binding ToggleSidebarCommand}"
+              VerticalAlignment="Center"
+              Margin="0,0,10,0"
+              ToolTip.Tip="Toggle sidebar">
+        <PathIcon Data="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"
+                  Width="18" Height="18" />
+      </Button>
+
       <!-- Search Box -->
-      <TextBox Grid.Column="0"
+      <TextBox Grid.Column="1"
                x:Name="SearchBox"
                Text="{Binding SearchQuery}"
                Watermark="Search videos..."
@@ -31,7 +120,7 @@
                VerticalAlignment="Center" />
 
       <!-- Sort Dropdown -->
-      <ComboBox Grid.Column="1"
+      <ComboBox Grid.Column="2"
                 SelectedItem="{Binding SelectedSort}"
                 Margin="0,0,10,0"
                 VerticalAlignment="Center"
@@ -46,7 +135,7 @@
       </ComboBox>
 
       <!-- Status Filter -->
-      <ComboBox Grid.Column="2"
+      <ComboBox Grid.Column="3"
                 SelectedItem="{Binding StatusFilter}"
                 Margin="0,0,10,0"
                 VerticalAlignment="Center"
@@ -59,7 +148,7 @@
       </ComboBox>
 
       <!-- Scan Files Button -->
-      <Button Grid.Column="3"
+      <Button Grid.Column="4"
               Command="{Binding ScanFilesCommand}"
               VerticalAlignment="Center"
               Margin="0,0,10,0"
@@ -71,7 +160,7 @@
       </Button>
 
       <!-- Refresh Button -->
-      <Button Grid.Column="4"
+      <Button Grid.Column="5"
               Command="{Binding RefreshCommand}"
               VerticalAlignment="Center"
               ToolTip.Tip="Refresh library">
@@ -286,5 +375,6 @@
                    HorizontalAlignment="Center" />
       </StackPanel>
     </Border>
-  </Grid>
+  </Grid>  <!-- End of Main Content Area Grid -->
+  </Grid>  <!-- End of Main Layout Grid -->
 </UserControl>
