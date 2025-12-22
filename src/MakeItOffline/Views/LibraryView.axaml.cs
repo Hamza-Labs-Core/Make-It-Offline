@@ -11,6 +11,7 @@ public partial class LibraryView : UserControl
 {
     private ListBox? _listBox;
     private ScrollViewer? _scrollViewer;
+    private ScrollViewer? _galleryScrollViewer;
 
     public LibraryView()
     {
@@ -26,6 +27,7 @@ public partial class LibraryView : UserControl
         // Find the ListBox and ScrollViewer in the visual tree
         _listBox = this.FindControl<ListBox>("VideoListBox");
         _scrollViewer = this.FindControl<ScrollViewer>("VideoScrollViewer");
+        _galleryScrollViewer = this.FindControl<ScrollViewer>("GalleryScrollViewer");
 
         if (_listBox != null)
         {
@@ -36,8 +38,14 @@ public partial class LibraryView : UserControl
 
         if (_scrollViewer != null)
         {
-            // Monitor scroll position for infinite scroll
+            // Monitor scroll position for infinite scroll (List view)
             _scrollViewer.ScrollChanged += OnScrollChanged;
+        }
+
+        if (_galleryScrollViewer != null)
+        {
+            // Monitor scroll position for infinite scroll (Gallery view)
+            _galleryScrollViewer.ScrollChanged += OnScrollChanged;
         }
     }
 

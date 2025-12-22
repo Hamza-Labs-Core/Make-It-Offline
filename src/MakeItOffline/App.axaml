@@ -27,6 +27,10 @@
         <converters:TranslationStatusToColorConverter x:Key="TranslationStatusToColorConverter" />
         <converters:CostConverter x:Key="CostConverter" />
         <converters:LanguageCodeToNameConverter x:Key="LanguageCodeToNameConverter" />
+
+        <!-- View Mode Converters -->
+        <converters:ViewModeToVisibilityConverter x:Key="ViewModeToVisibilityConverter" />
+        <converters:ViewModeToIconConverter x:Key="ViewModeToIconConverter" />
     </Application.Resources>
 
     <Application.Styles>

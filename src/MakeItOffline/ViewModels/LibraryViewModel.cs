@@ -16,6 +16,15 @@ using MakeItOffline.Avalonia.Views;
 namespace MakeItOffline.Avalonia.ViewModels;
 
 /// <summary>
+/// View modes for the video library
+/// </summary>
+public enum ViewMode
+{
+    List,
+    Gallery
+}
+
+/// <summary>
 /// ViewModel for the Video Library Browser
 /// Supports 100k+ videos with virtualization and paged loading
 /// </summary>
@@ -79,6 +88,10 @@ public partial class LibraryViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isFavoritesFilter = false;
+
+    // View mode property
+    [ObservableProperty]
+    private ViewMode _currentViewMode = ViewMode.List;
 
     private CancellationTokenSource? _searchCts;
 
@@ -507,5 +520,13 @@ public partial class LibraryViewModel : ViewModelBase
                 t.Name.Contains(TagSearchQuery, StringComparison.OrdinalIgnoreCase));
             FilteredTags = new ObservableCollection<TagViewModel>(filtered);
         }
+    }
+
+    // View mode commands
+    [RelayCommand]
+    private void ToggleViewMode()
+    {
+        CurrentViewMode = CurrentViewMode == ViewMode.List ? ViewMode.Gallery : ViewMode.List;
+        _logger.LogInformation("View mode toggled to: {ViewMode}", CurrentViewMode);
     }
 }

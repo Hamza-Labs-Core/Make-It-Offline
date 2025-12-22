@@ -51,6 +51,7 @@ public class Video
     public ICollection<PlaylistVideo> PlaylistVideos { get; set; } = new List<PlaylistVideo>();
     public ICollection<Tag> Tags { get; set; } = new List<Tag>();
     public ICollection<SubtitleFile> SubtitleFiles { get; set; } = new List<SubtitleFile>();
+    public ICollection<Collection> Collections { get; set; } = new List<Collection>();
 }
 
 /// <summary>

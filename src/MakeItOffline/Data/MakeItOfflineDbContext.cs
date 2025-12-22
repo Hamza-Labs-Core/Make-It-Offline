@@ -30,6 +30,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<SubtitleFile> SubtitleFiles { get; set; } = null!;
     public DbSet<TranslationCache> TranslationCache { get; set; } = null!;
     public DbSet<TranslationHistory> TranslationHistories { get; set; } = null!;
+    public DbSet<Collection> Collections { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -102,6 +103,13 @@ public class MakeItOfflineDbContext : DbContext
                     "VideoTag",
                     j => j.HasOne<Tag>().WithMany().HasForeignKey("TagId"),
                     j => j.HasOne<Video>().WithMany().HasForeignKey("VideoId"));
+
+            entity.HasMany(v => v.Collections)
+                .WithMany(c => c.Videos)
+                .UsingEntity<Dictionary<string, object>>(
+                    "CollectionVideo",
+                    j => j.HasOne<Collection>().WithMany().HasForeignKey("CollectionId").OnDelete(DeleteBehavior.Cascade),
+                    j => j.HasOne<Video>().WithMany().HasForeignKey("VideoId").OnDelete(DeleteBehavior.Cascade));
         });
 
         // Channel configuration
@@ -412,6 +420,20 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(th => th.StartedAt);
             entity.HasIndex(th => th.Status);
             entity.HasIndex(th => new { th.Status, th.StartedAt });
+        });
+
+        // Collection configuration
+        modelBuilder.Entity<Collection>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Name).IsRequired().HasMaxLength(200);
+            entity.Property(c => c.Description).HasMaxLength(1000);
+            entity.Property(c => c.Color).HasMaxLength(7); // #RRGGBB format
+
+            // Indexes for performance
+            entity.HasIndex(c => c.Name);
+            entity.HasIndex(c => c.CreatedAt);
+            entity.HasIndex(c => c.UpdatedAt);
         });
     }
 
