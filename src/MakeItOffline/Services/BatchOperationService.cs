@@ -252,11 +252,11 @@ public class BatchOperationService : IBatchOperationService
 
         _logger.LogInformation("AddTagsAsync: Adding {TagCount} tags to {VideoCount} videos", tagIdList.Count, videoIdList.Count);
 
-        // Load all tags
+        // Load all tags with tracking enabled for relationship management
         var tags = new List<Tag>();
         foreach (var tagId in tagIdList)
         {
-            var tag = await _tagRepository.GetByIdAsync(tagId);
+            var tag = await _tagRepository.GetByIdForEditAsync(tagId);
             if (tag != null)
             {
                 tags.Add(tag);
@@ -432,7 +432,8 @@ public class BatchOperationService : IBatchOperationService
 
             try
             {
-                var video = await _videoRepository.GetByIdAsync(videoId);
+                // Use GetByIdForEditAsync to avoid tracking conflicts
+                var video = await _videoRepository.GetByIdForEditAsync(videoId);
                 if (video != null)
                 {
                     progress?.Report(new BatchOperationProgress
@@ -488,7 +489,8 @@ public class BatchOperationService : IBatchOperationService
 
             try
             {
-                var video = await _videoRepository.GetByIdAsync(videoId);
+                // Use GetByIdForEditAsync to avoid tracking conflicts
+                var video = await _videoRepository.GetByIdForEditAsync(videoId);
                 if (video != null)
                 {
                     progress?.Report(new BatchOperationProgress
@@ -627,7 +629,8 @@ public class BatchOperationService : IBatchOperationService
 
             try
             {
-                var video = await _videoRepository.GetByIdAsync(videoId);
+                // Use GetByIdForEditAsync to avoid tracking conflicts
+                var video = await _videoRepository.GetByIdForEditAsync(videoId);
                 if (video != null)
                 {
                     progress?.Report(new BatchOperationProgress

@@ -27,6 +27,23 @@ public class TagRepository : ITagRepository
             .FirstOrDefaultAsync(t => t.Id == id);
     }
 
+    /// <summary>
+    /// Get tag by ID with change tracking enabled for editing operations.
+    /// </summary>
+    public async Task<Tag?> GetByIdForEditAsync(int id)
+    {
+        // Check if entity is already tracked to avoid conflicts
+        var localEntry = _context.ChangeTracker.Entries<Tag>()
+            .FirstOrDefault(e => e.Entity.Id == id);
+
+        if (localEntry != null)
+        {
+            return localEntry.Entity;
+        }
+
+        return await _context.Tags.FirstOrDefaultAsync(t => t.Id == id);
+    }
+
     public async Task<IEnumerable<Tag>> GetAllAsync()
     {
         return await _context.Tags

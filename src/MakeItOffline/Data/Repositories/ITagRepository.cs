@@ -16,6 +16,11 @@ public interface ITagRepository
     Task<Tag?> GetByIdAsync(int id);
 
     /// <summary>
+    /// Get tag by ID with change tracking enabled for editing operations.
+    /// </summary>
+    Task<Tag?> GetByIdForEditAsync(int id);
+
+    /// <summary>
     /// Get all tags
     /// </summary>
     Task<IEnumerable<Tag>> GetAllAsync();
