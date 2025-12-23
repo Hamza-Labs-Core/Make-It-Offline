@@ -268,29 +268,21 @@ public class ConversionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ConvertVideoAsync_WithNullOutputPath_ShouldGenerateDefaultOutputPath()
+    public async Task ConvertVideoAsync_WithNullOutputPath_ShouldThrowArgumentException()
     {
         // Arrange
         var inputPath = CreateDummyVideoFile("input.mp4");
         var preset = ConversionPreset.MP4_H264;
 
         // Act
-        try
-        {
-            var result = await _service.ConvertVideoAsync(
-                inputPath,
-                null!,
-                preset);
-        }
-        catch (ArgumentNullException)
-        {
-            // Expected - null output path should be rejected
-        }
+        Func<Task> act = async () => await _service.ConvertVideoAsync(
+            inputPath,
+            null!,
+            preset);
 
         // Assert
-        _mockLogger.Verify(
-            x => x.LogError(It.IsAny<string>(), It.IsAny<object[]>()),
-            Times.AtLeastOnce);
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*Output path*");
     }
 
     [Fact]

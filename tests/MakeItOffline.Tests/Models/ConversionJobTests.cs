@@ -271,6 +271,6 @@ public class ConversionJobTests
         job.VideoId.Should().Be(123);
         job.InputPath.Should().Be("/videos/input.mp4");
         job.OutputPath.Should().Be("/videos/output.mp4");
-        job.Preset.Should().Be(ConversionPreset.MP4_H265);
+        job.Preset.Should().BeEquivalentTo(ConversionPreset.MP4_H265);
     }
 }

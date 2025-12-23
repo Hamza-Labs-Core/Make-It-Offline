@@ -64,14 +64,26 @@ public class SiteCredentialRepository : ISiteCredentialRepository
     public async Task<SiteCredential> UpdateAsync(SiteCredential credential)
     {
         var entry = _context.Entry(credential);
+
+        // If already tracked, just mark as modified
+        // If detached, we need to check if another instance is tracked
         if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Detached)
         {
-            _context.SiteCredentials.Update(credential);
+            // Check if an entity with this ID is already being tracked
+            var tracked = _context.SiteCredentials.Local.FirstOrDefault(c => c.Id == credential.Id);
+            if (tracked != null)
+            {
+                // Copy values to the tracked entity
+                _context.Entry(tracked).CurrentValues.SetValues(credential);
+                credential = tracked;
+            }
+            else
+            {
+                _context.SiteCredentials.Update(credential);
+            }
         }
-        else
-        {
-            entry.State = Microsoft.EntityFrameworkCore.EntityState.Modified;
-        }
+        // If already tracked (not detached), SaveChanges will pick up the modifications
+
         await _context.SaveChangesAsync();
         return credential;
     }

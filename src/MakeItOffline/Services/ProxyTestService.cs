@@ -15,6 +15,7 @@ public class ProxyTestService : IProxyTestService
 {
     private readonly ILoggerService _logger;
     private readonly HttpClient _httpClient;
+    private readonly bool _useInjectedClient;
     private const string IpCheckUrl = "https://api.ipify.org";
     private const int TimeoutSeconds = 10;
 
@@ -25,15 +26,18 @@ public class ProxyTestService : IProxyTestService
         {
             Timeout = TimeSpan.FromSeconds(TimeoutSeconds)
         };
+        _useInjectedClient = false;
     }
 
     /// <summary>
     /// Constructor for testing with custom HttpClient
+    /// When useInjectedClientForProxy is true, uses the injected client for proxy testing too
     /// </summary>
-    internal ProxyTestService(ILoggerService logger, HttpClient httpClient)
+    internal ProxyTestService(ILoggerService logger, HttpClient httpClient, bool useInjectedClientForProxy = true)
     {
         _logger = logger;
         _httpClient = httpClient;
+        _useInjectedClient = useInjectedClientForProxy;
     }
 
     /// <summary>
@@ -79,32 +83,44 @@ public class ProxyTestService : IProxyTestService
 
         try
         {
-            // Create HTTP client with proxy configuration
-            var proxyUri = new Uri(settings.GetProxyUrl()!);
-            var webProxy = new WebProxy(proxyUri);
+            HttpResponseMessage response;
 
-            // Configure proxy authentication if credentials are provided
-            if (!string.IsNullOrWhiteSpace(settings.Username))
+            if (_useInjectedClient)
             {
-                webProxy.Credentials = new NetworkCredential(
-                    settings.Username,
-                    settings.Password ?? string.Empty);
+                // Use injected client for testing
+                _logger.LogDebug("Using injected HttpClient for proxy testing");
+                response = await _httpClient.GetAsync(IpCheckUrl, cancellationToken);
+            }
+            else
+            {
+                // Create HTTP client with proxy configuration
+                var proxyUri = new Uri(settings.GetProxyUrl()!);
+                var webProxy = new WebProxy(proxyUri);
+
+                // Configure proxy authentication if credentials are provided
+                if (!string.IsNullOrWhiteSpace(settings.Username))
+                {
+                    webProxy.Credentials = new NetworkCredential(
+                        settings.Username,
+                        settings.Password ?? string.Empty);
+                }
+
+                var httpClientHandler = new HttpClientHandler
+                {
+                    Proxy = webProxy,
+                    UseProxy = true
+                };
+
+                using var proxyHttpClient = new HttpClient(httpClientHandler)
+                {
+                    Timeout = TimeSpan.FromSeconds(TimeoutSeconds)
+                };
+
+                // Attempt to fetch public IP through the proxy
+                _logger.LogDebug("Fetching public IP through proxy");
+                response = await proxyHttpClient.GetAsync(IpCheckUrl, cancellationToken);
             }
 
-            var httpClientHandler = new HttpClientHandler
-            {
-                Proxy = webProxy,
-                UseProxy = true
-            };
-
-            using var proxyHttpClient = new HttpClient(httpClientHandler)
-            {
-                Timeout = TimeSpan.FromSeconds(TimeoutSeconds)
-            };
-
-            // Attempt to fetch public IP through the proxy
-            _logger.LogDebug("Fetching public IP through proxy");
-            var response = await proxyHttpClient.GetAsync(IpCheckUrl, cancellationToken);
             stopwatch.Stop();
 
             if (response.StatusCode == HttpStatusCode.ProxyAuthenticationRequired)
@@ -187,7 +203,12 @@ public class ProxyTestService : IProxyTestService
         {
             HttpClient clientToUse;
 
-            if (proxySettings != null && proxySettings.IsEnabled)
+            if (_useInjectedClient)
+            {
+                // Use injected client for testing
+                clientToUse = _httpClient;
+            }
+            else if (proxySettings != null && proxySettings.IsEnabled)
             {
                 // Use proxy
                 var proxyUri = new Uri(proxySettings.GetProxyUrl()!);

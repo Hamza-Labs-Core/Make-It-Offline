@@ -28,6 +28,7 @@ public class VideoRepository : IVideoRepository
             .AsNoTracking()  // Performance: Read-only query
             .Include(v => v.Channel)
             .Include(v => v.Tags)
+            .Include(v => v.SubtitleFiles)
             .FirstOrDefaultAsync(v => v.Id == id);
     }
 
@@ -45,6 +46,7 @@ public class VideoRepository : IVideoRepository
         {
             // Load navigation properties if not already loaded
             await _context.Entry(localEntry.Entity).Collection(v => v.Tags).LoadAsync();
+            await _context.Entry(localEntry.Entity).Collection(v => v.SubtitleFiles).LoadAsync();
             if (localEntry.Entity.ChannelId.HasValue)
             {
                 await _context.Entry(localEntry.Entity).Reference(v => v.Channel).LoadAsync();
@@ -55,6 +57,7 @@ public class VideoRepository : IVideoRepository
         return await _context.Videos
             .Include(v => v.Channel)
             .Include(v => v.Tags)
+            .Include(v => v.SubtitleFiles)
             .FirstOrDefaultAsync(v => v.Id == id);
     }
 
@@ -64,6 +67,7 @@ public class VideoRepository : IVideoRepository
             .AsNoTracking()  // Performance: Read-only query
             .Include(v => v.Channel)
             .Include(v => v.Tags)
+            .Include(v => v.SubtitleFiles)
             .FirstOrDefaultAsync(v => v.Url == url);
     }
 
