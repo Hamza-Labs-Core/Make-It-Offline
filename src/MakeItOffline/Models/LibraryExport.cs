@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using MakeItOffline.Avalonia.Models.Data;
+
+namespace MakeItOffline.Avalonia.Models;
+
+/// <summary>
+/// Root model for library export/import operations
+/// Contains all exportable data from the video library
+/// </summary>
+public class LibraryExport
+{
+    /// <summary>
+    /// Metadata about the export
+    /// </summary>
+    public required ExportMetadata Metadata { get; set; }
+
+    /// <summary>
+    /// Application settings
+    /// </summary>
+    public AppSettings? Settings { get; set; }
+
+    /// <summary>
+    /// All videos in the library
+    /// </summary>
+    public List<ExportVideo> Videos { get; set; } = new();
+
+    /// <summary>
+    /// All channels
+    /// </summary>
+    public List<ExportChannel> Channels { get; set; } = new();
+
+    /// <summary>
+    /// All playlists
+    /// </summary>
+    public List<ExportPlaylist> Playlists { get; set; } = new();
+
+    /// <summary>
+    /// All tags
+    /// </summary>
+    public List<ExportTag> Tags { get; set; } = new();
+
+    /// <summary>
+    /// All collections
+    /// </summary>
+    public List<ExportCollection> Collections { get; set; } = new();
+
+    /// <summary>
+    /// All download profiles
+    /// </summary>
+    public List<ExportDownloadProfile> DownloadProfiles { get; set; } = new();
+}
+
+/// <summary>
+/// Metadata about the export
+/// </summary>
+public class ExportMetadata
+{
+    /// <summary>
+    /// Version of the export format
+    /// </summary>
+    public required string Version { get; set; } = "1.0";
+
+    /// <summary>
+    /// When the export was created
+    /// </summary>
+    public DateTime ExportedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Application version that created the export
+    /// </summary>
+    public string? ApplicationVersion { get; set; }
+
+    /// <summary>
+    /// Total number of videos exported
+    /// </summary>
+    public int VideoCount { get; set; }
+
+    /// <summary>
+    /// Total number of channels exported
+    /// </summary>
+    public int ChannelCount { get; set; }
+
+    /// <summary>
+    /// Total number of playlists exported
+    /// </summary>
+    public int PlaylistCount { get; set; }
+
+    /// <summary>
+    /// Total number of tags exported
+    /// </summary>
+    public int TagCount { get; set; }
+
+    /// <summary>
+    /// Total number of collections exported
+    /// </summary>
+    public int CollectionCount { get; set; }
+
+    /// <summary>
+    /// Optional description/notes about the export
+    /// </summary>
+    public string? Description { get; set; }
+}
+
+/// <summary>
+/// Simplified video model for export (excludes navigation properties)
+/// </summary>
+public class ExportVideo
+{
+    public required string Url { get; set; }
+    public required string Title { get; set; }
+    public string? Description { get; set; }
+    public string? ThumbnailUrl { get; set; }
+    public string? FilePath { get; set; }
+    public string? PartialFilePath { get; set; }
+    public long? FileSizeBytes { get; set; }
+    public TimeSpan? Duration { get; set; }
+    public string? Format { get; set; }
+    public string? Quality { get; set; }
+    public string? ThumbnailFilePath { get; set; }
+    public string? InfoJsonPath { get; set; }
+    public string? FileHash { get; set; }
+    public string? Uploader { get; set; }
+    public DateTime? UploadDate { get; set; }
+    public long? ViewCount { get; set; }
+    public long? LikeCount { get; set; }
+    public Data.DownloadStatus Status { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? DownloadedAt { get; set; }
+    public string? ErrorMessage { get; set; }
+    public bool IsFavorite { get; set; }
+    public DateTime? FavoriteChangedAt { get; set; }
+
+    // Foreign key references (URLs/names instead of IDs)
+    public string? ChannelUrl { get; set; }
+    public string? FolderPath { get; set; }
+    public string? DownloadProfileName { get; set; }
+    public List<string> TagNames { get; set; } = new();
+    public List<string> CollectionNames { get; set; } = new();
+    public List<string> PlaylistUrls { get; set; } = new();
+}
+
+/// <summary>
+/// Simplified channel model for export
+/// </summary>
+public class ExportChannel
+{
+    public required string Url { get; set; }
+    public required string Name { get; set; }
+    public string? ChannelId { get; set; }
+    public string? Description { get; set; }
+    public string? ThumbnailUrl { get; set; }
+    public long? SubscriberCount { get; set; }
+    public string? ThumbnailFilePath { get; set; }
+    public bool IsSubscribed { get; set; }
+    public bool AutoDownload { get; set; }
+    public DateTime? LastChecked { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? DownloadProfileName { get; set; }
+}
+
+/// <summary>
+/// Simplified playlist model for export
+/// </summary>
+public class ExportPlaylist
+{
+    public required string Url { get; set; }
+    public required string Name { get; set; }
+    public string? PlaylistId { get; set; }
+    public string? Description { get; set; }
+    public string? ThumbnailUrl { get; set; }
+    public bool IsSubscribed { get; set; }
+    public bool AutoDownload { get; set; }
+    public DateTime? LastChecked { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? ChannelUrl { get; set; }
+    public string? DownloadProfileName { get; set; }
+    public List<string> VideoUrls { get; set; } = new();
+}
+
+/// <summary>
+/// Simplified tag model for export
+/// </summary>
+public class ExportTag
+{
+    public required string Name { get; set; }
+    public string? Color { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+/// <summary>
+/// Simplified collection model for export
+/// </summary>
+public class ExportCollection
+{
+    public required string Name { get; set; }
+    public string? Description { get; set; }
+    public string? Color { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+    public List<string> VideoUrls { get; set; } = new();
+}
+
+/// <summary>
+/// Simplified download profile model for export
+/// </summary>
+public class ExportDownloadProfile
+{
+    public required string Name { get; set; }
+    public string? Format { get; set; }
+    public string? VideoQuality { get; set; }
+    public string? AudioQuality { get; set; }
+    public bool AudioOnly { get; set; }
+    public string? AudioFormat { get; set; }
+    public bool EmbedSubtitles { get; set; }
+    public string? SubtitleLanguages { get; set; }
+    public bool IncludeAutoGeneratedSubtitles { get; set; }
+    public bool DownloadAllSubtitles { get; set; }
+    public bool EmbedThumbnail { get; set; }
+    public bool EmbedMetadata { get; set; }
+    public bool IsBuiltIn { get; set; }
+    public bool IsDefault { get; set; }
+    public string? OutputTemplate { get; set; }
+    public string? CustomArguments { get; set; }
+    public string? Description { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+}

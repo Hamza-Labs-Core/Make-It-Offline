@@ -56,8 +56,8 @@ public class MemoryPerformanceBenchmarks
         var settings = await settingsService.LoadSettingsAsync();
 
         var mockVideoRepository = new Mock<IVideoRepository>().Object;
-        // Logger is optional in DownloadService constructor (defaults to null)
-        _downloadService = new DownloadService(settings, mockVideoRepository, null);
+        var mockLogger = new Mock<ILoggerService>().Object;
+        _downloadService = new DownloadService(settings, mockVideoRepository, mockLogger);
 
         // Pre-generate videos
         _videos = GenerateVideos(VideoCount);
@@ -202,8 +202,8 @@ public class MemoryPerformanceTests : IDisposable
         var settings = await settingsService.LoadSettingsAsync();
 
         var mockVideoRepository = new Mock<IVideoRepository>();
-        // Logger is optional in DownloadService constructor (defaults to null)
-        var downloadService = new DownloadService(settings, mockVideoRepository.Object, null);
+        var mockLogger = new Mock<ILoggerService>();
+        var downloadService = new DownloadService(settings, mockVideoRepository.Object, mockLogger.Object);
 
         var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
             .UseSqlite("Data Source=:memory:")
@@ -295,8 +295,8 @@ public class MemoryPerformanceTests : IDisposable
         var settings = await settingsService.LoadSettingsAsync();
 
         var mockVideoRepository = new Mock<IVideoRepository>();
-        // Logger is optional in DownloadService constructor (defaults to null)
-        var downloadService = new DownloadService(settings, mockVideoRepository.Object, null);
+        var mockLogger = new Mock<ILoggerService>();
+        var downloadService = new DownloadService(settings, mockVideoRepository.Object, mockLogger.Object);
 
         // Measure initial memory
         GC.Collect();

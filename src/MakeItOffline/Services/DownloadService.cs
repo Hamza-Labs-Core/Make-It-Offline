@@ -135,6 +135,56 @@ public class DownloadService
     }
 
     /// <summary>
+    /// Resume a previously interrupted download
+    /// </summary>
+    /// <param name="item">Download item to resume</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>True if download resumed and completed successfully, false otherwise</returns>
+    public async Task<bool> ResumeDownloadAsync(
+        DownloadItem item,
+        CancellationToken cancellationToken = default)
+    {
+        _logger.LogInformation("ResumeDownloadAsync called: URL={Url}, Title={Title}", item.Url, item.Title);
+
+        // Check if video exists in database
+        var videoEntity = await _videoRepository.GetByUrlAsync(item.Url);
+
+        if (videoEntity == null)
+        {
+            _logger.LogWarning("Cannot resume: Video not found in database: URL={Url}", item.Url);
+            return await DownloadVideoAsync(item, null, cancellationToken);
+        }
+
+        // Check if partial file exists and is valid
+        if (string.IsNullOrEmpty(videoEntity.PartialFilePath) || !File.Exists(videoEntity.PartialFilePath))
+        {
+            _logger.LogWarning("Cannot resume: No valid partial file found: URL={Url}, PartialFilePath={PartialFilePath}",
+                item.Url, videoEntity.PartialFilePath ?? "null");
+            return await DownloadVideoAsync(item, null, cancellationToken);
+        }
+
+        var partialFileInfo = new FileInfo(videoEntity.PartialFilePath);
+        if (partialFileInfo.Length == 0)
+        {
+            _logger.LogWarning("Cannot resume: Partial file is empty: URL={Url}, PartialFilePath={PartialFilePath}",
+                item.Url, videoEntity.PartialFilePath);
+
+            // Delete empty partial file
+            CleanupPartialFile(videoEntity.PartialFilePath, "Empty partial file detected in resume attempt");
+            videoEntity.PartialFilePath = null;
+            await _videoRepository.UpdateAsync(videoEntity);
+
+            return await DownloadVideoAsync(item, null, cancellationToken);
+        }
+
+        _logger.LogInformation("Resuming download: URL={Url}, PartialFilePath={PartialFilePath}, PartialFileSize={PartialFileSize}MB",
+            item.Url, videoEntity.PartialFilePath, partialFileInfo.Length / 1024.0 / 1024.0);
+
+        // Use the normal download flow which will detect and resume from the partial file
+        return await DownloadVideoAsync(item, null, cancellationToken);
+    }
+
+    /// <summary>
     /// Download a video with progress tracking, database persistence, and optional profile
     /// </summary>
     public async Task<bool> DownloadVideoAsync(
@@ -260,6 +310,12 @@ public class DownloadService
                 // The --continue option is default behavior, but we can track it in the output template
                 _logger.LogInformation("Resume mode enabled: Will use yt-dlp's automatic resume capability");
             }
+            else
+            {
+                // For new downloads, predict and track the partial file path
+                // yt-dlp creates .part files during download
+                _logger.LogDebug("Preparing to track partial file for new download");
+            }
 
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
@@ -271,6 +327,22 @@ public class DownloadService
                 durationSeconds = videoData.Duration;
                 _logger.LogInformation("Metadata fetched: Title={Title}, Duration={Duration}s",
                     videoData.Title, videoData.Duration);
+
+                // Track expected partial file path for resume capability
+                if (!isResuming && videoEntity != null)
+                {
+                    // Predict the partial file path based on yt-dlp's naming convention
+                    var sanitizedTitle = videoData.Title ?? item.Title ?? "video";
+                    var extension = videoData.Extension ?? "mp4";
+                    var expectedFileName = $"{sanitizedTitle}.{extension}";
+                    var expectedPartialPath = Path.Combine(_downloadFolder, $"{expectedFileName}.part");
+
+                    videoEntity.PartialFilePath = expectedPartialPath;
+                    await _videoRepository.UpdateAsync(videoEntity);
+
+                    _logger.LogDebug("Tracked expected partial file path: PartialFilePath={PartialFilePath}",
+                        expectedPartialPath);
+                }
             }
 
             _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}",

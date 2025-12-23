@@ -785,6 +785,250 @@ public class DownloadServiceTests : IDisposable
             It.IsAny<object[]>()), Times.AtLeastOnce);
     }
 
+    [Fact]
+    public async Task ResumeDownloadAsync_WithValidPartialFile_ShouldLogResumeAttempt()
+    {
+        // Arrange
+        var settings = new AppSettings
+        {
+            DownloadFolder = _testDownloadFolder,
+            AutoResumeEnabled = true,
+            KeepPartialDownloads = true
+        };
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var partialFilePath = Path.Combine(_testDownloadFolder, "test-resume.mp4.part");
+
+        // Create a partial file with content
+        await File.WriteAllTextAsync(partialFilePath, "partial download content");
+
+        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        {
+            Id = 1,
+            Url = "https://example.com/test-resume",
+            Title = "Test Resume",
+            PartialFilePath = partialFilePath,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync(video);
+        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+
+        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var item = new DownloadItem
+        {
+            Url = "https://example.com/test-resume",
+            Title = "Test Resume"
+        };
+
+        // Act
+        await service.ResumeDownloadAsync(item);
+
+        // Assert - should log resuming message
+        _mockLogger.Verify(x => x.LogInformation(
+            It.Is<string>(s => s.Contains("Resuming download")),
+            It.IsAny<object[]>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ResumeDownloadAsync_WithNoVideoInDatabase_ShouldStartFreshDownload()
+    {
+        // Arrange
+        var mockVideoRepository = new Mock<IVideoRepository>();
+
+        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video?)null);
+        mockVideoRepository.Setup(x => x.AddAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => { v.Id = 1; return v; });
+        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
+        var item = new DownloadItem
+        {
+            Url = "https://example.com/new-video",
+            Title = "New Video"
+        };
+
+        // Act
+        var result = await service.ResumeDownloadAsync(item);
+
+        // Assert - should log warning about not finding video
+        _mockLogger.Verify(x => x.LogWarning(
+            It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("not found")),
+            It.IsAny<object[]>()), Times.Once);
+
+        // Should create new video entity
+        mockVideoRepository.Verify(x => x.AddAsync(
+            It.Is<MakeItOffline.Avalonia.Models.Data.Video>(v => v.Url == "https://example.com/new-video")),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ResumeDownloadAsync_WithMissingPartialFile_ShouldStartFreshDownload()
+    {
+        // Arrange
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var partialFilePath = Path.Combine(_testDownloadFolder, "nonexistent.mp4.part");
+
+        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        {
+            Id = 1,
+            Url = "https://example.com/test",
+            Title = "Test",
+            PartialFilePath = partialFilePath, // File doesn't actually exist
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync(video);
+        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
+        var item = new DownloadItem
+        {
+            Url = "https://example.com/test",
+            Title = "Test"
+        };
+
+        // Act
+        await service.ResumeDownloadAsync(item);
+
+        // Assert - should log warning about missing partial file
+        _mockLogger.Verify(x => x.LogWarning(
+            It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("No valid partial file")),
+            It.IsAny<object[]>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ResumeDownloadAsync_WithEmptyPartialFile_ShouldDeleteAndStartFresh()
+    {
+        // Arrange
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var partialFilePath = Path.Combine(_testDownloadFolder, "empty.mp4.part");
+
+        // Create empty partial file
+        await File.WriteAllTextAsync(partialFilePath, "");
+
+        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        {
+            Id = 1,
+            Url = "https://example.com/empty-test",
+            Title = "Empty Test",
+            PartialFilePath = partialFilePath,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync(video);
+        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
+        var item = new DownloadItem
+        {
+            Url = "https://example.com/empty-test",
+            Title = "Empty Test"
+        };
+
+        // Act
+        await service.ResumeDownloadAsync(item);
+
+        // Assert - should log warning about empty file
+        _mockLogger.Verify(x => x.LogWarning(
+            It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("empty")),
+            It.IsAny<object[]>()), Times.Once);
+
+        // Empty file should be deleted
+        File.Exists(partialFilePath).Should().BeFalse();
+
+        // Should update database to clear partial file path
+        mockVideoRepository.Verify(x => x.UpdateAsync(
+            It.Is<MakeItOffline.Avalonia.Models.Data.Video>(v => v.PartialFilePath == null)),
+            Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task ResumeDownloadAsync_WithNullPartialFilePath_ShouldStartFreshDownload()
+    {
+        // Arrange
+        var mockVideoRepository = new Mock<IVideoRepository>();
+
+        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        {
+            Id = 1,
+            Url = "https://example.com/no-partial",
+            Title = "No Partial",
+            PartialFilePath = null,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync(video);
+        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
+        var item = new DownloadItem
+        {
+            Url = "https://example.com/no-partial",
+            Title = "No Partial"
+        };
+
+        // Act
+        await service.ResumeDownloadAsync(item);
+
+        // Assert - should log warning
+        _mockLogger.Verify(x => x.LogWarning(
+            It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("No valid partial file")),
+            It.IsAny<object[]>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ResumeDownloadAsync_ShouldCallDownloadVideoAsync()
+    {
+        // Arrange
+        var mockVideoRepository = new Mock<IVideoRepository>();
+        var partialFilePath = Path.Combine(_testDownloadFolder, "resume-call-test.mp4.part");
+
+        await File.WriteAllTextAsync(partialFilePath, "partial content for resume");
+
+        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        {
+            Id = 1,
+            Url = "https://example.com/resume-call-test",
+            Title = "Resume Call Test",
+            PartialFilePath = partialFilePath,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync(video);
+        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
+            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+
+        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
+        var item = new DownloadItem
+        {
+            Url = "https://example.com/resume-call-test",
+            Title = "Resume Call Test"
+        };
+
+        // Act
+        await service.ResumeDownloadAsync(item);
+
+        // Assert - should eventually call UpdateAsync on the video repository
+        mockVideoRepository.Verify(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()),
+            Times.AtLeastOnce);
+    }
+
     #endregion
 
     #region Bandwidth Limiting Tests

@@ -52,8 +52,9 @@ public class SimpleConcurrentDownloadTests
             DownloadFolder = "/tmp/downloads"
         };
 
-        // Logger is optional in DownloadService constructor (defaults to null)
-        var downloadService = new DownloadService(settings, videoRepository, null);
+        // Use mock logger for DownloadService
+        var mockLogger = new Mock<ILoggerService>();
+        var downloadService = new DownloadService(settings, videoRepository, mockLogger.Object);
         var loggerService = new LoggerService();
         var throttleService = new DownloadThrottleService(settings, loggerService);
         var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, throttleService, settings);
@@ -109,8 +110,9 @@ public class SimpleConcurrentDownloadTests
             DownloadFolder = "/tmp/downloads"
         };
 
-        // Logger is optional in DownloadService constructor (defaults to null)
-        var downloadService = new DownloadService(settings, videoRepository, null);
+        // Use mock logger for DownloadService
+        var mockLogger = new Mock<ILoggerService>();
+        var downloadService = new DownloadService(settings, videoRepository, mockLogger.Object);
         var loggerService = new LoggerService();
         var throttleService = new DownloadThrottleService(settings, loggerService);
         var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, throttleService, settings);
@@ -192,8 +194,9 @@ public class SimpleConcurrentDownloadTests
             DownloadFolder = "/tmp/downloads"
         };
 
-        // Logger is optional in DownloadService constructor (defaults to null)
-        var downloadService = new DownloadService(settings, videoRepository, null);
+        // Use mock logger for DownloadService
+        var mockLogger = new Mock<ILoggerService>();
+        var downloadService = new DownloadService(settings, videoRepository, mockLogger.Object);
         var loggerService = new LoggerService();
         var throttleService = new DownloadThrottleService(settings, loggerService);
         var queueManager = new DownloadQueueManager(queueRepository, downloadService, loggerService, throttleService, settings);

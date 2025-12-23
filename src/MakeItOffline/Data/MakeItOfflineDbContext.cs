@@ -32,6 +32,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<TranslationHistory> TranslationHistories { get; set; } = null!;
     public DbSet<Collection> Collections { get; set; } = null!;
     public DbSet<ScheduledDownload> ScheduledDownloads { get; set; } = null!;
+    public DbSet<DownloadRule> DownloadRules { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -461,6 +462,24 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(s => s.NextRunTime);
             entity.HasIndex(s => s.ChannelId);
             entity.HasIndex(s => new { s.IsEnabled, s.NextRunTime }); // For finding due schedules efficiently
+        });
+
+        // DownloadRule configuration
+        modelBuilder.Entity<DownloadRule>(entity =>
+        {
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Name).IsRequired().HasMaxLength(200);
+            entity.Property(r => r.Description).HasMaxLength(1000);
+            entity.Property(r => r.ConditionsJson).IsRequired();
+            entity.Property(r => r.ActionsJson).IsRequired();
+
+            // Indexes for performance
+            entity.HasIndex(r => r.Name);
+            entity.HasIndex(r => r.IsEnabled);
+            entity.HasIndex(r => r.Priority);
+            entity.HasIndex(r => new { r.IsEnabled, r.Priority }); // For efficient rule evaluation
+            entity.HasIndex(r => r.CreatedAt);
+            entity.HasIndex(r => r.LastMatchedAt);
         });
     }
 
