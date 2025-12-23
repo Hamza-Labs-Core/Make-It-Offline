@@ -459,6 +459,9 @@ public class SchedulerServiceTests : IDisposable
         // Act
         await _service.StartAsync(CancellationToken.None);
 
+        // Wait for initial processing to complete (timer fires immediately)
+        await Task.Delay(100);
+
         // Assert - Service should be running
         var stats = await _service.GetStatisticsAsync();
         stats.Should().NotBeNull();
@@ -469,6 +472,7 @@ public class SchedulerServiceTests : IDisposable
     {
         // Arrange
         await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(100); // Wait for initial processing
 
         // Act
         await _service.StopAsync(CancellationToken.None);

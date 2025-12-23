@@ -248,8 +248,9 @@ public class SchedulerService : IDisposable
             }
             else
             {
-                // Calculate next run for recurring schedules
-                schedule.NextRunTime = CalculateNextRunTime(schedule.ScheduleType, DateTime.UtcNow);
+                // Calculate next run for recurring schedules based on the current schedule time
+                // This ensures proper interval calculation (e.g., daily at 2:30 PM stays at 2:30 PM)
+                schedule.NextRunTime = CalculateNextRunTime(schedule.ScheduleType, schedule.NextRunTime);
                 _logger.LogDebug("Next run calculated: {NextRunTime} (Type: {ScheduleType})",
                     schedule.NextRunTime, schedule.ScheduleType);
             }
