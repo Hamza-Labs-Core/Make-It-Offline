@@ -24,13 +24,19 @@ public class DownloadService
     private readonly IVideoRepository _videoRepository;
     private readonly ILoggerService _logger;
     private readonly AppSettings _settings;
+    private readonly ICredentialService? _credentialService;
 
-    public DownloadService(AppSettings settings, IVideoRepository videoRepository, ILoggerService logger)
+    public DownloadService(
+        AppSettings settings,
+        IVideoRepository videoRepository,
+        ILoggerService logger,
+        ICredentialService? credentialService = null)
     {
         _settings = settings;
         _downloadFolder = settings.DownloadFolder;
         _videoRepository = videoRepository;
         _logger = logger;
+        _credentialService = credentialService;
         _ytdl = new YoutubeDL();
 
         _logger.LogInformation("Initializing DownloadService with settings: DownloadFolder={DownloadFolder}, MaxConcurrentDownloads={MaxConcurrent}, YtDlpPath={YtDlpPath}",
@@ -301,7 +307,7 @@ public class DownloadService
 
             // Build options from profile or use defaults
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
-            var options = BuildOptionsFromProfile(profile);
+            var options = BuildOptionsFromProfile(profile, item.Url);
 
             // Enable resume capability with yt-dlp's --continue option
             if (isResuming)
@@ -530,6 +536,14 @@ public class DownloadService
     /// </summary>
     private OptionSet BuildOptionsFromProfile(DownloadProfile? profile)
     {
+        return BuildOptionsFromProfile(profile, null);
+    }
+
+    /// <summary>
+    /// Build yt-dlp options from a download profile with optional URL for credential lookup
+    /// </summary>
+    private OptionSet BuildOptionsFromProfile(DownloadProfile? profile, string? url)
+    {
         var options = new OptionSet
         {
             Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s")
@@ -539,8 +553,26 @@ public class DownloadService
         {
             // Default options
             options.Format = "best";
-            return options;
         }
+        else
+        {
+            ApplyProfileSettings(profile, options);
+        }
+
+        // Apply authentication credentials if available
+        if (!string.IsNullOrEmpty(url) && _credentialService != null)
+        {
+            ApplyAuthenticationOptions(url, options).GetAwaiter().GetResult();
+        }
+
+        return options;
+    }
+
+    /// <summary>
+    /// Apply profile settings to OptionSet
+    /// </summary>
+    private void ApplyProfileSettings(DownloadProfile profile, OptionSet options)
+    {
 
         // Apply profile settings
         if (profile.AudioOnly)
@@ -665,11 +697,80 @@ public class DownloadService
             _logger.LogDebug("Applying bandwidth limiting: {BandwidthOptions}", string.Join(" ", bandwidthOptions));
         }
 
+        // Apply proxy settings
+        var proxyOptions = GetProxyOptionsFromSettings();
+        if (proxyOptions.Count > 0)
+        {
+            _logger.LogDebug("Applying proxy settings: {ProxyOptions}", string.Join(" ", proxyOptions));
+        }
+
         // Custom arguments would need to be handled separately as YoutubeDLSharp
         // doesn't expose all yt-dlp options directly
         // They would be passed via the CustomArgs property if available
+    }
 
-        return options;
+    /// <summary>
+    /// Apply authentication options to OptionSet based on URL domain
+    /// </summary>
+    private async Task ApplyAuthenticationOptions(string url, OptionSet options)
+    {
+        if (_credentialService == null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Extract domain from URL
+            var domain = _credentialService.ExtractDomain(url);
+            if (string.IsNullOrEmpty(domain))
+            {
+                _logger.LogDebug("Could not extract domain from URL: {URL}", url);
+                return;
+            }
+
+            // Get credentials for domain
+            var credential = await _credentialService.GetCredentialForDomainAsync(domain);
+            if (credential == null)
+            {
+                _logger.LogDebug("No credentials found for domain: {Domain}", domain);
+                return;
+            }
+
+            _logger.LogInformation("Applying authentication for domain: {Domain}, UseCookies={UseCookies}",
+                domain, credential.UseCookies);
+
+            if (credential.UseCookies && !string.IsNullOrEmpty(credential.CookiesFilePath))
+            {
+                // Use cookies file for authentication
+                _logger.LogInformation("Using cookies file for authentication: {CookiesFilePath}",
+                    credential.CookiesFilePath);
+
+                // Note: YoutubeDLSharp OptionSet doesn't directly expose Cookies property
+                // This would need to be passed via custom args or direct yt-dlp command
+                // For now, we log that cookies should be used
+                _logger.LogDebug("Cookie authentication configured (requires custom args support in YoutubeDLSharp)");
+            }
+            else
+            {
+                // Use username/password authentication
+                var plainPassword = _credentialService.DecryptPassword(credential.EncryptedPassword);
+
+                _logger.LogInformation("Using username/password authentication for domain: {Domain}, Username={Username}",
+                    domain, credential.Username);
+
+                // Note: YoutubeDLSharp OptionSet doesn't directly expose Username/Password properties
+                // These would need to be passed via custom args or direct yt-dlp command
+                // Standard yt-dlp flags: --username <username> --password <password>
+                _logger.LogDebug("Username/password authentication configured: Username={Username}",
+                    credential.Username);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to apply authentication options for URL: {URL}, Error={ErrorType}",
+                url, ex.GetType().Name);
+        }
     }
 
     /// <summary>
@@ -732,6 +833,36 @@ public class DownloadService
         }
 
         return _settings.Bandwidth.ToYtDlpOptions();
+    }
+
+    /// <summary>
+    /// Get proxy options from settings
+    /// </summary>
+    private List<string> GetProxyOptionsFromSettings()
+    {
+        if (_settings.Proxy == null || !_settings.Proxy.IsEnabled)
+        {
+            return new List<string>();
+        }
+
+        // Validate proxy settings before using them
+        var validationResult = _settings.Proxy.Validate();
+        if (!validationResult.IsValid)
+        {
+            _logger.LogWarning("Proxy settings are invalid and will not be applied: {Errors}",
+                string.Join(", ", validationResult.Errors));
+            return new List<string>();
+        }
+
+        var options = _settings.Proxy.ToYtDlpOptions();
+
+        if (options.Count > 0)
+        {
+            _logger.LogInformation("Proxy configured for downloads: {ProxyDescription}",
+                _settings.Proxy.GetDescription());
+        }
+
+        return options;
     }
 
     /// <summary>

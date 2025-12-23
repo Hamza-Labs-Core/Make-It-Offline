@@ -98,4 +98,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private BandwidthSettings _bandwidth = new BandwidthSettings();
+
+    /// <summary>
+    /// Proxy configuration for downloads
+    /// </summary>
+    [ObservableProperty]
+    private ProxySettings _proxy = new ProxySettings();
 }

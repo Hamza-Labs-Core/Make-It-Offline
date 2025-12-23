@@ -33,6 +33,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<Collection> Collections { get; set; } = null!;
     public DbSet<ScheduledDownload> ScheduledDownloads { get; set; } = null!;
     public DbSet<DownloadRule> DownloadRules { get; set; } = null!;
+    public DbSet<SiteCredential> SiteCredentials { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -75,6 +76,8 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(v => v.ChannelId);
             entity.HasIndex(v => v.IsFavorite);
             entity.HasIndex(v => v.FavoriteChangedAt);
+            entity.HasIndex(v => v.IsArchived);
+            entity.HasIndex(v => v.ArchivedAt);
 
             // Composite indexes for performance with 100k+ videos
             entity.HasIndex(v => new { v.Status, v.CreatedAt });
@@ -83,6 +86,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(v => new { v.ChannelId, v.CreatedAt });
             entity.HasIndex(v => new { v.Uploader, v.CreatedAt });
             entity.HasIndex(v => new { v.IsFavorite, v.FavoriteChangedAt });
+            entity.HasIndex(v => new { v.IsArchived, v.ArchivedAt });
 
             entity.HasOne(v => v.Channel)
                 .WithMany(c => c.Videos)
@@ -480,6 +484,22 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(r => new { r.IsEnabled, r.Priority }); // For efficient rule evaluation
             entity.HasIndex(r => r.CreatedAt);
             entity.HasIndex(r => r.LastMatchedAt);
+        });
+
+        // SiteCredential configuration
+        modelBuilder.Entity<SiteCredential>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.SiteDomain).IsRequired().HasMaxLength(200);
+            entity.Property(c => c.Username).IsRequired().HasMaxLength(200);
+            entity.Property(c => c.EncryptedPassword).IsRequired().HasMaxLength(1000);
+            entity.Property(c => c.CookiesFilePath).HasMaxLength(500);
+
+            // Indexes for performance
+            entity.HasIndex(c => c.SiteDomain);
+            entity.HasIndex(c => c.IsEnabled);
+            entity.HasIndex(c => new { c.SiteDomain, c.IsEnabled }); // For fast credential lookups
+            entity.HasIndex(c => c.CreatedAt);
         });
     }
 

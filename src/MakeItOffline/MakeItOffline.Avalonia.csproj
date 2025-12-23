@@ -22,6 +22,12 @@
     <Copyright>Copyright © 2024-2025 Make-It-Offline Contributors</Copyright>
   </PropertyGroup>
 
+  <!-- Allow tests to access internal members -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="MakeItOffline.Tests" />
+    <InternalsVisibleTo Include="MakeItOffline.UI.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" />

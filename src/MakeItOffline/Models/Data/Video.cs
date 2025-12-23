@@ -41,6 +41,11 @@ public class Video
     public bool IsFavorite { get; set; } = false;
     public DateTime? FavoriteChangedAt { get; set; }
 
+    // Archive status
+    public bool IsArchived { get; set; } = false;
+    public DateTime? ArchivedAt { get; set; }
+    public string? ArchivePath { get; set; }
+
     // Download profile
     public int? DownloadProfileId { get; set; }
     public DownloadProfile? DownloadProfile { get; set; }

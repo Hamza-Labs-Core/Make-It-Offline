@@ -89,6 +89,7 @@ public partial class App : Application
         services.AddSingleton<SubscriptionService>();
         services.AddSingleton<BackgroundPollingService>();
         services.AddSingleton<IBatchImportService, BatchImportService>();
+        services.AddSingleton<IStorageService, StorageService>();
 
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();
