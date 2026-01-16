@@ -1,0 +1,211 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:models="using:MakeItOffline.Avalonia.Models"
+             mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="600"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.ClipboardMonitorSettingsPanel"
+             x:DataType="models:ClipboardMonitorSettings">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="20" Spacing="20">
+
+            <!-- Header -->
+            <TextBlock Text="Clipboard Monitoring"
+                       FontSize="24"
+                       FontWeight="Bold" />
+
+            <!-- Enable/Disable Clipboard Monitoring -->
+            <Border Background="#2D2D2D"
+                    CornerRadius="6"
+                    Padding="15">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="General Settings"
+                               FontSize="18"
+                               FontWeight="SemiBold" />
+
+                    <CheckBox Content="Enable clipboard monitoring"
+                              IsChecked="{Binding Enabled}"
+                              ToolTip.Tip="Automatically detect video URLs when you copy them" />
+
+                    <TextBlock Text="When enabled, Make-It-Offline will monitor your clipboard and detect video URLs from supported platforms (YouTube, Vimeo, etc.). You'll be notified when a URL is detected."
+                               FontSize="12"
+                               Foreground="#B0B0B0"
+                               TextWrapping="Wrap"
+                               Margin="0,5,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Monitoring Behavior -->
+            <Border Background="#2D2D2D"
+                    CornerRadius="6"
+                    Padding="15"
+                    IsEnabled="{Binding Enabled}">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="Monitoring Behavior"
+                               FontSize="18"
+                               FontWeight="SemiBold" />
+
+                    <CheckBox Content="Continuous monitoring (polls clipboard every few seconds)"
+                              IsChecked="{Binding ContinuousMonitoring}"
+                              ToolTip.Tip="If disabled, clipboard is only checked when the app gains focus" />
+
+                    <StackPanel Spacing="10" IsEnabled="{Binding ContinuousMonitoring}">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <TextBlock Grid.Column="0"
+                                      Text="Polling interval:"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,10,0" />
+
+                            <Slider Grid.Column="1"
+                                   Minimum="1"
+                                   Maximum="10"
+                                   Value="{Binding PollingIntervalSeconds}"
+                                   TickFrequency="1"
+                                   IsSnapToTickEnabled="True" />
+
+                            <TextBlock Grid.Column="2"
+                                      Text="{Binding PollingIntervalSeconds, StringFormat='{}{0}s'}"
+                                      MinWidth="40"
+                                      VerticalAlignment="Center"
+                                      Margin="10,0,0,0" />
+                        </Grid>
+
+                        <TextBlock Text="Lower values detect URLs faster but use more resources."
+                                   FontSize="11"
+                                   Foreground="#B0B0B0"
+                                   TextWrapping="Wrap"
+                                   Margin="0,5,0,0" />
+                    </StackPanel>
+
+                    <CheckBox Content="Ignore duplicate URLs"
+                              IsChecked="{Binding IgnoreDuplicates}"
+                              ToolTip.Tip="Skip URLs that have already been detected" />
+                </StackPanel>
+            </Border>
+
+            <!-- Auto-Actions -->
+            <Border Background="#2D2D2D"
+                    CornerRadius="6"
+                    Padding="15"
+                    IsEnabled="{Binding Enabled}">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="Auto-Actions"
+                               FontSize="18"
+                               FontWeight="SemiBold" />
+
+                    <CheckBox Content="Automatically add URLs to download queue without prompting"
+                              IsChecked="{Binding AutoAddToQueue}"
+                              ToolTip.Tip="If disabled, you'll be prompted with action buttons" />
+
+                    <CheckBox Content="Automatically subscribe to channels (instead of downloading)"
+                              IsChecked="{Binding AutoSubscribeToChannels}"
+                              ToolTip.Tip="When a channel URL is detected, subscribe instead of downloading" />
+
+                    <TextBlock Text="Note: Auto-add will immediately queue downloads without showing a notification."
+                               FontSize="11"
+                               Foreground="#B0B0B0"
+                               TextWrapping="Wrap"
+                               Margin="0,5,0,0"
+                               IsVisible="{Binding AutoAddToQueue}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Notification Settings -->
+            <Border Background="#2D2D2D"
+                    CornerRadius="6"
+                    Padding="15"
+                    IsEnabled="{Binding Enabled}">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="Notification Settings"
+                               FontSize="18"
+                               FontWeight="SemiBold" />
+
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Notification style:"
+                                  Margin="0,0,0,5" />
+
+                        <ComboBox SelectedItem="{Binding NotificationStyle}"
+                                 HorizontalAlignment="Stretch">
+                            <ComboBoxItem Content="Popup (in-app window)" Tag="Popup" />
+                            <ComboBoxItem Content="Toast (system notification)" Tag="Toast" />
+                            <ComboBoxItem Content="Silent (no notification)" Tag="Silent" />
+                        </ComboBox>
+
+                        <TextBlock Text="Popup: Shows a window inside the app. Toast: Uses system notifications (Windows 10/11)."
+                                   FontSize="11"
+                                   Foreground="#B0B0B0"
+                                   TextWrapping="Wrap"
+                                   Margin="0,5,0,0" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="10" IsEnabled="{Binding !AutoAddToQueue}">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <TextBlock Grid.Column="0"
+                                      Text="Auto-dismiss after:"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,10,0" />
+
+                            <Slider Grid.Column="1"
+                                   Minimum="0"
+                                   Maximum="60"
+                                   Value="{Binding NotificationTimeoutSeconds}"
+                                   TickFrequency="5"
+                                   IsSnapToTickEnabled="True" />
+
+                            <TextBlock Grid.Column="2"
+                                      Text="{Binding NotificationTimeoutSeconds, StringFormat='{}{0}s'}"
+                                      MinWidth="50"
+                                      VerticalAlignment="Center"
+                                      Margin="10,0,0,0" />
+                        </Grid>
+
+                        <TextBlock Text="Set to 0 to disable auto-dismiss (notification stays until you interact with it)."
+                                   FontSize="11"
+                                   Foreground="#B0B0B0"
+                                   TextWrapping="Wrap"
+                                   Margin="0,5,0,0" />
+                    </StackPanel>
+
+                    <CheckBox Content="Show video preview (title, thumbnail) in notification"
+                              IsChecked="{Binding ShowPreviewInfo}"
+                              ToolTip.Tip="Fetches metadata from yt-dlp to show preview" />
+
+                    <TextBlock Text="Preview info requires fetching metadata, which may take a moment."
+                               FontSize="11"
+                               Foreground="#B0B0B0"
+                               TextWrapping="Wrap"
+                               Margin="0,5,0,0"
+                               IsVisible="{Binding ShowPreviewInfo}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Supported Platforms Info -->
+            <Border Background="#2D2D2D"
+                    CornerRadius="6"
+                    Padding="15">
+                <StackPanel Spacing="15">
+                    <TextBlock Text="Supported Platforms"
+                               FontSize="18"
+                               FontWeight="SemiBold" />
+
+                    <TextBlock TextWrapping="Wrap"
+                               FontSize="13"
+                               Foreground="#B0B0B0">
+                        <Run Text="Currently supports URL detection for:" />
+                        <LineBreak />
+                        <Run Text="• YouTube (videos, channels, playlists, shorts, live streams)" />
+                        <LineBreak />
+                        <Run Text="• Vimeo" />
+                        <LineBreak />
+                        <Run Text="• Dailymotion" />
+                        <LineBreak />
+                        <LineBreak />
+                        <Run Text="Additional platforms supported by yt-dlp will work for downloads, but may not be auto-detected from clipboard." />
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

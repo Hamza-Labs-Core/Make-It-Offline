@@ -33,6 +33,10 @@ public interface IVideoRepository
     Task<IEnumerable<Video>> GetByStatusAsync(DownloadStatus status);
     Task<IEnumerable<Video>> GetByChannelIdAsync(int channelId);
     Task<Video> AddAsync(Video video);
+
+    Task<int> AddBatchAsync(IEnumerable<Video> videos);
+    Task<int> UpdateBatchAsync(IEnumerable<Video> videos);
+    Task<HashSet<string>> GetExistingUrlsAsync();
     Task<Video> UpdateAsync(Video video);
     Task DeleteAsync(int id);
     Task<bool> ExistsAsync(string url);

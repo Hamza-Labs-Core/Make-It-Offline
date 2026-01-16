@@ -25,6 +25,11 @@ public class Video
     public string? InfoJsonPath { get; set; }           // Path to .info.json file (yt-dlp metadata)
     public string? FileHash { get; set; }               // SHA256 hash of video file for duplicate detection
 
+    /// <summary>
+    /// Returns the best available thumbnail path (local file takes priority over URL)
+    /// </summary>
+    public string? ThumbnailDisplay => !string.IsNullOrEmpty(ThumbnailFilePath) ? ThumbnailFilePath : ThumbnailUrl;
+
     // Metadata
     public string? Uploader { get; set; }
     public DateTime? UploadDate { get; set; }

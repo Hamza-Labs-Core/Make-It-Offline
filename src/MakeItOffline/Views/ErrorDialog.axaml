@@ -9,7 +9,8 @@
         Title="{Binding Title}"
         Width="500" Height="400"
         WindowStartupLocation="CenterOwner"
-        CanResize="False">
+        CanResize="False"
+        Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
 
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -27,27 +28,31 @@
             <TextBlock Text="{Binding Title}"
                        FontSize="20"
                        FontWeight="Bold"
-                       VerticalAlignment="Center" />
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
         </StackPanel>
 
         <!-- Error Message -->
         <TextBlock Grid.Row="1"
                    Text="{Binding Message}"
                    TextWrapping="Wrap"
-                   Margin="0,0,0,15" />
+                   Margin="0,0,0,15"
+                   Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
 
         <!-- Suggestions -->
         <Border Grid.Row="2"
-                Background="#F5F5F5"
+                Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
                 CornerRadius="5"
                 Padding="15"
                 Margin="0,0,0,15">
             <ScrollViewer>
                 <StackPanel Spacing="10">
                     <TextBlock Text="What you can try:"
-                               FontWeight="SemiBold" />
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
                     <TextBlock Text="{Binding Suggestions}"
-                               TextWrapping="Wrap" />
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                 </StackPanel>
             </ScrollViewer>
         </Border>

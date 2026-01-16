@@ -32,14 +32,35 @@
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="8">
-      <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                    VerticalScrollBarVisibility="Auto">
-        <TreeView x:Name="FolderTree"
-                  ItemsSource="{Binding RootFolders}"
-                  SelectedItem="{Binding SelectedFolder}"
-                  Background="Transparent"
-                  BorderThickness="0"
-                  Padding="4">
+      <Grid>
+        <!-- Empty State -->
+        <StackPanel VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Spacing="8"
+                    IsVisible="{Binding IsEmpty}">
+          <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+                    Width="32" Height="32"
+                    Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+          <TextBlock Text="No folders yet"
+                     FontSize="13"
+                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="Click 'New' to create one"
+                     FontSize="11"
+                     Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                     HorizontalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Folder Tree -->
+        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Auto"
+                      IsVisible="{Binding HasFolders}">
+          <TreeView x:Name="FolderTree"
+                    ItemsSource="{Binding RootFolders}"
+                    SelectedItem="{Binding SelectedFolder}"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Padding="4">
 
           <TreeView.DataTemplates>
             <TreeDataTemplate DataType="vm:FolderViewModel" ItemsSource="{Binding Children}">
@@ -115,21 +136,16 @@
             </TreeDataTemplate>
           </TreeView.DataTemplates>
 
-          <!-- TreeView item container style for selection and hover -->
+          <!-- TreeView item container style -->
           <TreeView.Styles>
             <Style Selector="TreeViewItem">
-              <!-- IsExpanded binding disabled due to XAML compiler issue with source-generated properties -->
-              <!-- <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" /> -->
-            </Style>
-            <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
-              <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-            </Style>
-            <Style Selector="TreeViewItem:pointerover /template/ Border#PART_LayoutRoot">
-              <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+              <Setter Property="Padding" Value="0" />
+              <Setter Property="Margin" Value="0,1" />
             </Style>
           </TreeView.Styles>
-        </TreeView>
-      </ScrollViewer>
+          </TreeView>
+        </ScrollViewer>
+      </Grid>
     </Border>
 
     <!-- Actions -->

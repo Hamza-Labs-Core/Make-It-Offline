@@ -161,50 +161,63 @@ public class FileScannerService
                 }
 
                 processedCount++;
-
-                // Try to find a matching file by video title
-                var matchingFile = FindMatchingFile(video.Title, allVideoFiles);
-
                 string? matchLog = null;
-                if (matchingFile != null)
+
+                try
                 {
-                    video.FilePath = matchingFile;
-                    video.Status = DownloadStatus.Complete;
-                    matchedCount++;
+                    // Skip videos without title
+                    if (string.IsNullOrWhiteSpace(video.Title))
+                    {
+                        matchLog = $"⚠ SKIPPED: Video {video.Id} has no title";
+                        continue;
+                    }
 
-                    var fileInfo = new FileInfo(matchingFile);
-                    matchLog = $"✓ MATCHED: \"{video.Title}\" → {System.IO.Path.GetFileName(matchingFile)} ({fileInfo.Length / 1024 / 1024}MB)";
+                    // Try to find a matching file by video title
+                    var matchingFile = FindMatchingFile(video.Title, allVideoFiles);
 
-                    // Log every match for detailed tracking (Splunk/Seq)
-                    _logger?.LogInformation(
-                        "File matched successfully | VideoId={VideoId} | Title=\"{Title}\" | FilePath=\"{Path}\" | FileSize={Size} | ChannelId={ChannelId}",
-                        video.Id,
-                        video.Title,
-                        matchingFile,
-                        fileInfo.Length,
-                        video.ChannelId);
+                    if (matchingFile != null)
+                    {
+                        video.FilePath = matchingFile;
+                        video.Status = DownloadStatus.Complete;
+                        matchedCount++;
+
+                        var fileInfo = new FileInfo(matchingFile);
+
+                        // Look for thumbnail file with same base name
+                        var thumbnailPath = FindThumbnailFile(matchingFile);
+                        if (thumbnailPath != null)
+                        {
+                            video.ThumbnailFilePath = thumbnailPath;
+                        }
+
+                        var thumbInfo = thumbnailPath != null ? " 🖼️" : "";
+                        var shortTitle = video.Title.Length > 40 ? video.Title.Substring(0, 40) + "..." : video.Title;
+                        matchLog = $"✓ MATCHED{thumbInfo}: \"{shortTitle}\" → {Path.GetFileName(matchingFile)} ({fileInfo.Length / 1024 / 1024}MB)";
+
+                        _logger?.LogInformation(
+                            "File matched | VideoId={VideoId} | Title=\"{Title}\" | FilePath=\"{Path}\" | ThumbnailPath=\"{ThumbnailPath}\"",
+                            video.Id, video.Title, matchingFile, thumbnailPath ?? "(none)");
+                    }
+                    else
+                    {
+                        var shortTitle = video.Title.Length > 50 ? video.Title.Substring(0, 50) + "..." : video.Title;
+                        matchLog = $"✗ NOT FOUND: \"{shortTitle}\"";
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    matchLog = $"✗ NOT MATCHED: \"{video.Title}\"";
-
-                    // Log every failed match for detailed tracking
-                    _logger?.LogWarning(
-                        "File NOT matched | VideoId={VideoId} | Title=\"{Title}\" | Url=\"{Url}\" | ChannelId={ChannelId}",
-                        video.Id,
-                        video.Title ?? "(no title)",
-                        video.Url ?? "(no url)",
-                        video.ChannelId);
+                    matchLog = $"⚠ ERROR: Video {video.Id} - {ex.Message}";
+                    _logger?.LogError(ex, "Error processing video {VideoId}", video.Id);
                 }
 
-                // Report progress more frequently (every 10 videos) with match updates
-                if (processedCount % 10 == 0 || matchingFile != null)
+                // Report progress for EVERY match or every 5 videos for detailed feedback
+                if (processedCount % 5 == 0 || matchLog?.StartsWith("✓") == true)
                 {
                     var percent = 20 + (int)((processedCount / (double)videosNeedingFiles.Count) * 70);
                     progress?.Report(new FileScanProgress
                     {
                         Stage = ScanStage.MatchingFiles,
-                        Message = $"Matching files... {processedCount}/{videosNeedingFiles.Count}",
+                        Message = $"Matching... {processedCount}/{videosNeedingFiles.Count} ({matchedCount} matched)",
                         ProgressPercent = percent,
                         ProcessedItems = processedCount,
                         TotalItems = videosNeedingFiles.Count,
@@ -307,6 +320,50 @@ public class FileScannerService
         return null;
     }
 
+
+    /// <summary>
+    /// Finds a thumbnail file for the given video file.
+    /// Looks for files with same base name and common image extensions.
+    /// </summary>
+    private string? FindThumbnailFile(string videoFilePath)
+    {
+        if (string.IsNullOrEmpty(videoFilePath))
+            return null;
+
+        var directory = Path.GetDirectoryName(videoFilePath);
+        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+            return null;
+
+        var baseName = Path.GetFileNameWithoutExtension(videoFilePath);
+        var thumbnailExtensions = new[] { ".jpg", ".jpeg", ".webp", ".png" };
+
+        // Look in same directory
+        foreach (var ext in thumbnailExtensions)
+        {
+            var thumbnailPath = Path.Combine(directory, baseName + ext);
+            if (File.Exists(thumbnailPath))
+            {
+                return thumbnailPath;
+            }
+        }
+
+        // Look in .thumbs subdirectory
+        var thumbsDir = Path.Combine(directory, ".thumbs");
+        if (Directory.Exists(thumbsDir))
+        {
+            foreach (var ext in thumbnailExtensions)
+            {
+                var thumbnailPath = Path.Combine(thumbsDir, baseName + ext);
+                if (File.Exists(thumbnailPath))
+                {
+                    return thumbnailPath;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Normalize string for matching by removing special characters and extra whitespace
     /// </summary>
@@ -357,6 +414,9 @@ public class FileScanProgress
     public int TotalItems { get; set; }
     public int MatchedCount { get; set; }
     public string? LastMatchLog { get; set; }
+    public string? CurrentDirectory { get; set; }
+    public int FilesScanned { get; set; }
+    public int ThumbnailsFound { get; set; }
 }
 
 /// <summary>

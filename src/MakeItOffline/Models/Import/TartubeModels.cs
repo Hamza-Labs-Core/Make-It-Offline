@@ -168,12 +168,48 @@ public class TartubeMediaObject
     [JsonPropertyName("thumbnail")]
     public string? ThumbnailUrl { get; set; }
 
-    // Helper properties
+    // Helper properties - use smart detection that considers both Type and URL patterns
     public bool IsVideo => Type.Equals("video", StringComparison.OrdinalIgnoreCase);
-    public bool IsChannel => Type.Equals("channel", StringComparison.OrdinalIgnoreCase);
-    public bool IsPlaylist => Type.Equals("playlist", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Detect if this is a playlist - check Type first, then URL patterns as fallback.
+    /// Some items in Tartube may be misclassified as "channel" when they're actually playlists.
+    /// </summary>
+    public bool IsPlaylist =>
+        Type.Equals("playlist", StringComparison.OrdinalIgnoreCase) ||
+        (Type.Equals("channel", StringComparison.OrdinalIgnoreCase) && HasPlaylistUrl);
+
+    /// <summary>
+    /// Detect if this is a channel - check Type but exclude items with playlist URLs.
+    /// </summary>
+    public bool IsChannel =>
+        Type.Equals("channel", StringComparison.OrdinalIgnoreCase) && !HasPlaylistUrl;
+
     public bool IsFolder => Type.Equals("folder", StringComparison.OrdinalIgnoreCase);
     public bool IsContainer => IsChannel || IsPlaylist || IsFolder;
+
+    /// <summary>
+    /// Check if the source URL is a playlist URL pattern (YouTube, etc.)
+    /// </summary>
+    private bool HasPlaylistUrl
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Source))
+                return false;
+
+            // YouTube playlist patterns
+            if (Source.Contains("/playlist?list=", StringComparison.OrdinalIgnoreCase) ||
+                Source.Contains("&list=", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // Check PlaylistId field - if present, it's likely a playlist
+            if (!string.IsNullOrWhiteSpace(PlaylistId))
+                return true;
+
+            return false;
+        }
+    }
 
     /// <summary>
     /// Convert Unix timestamp to DateTime

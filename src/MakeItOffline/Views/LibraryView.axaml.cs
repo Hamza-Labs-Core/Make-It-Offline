@@ -68,25 +68,12 @@ public partial class LibraryView : UserControl
     }
 
     /// <summary>
-    /// Infinite scroll: Load more when user scrolls near bottom
+    /// Handle scroll changes (pagination replaces infinite scroll)
     /// </summary>
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_scrollViewer == null || DataContext is not LibraryViewModel viewModel)
-            return;
-
-        // Calculate how close to bottom we are
-        var scrollableHeight = _scrollViewer.Extent.Height - _scrollViewer.Viewport.Height;
-        if (scrollableHeight <= 0)
-            return;
-
-        var scrollPercentage = _scrollViewer.Offset.Y / scrollableHeight;
-
-        // Trigger load more when scrolled 80% down
-        if (scrollPercentage > 0.8 && viewModel.HasMore && !viewModel.IsLoadingMore)
-        {
-            _ = viewModel.LoadMoreCommand.ExecuteAsync(null);
-        }
+        // Pagination is now used instead of infinite scroll
+        // This handler is kept for future scroll-related features
     }
 
     /// <summary>
@@ -119,5 +106,23 @@ public partial class LibraryView : UserControl
         }
 
         _ = viewModel.ApplyFilterCommand.ExecuteAsync(null);
+    }
+
+    /// <summary>
+    /// Handle page size selection changes
+    /// </summary>
+    private void PageSizeComboBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox comboBox || DataContext is not LibraryViewModel viewModel)
+            return;
+
+        if (comboBox.SelectedItem is not ComboBoxItem selectedItem)
+            return;
+
+        var tag = selectedItem.Tag?.ToString();
+        if (!string.IsNullOrEmpty(tag) && int.TryParse(tag, out var pageSize))
+        {
+            viewModel.PageSize = pageSize;
+        }
     }
 }

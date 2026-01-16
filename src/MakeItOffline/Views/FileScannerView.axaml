@@ -186,35 +186,48 @@
                                    IsVisible="{Binding !!MatchedVideos}"/>
                     </Grid>
 
-                    <!-- Recent Matches (Live Feed) -->
+                    <!-- Cancel Button - Prominent at top -->
+                    <Button Content="⏹ Cancel Scan"
+                            Command="{Binding CancelScanCommand}"
+                            HorizontalAlignment="Center"
+                            Width="150"
+                            Padding="15,8"
+                            Background="#D32F2F"
+                            Foreground="White"
+                            FontWeight="Bold"/>
+
+                    <!-- Recent Matches (Live Feed) - Always visible -->
                     <Border BorderBrush="#333"
                             BorderThickness="1"
                             CornerRadius="4"
                             Background="#1A1A1A"
                             Padding="10"
-                            MaxHeight="150"
-                            IsVisible="{Binding !!RecentMatches.Count}">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <ItemsControl ItemsSource="{Binding RecentMatches}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding}"
-                                                   Foreground="#888"
-                                                   FontSize="11"
-                                                   FontFamily="Consolas,Courier New,monospace"
-                                                   TextWrapping="Wrap"
-                                                   Margin="0,1"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
+                            MinHeight="150"
+                            MaxHeight="300">
+                        <Grid RowDefinitions="Auto,*">
+                            <TextBlock Grid.Row="0"
+                                       Text="Live Activity Log:"
+                                       FontWeight="SemiBold"
+                                       Foreground="#888"
+                                       Margin="0,0,0,5"/>
+                            <ScrollViewer Grid.Row="1"
+                                          VerticalScrollBarVisibility="Auto"
+                                          Name="LogScrollViewer">
+                                <ItemsControl ItemsSource="{Binding RecentMatches}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}"
+                                                       Foreground="#AAA"
+                                                       FontSize="11"
+                                                       FontFamily="Consolas,Courier New,monospace"
+                                                       TextWrapping="NoWrap"
+                                                       Margin="0,2"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
                     </Border>
-
-                    <Button Content="Cancel"
-                            Command="{Binding CancelScanCommand}"
-                            HorizontalAlignment="Center"
-                            Width="120"
-                            Margin="10,10,10,0"/>
                 </StackPanel>
             </Panel>
         </Border>

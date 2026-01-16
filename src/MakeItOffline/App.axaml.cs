@@ -37,12 +37,19 @@ public partial class App : Application
             // Configure DI container
             ServiceProvider = ConfigureServices();
 
-            // Initialize database
-            InitializeDatabaseAsync().Wait();
-
-            // Resolve MainWindow with DI
+            // Resolve MainWindow with DI - show window first for responsive UI
             var mainWindow = ServiceProvider.GetRequiredService<MainWindow>();
             desktop.MainWindow = mainWindow;
+
+            // Initialize database asynchronously after window is shown
+            // Use Dispatcher to run async initialization without blocking UI
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+            {
+                await InitializeDatabaseAsync();
+
+                // Start background services after database is ready
+                await StartBackgroundServicesAsync();
+            });
 
             // Log application start
             Log.Information("Application initialized successfully. Main window created with DI.");
@@ -62,9 +69,9 @@ public partial class App : Application
             builder.AddSerilog(Log.Logger, dispose: false);
         });
 
-        // Load and register AppSettings
+        // Load and register AppSettings (synchronous to avoid deadlock on startup)
         var settingsService = new SettingsService();
-        var appSettings = settingsService.LoadSettingsAsync().Result;
+        var appSettings = settingsService.LoadSettings();
         services.AddSingleton(appSettings);
 
         // Register DbContext and Repositories
@@ -73,6 +80,8 @@ public partial class App : Application
         services.AddScoped<IPlaylistRepository, PlaylistRepository>();
         services.AddScoped<IVideoRepository, VideoRepository>();
         services.AddScoped<IDownloadQueueRepository, DownloadQueueRepository>();
+        services.AddScoped<IScheduledDownloadRepository, ScheduledDownloadRepository>();
+        services.AddScoped<IDownloadRuleRepository, DownloadRuleRepository>();
 
         // Register Import Services
         services.AddTransient<TartubeDataMapper>();
@@ -85,11 +94,20 @@ public partial class App : Application
         services.AddSingleton<DownloadService>();
         services.AddSingleton<SettingsService>();
         services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();
-        services.AddSingleton<DownloadQueueManager>();
-        services.AddSingleton<SubscriptionService>();
-        services.AddSingleton<BackgroundPollingService>();
         services.AddSingleton<IBatchImportService, BatchImportService>();
         services.AddSingleton<IStorageService, StorageService>();
+
+        // Register queue manager and subscription service with interfaces
+        services.AddSingleton<DownloadQueueManager>();
+        services.AddSingleton<IDownloadQueueManager>(sp => sp.GetRequiredService<DownloadQueueManager>());
+        services.AddSingleton<SubscriptionService>();
+        services.AddSingleton<ISubscriptionService>(sp => sp.GetRequiredService<SubscriptionService>());
+
+        // Register background/scheduler services
+        services.AddSingleton<BackgroundPollingService>();
+        services.AddSingleton<AutoDownloadService>();
+        services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
+        services.AddSingleton<SchedulerService>();
 
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();
@@ -101,19 +119,63 @@ public partial class App : Application
         return services.BuildServiceProvider();
     }
 
+    private async System.Threading.Tasks.Task StartBackgroundServicesAsync()
+    {
+        if (ServiceProvider == null) return;
+
+        try
+        {
+            Log.Information("Starting background services...");
+
+            // Start the background polling service (checks subscriptions periodically)
+            var pollingService = ServiceProvider.GetService<BackgroundPollingService>();
+            if (pollingService != null)
+            {
+                pollingService.Start();
+                Log.Information("BackgroundPollingService started successfully");
+            }
+
+            // Start the scheduler service (processes scheduled downloads)
+            var schedulerService = ServiceProvider.GetService<SchedulerService>();
+            if (schedulerService != null)
+            {
+                await schedulerService.StartAsync();
+                Log.Information("SchedulerService started successfully");
+            }
+
+            Log.Information("Background services started");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Failed to start background services");
+        }
+    }
+
     private async System.Threading.Tasks.Task InitializeDatabaseAsync()
     {
         try
         {
             Log.Information("Initializing database...");
             var dbService = new DatabaseService();
-            await dbService.InitializeAsync();
+            await dbService.InitializeAsync().ConfigureAwait(false);
             Log.Information("Database initialized successfully at: {DatabasePath}", dbService.GetDatabasePath());
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to initialize database");
-            // Log but don't crash - app can still work without persistence
+            
+            // Show error dialog to user
+            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var viewModel = new ViewModels.ErrorDialogViewModel(
+                    "Database Initialization Failed",
+                    "The application database could not be initialized. Some features may not work correctly.",
+                    "• Try deleting the database file and restarting\n• Check if the app has write permissions\n• Database location: " + MakeItOfflineDbContext.DatabasePath,
+                    $"{ex.GetType().Name}: {ex.Message}\n\n{ex.StackTrace}");
+                
+                var dialog = new Views.ErrorDialog(viewModel);
+                dialog.Show();
+            });
         }
     }
 

@@ -21,7 +21,19 @@ public partial class FolderTreeViewModel : ViewModelBase
     private readonly ILoggerService _logger;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFolders))]
+    [NotifyPropertyChangedFor(nameof(IsEmpty))]
     private ObservableCollection<FolderViewModel> _rootFolders = new();
+
+    /// <summary>
+    /// Whether any folders exist in the tree
+    /// </summary>
+    public bool HasFolders => RootFolders.Count > 0;
+
+    /// <summary>
+    /// Whether the folder tree is empty (no folders)
+    /// </summary>
+    public bool IsEmpty => RootFolders.Count == 0 && !IsLoading;
 
     [ObservableProperty]
     private FolderViewModel? _selectedFolder;

@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.ViewModels;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Service for managing background jobs displayed in the status bar
+/// </summary>
+public interface IBackgroundJobService
+{
+    /// <summary>
+    /// Gets the StatusBarViewModel instance
+    /// </summary>
+    StatusBarViewModel StatusBarViewModel { get; }
+
+    /// <summary>
+    /// Creates and tracks a new download job
+    /// </summary>
+    BackgroundJob CreateDownloadJob(string title, string description);
+
+    /// <summary>
+    /// Creates and tracks a subscription check job
+    /// </summary>
+    BackgroundJob CreateSubscriptionCheckJob(string channelName);
+
+    /// <summary>
+    /// Creates and tracks an auto-download job
+    /// </summary>
+    BackgroundJob CreateAutoDownloadJob(string title);
+
+    /// <summary>
+    /// Creates and tracks an import job
+    /// </summary>
+    BackgroundJob CreateImportJob(string title, int totalItems);
+
+    /// <summary>
+    /// Creates and tracks an export job
+    /// </summary>
+    BackgroundJob CreateExportJob(string title, int totalItems);
+
+    /// <summary>
+    /// Creates and tracks a database operation job
+    /// </summary>
+    BackgroundJob CreateDatabaseJob(string title);
+
+    /// <summary>
+    /// Creates and tracks a media conversion job
+    /// </summary>
+    BackgroundJob CreateConversionJob(string title, int totalItems);
+
+    /// <summary>
+    /// Updates job progress
+    /// </summary>
+    void UpdateJobProgress(BackgroundJob job, double progress, string progressText);
+
+    /// <summary>
+    /// Marks job as complete
+    /// </summary>
+    void CompleteJob(BackgroundJob job);
+
+    /// <summary>
+    /// Marks job as failed
+    /// </summary>
+    void FailJob(BackgroundJob job, string errorMessage);
+
+    /// <summary>
+    /// Cancels a job
+    /// </summary>
+    void CancelJob(BackgroundJob job);
+}
+
+/// <summary>
+/// Implementation of background job service
+/// </summary>
+public class BackgroundJobService : IBackgroundJobService
+{
+    public StatusBarViewModel StatusBarViewModel { get; }
+
+    public BackgroundJobService()
+    {
+        StatusBarViewModel = new StatusBarViewModel();
+    }
+
+    public BackgroundJob CreateDownloadJob(string title, string description)
+    {
+        var job = new BackgroundJob
+        {
+            Title = title,
+            Description = description,
+            JobType = BackgroundJobType.Download,
+            Status = BackgroundJobStatus.Queued,
+            IsCancellable = true,
+            IsPausable = true
+        };
+
+        StatusBarViewModel.AddJob(job);
+        return job;
+    }
+
+    public BackgroundJob CreateSubscriptionCheckJob(string channelName)
+    {
+        var job = new BackgroundJob
+        {
+            Title = "Checking subscriptions",
+            Description = $"Checking {channelName} for new content",
+            JobType = BackgroundJobType.SubscriptionCheck,
+            Status = BackgroundJobStatus.Running,
+            IsCancellable = true,
+            IsPausable = false
+        };
+
+        StatusBarViewModel.AddJob(job);
+        return job;
+    }
+
+    public BackgroundJob CreateAutoDownloadJob(string title)
+    {
+        var job = new BackgroundJob
+        {
+            Title = title,
+            Description = "Auto-downloading new videos",
+            JobType = BackgroundJobType.AutoDownload,
+            Status = BackgroundJobStatus.Running,
+            IsCancellable = true,
+            IsPausable = true
+        };
+
+        StatusBarViewModel.AddJob(job);
+        return job;
+    }
+
+    public BackgroundJob CreateImportJob(string title, int totalItems)
+    {
+        var job = new BackgroundJob
+        {
+            Title = title,
+            Description = $"Importing {totalItems} items",
+            JobType = BackgroundJobType.Import,
+            Status = BackgroundJobStatus.Running,
+            ItemsTotal = totalItems,
+            ItemsCompleted = 0,
+            IsCancellable = true,
+            IsPausable = false
+        };
+
+        StatusBarViewModel.AddJob(job);
+        return job;
+    }
+
+    public BackgroundJob CreateExportJob(string title, int totalItems)
+    {
+        var job = new BackgroundJob
+        {
+            Title = title,
+            Description = $"Exporting {totalItems} items",
+            JobType = BackgroundJobType.Export,
+            Status = BackgroundJobStatus.Running,
+            ItemsTotal = totalItems,
+            ItemsCompleted = 0,
+            IsCancellable = true,
+            IsPausable = false
+        };
+
+        StatusBarViewModel.AddJob(job);
+        return job;
+    }
+
+    public BackgroundJob CreateDatabaseJob(string title)
+    {
+        var job = new BackgroundJob
+        {
+            Title = title,
+            Description = "Database operation in progress",
+            JobType = BackgroundJobType.DatabaseOperation,
+            Status = BackgroundJobStatus.Running,
+            IsCancellable = false,
+            IsPausable = false
+        };
+
+        StatusBarViewModel.AddJob(job);
+        return job;
+    }
+
+    public BackgroundJob CreateConversionJob(string title, int totalItems)
+    {
+        var job = new BackgroundJob
+        {
+            Title = title,
+            Description = $"Converting {totalItems} files",
+            JobType = BackgroundJobType.MediaConversion,
+            Status = BackgroundJobStatus.Running,
+            ItemsTotal = totalItems,
+            ItemsCompleted = 0,
+            IsCancellable = true,
+            IsPausable = true
+        };
+
+        StatusBarViewModel.AddJob(job);
+        return job;
+    }
+
+    public void UpdateJobProgress(BackgroundJob job, double progress, string progressText)
+    {
+        job.Progress = Math.Clamp(progress, 0, 100);
+        job.ProgressText = progressText;
+        job.Status = BackgroundJobStatus.Running;
+    }
+
+    public void CompleteJob(BackgroundJob job)
+    {
+        job.Status = BackgroundJobStatus.Complete;
+        job.Progress = 100;
+        job.CompletedAt = DateTime.Now;
+    }
+
+    public void FailJob(BackgroundJob job, string errorMessage)
+    {
+        job.Status = BackgroundJobStatus.Failed;
+        job.ErrorMessage = errorMessage;
+        job.CompletedAt = DateTime.Now;
+    }
+
+    public void CancelJob(BackgroundJob job)
+    {
+        job.Status = BackgroundJobStatus.Cancelled;
+        job.CompletedAt = DateTime.Now;
+    }
+}

@@ -40,10 +40,18 @@ public partial class MainWindowViewModel : ViewModelBase
     private DownloadItem? _selectedDownloadItem;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLibraryActive))]
+    [NotifyPropertyChangedFor(nameof(IsQueueActive))]
+    [NotifyPropertyChangedFor(nameof(IsSubscriptionsActive))]
     private string _currentView = "Downloads";
 
     [ObservableProperty]
     private object _currentContentViewModel;
+
+    // Computed properties for tab highlighting
+    public bool IsLibraryActive => CurrentView == "Library";
+    public bool IsQueueActive => CurrentView == "Queue";
+    public bool IsSubscriptionsActive => CurrentView == "Subscriptions";
 
     [ObservableProperty]
     private bool _isAddDownloadDialogOpen = false;
@@ -52,7 +60,16 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool _isSettingsWindowOpen = false;
 
     [ObservableProperty]
+    private bool _isSettingsOverlayVisible = false;
+
+    [ObservableProperty]
     private string _newDownloadUrl = string.Empty;
+
+    [ObservableProperty]
+    private bool _isSettingsSaveMessageVisible = false;
+
+    [ObservableProperty]
+    private string _settingsSaveMessage = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
@@ -129,6 +146,10 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private ImportWizardView? _importWizardWindow;
     private readonly BackgroundImportService _backgroundImportService;
+    private readonly BackgroundJobService _backgroundJobService;
+
+    [ObservableProperty]
+    private StatusBarViewModel _statusBarViewModel;
 
     public MainWindowViewModel()
     {
@@ -177,8 +198,13 @@ public partial class MainWindowViewModel : ViewModelBase
         // Subscribe to import completion events
         _backgroundImportService.ImportCompleted += OnImportCompleted;
 
-        // Set default view to Downloads (this MainWindowViewModel)
-        _currentContentViewModel = this;
+        // Initialize background job service and status bar
+        _backgroundJobService = new BackgroundJobService();
+        _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
+
+        // Set default view to Library
+        _currentContentViewModel = _libraryViewModel;
+        _currentView = "Library";
 
         // Load settings asynchronously and recreate service
         _ = InitializeAsync();
@@ -314,12 +340,13 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void NavigateToSettings()
     {
-        CurrentView = "Settings";
-        var settingsWindow = new Views.SettingsWindow
-        {
-            DataContext = this
-        };
-        settingsWindow.Show();
+        IsSettingsOverlayVisible = true;
+    }
+
+    [RelayCommand]
+    private void CloseSettingsOverlay()
+    {
+        IsSettingsOverlayVisible = false;
     }
 
     [RelayCommand]
@@ -334,10 +361,31 @@ public partial class MainWindowViewModel : ViewModelBase
 
             _logger.LogInformation("Settings saved successfully. yt-dlp: {YtDlpPath}, FFmpeg: {FFmpegPath}, Download folder: {DownloadFolder}, Max concurrent: {MaxConcurrent}",
                 Settings.YtDlpPath, Settings.FFmpegPath, Settings.DownloadFolder, Settings.MaxConcurrentDownloads);
+
+            // Show success confirmation
+            SettingsSaveMessage = "Settings saved successfully!";
+            IsSettingsSaveMessageVisible = true;
+
+            // Auto-hide after 3 seconds
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(3000);
+                IsSettingsSaveMessageVisible = false;
+            });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to save settings");
+
+            // Show error message
+            SettingsSaveMessage = "Failed to save settings. Check logs for details.";
+            IsSettingsSaveMessageVisible = true;
+
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(5000);
+                IsSettingsSaveMessageVisible = false;
+            });
         }
     }
 

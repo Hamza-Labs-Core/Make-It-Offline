@@ -1,0 +1,135 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="250"
+             x:Class="MakeItOffline.Avalonia.Views.ClipboardNotificationView"
+             x:DataType="vm:ClipboardNotificationViewModel">
+
+    <Design.DataContext>
+        <vm:ClipboardNotificationViewModel/>
+    </Design.DataContext>
+
+    <!-- Notification Popup Container -->
+    <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+            BorderBrush="{DynamicResource SystemControlForegroundAccentBrush}"
+            BorderThickness="2"
+            CornerRadius="8"
+            BoxShadow="0 4 16 2 #40000000"
+            Padding="16"
+            MaxWidth="400"
+            IsVisible="{Binding IsVisible}">
+
+        <Grid RowDefinitions="Auto,*,Auto">
+
+            <!-- Header -->
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,12">
+
+                <!-- Icon -->
+                <Border Grid.Column="0"
+                        Background="{DynamicResource SystemControlForegroundAccentBrush}"
+                        CornerRadius="20"
+                        Width="40"
+                        Height="40"
+                        Margin="0,0,12,0">
+                    <TextBlock Text="📋"
+                               FontSize="20"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </Border>
+
+                <!-- Title and Platform -->
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               TextTrimming="CharacterEllipsis"
+                               MaxLines="2"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                        <TextBlock Text="{Binding Platform}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                        <TextBlock Text="•"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                        <TextBlock Text="{Binding UrlTypeText}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Close Button -->
+                <Button Grid.Column="2"
+                        Command="{Binding DismissCommand}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="8"
+                        ToolTip.Tip="Dismiss">
+                    <TextBlock Text="✕" FontSize="16"/>
+                </Button>
+            </Grid>
+
+            <!-- Content Area -->
+            <Grid Grid.Row="1" Margin="0,0,0,12">
+
+                <!-- Loading State -->
+                <StackPanel IsVisible="{Binding IsLoadingPreview}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Spacing="8">
+                    <TextBlock Text="Loading preview..."
+                               FontSize="14"
+                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                               HorizontalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Content (when not loading) -->
+                <StackPanel IsVisible="{Binding !IsLoadingPreview}" Spacing="8">
+
+                    <!-- Thumbnail (if available) -->
+                    <Border CornerRadius="4"
+                            Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
+                            Height="120"
+                            IsVisible="{Binding ThumbnailUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <Image Source="{Binding ThumbnailUrl}"
+                               Stretch="UniformToFill"/>
+                    </Border>
+
+                    <!-- Description -->
+                    <TextBlock Text="{Binding Description}"
+                               FontSize="13"
+                               TextWrapping="Wrap"
+                               MaxLines="3"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Action Buttons -->
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+
+                <!-- Dismiss Button -->
+                <Button Content="Dismiss"
+                        Command="{Binding DismissCommand}"
+                        Padding="12,6"
+                        MinWidth="80"/>
+
+                <!-- Subscribe Button (for channels) -->
+                <Button Content="Subscribe"
+                        Command="{Binding SubscribeCommand}"
+                        IsVisible="{Binding ShowSubscribeButton}"
+                        Padding="12,6"
+                        MinWidth="100"
+                        Classes="accent"/>
+
+                <!-- Add to Queue Button -->
+                <Button Content="Add to Queue"
+                        Command="{Binding AddToQueueCommand}"
+                        Padding="12,6"
+                        MinWidth="120"
+                        Classes="accent"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

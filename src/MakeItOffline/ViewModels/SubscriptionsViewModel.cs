@@ -48,6 +48,13 @@ public partial class SubscriptionsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isCheckingSubscriptions = false;
 
+    [ObservableProperty]
+    private string _searchQuery = string.Empty;
+
+    // Filtered collections for search
+    public ObservableCollection<Channel> FilteredChannels { get; } = new();
+    public ObservableCollection<Playlist> FilteredPlaylists { get; } = new();
+
     public SubscriptionsViewModel(
         ISubscriptionService subscriptionService,
         BackgroundPollingService pollingService)
@@ -84,10 +91,49 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
             var playlists = await _subscriptionService.GetAllPlaylistSubscriptionsAsync();
             Playlists = new ObservableCollection<Playlist>(playlists);
+
+            ApplySearchFilter();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error loading subscriptions");
+        }
+    }
+
+    partial void OnSearchQueryChanged(string value)
+    {
+        ApplySearchFilter();
+    }
+
+    private void ApplySearchFilter()
+    {
+        FilteredChannels.Clear();
+        FilteredPlaylists.Clear();
+
+        var query = SearchQuery?.Trim() ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            foreach (var channel in Channels)
+                FilteredChannels.Add(channel);
+            foreach (var playlist in Playlists)
+                FilteredPlaylists.Add(playlist);
+        }
+        else
+        {
+            foreach (var channel in Channels.Where(c =>
+                (c.Name?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (c.Url?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)))
+            {
+                FilteredChannels.Add(channel);
+            }
+
+            foreach (var playlist in Playlists.Where(p =>
+                (p.Name?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (p.Url?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)))
+            {
+                FilteredPlaylists.Add(playlist);
+            }
         }
     }
 

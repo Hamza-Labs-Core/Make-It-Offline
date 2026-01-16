@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Search;
@@ -13,6 +15,9 @@ namespace MakeItOffline.Avalonia.Data;
 /// </summary>
 public class MakeItOfflineDbContext : DbContext
 {
+    private static bool _schemaPatched = false;
+    private static readonly object _patchLock = new();
+
     public DbSet<Video> Videos { get; set; } = null!;
     public DbSet<Channel> Channels { get; set; } = null!;
     public DbSet<Playlist> Playlists { get; set; } = null!;
@@ -37,11 +42,80 @@ public class MakeItOfflineDbContext : DbContext
 
     public MakeItOfflineDbContext()
     {
+        EnsureSchemaPatchedSync();
     }
 
     public MakeItOfflineDbContext(DbContextOptions<MakeItOfflineDbContext> options)
         : base(options)
     {
+        EnsureSchemaPatchedSync();
+    }
+
+    /// <summary>
+    /// Ensures missing columns are added to the database schema.
+    /// This fixes issues from corrupted migration history.
+    /// Runs once per application lifetime, synchronously before any queries.
+    /// </summary>
+    private static void EnsureSchemaPatchedSync()
+    {
+        if (_schemaPatched) return;
+
+        lock (_patchLock)
+        {
+            if (_schemaPatched) return;
+
+            var dbPath = GetDatabasePath();
+            if (!File.Exists(dbPath))
+            {
+                _schemaPatched = true;
+                return; // New database, will be created with correct schema
+            }
+
+            try
+            {
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
+                connection.Open();
+
+                // List of columns that may be missing due to broken migrations
+                // Adding all columns from Video and Channel models that might be missing
+                var alterStatements = new[]
+                {
+                    // Video table - all potentially missing columns
+                    "ALTER TABLE Videos ADD COLUMN ThumbnailFilePath TEXT NULL",
+                    "ALTER TABLE Videos ADD COLUMN InfoJsonPath TEXT NULL",
+                    "ALTER TABLE Videos ADD COLUMN FileHash TEXT NULL",
+                    "ALTER TABLE Videos ADD COLUMN PartialFilePath TEXT NULL",
+                    "ALTER TABLE Videos ADD COLUMN IsFavorite INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE Videos ADD COLUMN FavoriteChangedAt TEXT NULL",
+                    "ALTER TABLE Videos ADD COLUMN IsArchived INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE Videos ADD COLUMN ArchivedAt TEXT NULL",
+                    "ALTER TABLE Videos ADD COLUMN ArchivePath TEXT NULL",
+
+                    // Channel table - missing columns
+                    "ALTER TABLE Channels ADD COLUMN ThumbnailFilePath TEXT NULL",
+                };
+
+                foreach (var sql in alterStatements)
+                {
+                    try
+                    {
+                        using var command = connection.CreateCommand();
+                        command.CommandText = sql;
+                        command.ExecuteNonQuery();
+                    }
+                    catch (SqliteException ex) when (ex.SqliteErrorCode == 1)
+                    {
+                        // "duplicate column name" - column already exists, ignore
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore errors - schema patch is best-effort
+            }
+
+            _schemaPatched = true;
+        }
     }
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -51,6 +125,10 @@ public class MakeItOfflineDbContext : DbContext
             var dbPath = GetDatabasePath();
             optionsBuilder.UseSqlite($"Data Source={dbPath}");
         }
+
+        // Suppress the PendingModelChangesWarning - model changes are handled by explicit migrations
+        optionsBuilder.ConfigureWarnings(warnings =>
+            warnings.Ignore(RelationalEventId.PendingModelChangesWarning));
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

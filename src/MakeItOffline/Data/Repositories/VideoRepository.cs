@@ -115,6 +115,55 @@ public class VideoRepository : IVideoRepository
         return video;
     }
 
+
+    /// <summary>
+    /// Adds multiple videos in a single transaction for better performance.
+    /// </summary>
+    public async Task<int> AddBatchAsync(IEnumerable<Video> videos)
+    {
+        var videoList = videos.ToList();
+        if (videoList.Count == 0) return 0;
+
+        _context.Videos.AddRange(videoList);
+        var count = await _context.SaveChangesAsync();
+
+        // Invalidate cache after adding videos
+        _cacheService?.InvalidateGroup("videos");
+        _cacheService?.InvalidateGroup("counts");
+
+        return count;
+    }
+
+    /// <summary>
+    /// Updates multiple videos in a single transaction for better performance.
+    /// Used for bulk re-scanning file paths or metadata updates.
+    /// </summary>
+    public async Task<int> UpdateBatchAsync(IEnumerable<Video> videos)
+    {
+        var videoList = videos.ToList();
+        if (videoList.Count == 0) return 0;
+
+        _context.Videos.UpdateRange(videoList);
+        var count = await _context.SaveChangesAsync();
+
+        // Invalidate cache after updating videos
+        _cacheService?.InvalidateGroup("videos");
+        _cacheService?.InvalidateGroup("counts");
+
+        return count;
+    }
+
+    /// <summary>
+    /// Gets a set of existing URLs for faster duplicate checking during bulk imports.
+    /// </summary>
+    public async Task<HashSet<string>> GetExistingUrlsAsync()
+    {
+        var urls = await _context.Videos
+            .Select(v => v.Url)
+            .ToListAsync();
+        return new HashSet<string>(urls, StringComparer.OrdinalIgnoreCase);
+    }
+
     public async Task<Video> UpdateAsync(Video video)
     {
         _context.Videos.Update(video);

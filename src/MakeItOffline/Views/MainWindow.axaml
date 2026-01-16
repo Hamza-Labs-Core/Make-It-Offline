@@ -19,69 +19,88 @@
     </Design.DataContext>
 
     <!-- Main Grid Layout -->
-    <Grid RowDefinitions="60,*">
-        <!-- Top Navigation Bar (Modern Header) -->
-        <Border Grid.Row="0" Background="#1A1A1A" BorderBrush="#2D2D2D" BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <!-- Logo and Brand -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" Margin="24,0">
-                    <Border Width="36" Height="36" Background="#0078D4" CornerRadius="8" VerticalAlignment="Center">
-                        <TextBlock Text="M" FontSize="20" FontWeight="Bold" Foreground="White"
+    <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Top Header Bar (Compact) -->
+        <Border Grid.Row="0" Background="#1A1A1A" BorderBrush="#2D2D2D" BorderThickness="0,0,0,1" Padding="8,4">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                <!-- Logo -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="8,0">
+                    <Border Width="28" Height="28" Background="#0078D4" CornerRadius="6" VerticalAlignment="Center">
+                        <TextBlock Text="M" FontSize="14" FontWeight="Bold" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="Make-It-Offline"
-                              FontSize="18"
-                              FontWeight="Bold"
+                              FontSize="14"
+                              FontWeight="SemiBold"
                               Foreground="White"
                               VerticalAlignment="Center"/>
                 </StackPanel>
 
+                <!-- Main Navigation Tabs -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="16,0">
+                    <Button Classes="NavTabButton"
+                            Content="Library"
+                            Command="{Binding NavigateToLibraryCommand}"
+                            IsEnabled="{Binding !IsLibraryActive}"/>
+                    <Button Classes="NavTabButton"
+                            Content="Queue"
+                            Command="{Binding NavigateToQueueCommand}"
+                            IsEnabled="{Binding !IsQueueActive}"/>
+                    <Button Classes="NavTabButton"
+                            Content="Subscriptions"
+                            Command="{Binding NavigateToSubscriptionsCommand}"
+                            IsEnabled="{Binding !IsSubscriptionsActive}"/>
+                </StackPanel>
+
                 <!-- Search Bar (Center) -->
-                <Grid Grid.Column="1" MaxWidth="600" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20,0">
-                    <TextBox Classes="SearchBox"
+                <Grid Grid.Column="2" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,0">
+                    <TextBox Classes="SearchBox" Height="28" FontSize="12"
                             Watermark="Search videos, channels, playlists..."/>
                     <PathIcon Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
-                              Width="20" Height="20" Foreground="#888"
-                              HorizontalAlignment="Left" Margin="12,0,0,0"
+                              Width="16" Height="16" Foreground="#888"
+                              HorizontalAlignment="Left" Margin="8,0,0,0"
                               IsHitTestVisible="False"/>
                 </Grid>
 
-                <!-- User Menu and Actions -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="24,0">
+                <!-- Action Buttons -->
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" Margin="8,0">
                     <Button Classes="IconButton" ToolTip.Tip="Add Download"
+                            Width="28" Height="28"
                             Command="{Binding ShowAddDownloadDialogCommand}">
-                        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" Width="20" Height="20"/>
+                        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" Width="16" Height="16"/>
                     </Button>
 
                     <Button Classes="IconButton" ToolTip.Tip="Import from Tartube"
+                            Width="28" Height="28"
                             Click="ImportFromTartube_Click">
-                        <PathIcon Data="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z" Width="20" Height="20"/>
+                        <PathIcon Data="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z" Width="16" Height="16"/>
                     </Button>
 
                     <Button Classes="IconButton" ToolTip.Tip="Settings"
+                            Width="28" Height="28"
                             Command="{Binding NavigateToSettingsCommand}">
-                        <PathIcon Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" Width="20" Height="20"/>
+                        <PathIcon Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" Width="16" Height="16"/>
                     </Button>
 
                     <!-- Menu Dropdown -->
-                    <Button Classes="IconButton" ToolTip.Tip="More options">
-                        <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="20" Height="20"/>
+                    <Button Classes="IconButton" ToolTip.Tip="More options" Width="28" Height="28">
+                        <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
                                 <MenuItem Header="View Logs" Command="{Binding ViewLogsCommand}">
                                     <MenuItem.Icon>
-                                        <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z" Width="16" Height="16"/>
+                                        <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <Separator/>
                                 <MenuItem Header="About" Click="About_Click">
                                     <MenuItem.Icon>
-                                        <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" Width="16" Height="16"/>
+                                        <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <MenuItem Header="Exit" Click="Exit_Click">
                                     <MenuItem.Icon>
-                                        <PathIcon Data="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" Width="16" Height="16"/>
+                                        <PathIcon Data="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
                             </MenuFlyout>
@@ -91,176 +110,9 @@
             </Grid>
         </Border>
 
-        <!-- Content Grid -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="260"/> <!-- Sidebar -->
-                <ColumnDefinition Width="*"/>    <!-- Main Content -->
-            </Grid.ColumnDefinitions>
-
-        <!-- Modern Sidebar -->
-        <Border Grid.Column="0" Background="#1A1A1A" BorderBrush="#2D2D2D" BorderThickness="0,0,1,0">
-            <Grid RowDefinitions="Auto,*,Auto">
-                <!-- Navigation Section -->
-                <StackPanel Grid.Row="0" Margin="12,20,12,0">
-                    <!-- Primary Navigation -->
-                    <TextBlock Text="MAIN" FontSize="11" FontWeight="SemiBold" Foreground="#666" Margin="12,0,0,8"/>
-
-                    <Button Classes="SidebarButton"
-                           Command="{Binding NavigateToDownloadsCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <PathIcon Data="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z"
-                                     Width="20" Height="20"/>
-                            <TextBlock Text="Downloads"/>
-                        </StackPanel>
-                    </Button>
-
-                    <Button Classes="SidebarButton"
-                           Command="{Binding NavigateToQueueCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <PathIcon Data="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm4-8H9V5h10v2z"
-                                     Width="20" Height="20"/>
-                            <TextBlock Text="Queue"/>
-                        </StackPanel>
-                    </Button>
-
-                    <Button Classes="SidebarButton"
-                           Command="{Binding NavigateToLibraryCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <PathIcon Data="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"
-                                     Width="20" Height="20"/>
-                            <TextBlock Text="Library"/>
-                        </StackPanel>
-                    </Button>
-
-                    <Button Classes="SidebarButton"
-                           Command="{Binding NavigateToSubscriptionsCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <PathIcon Data="M18 11c0-.959-.68-1.761-1.581-1.954C16.779 8.445 17 7.75 17 7c0-2.206-1.794-4-4-4-1.516 0-2.822.857-3.5 2.104C8.822 3.857 7.516 3 6 3 3.794 3 2 4.794 2 7c0 .75.221 1.445.581 2.046C1.68 9.239 1 10.041 1 11v3c0 1.103.897 2 2 2h.638l1.986 7.019A.997.997 0 006.56 24h10.88a1 1 0 00.936-.681L20.362 16H21c1.103 0 2-.897 2-2v-3c0-.959-.68-1.761-1.581-1.954z"
-                                     Width="20" Height="20"/>
-                            <TextBlock Text="Subscriptions"/>
-                        </StackPanel>
-                    </Button>
-
-                </StackPanel>
-
-                <!-- Bottom Actions -->
-                <StackPanel Grid.Row="2" Margin="12,0,12,20">
-                    <Button Content="+ Add Download"
-                           Command="{Binding ShowAddDownloadDialogCommand}"
-                           Classes="PrimaryButton"
-                           HorizontalAlignment="Stretch"/>
-                </StackPanel>
-            </Grid>
-        </Border>
-
         <!-- Main Content Area -->
-        <ContentControl Grid.Column="1" Content="{Binding CurrentContentViewModel}">
+        <ContentControl Grid.Row="1" Content="{Binding CurrentContentViewModel}">
             <ContentControl.DataTemplates>
-                <!-- Downloads View Template -->
-                <DataTemplate DataType="vm:MainWindowViewModel">
-                    <Grid Margin="20">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/> <!-- Header -->
-                            <RowDefinition Height="*"/>     <!-- Content -->
-                        </Grid.RowDefinitions>
-
-                        <!-- Header -->
-                        <StackPanel Grid.Row="0" Margin="0,0,0,20">
-                            <TextBlock Text="Downloads"
-                                      FontSize="28"
-                                      FontWeight="Bold"
-                                      Foreground="White"/>
-                            <TextBlock Text="{Binding DownloadItems.Count, StringFormat='{}{0} items'}"
-                                      FontSize="14"
-                                      Foreground="#B0B0B0"
-                                      Margin="0,5,0,0"/>
-                        </StackPanel>
-
-                        <!-- Download Queue -->
-                        <ScrollViewer Grid.Row="1">
-                            <ItemsControl ItemsSource="{Binding DownloadItems}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="models:DownloadItem">
-                                        <!-- Download Item Card -->
-                                        <Border Background="#2A2A2A"
-                                               CornerRadius="8"
-                                               Margin="0,0,0,12"
-                                               Padding="16"
-                                               BorderBrush="#3A3A3A"
-                                               BorderThickness="1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="80"/>  <!-- Thumbnail -->
-                                                    <ColumnDefinition Width="*"/>   <!-- Info -->
-                                                    <ColumnDefinition Width="Auto"/><!-- Actions -->
-                                                </Grid.ColumnDefinitions>
-
-                                                <!-- Thumbnail -->
-                                                <Border Grid.Column="0"
-                                                       Background="#3A3A3A"
-                                                       CornerRadius="4"
-                                                       Width="80"
-                                                       Height="60">
-                                                    <TextBlock Text="🎬"
-                                                              FontSize="32"
-                                                              HorizontalAlignment="Center"
-                                                              VerticalAlignment="Center"/>
-                                                </Border>
-
-                                                <!-- Download Info -->
-                                                <StackPanel Grid.Column="1" Margin="16,0,0,0">
-                                                    <!-- Title -->
-                                                    <TextBlock Text="{Binding Title}"
-                                                              FontSize="16"
-                                                              FontWeight="SemiBold"
-                                                              Foreground="White"
-                                                              TextTrimming="CharacterEllipsis"/>
-
-                                                    <!-- Progress Info -->
-                                                    <TextBlock Text="{Binding ProgressText}"
-                                                              FontSize="12"
-                                                              Foreground="#B0B0B0"
-                                                              Margin="0,4,0,8"/>
-
-                                                    <!-- Progress Bar -->
-                                                    <ProgressBar Value="{Binding Progress}"
-                                                                Minimum="0"
-                                                                Maximum="100"
-                                                                Height="8"/>
-                                                </StackPanel>
-
-                                                <!-- Action Buttons -->
-                                                <StackPanel Grid.Column="2"
-                                                           Orientation="Horizontal"
-                                                           Spacing="8">
-                                                    <Button Content="❌"
-                                                           Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CancelDownloadCommand}"
-                                                           CommandParameter="{Binding}"
-                                                           Classes="IconButton"
-                                                           ToolTip.Tip="Cancel Download"/>
-
-                                                    <Button Content="🔄"
-                                                           Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RetryDownloadCommand}"
-                                                           CommandParameter="{Binding}"
-                                                           Classes="IconButton"
-                                                           ToolTip.Tip="Retry Download"/>
-
-                                                    <Button Content="🗑️"
-                                                           Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveDownloadCommand}"
-                                                           CommandParameter="{Binding}"
-                                                           Classes="IconButton"
-                                                           ToolTip.Tip="Remove"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
-                    </Grid>
-                </DataTemplate>
-
                 <!-- Queue View Template -->
                 <DataTemplate DataType="vm:QueueViewModel">
                     <views:QueueView />
@@ -279,140 +131,114 @@
         </ContentControl>
 
         <!-- Add Download Dialog (Overlay) -->
-        <Border Grid.Column="0"
-               Grid.ColumnSpan="2"
+        <Border Grid.RowSpan="2"
                Background="#AA000000"
                IsVisible="{Binding IsAddDownloadDialogOpen}">
             <Border Background="#252525"
-                   CornerRadius="12"
-                   Width="600"
-                   Height="450"
+                   CornerRadius="8"
+                   Width="480"
                    BorderBrush="#3A3A3A"
                    BorderThickness="1"
-                   Padding="32">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
+                   Padding="20">
+                <StackPanel Spacing="12">
                     <!-- Dialog Header -->
-                    <StackPanel Grid.Row="0" Margin="0,0,0,24">
-                        <TextBlock Text="Add Download"
-                                  FontSize="24"
-                                  FontWeight="Bold"
-                                  Foreground="White"/>
-                        <TextBlock Text="Enter a video URL to download"
-                                  FontSize="14"
-                                  Foreground="#B0B0B0"
-                                  Margin="0,8,0,0"/>
-                    </StackPanel>
+                    <TextBlock Text="Add Download" FontSize="18" FontWeight="Bold" Foreground="White"/>
+                    <TextBlock Text="Enter a video URL to download" FontSize="12" Foreground="#B0B0B0"/>
 
-                    <!-- Dialog Content -->
-                    <StackPanel Grid.Row="1">
-                        <TextBlock Text="URL"
-                                  FontSize="14"
-                                  Foreground="White"
-                                  Margin="0,0,0,8"/>
-                        <TextBox Text="{Binding NewDownloadUrl}"
-                                Watermark="https://www.youtube.com/watch?v=..."
+                    <!-- URL Input -->
+                    <TextBlock Text="URL" FontSize="12" Foreground="White" Margin="0,8,0,4"/>
+                    <TextBox Text="{Binding NewDownloadUrl}"
+                            Watermark="https://www.youtube.com/watch?v=..."
+                            Classes="DarkTextBox"
+                            Height="32" FontSize="12"/>
+
+                    <!-- Save Location -->
+                    <TextBlock Text="Save to" FontSize="12" Foreground="White" Margin="0,8,0,4"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Text="{Binding Settings.DownloadFolder}"
                                 Classes="DarkTextBox"
-                                Height="40"/>
-
-                        <TextBlock Text="Save to"
-                                  FontSize="14"
-                                  Foreground="White"
-                                  Margin="0,24,0,8"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox Text="{Binding Settings.DownloadFolder}"
-                                    Classes="DarkTextBox"
-                                    Height="40"
-                                    Grid.Column="0"/>
-                            <Button Content="Browse..."
-                                   Classes="SecondaryButton"
-                                   Grid.Column="1"
-                                   Margin="8,0,0,0"
-                                   Height="40"/>
-                        </Grid>
-                    </StackPanel>
+                                Height="32" FontSize="12"
+                                Grid.Column="0"/>
+                        <Button Content="Browse"
+                               Classes="SecondaryButton"
+                               Grid.Column="1"
+                               Margin="6,0,0,0"
+                               Height="32" FontSize="12" Padding="12,4"/>
+                    </Grid>
 
                     <!-- Dialog Actions -->
-                    <StackPanel Grid.Row="2"
-                               Orientation="Horizontal"
-                               HorizontalAlignment="Right"
-                               Spacing="12"
-                               Margin="0,24,0,0">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
                         <Button Content="Cancel"
                                Command="{Binding CloseAddDownloadDialogCommand}"
                                Classes="SecondaryButton"
-                               Width="120"/>
+                               Height="32" FontSize="12" Padding="16,4"/>
                         <Button Content="Download"
                                Command="{Binding AddDownloadCommand}"
                                Classes="PrimaryButton"
-                               Width="120"/>
+                               Height="32" FontSize="12" Padding="16,4"/>
                     </StackPanel>
-                </Grid>
+                </StackPanel>
             </Border>
         </Border>
 
-        <!-- Import Progress Indicator (Bottom Bar) -->
-        <Border Grid.Column="0"
-               Grid.ColumnSpan="2"
-               VerticalAlignment="Bottom"
-               Background="#2D2D2D"
-               BorderBrush="#3A3A3A"
-               BorderThickness="0,1,0,0"
-               Padding="20,12"
-               IsVisible="{Binding IsBackgroundImportActive}">
-
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <!-- Icon -->
-                <TextBlock Grid.Column="0"
-                           Text="📥"
-                           FontSize="20"
-                           VerticalAlignment="Center"
-                           Margin="0,0,12,0"/>
-
-                <!-- Progress Info (Clickable) -->
-                <Button Grid.Column="1"
-                        Command="{Binding ShowImportProgressCommand}"
+        <!-- Settings Overlay Panel -->
+        <Border Grid.RowSpan="2"
+                Background="#CC000000"
+                IsVisible="{Binding IsSettingsOverlayVisible}">
+            <Grid ColumnDefinitions="*,600">
+                <!-- Click outside to close -->
+                <Button Grid.Column="0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Command="{Binding CloseSettingsOverlayCommand}"
                         HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
                         HorizontalContentAlignment="Stretch"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="0"
-                        Cursor="Hand">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{Binding ImportProgressMessage}"
-                                   FontSize="13"
-                                   FontWeight="Medium"
-                                   Foreground="White"/>
-                        <ProgressBar Value="{Binding ImportProgressPercent}"
-                                     Minimum="0"
-                                     Maximum="100"
-                                     Height="4"/>
-                    </StackPanel>
-                </Button>
+                        VerticalContentAlignment="Stretch"/>
 
-                <!-- Close Button -->
-                <Button Grid.Column="2"
-                        Content="✕"
-                        Command="{Binding HideImportProgressCommand}"
-                        ToolTip.Tip="Hide import progress (import continues)"
-                        Margin="12,0,0,0"
-                        Width="32"
-                        Height="32"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Foreground="#999"
-                        FontSize="16"/>
+                <!-- Settings Panel -->
+                <Border Grid.Column="1"
+                        Classes="OverlayPanel">
+                    <Grid RowDefinitions="Auto,*">
+                        <!-- Header -->
+                        <Border Grid.Row="0" Classes="OverlayHeader">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <Button Grid.Column="0"
+                                        Classes="SmallIconButton"
+                                        Command="{Binding CloseSettingsOverlayCommand}"
+                                        ToolTip.Tip="Close">
+                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                                              Width="14" Height="14"/>
+                                </Button>
+                                <TextBlock Grid.Column="1"
+                                           Text="Settings"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           Foreground="White"
+                                           VerticalAlignment="Center"
+                                           Margin="12,0,0,0"/>
+                                <Button Grid.Column="2"
+                                        Content="Save"
+                                        Classes="PrimaryButton"
+                                        Command="{Binding SaveSettingsCommand}"
+                                        Padding="12,4"
+                                        Height="28"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Settings Content (Scrollable) -->
+                        <ScrollViewer Grid.Row="1"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <views:SettingsView DataContext="{Binding}"/>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
             </Grid>
         </Border>
-        </Grid>
+
+        <!-- Bottom Status Bar -->
+        <views:StatusBarView Grid.Row="2"
+                            DataContext="{Binding StatusBarViewModel}"/>
     </Grid>
 </Window>

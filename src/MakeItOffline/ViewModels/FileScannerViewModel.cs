@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
@@ -163,10 +164,26 @@ public partial class FileScannerViewModel : ObservableObject
                     if (!string.IsNullOrEmpty(p.LastMatchLog))
                     {
                         RecentMatches.Add(p.LastMatchLog);
-                        // Keep only last 20 entries
-                        while (RecentMatches.Count > 20)
+                        // Keep only last 100 entries for detailed view
+                        while (RecentMatches.Count > 100)
                         {
                             RecentMatches.RemoveAt(0);
+                        }
+                    }
+
+                    // Show current directory being scanned (avoid duplicate directory entries)
+                    if (!string.IsNullOrEmpty(p.CurrentDirectory))
+                    {
+                        var dirName = System.IO.Path.GetFileName(p.CurrentDirectory);
+                        var lastEntry = RecentMatches.LastOrDefault();
+                        var isDifferentDir = lastEntry == null || !lastEntry.Contains(dirName ?? "");
+                        if (!string.IsNullOrEmpty(dirName) && isDifferentDir)
+                        {
+                            RecentMatches.Add($"📁 {dirName}/");
+                            while (RecentMatches.Count > 100)
+                            {
+                                RecentMatches.RemoveAt(0);
+                            }
                         }
                     }
 
@@ -178,11 +195,25 @@ public partial class FileScannerViewModel : ObservableObject
                 });
             });
 
-            var fileResult = await Task.Run(() =>
-                _scannerService.ScanAndMatchFilesAsync(
-                    DownloadsPath,
-                    progress,
-                    _cancellationTokenSource.Token));
+            RecentMatches.Add("🔍 Starting file scan...");
+
+            FileScanResult fileResult;
+            try
+            {
+                fileResult = await Task.Run(async () =>
+                    await _scannerService.ScanAndMatchFilesAsync(
+                        DownloadsPath,
+                        progress,
+                        _cancellationTokenSource.Token));
+            }
+            catch (Exception ex)
+            {
+                RecentMatches.Add($"❌ File scan error: {ex.Message}");
+                _logger?.LogError(ex, "File scan threw exception");
+                throw;
+            }
+
+            RecentMatches.Add($"✅ File scan complete: {fileResult.MatchedVideos} matched");
 
             // Update UI with file scan results
             ScanSuccessful = fileResult.Success;
@@ -213,11 +244,24 @@ public partial class FileScannerViewModel : ObservableObject
             // STEP 2: Scan for thumbnails
             StatusMessage = "Step 2/2: Scanning for thumbnails...";
             ProgressPercent = 50; // Halfway through
+            RecentMatches.Add("🖼️ Starting thumbnail scan...");
 
-            var thumbnailResult = await Task.Run(() =>
-                _thumbnailScannerService.ScanAsync(
-                    DownloadsPath,
-                    _cancellationTokenSource.Token));
+            ThumbnailScanResult thumbnailResult;
+            try
+            {
+                thumbnailResult = await Task.Run(async () =>
+                    await _thumbnailScannerService.ScanAsync(
+                        DownloadsPath,
+                        _cancellationTokenSource.Token));
+            }
+            catch (Exception ex)
+            {
+                RecentMatches.Add($"❌ Thumbnail scan error: {ex.Message}");
+                _logger?.LogError(ex, "Thumbnail scan threw exception");
+                throw;
+            }
+
+            RecentMatches.Add($"✅ Thumbnail scan complete: {thumbnailResult.VideosUpdated} updated");
 
             // Update UI with thumbnail scan results
             ThumbnailScanSuccessful = thumbnailResult.Success;

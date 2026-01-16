@@ -12,21 +12,27 @@ namespace MakeItOffline.Avalonia.Services;
 public class BackgroundPollingService : IDisposable
 {
     private readonly ISubscriptionService _subscriptionService;
+    private readonly AutoDownloadService? _autoDownloadService;
     private readonly AppSettings _settings;
     private readonly ILoggerService _logger;
     private bool _isRunning;
     private bool _disposed;
     private CancellationTokenSource? _cancellationTokenSource;
 
-    public BackgroundPollingService(ISubscriptionService subscriptionService, AppSettings settings)
+    public BackgroundPollingService(
+        ISubscriptionService subscriptionService,
+        AppSettings settings,
+        AutoDownloadService? autoDownloadService = null)
     {
         _logger = LoggerService.ForContext<BackgroundPollingService>();
         _subscriptionService = subscriptionService;
+        _autoDownloadService = autoDownloadService;
         _settings = settings;
         _isRunning = false;
 
-        _logger.LogInformation("BackgroundPollingService initialized: PollingInterval={IntervalMinutes}min",
-            settings.SubscriptionPollingIntervalMinutes);
+        _logger.LogInformation("BackgroundPollingService initialized: PollingInterval={IntervalMinutes}min, AutoDownload={AutoDownloadEnabled}",
+            settings.SubscriptionPollingIntervalMinutes,
+            autoDownloadService != null);
     }
 
     /// <summary>
@@ -102,16 +108,32 @@ public class BackgroundPollingService : IDisposable
                 count++;
             }
 
+            // Trigger auto-download for new videos from subscriptions with AutoDownload=true
+            var queuedCount = 0;
+            if (_autoDownloadService != null && count > 0)
+            {
+                try
+                {
+                    queuedCount = await _autoDownloadService.CheckAndQueueNewVideosAsync();
+                    _logger.LogInformation("Auto-download: Queued {QueuedCount} videos for download", queuedCount);
+                }
+                catch (Exception autoDownloadEx)
+                {
+                    _logger.LogError(autoDownloadEx, "Auto-download failed after polling");
+                }
+            }
+
             stopwatch.Stop();
 
             _logger.LogPerformance("BackgroundPollingCheck", stopwatch.Elapsed, new
             {
                 NewVideosFound = count,
+                VideosQueued = queuedCount,
                 PollingIntervalMinutes = _settings.SubscriptionPollingIntervalMinutes
             });
 
-            _logger.LogInformation("Background polling completed: Found {Count} new videos in {Duration}s",
-                count, stopwatch.Elapsed.TotalSeconds);
+            _logger.LogInformation("Background polling completed: Found {Count} new videos, queued {QueuedCount} for download in {Duration}s",
+                count, queuedCount, stopwatch.Elapsed.TotalSeconds);
         }
         catch (Exception ex)
         {

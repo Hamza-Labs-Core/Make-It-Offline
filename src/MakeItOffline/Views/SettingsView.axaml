@@ -1,0 +1,214 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             x:Class="MakeItOffline.Avalonia.Views.SettingsView"
+             x:DataType="vm:MainWindowViewModel">
+
+    <StackPanel Spacing="12" Margin="16">
+        <!-- Save Confirmation Message -->
+        <Border Background="#2E7D32"
+                CornerRadius="4"
+                Padding="12,8"
+                IsVisible="{Binding IsSettingsSaveMessageVisible}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
+                          Width="14" Height="14"
+                          Foreground="White"/>
+                <TextBlock Text="{Binding SettingsSaveMessage}"
+                           Foreground="White"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Download Folder -->
+        <StackPanel Spacing="4">
+            <TextBlock Text="Download Folder" Classes="SectionHeader"/>
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBox Text="{Binding Settings.DownloadFolder}"
+                        Classes="DarkTextBox"
+                        Height="28"
+                        FontSize="12"
+                        Grid.Column="0"
+                        Watermark="e.g., /home/user/Videos"/>
+                <Button Content="Browse"
+                       Classes="SecondaryButton"
+                       Grid.Column="1"
+                       Margin="8,0,0,0"
+                       Height="28"
+                       Padding="12,4"
+                       Click="BrowseDownloadFolder_Click"/>
+            </Grid>
+        </StackPanel>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Concurrent Downloads -->
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="Concurrent Downloads" Classes="SectionHeader"/>
+                <TextBlock Text="Max simultaneous downloads" Classes="SectionDesc"/>
+            </StackPanel>
+            <NumericUpDown Grid.Column="1"
+                          Value="{Binding Settings.MaxConcurrentDownloads}"
+                          Minimum="1"
+                          Maximum="10"
+                          Width="80"
+                          Height="28"/>
+        </Grid>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Preferred Quality -->
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="Video Quality" Classes="SectionHeader"/>
+                <TextBlock Text="Default quality for downloads" Classes="SectionDesc"/>
+            </StackPanel>
+            <ComboBox Grid.Column="1"
+                     SelectedItem="{Binding Settings.PreferredQuality}"
+                     Width="120"
+                     Height="28">
+                <ComboBoxItem Content="Best Available"/>
+                <ComboBoxItem Content="1080p"/>
+                <ComboBoxItem Content="720p"/>
+                <ComboBoxItem Content="480p"/>
+                <ComboBoxItem Content="360p"/>
+            </ComboBox>
+        </Grid>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Bandwidth Limiting -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Bandwidth" Classes="SectionHeader"/>
+            <CheckBox Content="Enable bandwidth limiting"
+                     IsChecked="{Binding Settings.Bandwidth.LimitEnabled}"
+                     FontSize="12"/>
+            <Grid ColumnDefinitions="*,80" IsEnabled="{Binding Settings.Bandwidth.LimitEnabled}" Margin="20,0,0,0">
+                <Slider Grid.Column="0"
+                       Minimum="128"
+                       Maximum="10240"
+                       Value="{Binding Settings.Bandwidth.LimitKbps}"
+                       TickFrequency="128"
+                       IsSnapToTickEnabled="True"/>
+                <TextBlock Grid.Column="1"
+                          Text="{Binding BandwidthDisplay}"
+                          FontSize="11"
+                          Foreground="White"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Right"/>
+            </Grid>
+        </StackPanel>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Subtitles -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Subtitles" Classes="SectionHeader"/>
+            <CheckBox Content="Auto-download subtitles"
+                     IsChecked="{Binding Settings.Subtitle.AutoDownload}"
+                     FontSize="12"/>
+            <StackPanel Margin="20,0,0,0" Spacing="4" IsEnabled="{Binding Settings.Subtitle.AutoDownload}">
+                <CheckBox Content="Include auto-generated"
+                         IsChecked="{Binding Settings.Subtitle.IncludeAutoGenerated}"
+                         FontSize="11"/>
+                <CheckBox Content="Embed in video file"
+                         IsChecked="{Binding Settings.Subtitle.EmbedInVideo}"
+                         FontSize="11"/>
+            </StackPanel>
+        </StackPanel>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Download Behavior -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Download Behavior" Classes="SectionHeader"/>
+            <CheckBox Content="Auto-resume on startup"
+                     IsChecked="{Binding Settings.AutoResumeEnabled}"
+                     FontSize="12"/>
+            <CheckBox Content="Keep partial files (.part)"
+                     IsChecked="{Binding Settings.KeepPartialDownloads}"
+                     FontSize="12"/>
+            <Grid ColumnDefinitions="*,80" Margin="0,4,0,0">
+                <TextBlock Text="Per-domain limit" FontSize="12" Foreground="#B0B0B0" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Column="1"
+                              Value="{Binding Settings.PerDomainConcurrentLimit}"
+                              Minimum="1"
+                              Maximum="5"
+                              Width="80"
+                              Height="26"/>
+            </Grid>
+        </StackPanel>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Subscriptions -->
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="Subscription Check" Classes="SectionHeader"/>
+                <TextBlock Text="Interval in minutes (5-1440)" Classes="SectionDesc"/>
+            </StackPanel>
+            <NumericUpDown Grid.Column="1"
+                          Value="{Binding Settings.SubscriptionPollingIntervalMinutes}"
+                          Minimum="5"
+                          Maximum="1440"
+                          Width="80"
+                          Height="28"/>
+        </Grid>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- External Tools -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="External Tools" Classes="SectionHeader"/>
+            <StackPanel Spacing="4">
+                <TextBlock Text="yt-dlp Path" FontSize="11" Foreground="#B0B0B0"/>
+                <TextBox Text="{Binding Settings.YtDlpPath}"
+                        Classes="DarkTextBox"
+                        Height="26"
+                        FontSize="11"/>
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="FFmpeg Path" FontSize="11" Foreground="#B0B0B0"/>
+                <TextBox Text="{Binding Settings.FFmpegPath}"
+                        Classes="DarkTextBox"
+                        Height="26"
+                        FontSize="11"/>
+            </StackPanel>
+        </StackPanel>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Data Management -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Data Management" Classes="SectionHeader"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Export Data"
+                       Click="ExportData_Click"
+                       Classes="SecondaryButton"
+                       Height="28"
+                       Padding="12,4"/>
+                <Button Content="Open Folder"
+                       Click="OpenDataFolder_Click"
+                       Classes="SecondaryButton"
+                       Height="28"
+                       Padding="12,4"/>
+            </StackPanel>
+        </StackPanel>
+
+        <Separator Background="#3A3A3A"/>
+
+        <!-- Reset -->
+        <Button Content="Reset to Defaults"
+               Command="{Binding ResetSettingsCommand}"
+               Classes="SecondaryButton"
+               Height="28"
+               Padding="12,4"
+               HorizontalAlignment="Left"/>
+
+        <!-- Bottom spacing -->
+        <Border Height="20"/>
+    </StackPanel>
+</UserControl>

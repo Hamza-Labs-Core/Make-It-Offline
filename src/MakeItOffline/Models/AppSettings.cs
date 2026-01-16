@@ -104,4 +104,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private ProxySettings _proxy = new ProxySettings();
+
+    /// <summary>
+    /// Clipboard monitoring settings for automatic URL detection
+    /// </summary>
+    [ObservableProperty]
+    private ClipboardMonitorSettings _clipboardMonitor = new ClipboardMonitorSettings();
 }

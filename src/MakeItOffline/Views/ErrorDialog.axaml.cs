@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Controls;
 using MakeItOffline.Avalonia.ViewModels;
 
@@ -14,7 +15,7 @@ public partial class ErrorDialog : Window
     {
         DataContext = viewModel;
 
-        // Close window when Close command is executed
-        viewModel.CloseCommand.Execute(null);
+        // Subscribe to Close command to close the window when button is clicked
+        viewModel.CloseRequested += (_, _) => Close();
     }
 }

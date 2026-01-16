@@ -57,7 +57,7 @@ public class TartubeDataMapper
             PlaylistId = source.PlaylistId,
             Description = source.Description,
             ThumbnailUrl = source.ThumbnailUrl,
-            IsSubscribed = false, // Playlists not subscribed by default
+            IsSubscribed = true, // All imported playlists marked as subscribed
             AutoDownload = source.AutoDownload == true && source.DownloadDisabled != true,
             LastChecked = ParseDateTime(source.LastChecked),
             CreatedAt = DateTime.UtcNow

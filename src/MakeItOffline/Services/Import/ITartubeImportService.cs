@@ -77,9 +77,16 @@ public class ImportOptions
 
     /// <summary>
     /// If true, skip channels/playlists/videos that already exist (by URL)
-    /// If false, update existing entries
+    /// If false, update existing entries with new data
     /// </summary>
     public bool SkipDuplicates { get; set; } = true;
+
+    /// <summary>
+    /// If true, re-scan file paths for ALL existing videos (useful if files were moved)
+    /// This will update FilePath, ThumbnailFilePath, InfoJsonPath, and Status
+    /// Works independently of SkipDuplicates - always re-scans existing videos
+    /// </summary>
+    public bool RescanFilePaths { get; set; } = false;
 
     /// <summary>
     /// If true, mark all imported channels as subscribed
@@ -130,21 +137,25 @@ public class ImportStatistics
 {
     public int TotalChannels { get; set; }
     public int ImportedChannels { get; set; }
+    public int UpdatedChannels { get; set; }
     public int SkippedChannels { get; set; }
     public int FailedChannels { get; set; }
 
     public int TotalPlaylists { get; set; }
     public int ImportedPlaylists { get; set; }
+    public int UpdatedPlaylists { get; set; }
     public int SkippedPlaylists { get; set; }
     public int FailedPlaylists { get; set; }
 
     public int TotalVideos { get; set; }
     public int ImportedVideos { get; set; }
+    public int UpdatedVideos { get; set; }
     public int SkippedVideos { get; set; }
     public int FailedVideos { get; set; }
 
     public int FilesFound { get; set; }
     public int FilesMissing { get; set; }
+    public int FilesRescanned { get; set; }
 
     public int RelationshipsCreated { get; set; }
 
@@ -157,6 +168,11 @@ public class ImportStatistics
     /// Total number of items imported (channels + playlists + videos)
     /// </summary>
     public int TotalImported => ImportedChannels + ImportedPlaylists + ImportedVideos;
+
+    /// <summary>
+    /// Total number of items updated
+    /// </summary>
+    public int TotalUpdated => UpdatedChannels + UpdatedPlaylists + UpdatedVideos;
 }
 
 /// <summary>

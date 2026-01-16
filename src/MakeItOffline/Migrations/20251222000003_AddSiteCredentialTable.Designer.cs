@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MakeItOffline.Avalonia.Migrations
 {
     [DbContext(typeof(MakeItOfflineDbContext))]
-    [Migration("20251222000001_AddSiteCredentialTable")]
+    [Migration("20251222000003_AddSiteCredentialTable")]
     partial class AddSiteCredentialTable
     {
         /// <inheritdoc />

@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -21,6 +22,11 @@ public partial class ErrorDialogViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _technicalDetails = string.Empty;
+
+    /// <summary>
+    /// Event raised when the dialog should be closed
+    /// </summary>
+    public event EventHandler? CloseRequested;
 
     public ErrorDialogViewModel()
     {
@@ -68,6 +74,6 @@ public partial class ErrorDialogViewModel : ViewModelBase
     [RelayCommand]
     private void Close()
     {
-        // Close will be handled by the window
+        CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 }

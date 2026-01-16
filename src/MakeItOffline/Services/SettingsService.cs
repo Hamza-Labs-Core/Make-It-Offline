@@ -32,6 +32,30 @@ public class SettingsService
     }
 
     /// <summary>
+    /// Load settings from file synchronously, or return defaults if file doesn't exist.
+    /// Use this for startup when async is not possible.
+    /// </summary>
+    public AppSettings LoadSettings()
+    {
+        try
+        {
+            if (File.Exists(_settingsPath))
+            {
+                var json = File.ReadAllText(_settingsPath);
+                var settings = JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions);
+                return settings ?? new AppSettings();
+            }
+        }
+        catch (Exception ex)
+        {
+            // Log error but return defaults
+            _logger.LogError(ex, "Error loading settings from: {SettingsPath}", _settingsPath);
+        }
+
+        return new AppSettings();
+    }
+
+    /// <summary>
     /// Load settings from file, or return defaults if file doesn't exist
     /// </summary>
     public async Task<AppSettings> LoadSettingsAsync()

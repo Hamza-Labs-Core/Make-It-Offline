@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +10,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
@@ -35,8 +38,18 @@ public partial class LibraryViewModel : ViewModelBase
     private readonly MakeItOfflineDbContext _dbContext;
     private readonly ILoggerService _logger;
 
-    // Page size for incremental loading (balance between performance and UX)
-    private const int PageSize = 50;
+    // Pagination constants and defaults
+    private const int DefaultPageSize = 25;
+    public static readonly int[] PageSizeOptions = { 10, 25, 50, 100 };
+
+    [ObservableProperty]
+    private int _pageSize = DefaultPageSize;
+
+    [ObservableProperty]
+    private int _currentPage = 1;
+
+    [ObservableProperty]
+    private int _totalPages = 1;
 
     [ObservableProperty]
     private ObservableCollection<Video> _videos = new();
@@ -62,11 +75,11 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isLoading;
 
-    [ObservableProperty]
-    private bool _isLoadingMore;
-
-    [ObservableProperty]
-    private bool _hasMore;
+    // Computed pagination properties
+    public bool CanGoFirst => CurrentPage > 1 && !IsLoading;
+    public bool CanGoPrevious => CurrentPage > 1 && !IsLoading;
+    public bool CanGoNext => CurrentPage < TotalPages && !IsLoading;
+    public bool CanGoLast => CurrentPage < TotalPages && !IsLoading;
 
     [ObservableProperty]
     private Video? _selectedVideo;
@@ -86,6 +99,13 @@ public partial class LibraryViewModel : ViewModelBase
 
     [ObservableProperty]
     private FolderTreeViewModel? _folderTreeViewModel;
+
+    // Channel sidebar properties
+    [ObservableProperty]
+    private ObservableCollection<Channel> _channels = new();
+
+    [ObservableProperty]
+    private Channel? _selectedChannel;
 
     [ObservableProperty]
     private bool _isFavoritesFilter = false;
@@ -129,12 +149,15 @@ public partial class LibraryViewModel : ViewModelBase
         _dbContext = dbContext ?? new MakeItOfflineDbContext();
         _videoRepository = videoRepository ?? new VideoRepository(_dbContext);
 
+        // Initialize folder repository and folder tree view model
+        var folderRepository = new FolderRepository(_dbContext);
+        FolderTreeViewModel = new FolderTreeViewModel(folderRepository);
+
         // Initialize batch operation service if not provided
-        if (batchOperationService == null && dbContext != null)
+        if (batchOperationService == null)
         {
-            var tagRepository = new TagRepository(dbContext);
-            var collectionRepository = new CollectionRepository(dbContext);
-            var folderRepository = new FolderRepository(dbContext);
+            var tagRepository = new TagRepository(_dbContext);
+            var collectionRepository = new CollectionRepository(_dbContext);
             _batchOperationService = new BatchOperationService(
                 _videoRepository,
                 tagRepository,
@@ -159,66 +182,123 @@ public partial class LibraryViewModel : ViewModelBase
 
     private async Task InitializeAsync()
     {
+        // Load channels for sidebar
+        await LoadChannelsAsync();
+
+        // Load folders in sidebar (if still used)
+        if (FolderTreeViewModel != null)
+        {
+            await FolderTreeViewModel.LoadFoldersCommand.ExecuteAsync(null);
+        }
+
         await LoadInitialDataAsync();
+    }
+
+    private async Task LoadChannelsAsync()
+    {
+        try
+        {
+            var channels = await _dbContext.Channels
+                .AsNoTracking()
+                .OrderBy(c => c.Name)
+                .ToListAsync();
+
+            Channels.Clear();
+            foreach (var channel in channels)
+            {
+                Channels.Add(channel);
+            }
+
+            _logger.LogInformation("Loaded {Count} channels for sidebar", Channels.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading channels");
+        }
+    }
+
+    partial void OnSelectedChannelChanged(Channel? value)
+    {
+        // Refresh the video list when channel selection changes
+        _ = LoadPageAsync(1);
+    }
+
+    [RelayCommand]
+    private void ClearChannelFilter()
+    {
+        SelectedChannel = null;
     }
 
     private async Task LoadInitialDataAsync()
     {
+        CurrentPage = 1;
+        await LoadPageAsync(1);
+    }
+
+    private async Task LoadPageAsync(int page)
+    {
+        if (IsLoading) return;
+
         IsLoading = true;
 
         try
         {
             Videos.Clear();
+            var skip = (page - 1) * PageSize;
 
-            IEnumerable<Video> firstPage;
+            IEnumerable<Video> pageVideos;
+            int? channelIdFilter = SelectedChannel?.Id;
 
             if (IsFavoritesFilter)
             {
-                // Get favorites count and load favorites
                 TotalCount = await _videoRepository.GetFavoritesCountAsync();
-                firstPage = await _videoRepository.GetFavoritesAsync(skip: 0, take: PageSize);
+                pageVideos = await _videoRepository.GetFavoritesAsync(skip: skip, take: PageSize);
+            }
+            else if (channelIdFilter.HasValue)
+            {
+                // Filter by selected channel
+                TotalCount = await GetChannelVideoCountAsync(channelIdFilter.Value);
+                pageVideos = await GetChannelVideosPagedAsync(channelIdFilter.Value, skip, PageSize);
+            }
+            else if (!string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                TotalCount = await _videoRepository.GetSearchCountAsync(SearchQuery, StatusFilter);
+                pageVideos = await _videoRepository.SearchPagedAsync(
+                    searchQuery: SearchQuery,
+                    skip: skip,
+                    take: PageSize,
+                    sortBy: SelectedSort,
+                    descending: SortDescending,
+                    statusFilter: StatusFilter);
             }
             else
             {
-                // Get total count
                 TotalCount = await _videoRepository.GetTotalCountAsync(StatusFilter);
-
-                // Load first page
-                firstPage = await _videoRepository.GetPagedAsync(
-                    skip: 0,
+                pageVideos = await _videoRepository.GetPagedAsync(
+                    skip: skip,
                     take: PageSize,
                     sortBy: SelectedSort,
                     descending: SortDescending,
                     statusFilter: StatusFilter);
             }
 
-            var thumbnailSampleCount = 0;
-            foreach (var video in firstPage)
+            foreach (var video in pageVideos)
             {
                 Videos.Add(video);
-
-                // [THUMBNAIL DEBUG] Log first 5 thumbnail URLs for diagnostic purposes
-                if (thumbnailSampleCount < 5)
-                {
-                    var titleLength = video.Title?.Length ?? 0;
-                    _logger.LogInformation("[THUMBNAIL] Video: {Title}, ThumbnailUrl: {ThumbnailUrl}",
-                        video.Title?.Substring(0, Math.Min(50, titleLength)),
-                        video.ThumbnailUrl ?? "(null)");
-                    thumbnailSampleCount++;
-                }
             }
 
+            CurrentPage = page;
+            TotalPages = Math.Max(1, (int)Math.Ceiling((double)TotalCount / PageSize));
             LoadedCount = Videos.Count;
-            HasMore = LoadedCount < TotalCount;
 
-            // [THUMBNAIL DEBUG] Summary
-            var videosWithThumbnails = firstPage.Count(v => !string.IsNullOrEmpty(v.ThumbnailUrl));
-            _logger.LogInformation("[THUMBNAIL] Loaded {Count} videos, {WithThumbnails} have thumbnail URLs ({Percentage:F1}%)",
-                firstPage.Count(), videosWithThumbnails, (videosWithThumbnails * 100.0 / Math.Max(1, firstPage.Count())));
+            UpdatePaginationCommands();
+
+            _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} videos (Channel: {Channel})",
+                page, TotalPages, Videos.Count, SelectedChannel?.Name ?? "All");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error loading initial library data");
+            _logger.LogError(ex, "Error loading page {Page}", page);
         }
         finally
         {
@@ -226,60 +306,101 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private async Task LoadMoreAsync()
+    private async Task<int> GetChannelVideoCountAsync(int channelId)
     {
-        if (IsLoadingMore || !HasMore)
-            return;
+        return await _dbContext.Videos
+            .AsNoTracking()
+            .Where(v => v.ChannelId == channelId)
+            .CountAsync();
+    }
 
-        IsLoadingMore = true;
+    private async Task<IEnumerable<Video>> GetChannelVideosPagedAsync(int channelId, int skip, int take)
+    {
+        var query = _dbContext.Videos
+            .AsNoTracking()
+            .Where(v => v.ChannelId == channelId);
 
-        try
+        // Apply sorting
+        query = SelectedSort switch
         {
-            IEnumerable<Video> nextPage;
+            VideoSortBy.DateDownloaded => SortDescending
+                ? query.OrderByDescending(v => v.DownloadedAt)
+                : query.OrderBy(v => v.DownloadedAt),
+            VideoSortBy.DateCreated => SortDescending
+                ? query.OrderByDescending(v => v.CreatedAt)
+                : query.OrderBy(v => v.CreatedAt),
+            VideoSortBy.Title => SortDescending
+                ? query.OrderByDescending(v => v.Title)
+                : query.OrderBy(v => v.Title),
+            VideoSortBy.Duration => SortDescending
+                ? query.OrderByDescending(v => v.Duration)
+                : query.OrderBy(v => v.Duration),
+            VideoSortBy.FileSize => SortDescending
+                ? query.OrderByDescending(v => v.FileSizeBytes)
+                : query.OrderBy(v => v.FileSizeBytes),
+            VideoSortBy.Uploader => SortDescending
+                ? query.OrderByDescending(v => v.Uploader)
+                : query.OrderBy(v => v.Uploader),
+            _ => query.OrderByDescending(v => v.DownloadedAt)
+        };
 
-            if (IsFavoritesFilter)
-            {
-                nextPage = await _videoRepository.GetFavoritesAsync(
-                    skip: LoadedCount,
-                    take: PageSize);
-            }
-            else if (string.IsNullOrWhiteSpace(SearchQuery))
-            {
-                nextPage = await _videoRepository.GetPagedAsync(
-                    skip: LoadedCount,
-                    take: PageSize,
-                    sortBy: SelectedSort,
-                    descending: SortDescending,
-                    statusFilter: StatusFilter);
-            }
-            else
-            {
-                nextPage = await _videoRepository.SearchPagedAsync(
-                    searchQuery: SearchQuery,
-                    skip: LoadedCount,
-                    take: PageSize,
-                    sortBy: SelectedSort,
-                    descending: SortDescending,
-                    statusFilter: StatusFilter);
-            }
+        return await query.Skip(skip).Take(take).ToListAsync();
+    }
 
-            foreach (var video in nextPage)
-            {
-                Videos.Add(video);
-            }
+    private void UpdatePaginationCommands()
+    {
+        OnPropertyChanged(nameof(CanGoFirst));
+        OnPropertyChanged(nameof(CanGoPrevious));
+        OnPropertyChanged(nameof(CanGoNext));
+        OnPropertyChanged(nameof(CanGoLast));
+        GoToFirstPageCommand.NotifyCanExecuteChanged();
+        GoToPreviousPageCommand.NotifyCanExecuteChanged();
+        GoToNextPageCommand.NotifyCanExecuteChanged();
+        GoToLastPageCommand.NotifyCanExecuteChanged();
+    }
 
-            LoadedCount = Videos.Count;
-            HasMore = LoadedCount < TotalCount;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error loading more videos. Current count: {Count}", LoadedCount);
-        }
-        finally
-        {
-            IsLoadingMore = false;
-        }
+    // Pagination commands
+    [RelayCommand(CanExecute = nameof(CanGoFirst))]
+    private async Task GoToFirstPageAsync()
+    {
+        await LoadPageAsync(1);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoPrevious))]
+    private async Task GoToPreviousPageAsync()
+    {
+        if (CurrentPage > 1)
+            await LoadPageAsync(CurrentPage - 1);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoNext))]
+    private async Task GoToNextPageAsync()
+    {
+        if (CurrentPage < TotalPages)
+            await LoadPageAsync(CurrentPage + 1);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGoLast))]
+    private async Task GoToLastPageAsync()
+    {
+        await LoadPageAsync(TotalPages);
+    }
+
+    [RelayCommand]
+    private async Task GoToPageAsync(int page)
+    {
+        if (page >= 1 && page <= TotalPages)
+            await LoadPageAsync(page);
+    }
+
+    partial void OnPageSizeChanged(int value)
+    {
+        // Recalculate total pages and reload
+        TotalPages = Math.Max(1, (int)Math.Ceiling((double)TotalCount / value));
+        // Adjust current page if it exceeds new total
+        if (CurrentPage > TotalPages)
+            CurrentPage = TotalPages;
+        _ = LoadPageAsync(CurrentPage);
     }
 
     [RelayCommand]
@@ -291,56 +412,21 @@ public partial class LibraryViewModel : ViewModelBase
         var token = _searchCts.Token;
 
         // Debounce: wait a bit before searching
-        await Task.Delay(300, token);
+        try
+        {
+            await Task.Delay(300, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
 
         if (token.IsCancellationRequested)
             return;
 
-        IsLoading = true;
-
-        try
-        {
-            Videos.Clear();
-
-            if (string.IsNullOrWhiteSpace(SearchQuery))
-            {
-                // No search query - load normal paged data
-                await LoadInitialDataAsync();
-            }
-            else
-            {
-                // Search with query
-                TotalCount = await _videoRepository.GetSearchCountAsync(SearchQuery, StatusFilter);
-
-                var results = await _videoRepository.SearchPagedAsync(
-                    searchQuery: SearchQuery,
-                    skip: 0,
-                    take: PageSize,
-                    sortBy: SelectedSort,
-                    descending: SortDescending,
-                    statusFilter: StatusFilter);
-
-                foreach (var video in results)
-                {
-                    Videos.Add(video);
-                }
-
-                LoadedCount = Videos.Count;
-                HasMore = LoadedCount < TotalCount;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Search was cancelled, ignore
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Search failed. Query: {Query}", SearchQuery);
-        }
-        finally
-        {
-            IsLoading = false;
-        }
+        // Reset to first page and load
+        CurrentPage = 1;
+        await LoadPageAsync(1);
     }
 
     [RelayCommand]
@@ -410,12 +496,15 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]
+    [RelayCommand]
     private void OpenVideoFile(Video? video)
     {
         video ??= SelectedVideo;
         if (video?.FilePath == null)
+        {
+            _logger.LogDebug("OpenVideoFile: No video or file path");
             return;
+        }
 
         // Check if file exists before trying to open it
         if (!System.IO.File.Exists(video.FilePath))
@@ -439,7 +528,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]
+    [RelayCommand]
     private void OpenVideoFolder(Video? video)
     {
         video ??= SelectedVideo;
@@ -493,6 +582,63 @@ public partial class LibraryViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Error queuing video for re-download: {VideoId}", video.Id);
         }
+    }
+
+    [RelayCommand]
+    private async Task AddToQueueAsync(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null)
+            return;
+
+        try
+        {
+            var queueManager = App.ServiceProvider?.GetService<DownloadQueueManager>();
+            if (queueManager != null)
+            {
+                await queueManager.AddToQueueAsync(video.Url, Models.DownloadPriority.Normal);
+                _logger.LogInformation("Video added to queue: {Title}", video.Title);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error adding video to queue: {VideoId}", video.Id);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenInBrowser(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null || string.IsNullOrWhiteSpace(video.Url))
+            return;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = video.Url,
+                UseShellExecute = true
+            };
+            Process.Start(psi);
+            _logger.LogInformation("Opened video in browser: {Url}", video.Url);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error opening video in browser: {VideoId}", video.Id);
+        }
+    }
+
+    [RelayCommand]
+    private void ShowVideoDetails(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null)
+            return;
+
+        // Select the video to show in detail panel
+        SelectedVideo = video;
+        _logger.LogDebug("Showing details for video: {Title}", video.Title);
     }
 
     [RelayCommand]
@@ -864,5 +1010,20 @@ public partial class LibraryViewModel : ViewModelBase
     partial void OnIsSelectionModeChanged(bool value)
     {
         _logger.LogInformation("Selection mode changed to: {IsSelectionMode}", value);
+    }
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        UpdatePaginationCommands();
+    }
+
+    partial void OnCurrentPageChanged(int value)
+    {
+        UpdatePaginationCommands();
+    }
+
+    partial void OnTotalPagesChanged(int value)
+    {
+        UpdatePaginationCommands();
     }
 }
