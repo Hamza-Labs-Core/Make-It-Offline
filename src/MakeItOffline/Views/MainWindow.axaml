@@ -237,6 +237,17 @@
             </Grid>
         </Border>
 
+        <!-- Clipboard Notification Overlay (Bottom-Right) -->
+        <Grid Grid.RowSpan="3"
+              IsHitTestVisible="{Binding IsClipboardNotificationVisible}"
+              VerticalAlignment="Bottom"
+              HorizontalAlignment="Right"
+              Margin="0,0,20,50"
+              ZIndex="100">
+            <views:ClipboardNotificationView DataContext="{Binding ClipboardNotificationViewModel}"
+                                             IsVisible="{Binding $parent[Window].DataContext.IsClipboardNotificationVisible}"/>
+        </Grid>
+
         <!-- Bottom Status Bar -->
         <views:StatusBarView Grid.Row="2"
                             DataContext="{Binding StatusBarViewModel}"/>

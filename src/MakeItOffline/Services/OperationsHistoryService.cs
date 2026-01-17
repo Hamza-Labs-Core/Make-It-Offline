@@ -1,0 +1,104 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using Avalonia.Threading;
+using MakeItOffline.Avalonia.Models;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Singleton service for tracking operations history across the application
+/// </summary>
+public class OperationsHistoryService : IOperationsHistoryService
+{
+    private static OperationsHistoryService? _instance;
+    public static OperationsHistoryService Instance => _instance ??= new OperationsHistoryService();
+
+    public ObservableCollection<OperationHistoryEntry> Operations { get; } = new();
+
+    private OperationsHistoryService() { }
+
+    /// <summary>
+    /// Adds a new operation to the history
+    /// </summary>
+    public OperationHistoryEntry AddOperation(OperationType type, string title, string description = "")
+    {
+        var entry = new OperationHistoryEntry
+        {
+            OperationType = type,
+            Title = title,
+            Description = description,
+            Status = OperationStatus.InProgress,
+            StartTime = DateTime.Now
+        };
+
+        Dispatcher.UIThread.Post(() => Operations.Insert(0, entry));
+        return entry;
+    }
+
+    /// <summary>
+    /// Updates an operation's progress
+    /// </summary>
+    public void UpdateProgress(OperationHistoryEntry entry, int current, int total, string? description = null)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            entry.ProgressCurrent = current;
+            entry.ProgressTotal = total;
+            entry.Progress = total > 0 ? (double)current / total * 100 : 0;
+            if (description != null)
+                entry.Description = description;
+        });
+    }
+
+    /// <summary>
+    /// Marks an operation as completed
+    /// </summary>
+    public void Complete(OperationHistoryEntry entry, OperationStatus status = OperationStatus.Completed, string? errorMessage = null)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            entry.Status = status;
+            entry.EndTime = DateTime.Now;
+            entry.Progress = status == OperationStatus.Completed ? 100 : entry.Progress;
+            if (errorMessage != null)
+                entry.ErrorMessage = errorMessage;
+        });
+    }
+
+    /// <summary>
+    /// Clears all operations from history
+    /// </summary>
+    public void ClearAll()
+    {
+        Dispatcher.UIThread.Post(() => Operations.Clear());
+    }
+
+    /// <summary>
+    /// Clears completed/failed/cancelled operations from history
+    /// </summary>
+    public void ClearCompleted()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var toRemove = Operations
+                .Where(o => o.Status != OperationStatus.InProgress)
+                .ToList();
+
+            foreach (var item in toRemove)
+            {
+                Operations.Remove(item);
+            }
+        });
+    }
+}
+
+public interface IOperationsHistoryService
+{
+    ObservableCollection<OperationHistoryEntry> Operations { get; }
+    OperationHistoryEntry AddOperation(OperationType type, string title, string description = "");
+    void UpdateProgress(OperationHistoryEntry entry, int current, int total, string? description = null);
+    void Complete(OperationHistoryEntry entry, OperationStatus status = OperationStatus.Completed, string? errorMessage = null);
+    void ClearAll();
+    void ClearCompleted();
+}

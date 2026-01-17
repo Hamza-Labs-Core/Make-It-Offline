@@ -8,6 +8,7 @@ using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using YoutubeDLSharp;
 using YoutubeDLSharp.Metadata;
+using YoutubeDLSharp.Options;
 
 namespace MakeItOffline.Avalonia.Services;
 
@@ -21,6 +22,11 @@ public class SubscriptionService : ISubscriptionService
     private readonly IVideoRepository _videoRepository;
     private readonly YoutubeDL _ytdl;
     private readonly ILoggerService _logger;
+
+    /// <summary>
+    /// Maximum number of videos to fetch when checking a channel for new videos
+    /// </summary>
+    private const int MaxVideosToCheck = 200;
 
     public SubscriptionService(
         IChannelRepository channelRepository,
@@ -39,6 +45,20 @@ public class SubscriptionService : ISubscriptionService
 
         _logger.LogInformation("SubscriptionService initialized: YtDlpPath={YtDlpPath}, FFmpegPath={FFmpegPath}",
             settings.YtDlpPath, settings.FFmpegPath);
+    }
+
+    /// <summary>
+    /// Creates options for fetching channel/playlist videos
+    /// </summary>
+    private static OptionSet CreateFetchOptions(int maxVideos = MaxVideosToCheck)
+    {
+        return new OptionSet
+        {
+            // Fetch up to maxVideos entries (fetches multiple pages)
+            PlaylistEnd = maxVideos
+            // Note: We don't use FlatPlaylist because we need full metadata
+            // (title, description, thumbnail, duration) for new videos
+        };
     }
 
     #region Channel Operations
@@ -349,8 +369,9 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch latest videos from channel using yt-dlp data fetch
-            // Note: For channels, we use flat-playlist option to get all videos efficiently
-            var result = await _ytdl.RunVideoDataFetch(channel.Url);
+            // Use options to fetch more than the first page
+            var options = CreateFetchOptions();
+            var result = await _ytdl.RunVideoDataFetch(channel.Url, overrideOptions: options);
             _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
                 channelId, result.Success);
 
@@ -366,16 +387,16 @@ public class SubscriptionService : ISubscriptionService
                 else
                 {
                     // Process each video entry from the channel
-                    foreach (var entry in entries.Take(50)) // Limit to recent 50 videos
+                    foreach (var entry in entries.Take(MaxVideosToCheck))
                     {
                         if (string.IsNullOrEmpty(entry.ID))
                             continue;
 
-                        // Check if video already exists in database
+                        // Check if video is already downloaded (not just in database)
                         var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
-                        var existingVideo = await _videoRepository.GetByUrlAsync(videoUrl);
+                        var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
 
-                        if (existingVideo == null)
+                        if (!isDownloaded)
                         {
                             // New video detected - add to database
                             var newVideo = new Video
@@ -428,6 +449,293 @@ public class SubscriptionService : ISubscriptionService
         return newVideos;
     }
 
+    public async Task<ChannelCheckResult> CheckChannelForNewVideosWithDetailsAsync(int channelId)
+    {
+        var result = new ChannelCheckResult();
+        var stopwatch = Stopwatch.StartNew();
+
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Starting channel check for ID: {channelId}");
+
+        var channel = await _channelRepository.GetByIdAsync(channelId);
+        if (channel == null)
+        {
+            result.Success = false;
+            result.ErrorMessage = $"Channel not found: ID {channelId}";
+            result.ToolOutput.Add($"[ERROR] Channel not found: ID {channelId}");
+            return result;
+        }
+
+        result.ChannelName = channel.Name;
+        result.Url = channel.Url;
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Channel: {channel.Name}");
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] URL: {channel.Url}");
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+
+        try
+        {
+            // Fetch latest videos from channel using yt-dlp data fetch
+            // Use options to fetch more than the first page
+            var options = CreateFetchOptions();
+            var fetchResult = await _ytdl.RunVideoDataFetch(channel.Url, overrideOptions: options);
+
+            // Log yt-dlp output
+            if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
+            {
+                result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] yt-dlp stderr:");
+                foreach (var line in fetchResult.ErrorOutput)
+                {
+                    result.ToolOutput.Add($"  {line}");
+                }
+            }
+
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] yt-dlp result: Success={fetchResult.Success}");
+
+            if (!fetchResult.Success)
+            {
+                result.Success = false;
+                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                result.ToolOutput.Add($"[ERROR] yt-dlp fetch failed");
+                return result;
+            }
+
+            if (fetchResult.Data == null)
+            {
+                result.Success = false;
+                result.ErrorMessage = "yt-dlp returned no data";
+                result.ToolOutput.Add($"[ERROR] yt-dlp returned null data");
+                return result;
+            }
+
+            // Log data info
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Data type: {fetchResult.Data.ResultType}");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Data ID: {fetchResult.Data.ID}");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Data title: {fetchResult.Data.Title}");
+
+            // Check if this is a playlist/channel result with entries
+            var entries = fetchResult.Data.Entries;
+            if (entries == null || !entries.Any())
+            {
+                result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] No entries found in result (single video or empty channel)");
+                result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Entry count in response: {fetchResult.Data.Entries?.Count() ?? 0}");
+                result.Success = true;
+                return result;
+            }
+
+            var entryList = entries.ToList();
+            result.TotalEntriesFound = entryList.Count;
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+
+            // Process each video entry from the channel
+            int processed = 0;
+            foreach (var entry in entryList.Take(MaxVideosToCheck))
+            {
+                processed++;
+                if (string.IsNullOrEmpty(entry.ID))
+                {
+                    result.ToolOutput.Add($"  [{processed}] Skipped: no ID");
+                    continue;
+                }
+
+                // Check if video is already DOWNLOADED (not just in database)
+                var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
+
+                if (isDownloaded)
+                {
+                    result.ExistingVideosSkipped++;
+                    result.ToolOutput.Add($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    continue;
+                }
+
+                // New video detected - add to database
+                var newVideo = new Video
+                {
+                    Url = videoUrl,
+                    Title = entry.Title ?? "Untitled",
+                    Description = entry.Description,
+                    ThumbnailUrl = entry.Thumbnail,
+                    Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
+                    UploadDate = entry.UploadDate,
+                    Uploader = entry.Uploader ?? channel.Name,
+                    ViewCount = entry.ViewCount,
+                    LikeCount = entry.LikeCount,
+                    ChannelId = channel.Id,
+                    Status = Models.Data.DownloadStatus.Queued,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                newVideo = await _videoRepository.AddAsync(newVideo);
+                result.NewVideos.Add(newVideo);
+                result.ToolOutput.Add($"  [{processed}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+            }
+
+            // Update last checked time
+            channel.LastChecked = DateTime.UtcNow;
+            await _channelRepository.UpdateAsync(channel);
+
+            stopwatch.Stop();
+            result.Success = true;
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Summary: {result.NewVideos.Count} new, {result.ExistingVideosSkipped} existing, {result.TotalEntriesFound} total");
+
+            _logger.LogInformation("Checked channel {ChannelName} with details - found {Count} new videos",
+                channel.Name, result.NewVideos.Count);
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            result.Success = false;
+            result.ErrorMessage = ex.Message;
+            result.ToolOutput.Add($"[ERROR] Exception: {ex.GetType().Name}: {ex.Message}");
+            if (ex.InnerException != null)
+            {
+                result.ToolOutput.Add($"[ERROR] Inner: {ex.InnerException.Message}");
+            }
+            _logger.LogError(ex, "Failed to check channel {ChannelName} for new videos with details", channel?.Name);
+        }
+
+        return result;
+    }
+
+    public async Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> output)
+    {
+        var result = new ChannelCheckResult();
+        var stopwatch = Stopwatch.StartNew();
+
+        void Log(string msg) { output(msg); result.ToolOutput.Add(msg); }
+
+        Log($"[{DateTime.Now:HH:mm:ss}] Starting channel check for ID: {channelId}");
+
+        var channel = await _channelRepository.GetByIdAsync(channelId);
+        if (channel == null)
+        {
+            result.Success = false;
+            result.ErrorMessage = $"Channel not found: ID {channelId}";
+            Log($"[ERROR] Channel not found: ID {channelId}");
+            return result;
+        }
+
+        result.ChannelName = channel.Name;
+        result.Url = channel.Url;
+        Log($"[{DateTime.Now:HH:mm:ss}] Channel: {channel.Name}");
+        Log($"[{DateTime.Now:HH:mm:ss}] URL: {channel.Url}");
+        Log($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+
+        try
+        {
+            var options = CreateFetchOptions();
+            var fetchResult = await _ytdl.RunVideoDataFetch(channel.Url, overrideOptions: options);
+
+            if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
+            {
+                Log($"[{DateTime.Now:HH:mm:ss}] yt-dlp stderr:");
+                foreach (var line in fetchResult.ErrorOutput)
+                {
+                    Log($"  {line}");
+                }
+            }
+
+            Log($"[{DateTime.Now:HH:mm:ss}] yt-dlp result: Success={fetchResult.Success}");
+
+            if (!fetchResult.Success)
+            {
+                result.Success = false;
+                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                Log($"[ERROR] yt-dlp fetch failed");
+                return result;
+            }
+
+            if (fetchResult.Data == null)
+            {
+                result.Success = false;
+                result.ErrorMessage = "yt-dlp returned no data";
+                Log($"[ERROR] yt-dlp returned null data");
+                return result;
+            }
+
+            Log($"[{DateTime.Now:HH:mm:ss}] Data type: {fetchResult.Data.ResultType}");
+            Log($"[{DateTime.Now:HH:mm:ss}] Data ID: {fetchResult.Data.ID}");
+            Log($"[{DateTime.Now:HH:mm:ss}] Data title: {fetchResult.Data.Title}");
+
+            var entries = fetchResult.Data.Entries;
+            if (entries == null || !entries.Any())
+            {
+                Log($"[{DateTime.Now:HH:mm:ss}] No entries found in result (single video or empty channel)");
+                result.Success = true;
+                return result;
+            }
+
+            var entryList = entries.ToList();
+            result.TotalEntriesFound = entryList.Count;
+            Log($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
+            Log($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+
+            int processed = 0;
+            foreach (var entry in entryList.Take(MaxVideosToCheck))
+            {
+                processed++;
+                if (string.IsNullOrEmpty(entry.ID))
+                {
+                    Log($"  [{processed}] Skipped: no ID");
+                    continue;
+                }
+
+                var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
+
+                if (isDownloaded)
+                {
+                    result.ExistingVideosSkipped++;
+                    Log($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    continue;
+                }
+
+                var newVideo = new Video
+                {
+                    Url = videoUrl,
+                    Title = entry.Title ?? "Untitled",
+                    Description = entry.Description,
+                    ThumbnailUrl = entry.Thumbnail,
+                    Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
+                    UploadDate = entry.UploadDate,
+                    Uploader = entry.Uploader ?? channel.Name,
+                    ViewCount = entry.ViewCount,
+                    LikeCount = entry.LikeCount,
+                    ChannelId = channel.Id,
+                    Status = Models.Data.DownloadStatus.Queued,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                newVideo = await _videoRepository.AddAsync(newVideo);
+                result.NewVideos.Add(newVideo);
+                Log($"  [{processed}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+            }
+
+            channel.LastChecked = DateTime.UtcNow;
+            await _channelRepository.UpdateAsync(channel);
+
+            stopwatch.Stop();
+            result.Success = true;
+            Log($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
+            Log($"[{DateTime.Now:HH:mm:ss}] Summary: {result.NewVideos.Count} new, {result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total");
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            result.Success = false;
+            result.ErrorMessage = ex.Message;
+            Log($"[ERROR] Exception: {ex.GetType().Name}: {ex.Message}");
+            if (ex.InnerException != null)
+            {
+                Log($"[ERROR] Inner: {ex.InnerException.Message}");
+            }
+            _logger.LogError(ex, "Failed to check channel {ChannelName} for new videos streaming", channel?.Name);
+        }
+
+        return result;
+    }
+
     public async Task<IEnumerable<Video>> CheckPlaylistForNewVideosAsync(int playlistId)
     {
         var playlist = await _playlistRepository.GetByIdAsync(playlistId);
@@ -441,7 +749,9 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch latest videos from playlist using yt-dlp data fetch
-            var result = await _ytdl.RunVideoDataFetch(playlist.Url);
+            // Use options to fetch more than the first page
+            var options = CreateFetchOptions();
+            var result = await _ytdl.RunVideoDataFetch(playlist.Url, overrideOptions: options);
 
             if (result.Success && result.Data != null)
             {
@@ -455,21 +765,22 @@ public class SubscriptionService : ISubscriptionService
                 else
                 {
                     // Process each video entry from the playlist
-                    foreach (var entry in entries.Take(100)) // Playlists can have many videos, limit to 100
+                    foreach (var entry in entries.Take(MaxVideosToCheck))
                     {
                         if (string.IsNullOrEmpty(entry.ID))
                             continue;
 
-                        // Check if video already exists in database
+                        // Check if video is already DOWNLOADED (status = Complete)
                         var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                        var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
                         var existingVideo = await _videoRepository.GetByUrlAsync(videoUrl);
 
                         Video video;
-                        bool isNewVideo = false;
+                        bool isNewVideo = !isDownloaded; // New = not yet downloaded
 
                         if (existingVideo == null)
                         {
-                            // New video detected - add to database
+                            // Video not in database - add it
                             video = new Video
                             {
                                 Url = videoUrl,
@@ -487,7 +798,6 @@ public class SubscriptionService : ISubscriptionService
                             };
 
                             video = await _videoRepository.AddAsync(video);
-                            isNewVideo = true;
                         }
                         else
                         {
@@ -542,6 +852,358 @@ public class SubscriptionService : ISubscriptionService
         }
 
         return newVideos;
+    }
+
+    public async Task<ChannelCheckResult> CheckPlaylistForNewVideosWithDetailsAsync(int playlistId)
+    {
+        var result = new ChannelCheckResult();
+        var stopwatch = Stopwatch.StartNew();
+
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Starting playlist check for ID: {playlistId}");
+
+        var playlist = await _playlistRepository.GetByIdAsync(playlistId);
+        if (playlist == null)
+        {
+            result.Success = false;
+            result.ErrorMessage = $"Playlist not found: ID {playlistId}";
+            result.ToolOutput.Add($"[ERROR] Playlist not found: ID {playlistId}");
+            return result;
+        }
+
+        result.ChannelName = playlist.Name; // Using ChannelName field for playlist name
+        result.Url = playlist.Url;
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Playlist: {playlist.Name}");
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] URL: {playlist.Url}");
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+
+        try
+        {
+            // Use options to fetch more than the first page
+            var options = CreateFetchOptions();
+            var fetchResult = await _ytdl.RunVideoDataFetch(playlist.Url, overrideOptions: options);
+
+            // Log yt-dlp output
+            if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
+            {
+                result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] yt-dlp stderr:");
+                foreach (var line in fetchResult.ErrorOutput)
+                {
+                    result.ToolOutput.Add($"  {line}");
+                }
+            }
+
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] yt-dlp result: Success={fetchResult.Success}");
+
+            if (!fetchResult.Success)
+            {
+                result.Success = false;
+                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                result.ToolOutput.Add($"[ERROR] yt-dlp fetch failed");
+                return result;
+            }
+
+            if (fetchResult.Data == null)
+            {
+                result.Success = false;
+                result.ErrorMessage = "yt-dlp returned no data";
+                result.ToolOutput.Add($"[ERROR] yt-dlp returned null data");
+                return result;
+            }
+
+            // Log data info
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Data type: {fetchResult.Data.ResultType}");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Data ID: {fetchResult.Data.ID}");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Data title: {fetchResult.Data.Title}");
+
+            var entries = fetchResult.Data.Entries;
+            if (entries == null || !entries.Any())
+            {
+                result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] No entries found in result");
+                result.Success = true;
+                return result;
+            }
+
+            var entryList = entries.ToList();
+            result.TotalEntriesFound = entryList.Count;
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+
+            int processed = 0;
+            foreach (var entry in entryList.Take(MaxVideosToCheck))
+            {
+                processed++;
+                if (string.IsNullOrEmpty(entry.ID))
+                {
+                    result.ToolOutput.Add($"  [{processed}] Skipped: no ID");
+                    continue;
+                }
+
+                var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
+                var existingVideo = await _videoRepository.GetByUrlAsync(videoUrl);
+
+                Video video;
+                bool isNewVideo = !isDownloaded; // New = not yet downloaded
+
+                if (existingVideo == null)
+                {
+                    video = new Video
+                    {
+                        Url = videoUrl,
+                        Title = entry.Title ?? "Untitled",
+                        Description = entry.Description,
+                        ThumbnailUrl = entry.Thumbnail,
+                        Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
+                        UploadDate = entry.UploadDate,
+                        Uploader = entry.Uploader,
+                        ViewCount = entry.ViewCount,
+                        LikeCount = entry.LikeCount,
+                        ChannelId = playlist.ChannelId,
+                        Status = Models.Data.DownloadStatus.Queued,
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    video = await _videoRepository.AddAsync(video);
+                    result.ToolOutput.Add($"  [{processed}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                }
+                else if (isDownloaded)
+                {
+                    video = existingVideo;
+                    result.ExistingVideosSkipped++;
+                    result.ToolOutput.Add($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                }
+                else
+                {
+                    video = existingVideo;
+                    result.ToolOutput.Add($"  [{processed}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                }
+
+                // Link video to playlist if not already linked
+                var existingLink = playlist.PlaylistVideos?.FirstOrDefault(pv => pv.VideoId == video.Id);
+                if (existingLink == null)
+                {
+                    var playlistVideo = new PlaylistVideo
+                    {
+                        Playlist = playlist,
+                        PlaylistId = playlist.Id,
+                        Video = video,
+                        VideoId = video.Id,
+                        Position = 0
+                    };
+
+                    if (playlist.PlaylistVideos == null)
+                    {
+                        playlist.PlaylistVideos = new List<PlaylistVideo>();
+                    }
+                    playlist.PlaylistVideos.Add(playlistVideo);
+
+                    if (isNewVideo)
+                    {
+                        result.NewVideos.Add(video);
+                    }
+                }
+            }
+
+            await _playlistRepository.UpdateAsync(playlist);
+
+            playlist.LastChecked = DateTime.UtcNow;
+            await _playlistRepository.UpdateAsync(playlist);
+
+            stopwatch.Stop();
+            result.Success = true;
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Summary: {result.NewVideos.Count} new, {result.ExistingVideosSkipped} existing, {result.TotalEntriesFound} total");
+
+            _logger.LogInformation("Checked playlist {PlaylistName} with details - found {Count} new videos",
+                playlist.Name, result.NewVideos.Count);
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            result.Success = false;
+            result.ErrorMessage = ex.Message;
+            result.ToolOutput.Add($"[ERROR] Exception: {ex.GetType().Name}: {ex.Message}");
+            if (ex.InnerException != null)
+            {
+                result.ToolOutput.Add($"[ERROR] Inner: {ex.InnerException.Message}");
+            }
+            _logger.LogError(ex, "Failed to check playlist {PlaylistName} for new videos with details", playlist?.Name);
+        }
+
+        return result;
+    }
+
+    public async Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> output)
+    {
+        var result = new ChannelCheckResult();
+        var stopwatch = Stopwatch.StartNew();
+
+        void Log(string msg) { output(msg); result.ToolOutput.Add(msg); }
+
+        Log($"[{DateTime.Now:HH:mm:ss}] Starting playlist check for ID: {playlistId}");
+
+        var playlist = await _playlistRepository.GetByIdAsync(playlistId);
+        if (playlist == null)
+        {
+            result.Success = false;
+            result.ErrorMessage = $"Playlist not found: ID {playlistId}";
+            Log($"[ERROR] Playlist not found: ID {playlistId}");
+            return result;
+        }
+
+        result.ChannelName = playlist.Name;
+        result.Url = playlist.Url;
+        Log($"[{DateTime.Now:HH:mm:ss}] Playlist: {playlist.Name}");
+        Log($"[{DateTime.Now:HH:mm:ss}] URL: {playlist.Url}");
+        Log($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+
+        try
+        {
+            var options = CreateFetchOptions();
+            var fetchResult = await _ytdl.RunVideoDataFetch(playlist.Url, overrideOptions: options);
+
+            if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
+            {
+                Log($"[{DateTime.Now:HH:mm:ss}] yt-dlp stderr:");
+                foreach (var line in fetchResult.ErrorOutput)
+                {
+                    Log($"  {line}");
+                }
+            }
+
+            Log($"[{DateTime.Now:HH:mm:ss}] yt-dlp result: Success={fetchResult.Success}");
+
+            if (!fetchResult.Success)
+            {
+                result.Success = false;
+                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                Log($"[ERROR] yt-dlp fetch failed");
+                return result;
+            }
+
+            if (fetchResult.Data == null)
+            {
+                result.Success = false;
+                result.ErrorMessage = "yt-dlp returned no data";
+                Log($"[ERROR] yt-dlp returned null data");
+                return result;
+            }
+
+            Log($"[{DateTime.Now:HH:mm:ss}] Data type: {fetchResult.Data.ResultType}");
+            Log($"[{DateTime.Now:HH:mm:ss}] Data ID: {fetchResult.Data.ID}");
+            Log($"[{DateTime.Now:HH:mm:ss}] Data title: {fetchResult.Data.Title}");
+
+            var entries = fetchResult.Data.Entries;
+            if (entries == null || !entries.Any())
+            {
+                Log($"[{DateTime.Now:HH:mm:ss}] No entries found in result");
+                result.Success = true;
+                return result;
+            }
+
+            var entryList = entries.ToList();
+            result.TotalEntriesFound = entryList.Count;
+            Log($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
+            Log($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+
+            int processed = 0;
+            foreach (var entry in entryList.Take(MaxVideosToCheck))
+            {
+                processed++;
+                if (string.IsNullOrEmpty(entry.ID))
+                {
+                    Log($"  [{processed}] Skipped: no ID");
+                    continue;
+                }
+
+                var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
+                var existingVideo = await _videoRepository.GetByUrlAsync(videoUrl);
+
+                Video video;
+                bool isNewVideo = !isDownloaded;
+
+                if (existingVideo == null)
+                {
+                    video = new Video
+                    {
+                        Url = videoUrl,
+                        Title = entry.Title ?? "Untitled",
+                        Description = entry.Description,
+                        ThumbnailUrl = entry.Thumbnail,
+                        Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
+                        UploadDate = entry.UploadDate,
+                        Uploader = entry.Uploader,
+                        ViewCount = entry.ViewCount,
+                        LikeCount = entry.LikeCount,
+                        ChannelId = playlist.ChannelId,
+                        Status = Models.Data.DownloadStatus.Queued,
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    video = await _videoRepository.AddAsync(video);
+                    Log($"  [{processed}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                }
+                else if (isDownloaded)
+                {
+                    video = existingVideo;
+                    result.ExistingVideosSkipped++;
+                    Log($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                }
+                else
+                {
+                    video = existingVideo;
+                    Log($"  [{processed}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                }
+
+                var existingLink = playlist.PlaylistVideos?.FirstOrDefault(pv => pv.VideoId == video.Id);
+                if (existingLink == null)
+                {
+                    var playlistVideo = new PlaylistVideo
+                    {
+                        Playlist = playlist,
+                        PlaylistId = playlist.Id,
+                        Video = video,
+                        VideoId = video.Id,
+                        Position = 0
+                    };
+
+                    if (playlist.PlaylistVideos == null)
+                    {
+                        playlist.PlaylistVideos = new List<PlaylistVideo>();
+                    }
+                    playlist.PlaylistVideos.Add(playlistVideo);
+
+                    if (isNewVideo)
+                    {
+                        result.NewVideos.Add(video);
+                    }
+                }
+            }
+
+            await _playlistRepository.UpdateAsync(playlist);
+            playlist.LastChecked = DateTime.UtcNow;
+            await _playlistRepository.UpdateAsync(playlist);
+
+            stopwatch.Stop();
+            result.Success = true;
+            Log($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
+            Log($"[{DateTime.Now:HH:mm:ss}] Summary: {result.NewVideos.Count} new, {result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total");
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            result.Success = false;
+            result.ErrorMessage = ex.Message;
+            Log($"[ERROR] Exception: {ex.GetType().Name}: {ex.Message}");
+            if (ex.InnerException != null)
+            {
+                Log($"[ERROR] Inner: {ex.InnerException.Message}");
+            }
+            _logger.LogError(ex, "Failed to check playlist {PlaylistName} for new videos streaming", playlist?.Name);
+        }
+
+        return result;
     }
 
     public async Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync()

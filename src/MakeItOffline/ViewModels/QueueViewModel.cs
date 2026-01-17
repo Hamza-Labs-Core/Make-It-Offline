@@ -75,6 +75,17 @@ public partial class QueueViewModel : ViewModelBase
     [ObservableProperty]
     private DuplicateCheckResult? _duplicateCheckResult = null;
 
+    // Operations history - shared service
+    public ObservableCollection<OperationHistoryEntry> OperationsHistory => OperationsHistoryService.Instance.Operations;
+
+    // Terminal - shared service for live tool output (multiple terminals)
+    public ObservableCollection<TerminalInstance> Terminals => TerminalService.Instance.Terminals;
+    public TerminalInstance? SelectedTerminal
+    {
+        get => TerminalService.Instance.SelectedTerminal;
+        set => TerminalService.Instance.SelectedTerminal = value;
+    }
+
     public QueueViewModel(
         IDownloadQueueManager queueManager,
         ILoggerService logger,
@@ -771,6 +782,80 @@ public partial class QueueViewModel : ViewModelBase
         {
             // If URL parsing fails, assume it's not a playlist
             return false;
+        }
+    }
+
+    #endregion
+
+    #region Operations History
+
+    [RelayCommand]
+    private void ClearOperationsHistory()
+    {
+        OperationsHistoryService.Instance.ClearAll();
+    }
+
+    [RelayCommand]
+    private void ClearCompletedHistory()
+    {
+        OperationsHistoryService.Instance.ClearCompleted();
+    }
+
+    [RelayCommand]
+    private void ClearCompletedTerminals()
+    {
+        TerminalService.Instance.ClearCompleted();
+    }
+
+    [RelayCommand]
+    private void ClearAllTerminals()
+    {
+        TerminalService.Instance.ClearAll();
+    }
+
+    [RelayCommand]
+    private async Task DownloadFoundVideosAsync(OperationHistoryEntry? entry)
+    {
+        if (entry == null || entry.FoundVideos.Count == 0)
+            return;
+
+        var videoCount = entry.FoundVideos.Count;
+        _logger.LogInformation("Queueing {Count} found videos for download", videoCount);
+
+        try
+        {
+            // Collect URLs first (snapshot to avoid collection modified issues)
+            var urls = entry.FoundVideos
+                .Where(v => !string.IsNullOrEmpty(v.Url))
+                .Select(v => v.Url!)
+                .ToList();
+
+            // Clear immediately to prevent double-clicks
+            entry.ClearFoundVideos();
+            entry.Description = $"Queueing {videoCount} videos...";
+
+            // Add URLs one at a time to avoid DbContext concurrency
+            var added = 0;
+            foreach (var url in urls)
+            {
+                try
+                {
+                    await _queueManager.AddToQueueAsync(url, Models.DownloadPriority.Normal);
+                    added++;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning("Failed to queue URL {Url}: {Error}", url, ex.Message);
+                }
+            }
+
+            entry.Description = $"Queued {added} of {videoCount} videos";
+            _logger.LogInformation("Successfully queued {Added}/{Total} videos", added, videoCount);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError("Error queueing found videos: {Error}", ex.Message);
+            entry.Description = $"Error queueing videos: {ex.Message}";
         }
     }
 

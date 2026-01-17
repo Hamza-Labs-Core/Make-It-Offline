@@ -29,6 +29,11 @@ public interface IVideoRepository
     /// </summary>
     Task<Video?> GetByIdForEditAsync(int id);
     Task<Video?> GetByUrlAsync(string url);
+    /// <summary>
+    /// Check if a video with the given video ID is downloaded (status = Complete).
+    /// Searches for URLs containing the video ID.
+    /// </summary>
+    Task<bool> IsDownloadedByVideoIdAsync(string videoId);
     Task<IEnumerable<Video>> GetAllAsync();
     Task<IEnumerable<Video>> GetByStatusAsync(DownloadStatus status);
     Task<IEnumerable<Video>> GetByChannelIdAsync(int channelId);

@@ -2,7 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models"
+             xmlns:services="using:MakeItOffline.Avalonia.Services"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
+             xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
              x:Class="MakeItOffline.Avalonia.Views.QueueView"
              x:DataType="vm:QueueViewModel">
 
@@ -17,15 +19,10 @@
         <!-- Header - Compact -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBlock Text="Download Queue"
+                <TextBlock Text="Queue &amp; Operations"
                           FontSize="16"
                           FontWeight="Bold"
                           Foreground="White"/>
-                <TextBlock FontSize="11" Foreground="#808080" VerticalAlignment="Center">
-                    <Run Text="("/>
-                    <Run Text="{Binding QueueItems.Count}"/>
-                    <Run Text=" items)"/>
-                </TextBlock>
             </StackPanel>
             <!-- Concurrent Downloads Control -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -110,7 +107,7 @@
                     <Button Command="{Binding ClearCompletedCommand}"
                            Padding="8,4"
                            FontSize="12"
-                           ToolTip.Tip="Clear completed">
+                           ToolTip.Tip="Clear completed downloads">
                         <TextBlock Text="Clear Done"/>
                     </Button>
                     <Button Command="{Binding RetryAllFailedCommand}"
@@ -123,162 +120,367 @@
             </Grid>
         </Border>
 
-        <!-- Queue List -->
-        <Border Grid.Row="2"
-                Background="#1E1E1E"
-                CornerRadius="4">
-            <ScrollViewer>
-                <ItemsControl x:Name="QueueItemsControl" ItemsSource="{Binding QueueItems}" Margin="4">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="models:DownloadItem">
-                            <!-- Queue Item Card - Compact -->
-                            <Border Background="#252525"
-                                   CornerRadius="4"
-                                   Margin="0,0,0,2"
-                                   Padding="6"
-                                   BorderBrush="#333"
-                                   BorderThickness="1">
-                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
-                                    <!-- Status Icon -->
-                                    <TextBlock Grid.Column="0" Grid.RowSpan="2"
-                                              Text="{Binding Status, Converter={StaticResource StatusToIconConverter}}"
-                                              FontSize="18"
-                                              VerticalAlignment="Center"
-                                              Margin="0,0,8,0"
-                                              Foreground="{Binding Status, Converter={StaticResource StatusToColorConverter}}"/>
+        <!-- Tabbed Content: Downloads and Operations -->
+        <TabControl Grid.Row="2" Padding="0">
+            <!-- Downloads Tab -->
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Downloads" FontSize="12"/>
+                        <Border Background="#007ACC" CornerRadius="8" Padding="6,1" IsVisible="{Binding QueueItems.Count}">
+                            <TextBlock Text="{Binding QueueItems.Count}" FontSize="10" Foreground="White"/>
+                        </Border>
+                    </StackPanel>
+                </TabItem.Header>
+                <Border Background="#1E1E1E" CornerRadius="4">
+                    <Grid>
+                        <ScrollViewer>
+                            <ItemsControl x:Name="QueueItemsControl" ItemsSource="{Binding QueueItems}" Margin="4">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:DownloadItem">
+                                        <!-- Queue Item Card - Compact -->
+                                        <Border Background="#252525"
+                                               CornerRadius="4"
+                                               Margin="0,0,0,2"
+                                               Padding="6"
+                                               BorderBrush="#333"
+                                               BorderThickness="1">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                                                <!-- Status Icon -->
+                                                <TextBlock Grid.Column="0" Grid.RowSpan="2"
+                                                          Text="{Binding Status, Converter={StaticResource StatusToIconConverter}}"
+                                                          FontSize="18"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,8,0"
+                                                          Foreground="{Binding Status, Converter={StaticResource StatusToColorConverter}}"/>
 
-                                    <!-- Title & URL Row -->
-                                    <StackPanel Grid.Column="1" Grid.Row="0">
-                                        <TextBlock Text="{Binding Title}"
-                                                  FontSize="13"
-                                                  FontWeight="SemiBold"
-                                                  Foreground="White"
-                                                  TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Url}"
-                                                  FontSize="10"
-                                                  Foreground="#606060"
-                                                  TextTrimming="CharacterEllipsis"
-                                                  Margin="0,2,0,0"/>
-                                    </StackPanel>
+                                                <!-- Title & URL Row -->
+                                                <StackPanel Grid.Column="1" Grid.Row="0">
+                                                    <TextBlock Text="{Binding Title}"
+                                                              FontSize="13"
+                                                              FontWeight="SemiBold"
+                                                              Foreground="White"
+                                                              TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Url}"
+                                                              FontSize="10"
+                                                              Foreground="#606060"
+                                                              TextTrimming="CharacterEllipsis"
+                                                              Margin="0,2,0,0"/>
+                                                </StackPanel>
 
-                                    <!-- Progress Row -->
-                                    <StackPanel Grid.Column="1" Grid.Row="1" Margin="0,4,0,0">
-                                        <!-- Progress Bar (Only for Downloading) -->
-                                        <ProgressBar Value="{Binding Progress}"
-                                                    Minimum="0"
-                                                    Maximum="100"
-                                                    Height="4"
-                                                    IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"
-                                                    Margin="0,0,0,2"/>
+                                                <!-- Progress Row -->
+                                                <StackPanel Grid.Column="1" Grid.Row="1" Margin="0,4,0,0">
+                                                    <!-- Progress Bar (Only for Downloading) -->
+                                                    <ProgressBar Value="{Binding Progress}"
+                                                                Minimum="0"
+                                                                Maximum="100"
+                                                                Height="4"
+                                                                IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"
+                                                                Margin="0,0,0,2"/>
 
-                                        <!-- Progress Info -->
-                                        <StackPanel Orientation="Horizontal" Spacing="12">
-                                            <TextBlock Text="{Binding ProgressInfo}"
-                                                      FontSize="10"
-                                                      Foreground="#808080"/>
-                                            <TextBlock Text="{Binding FormattedSpeed}"
-                                                      FontSize="10"
-                                                      Foreground="#4EC9B0"
-                                                      IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
-                                            <TextBlock Text="{Binding FormattedETA, StringFormat='ETA: {0}'}"
-                                                      FontSize="10"
-                                                      Foreground="#808080"
-                                                      IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
+                                                    <!-- Progress Info -->
+                                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                                        <TextBlock Text="{Binding ProgressInfo}"
+                                                                  FontSize="10"
+                                                                  Foreground="#808080"/>
+                                                        <TextBlock Text="{Binding FormattedSpeed}"
+                                                                  FontSize="10"
+                                                                  Foreground="#4EC9B0"
+                                                                  IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
+                                                        <TextBlock Text="{Binding FormattedETA, StringFormat='ETA: {0}'}"
+                                                                  FontSize="10"
+                                                                  Foreground="#808080"
+                                                                  IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
+                                                    </StackPanel>
+
+                                                    <!-- Error Message (Only for Failed) -->
+                                                    <TextBlock Text="{Binding ErrorMessage}"
+                                                              FontSize="10"
+                                                              Foreground="#F48771"
+                                                              TextTrimming="CharacterEllipsis"
+                                                              IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Failed}"/>
+                                                </StackPanel>
+
+                                                <!-- Action Buttons - Compact -->
+                                                <StackPanel Grid.Column="2" Grid.RowSpan="2"
+                                                           Orientation="Horizontal"
+                                                           VerticalAlignment="Center"
+                                                           Spacing="2">
+                                                    <!-- Pause/Resume -->
+                                                    <Button Content="⏸"
+                                                           Width="26" Height="26"
+                                                           Padding="0"
+                                                           FontSize="12"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).PauseCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Pause"
+                                                           IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
+                                                    <Button Content="▶"
+                                                           Width="26" Height="26"
+                                                           Padding="0"
+                                                           FontSize="12"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ResumeCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Resume"
+                                                           IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Paused}"/>
+                                                    <!-- Cancel -->
+                                                    <Button Content="✖"
+                                                           Width="26" Height="26"
+                                                           Padding="0"
+                                                           FontSize="10"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).CancelCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Cancel"/>
+                                                    <!-- Retry (Failed only) -->
+                                                    <Button Content="↻"
+                                                           Width="26" Height="26"
+                                                           Padding="0"
+                                                           FontSize="12"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).RetryCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Retry"
+                                                           IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Failed}"/>
+                                                    <!-- Move buttons -->
+                                                    <Button Content="↑"
+                                                           Width="26" Height="26"
+                                                           Padding="0"
+                                                           FontSize="12"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveUpCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Move Up"/>
+                                                    <Button Content="↓"
+                                                           Width="26" Height="26"
+                                                           Padding="0"
+                                                           FontSize="12"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveDownCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Move Down"/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- Context Menu -->
+                                            <Border.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="Set Priority">
+                                                        <MenuItem Header="High"
+                                                                 Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).SetPriorityHighCommand}"/>
+                                                        <MenuItem Header="Normal"
+                                                                 Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).SetPriorityNormalCommand}"/>
+                                                        <MenuItem Header="Low"
+                                                                 Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).SetPriorityLowCommand}"/>
+                                                    </MenuItem>
+                                                    <Separator />
+                                                    <MenuItem Header="Move to Top"
+                                                             Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveToTopCommand}"/>
+                                                    <MenuItem Header="Move to Bottom"
+                                                             Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveToBottomCommand}"/>
+                                                    <Separator />
+                                                    <MenuItem Header="Remove"
+                                                             Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).RemoveCommand}"
+                                                             CommandParameter="{Binding QueueId}"/>
+                                                </ContextMenu>
+                                            </Border.ContextMenu>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <!-- Empty state for downloads -->
+                        <TextBlock Text="No downloads in queue"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   FontSize="12" Foreground="#606060"
+                                   IsVisible="{Binding !QueueItems.Count}"/>
+                    </Grid>
+                </Border>
+            </TabItem>
+
+            <!-- Operations Tab -->
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Operations" FontSize="12"/>
+                        <Border Background="#4EC9B0" CornerRadius="8" Padding="6,1" IsVisible="{Binding OperationsHistory.Count}">
+                            <TextBlock Text="{Binding OperationsHistory.Count}" FontSize="10" Foreground="White"/>
+                        </Border>
+                    </StackPanel>
+                </TabItem.Header>
+                <Border Background="#1E1E1E" CornerRadius="4" Padding="6">
+                    <Grid RowDefinitions="Auto,*">
+                        <!-- Header with Clear buttons -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                            <TextBlock Text="Background operations (checks, imports, etc.)" FontSize="11" Foreground="#808080" VerticalAlignment="Center"/>
+                            <Button Content="Clear All" Command="{Binding ClearOperationsHistoryCommand}"
+                                    Padding="6,2" FontSize="10"
+                                    IsEnabled="{Binding OperationsHistory.Count}"/>
+                            <Button Content="Clear Done" Command="{Binding ClearCompletedHistoryCommand}"
+                                    Padding="6,2" FontSize="10"
+                                    IsEnabled="{Binding OperationsHistory.Count}"/>
+                        </StackPanel>
+
+                        <!-- Operations list -->
+                        <Grid Grid.Row="1">
+                            <ScrollViewer>
+                                <ItemsControl ItemsSource="{Binding OperationsHistory}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:OperationHistoryEntry">
+                                            <Border Background="#252525" CornerRadius="4" Padding="8" Margin="0,0,0,4">
+                                                <StackPanel>
+                                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                                        <!-- Status Icon -->
+                                                        <Panel Grid.Column="0" Width="24" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                            <!-- In Progress - spinning -->
+                                                            <TextBlock Text="⟳" FontSize="16" Foreground="#007ACC"
+                                                                       IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=InProgress}"/>
+                                                            <!-- Completed -->
+                                                            <TextBlock Text="✓" FontSize="16" Foreground="#4EC9B0"
+                                                                       IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=Completed}"/>
+                                                            <!-- Failed -->
+                                                            <TextBlock Text="✗" FontSize="16" Foreground="#F48771"
+                                                                       IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=Failed}"/>
+                                                            <!-- Cancelled -->
+                                                            <TextBlock Text="⊘" FontSize="16" Foreground="#808080"
+                                                                       IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=Cancelled}"/>
+                                                        </Panel>
+
+                                                        <!-- Info -->
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                                                <Border Background="#3A3A3A" CornerRadius="3" Padding="4,1">
+                                                                    <TextBlock Text="{Binding OperationType}" FontSize="9" Foreground="#B0B0B0"/>
+                                                                </Border>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Description}" FontSize="10" Foreground="#808080"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                            <!-- Progress bar for in-progress items -->
+                                                            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0"
+                                                                  IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=InProgress}">
+                                                                <ProgressBar Grid.Column="0" Value="{Binding Progress}" Minimum="0" Maximum="100" Height="4"/>
+                                                                <TextBlock Grid.Column="1" FontSize="9" Foreground="#808080" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                                    <Run Text="{Binding ProgressCurrent}"/>/<Run Text="{Binding ProgressTotal}"/>
+                                                                </TextBlock>
+                                                            </Grid>
+                                                        </StackPanel>
+
+                                                        <!-- Duration -->
+                                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                                   FontSize="10" Foreground="#808080"
+                                                                   Text="{Binding DurationFormatted}"/>
+                                                    </Grid>
+
+                                                    <!-- Found Videos Action -->
+                                                    <Border Background="#2D4A2D" CornerRadius="4" Padding="8" Margin="0,6,0,0"
+                                                            IsVisible="{Binding HasFoundVideos}">
+                                                        <Grid ColumnDefinitions="*,Auto">
+                                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                                <TextBlock FontSize="12" Foreground="#90EE90">
+                                                                    <Run Text="{Binding FoundVideos.Count}"/>
+                                                                    <Run Text=" new video(s) found"/>
+                                                                </TextBlock>
+                                                            </StackPanel>
+                                                            <Button Grid.Column="1"
+                                                                    Content="Download All"
+                                                                    Command="{Binding $parent[ItemsControl].((vm:QueueViewModel)DataContext).DownloadFoundVideosCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Padding="12,4"
+                                                                    FontSize="11"
+                                                                    Background="#4EC9B0"
+                                                                    Foreground="Black"
+                                                                    FontWeight="SemiBold"/>
+                                                        </Grid>
+                                                    </Border>
+
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <!-- Empty state -->
+                            <TextBlock Text="No operations yet"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="#606060"
+                                       IsVisible="{Binding !OperationsHistory.Count}"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </TabItem>
+
+            <!-- Terminal Tab -->
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Terminal" FontSize="12"/>
+                        <Border Background="#FF6B00" CornerRadius="8" Padding="6,1" IsVisible="{Binding Terminals.Count}">
+                            <TextBlock Text="{Binding Terminals.Count}" FontSize="10" Foreground="White"/>
+                        </Border>
+                    </StackPanel>
+                </TabItem.Header>
+                <Border Background="#0C0C0C" CornerRadius="4">
+                    <Grid RowDefinitions="Auto,*">
+                        <!-- Terminal Header with controls -->
+                        <Border Grid.Row="0" Background="#1A1A1A" Padding="6,4">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="Tool Output Terminals"
+                                           FontSize="11" Foreground="#808080" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                                    <Button Content="Clear Done" Command="{Binding ClearCompletedTerminalsCommand}"
+                                            Padding="8,2" FontSize="10"/>
+                                    <Button Content="Clear All" Command="{Binding ClearAllTerminalsCommand}"
+                                            Padding="8,2" FontSize="10"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Terminal Tabs -->
+                        <Grid Grid.Row="1">
+                            <TabControl ItemsSource="{Binding Terminals}"
+                                        SelectedItem="{Binding SelectedTerminal}"
+                                        IsVisible="{Binding Terminals.Count}">
+                                <TabControl.ItemTemplate>
+                                    <DataTemplate x:DataType="services:TerminalInstance">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                                                     Fill="{Binding StatusBrush}"/>
+                                            <TextBlock Text="{Binding Title}" FontSize="10"
+                                                       MaxWidth="120" TextTrimming="CharacterEllipsis"/>
+                                            <Button Content="×" Tag="{Binding}"
+                                                    Click="CloseTerminal_Click"
+                                                    Padding="4,0" FontSize="10"
+                                                    Background="Transparent"/>
                                         </StackPanel>
+                                    </DataTemplate>
+                                </TabControl.ItemTemplate>
+                                <TabControl.ContentTemplate>
+                                    <DataTemplate x:DataType="services:TerminalInstance">
+                                        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      behaviors:AutoScrollBehavior.AutoScroll="True">
+                                            <TextBlock Text="{Binding Output}"
+                                                       FontFamily="Consolas, Courier New, monospace"
+                                                       FontSize="11"
+                                                       Foreground="#00FF00"
+                                                       Background="#0C0C0C"
+                                                       TextWrapping="NoWrap"
+                                                       Padding="8"/>
+                                        </ScrollViewer>
+                                    </DataTemplate>
+                                </TabControl.ContentTemplate>
+                            </TabControl>
 
-                                        <!-- Error Message (Only for Failed) -->
-                                        <TextBlock Text="{Binding ErrorMessage}"
-                                                  FontSize="10"
-                                                  Foreground="#F48771"
-                                                  TextTrimming="CharacterEllipsis"
-                                                  IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Failed}"/>
-                                    </StackPanel>
-
-                                    <!-- Action Buttons - Compact -->
-                                    <StackPanel Grid.Column="2" Grid.RowSpan="2"
-                                               Orientation="Horizontal"
-                                               VerticalAlignment="Center"
-                                               Spacing="2">
-                                        <!-- Pause/Resume -->
-                                        <Button Content="⏸"
-                                               Width="26" Height="26"
-                                               Padding="0"
-                                               FontSize="12"
-                                               Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).PauseCommand}"
-                                               CommandParameter="{Binding QueueId}"
-                                               ToolTip.Tip="Pause"
-                                               IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
-                                        <Button Content="▶"
-                                               Width="26" Height="26"
-                                               Padding="0"
-                                               FontSize="12"
-                                               Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ResumeCommand}"
-                                               CommandParameter="{Binding QueueId}"
-                                               ToolTip.Tip="Resume"
-                                               IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Paused}"/>
-                                        <!-- Cancel -->
-                                        <Button Content="✖"
-                                               Width="26" Height="26"
-                                               Padding="0"
-                                               FontSize="10"
-                                               Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).CancelCommand}"
-                                               CommandParameter="{Binding QueueId}"
-                                               ToolTip.Tip="Cancel"/>
-                                        <!-- Retry (Failed only) -->
-                                        <Button Content="↻"
-                                               Width="26" Height="26"
-                                               Padding="0"
-                                               FontSize="12"
-                                               Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).RetryCommand}"
-                                               CommandParameter="{Binding QueueId}"
-                                               ToolTip.Tip="Retry"
-                                               IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Failed}"/>
-                                        <!-- Move buttons -->
-                                        <Button Content="↑"
-                                               Width="26" Height="26"
-                                               Padding="0"
-                                               FontSize="12"
-                                               Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveUpCommand}"
-                                               CommandParameter="{Binding QueueId}"
-                                               ToolTip.Tip="Move Up"/>
-                                        <Button Content="↓"
-                                               Width="26" Height="26"
-                                               Padding="0"
-                                               FontSize="12"
-                                               Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveDownCommand}"
-                                               CommandParameter="{Binding QueueId}"
-                                               ToolTip.Tip="Move Down"/>
-                                    </StackPanel>
-                                </Grid>
-
-                                <!-- Context Menu -->
-                                <Border.ContextMenu>
-                                    <ContextMenu>
-                                        <MenuItem Header="Set Priority">
-                                            <MenuItem Header="High"
-                                                     Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).SetPriorityHighCommand}"/>
-                                            <MenuItem Header="Normal"
-                                                     Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).SetPriorityNormalCommand}"/>
-                                            <MenuItem Header="Low"
-                                                     Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).SetPriorityLowCommand}"/>
-                                        </MenuItem>
-                                        <Separator />
-                                        <MenuItem Header="Move to Top"
-                                                 Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveToTopCommand}"/>
-                                        <MenuItem Header="Move to Bottom"
-                                                 Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveToBottomCommand}"/>
-                                        <Separator />
-                                        <MenuItem Header="Remove"
-                                                 Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).RemoveCommand}"
-                                                 CommandParameter="{Binding QueueId}"/>
-                                    </ContextMenu>
-                                </Border.ContextMenu>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-        </Border>
+                            <!-- Empty state -->
+                            <TextBlock Text="No active terminals"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="#606060"
+                                       IsVisible="{Binding !Terminals.Count}"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </TabItem>
+        </TabControl>
 
         <!-- Statistics Bar - Compact Horizontal -->
         <Border Grid.Row="3"

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -50,6 +51,23 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _searchQuery = string.Empty;
+
+    // View mode (List or Grid)
+    [ObservableProperty]
+    private bool _isGridView = false;
+
+    // Check progress tracking
+    [ObservableProperty]
+    private bool _isCheckingInProgress = false;
+
+    [ObservableProperty]
+    private int _checkProgressCurrent = 0;
+
+    [ObservableProperty]
+    private int _checkProgressTotal = 0;
+
+    [ObservableProperty]
+    private string _checkProgressMessage = string.Empty;
 
     // Filtered collections for search
     public ObservableCollection<Channel> FilteredChannels { get; } = new();
@@ -269,26 +287,336 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+
+    [ObservableProperty]
+    private bool _isCheckingChannel = false;
+
+    [ObservableProperty]
+    private int? _checkingChannelId = null;
+
+    [ObservableProperty]
+    private bool _isCheckingPlaylist = false;
+
+    [ObservableProperty]
+    private int? _checkingPlaylistId = null;
+
+
+    [ObservableProperty]
+    private bool _isChannelDetailsOpen = false;
+
+    [ObservableProperty]
+    private Channel? _detailsChannel = null;
+
+    [ObservableProperty]
+    private ObservableCollection<Video> _channelVideos = new();
+
+    [ObservableProperty]
+    private string _checkStatusMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _isCheckStatusVisible = false;
+
+    // Event to navigate to library filtered by channel/playlist
+    public event Action<int, string>? NavigateToChannelVideos;
+    public event Action<int, string>? NavigateToPlaylistVideos;
+
     [RelayCommand]
-    private async Task CheckAllNowAsync()
+    private async Task CheckChannelForVideosAsync(Channel? channel)
     {
-        if (IsCheckingSubscriptions)
+        if (channel == null || IsCheckingChannel)
             return;
 
-        IsCheckingSubscriptions = true;
+        IsCheckingChannel = true;
+        CheckingChannelId = channel.Id;
+
+        // Create terminal for live output
+        var terminal = TerminalService.Instance.CreateTerminal($"Check: {channel.Name}");
+
+        // Add to operations history for the Queue view
+        var historyService = OperationsHistoryService.Instance;
+        var operation = historyService.AddOperation(
+            OperationType.Check,
+            $"Check {channel.Name}",
+            $"Checking for new videos...");
+
         try
         {
-            await _pollingService.CheckAllSubscriptionsAsync();
+            // Run with streaming output callback to both terminal and operation
+            var result = await Task.Run(async () =>
+                await _subscriptionService.CheckChannelForNewVideosStreamingAsync(
+                    channel.Id,
+                    line =>
+                    {
+                        terminal.AppendLine(line);
+                        operation.AppendOutput(line);
+                    }));
+
+            var newVideoCount = result.NewVideos.Count;
+            _logger.LogInformation("Found {Count} new videos for channel {ChannelName}", newVideoCount, channel.Name);
+
+            // Store found videos in operation so user can download them
+            if (newVideoCount > 0)
+            {
+                operation.AddFoundVideos(result.NewVideos);
+            }
+
+            // Update operation with result
+            var message = result.Success
+                ? (newVideoCount > 0
+                    ? $"Found {newVideoCount} new video(s) - click Download All to queue"
+                    : $"No new videos found ({result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total)")
+                : $"Failed: {result.ErrorMessage}";
+            operation.Description = message;
+
+            historyService.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
+                result.Success ? null : result.ErrorMessage);
+            terminal.Complete(result.Success);
+
+            // Refresh the channel data to show updated video count
             await LoadSubscriptionsAsync();
             await LoadStatsAsync();
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Error checking channel for videos: {ChannelId}", channel.Id);
+            var errorMsg = $"[ERROR] {ex.GetType().Name}: {ex.Message}";
+            terminal.AppendLine(errorMsg);
+            operation.AppendOutput(errorMsg);
+            historyService.Complete(operation, OperationStatus.Failed, ex.Message);
+            terminal.Complete(false);
+        }
+        finally
+        {
+            IsCheckingChannel = false;
+            CheckingChannelId = null;
+        }
+    }
+
+    [RelayCommand]
+    private async Task CheckPlaylistForVideosAsync(Playlist? playlist)
+    {
+        if (playlist == null || IsCheckingPlaylist)
+            return;
+
+        IsCheckingPlaylist = true;
+        CheckingPlaylistId = playlist.Id;
+
+        // Create terminal for live output
+        var terminal = TerminalService.Instance.CreateTerminal($"Check: {playlist.Name}");
+
+        // Add to operations history for the Queue view
+        var historyService = OperationsHistoryService.Instance;
+        var operation = historyService.AddOperation(
+            OperationType.Check,
+            $"Check {playlist.Name}",
+            $"Checking for new videos...");
+
+        try
+        {
+            // Run with streaming output callback to both terminal and operation
+            var result = await Task.Run(async () =>
+                await _subscriptionService.CheckPlaylistForNewVideosStreamingAsync(
+                    playlist.Id,
+                    line =>
+                    {
+                        terminal.AppendLine(line);
+                        operation.AppendOutput(line);
+                    }));
+
+            var newVideoCount = result.NewVideos.Count;
+            _logger.LogInformation("Found {Count} new videos for playlist {PlaylistName}", newVideoCount, playlist.Name);
+
+            // Store found videos in operation so user can download them
+            if (newVideoCount > 0)
+            {
+                operation.AddFoundVideos(result.NewVideos);
+            }
+
+            // Update operation with result
+            var message = result.Success
+                ? (newVideoCount > 0
+                    ? $"Found {newVideoCount} new video(s) - click Download All to queue"
+                    : $"No new videos found ({result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total)")
+                : $"Failed: {result.ErrorMessage}";
+            operation.Description = message;
+
+            historyService.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
+                result.Success ? null : result.ErrorMessage);
+            terminal.Complete(result.Success);
+
+            // Refresh the playlist data to show updated video count
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking playlist for videos: {PlaylistId}", playlist.Id);
+            var errorMsg = $"[ERROR] {ex.GetType().Name}: {ex.Message}";
+            terminal.AppendLine(errorMsg);
+            operation.AppendOutput(errorMsg);
+            historyService.Complete(operation, OperationStatus.Failed, ex.Message);
+            terminal.Complete(false);
+        }
+        finally
+        {
+            IsCheckingPlaylist = false;
+            CheckingPlaylistId = null;
+        }
+    }
+
+    [RelayCommand]
+    private void ViewChannelVideos(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        NavigateToChannelVideos?.Invoke(channel.Id, channel.Name ?? "Channel");
+    }
+
+    [RelayCommand]
+    private void ViewPlaylistVideos(Playlist? playlist)
+    {
+        if (playlist == null)
+            return;
+
+        NavigateToPlaylistVideos?.Invoke(playlist.Id, playlist.Name ?? "Playlist");
+    }
+
+
+    [RelayCommand]
+    private async Task ShowChannelDetailsAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        DetailsChannel = channel;
+        ChannelVideos.Clear();
+
+        try
+        {
+            // Load videos for this channel from the database
+            var videos = channel.Videos?.ToList() ?? new List<Video>();
+            foreach (var video in videos.Take(50)) // Show up to 50 recent videos
+            {
+                ChannelVideos.Add(video);
+            }
+
+            _logger.LogInformation("Showing details for channel {ChannelName} with {Count} videos", channel.Name, ChannelVideos.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading videos for channel {ChannelId}", channel.Id);
+        }
+
+        IsChannelDetailsOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseChannelDetails()
+    {
+        IsChannelDetailsOpen = false;
+        DetailsChannel = null;
+        ChannelVideos.Clear();
+    }
+
+    private async Task ShowCheckStatusAsync(string message, int durationMs = 3000)
+    {
+        CheckStatusMessage = message;
+        IsCheckStatusVisible = true;
+        await Task.Delay(durationMs);
+        IsCheckStatusVisible = false;
+    }
+
+    [RelayCommand]
+    private async Task CheckAllNowAsync()
+    {
+        if (IsCheckingSubscriptions || IsCheckingInProgress)
+            return;
+
+        IsCheckingSubscriptions = true;
+        IsCheckingInProgress = true;
+
+        // Add to operations history
+        var historyService = OperationsHistoryService.Instance;
+        var operation = historyService.AddOperation(
+            OperationType.Check,
+            "Check All Subscriptions",
+            "Starting subscription check...");
+
+        try
+        {
+            var channelsList = Channels.ToList();
+            var playlistsList = Playlists.ToList();
+            CheckProgressTotal = channelsList.Count + playlistsList.Count;
+            CheckProgressCurrent = 0;
+
+            int totalNewVideos = 0;
+
+            // Run in background thread
+            await Task.Run(async () =>
+            {
+                // Check channels
+                foreach (var channel in channelsList)
+                {
+                    CheckProgressMessage = $"Checking {channel.Name}...";
+                    historyService.UpdateProgress(operation, CheckProgressCurrent, CheckProgressTotal, $"Checking {channel.Name}...");
+
+                    try
+                    {
+                        var newVideos = await _subscriptionService.CheckChannelForNewVideosAsync(channel.Id);
+                        totalNewVideos += newVideos.Count();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error checking channel {ChannelId}", channel.Id);
+                    }
+                    CheckProgressCurrent++;
+                }
+
+                // Check playlists
+                foreach (var playlist in playlistsList)
+                {
+                    CheckProgressMessage = $"Checking {playlist.Name}...";
+                    historyService.UpdateProgress(operation, CheckProgressCurrent, CheckProgressTotal, $"Checking {playlist.Name}...");
+
+                    try
+                    {
+                        var newVideos = await _subscriptionService.CheckPlaylistForNewVideosAsync(playlist.Id);
+                        totalNewVideos += newVideos.Count();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error checking playlist {PlaylistId}", playlist.Id);
+                    }
+                    CheckProgressCurrent++;
+                }
+            });
+
+            var resultMessage = totalNewVideos > 0
+                ? $"Found {totalNewVideos} new video(s)!"
+                : "No new videos found";
+
+            CheckProgressMessage = resultMessage;
+            historyService.Complete(operation, OperationStatus.Completed);
+            operation.Description = resultMessage;
+
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+
+            // Keep message visible briefly
+            await Task.Delay(2000);
+        }
+        catch (Exception ex)
+        {
             _logger.LogError(ex, "Error checking all subscriptions");
+            CheckProgressMessage = "Error during check";
+            historyService.Complete(operation, OperationStatus.Failed, ex.Message);
         }
         finally
         {
             IsCheckingSubscriptions = false;
+            IsCheckingInProgress = false;
+            CheckProgressMessage = string.Empty;
         }
     }
 
@@ -297,5 +625,11 @@ public partial class SubscriptionsViewModel : ViewModelBase
     {
         await LoadSubscriptionsAsync();
         await LoadStatsAsync();
+    }
+
+    [RelayCommand]
+    private void ToggleViewMode()
+    {
+        IsGridView = !IsGridView;
     }
 }

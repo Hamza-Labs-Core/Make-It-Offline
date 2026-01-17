@@ -71,6 +71,20 @@ public class VideoRepository : IVideoRepository
             .FirstOrDefaultAsync(v => v.Url == url);
     }
 
+    public async Task<bool> IsDownloadedByVideoIdAsync(string videoId)
+    {
+        if (string.IsNullOrEmpty(videoId))
+            return false;
+
+        // Check if any video URL contains this video ID AND has Complete status
+        // This handles different URL formats: youtube.com/watch?v=ID, youtu.be/ID, etc.
+        return await _context.Videos
+            .AsNoTracking()
+            .AnyAsync(v => v.Url != null &&
+                          v.Url.Contains(videoId) &&
+                          v.Status == DownloadStatus.Complete);
+    }
+
     public async Task<IEnumerable<Video>> GetAllAsync()
     {
         return await _context.Videos

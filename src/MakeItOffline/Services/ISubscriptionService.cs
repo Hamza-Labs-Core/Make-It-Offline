@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 
 namespace MakeItOffline.Avalonia.Services;
@@ -29,7 +31,17 @@ public interface ISubscriptionService
 
     // Check for new videos
     Task<IEnumerable<Video>> CheckChannelForNewVideosAsync(int channelId);
+    Task<ChannelCheckResult> CheckChannelForNewVideosWithDetailsAsync(int channelId);
+    /// <summary>
+    /// Check channel for new videos with streaming output via callback
+    /// </summary>
+    Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> outputCallback);
     Task<IEnumerable<Video>> CheckPlaylistForNewVideosAsync(int playlistId);
+    Task<ChannelCheckResult> CheckPlaylistForNewVideosWithDetailsAsync(int playlistId);
+    /// <summary>
+    /// Check playlist for new videos with streaming output via callback
+    /// </summary>
+    Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> outputCallback);
     Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync();
 
     // Statistics

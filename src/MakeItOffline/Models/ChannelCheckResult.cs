@@ -1,0 +1,50 @@
+using System.Collections.Generic;
+using MakeItOffline.Avalonia.Models.Data;
+
+namespace MakeItOffline.Avalonia.Models;
+
+/// <summary>
+/// Result of checking a channel for new videos, including detailed tool output
+/// </summary>
+public class ChannelCheckResult
+{
+    /// <summary>
+    /// List of new videos found
+    /// </summary>
+    public List<Video> NewVideos { get; set; } = new();
+
+    /// <summary>
+    /// Tool output lines (yt-dlp stdout/stderr)
+    /// </summary>
+    public List<string> ToolOutput { get; set; } = new();
+
+    /// <summary>
+    /// Total entries found in the channel/playlist
+    /// </summary>
+    public int TotalEntriesFound { get; set; }
+
+    /// <summary>
+    /// Number of existing videos that were skipped
+    /// </summary>
+    public int ExistingVideosSkipped { get; set; }
+
+    /// <summary>
+    /// Whether the operation succeeded
+    /// </summary>
+    public bool Success { get; set; }
+
+    /// <summary>
+    /// Error message if the operation failed
+    /// </summary>
+    public string? ErrorMessage { get; set; }
+
+    /// <summary>
+    /// Channel name that was checked
+    /// </summary>
+    public string? ChannelName { get; set; }
+
+    /// <summary>
+    /// URL that was checked
+    /// </summary>
+    public string? Url { get; set; }
+}

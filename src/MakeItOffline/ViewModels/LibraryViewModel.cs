@@ -110,6 +110,12 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isFavoritesFilter = false;
 
+    [ObservableProperty]
+    private bool _isDownloadedFilter = false;
+
+    [ObservableProperty]
+    private bool _isNotDownloadedFilter = false;
+
     // View mode property
     [ObservableProperty]
     private ViewMode _currentViewMode = ViewMode.List;
@@ -223,6 +229,78 @@ public partial class LibraryViewModel : ViewModelBase
         _ = LoadPageAsync(1);
     }
 
+
+    /// <summary>
+    /// Sets the channel filter by channel ID. Used when navigating from subscriptions.
+    /// </summary>
+    public async Task SetChannelFilterAsync(int channelId)
+    {
+        try
+        {
+            // Make sure channels are loaded
+            if (!Channels.Any())
+            {
+                await LoadChannelsAsync();
+            }
+
+            // Find the channel by ID
+            var channel = Channels.FirstOrDefault(c => c.Id == channelId);
+            if (channel != null)
+            {
+                SelectedChannel = channel;
+                _logger.LogInformation("Channel filter set to {ChannelName} (ID: {ChannelId})", channel.Name, channelId);
+            }
+            else
+            {
+                // Channel not in sidebar list - load it from database
+                channel = await _dbContext.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == channelId);
+                if (channel != null)
+                {
+                    Channels.Add(channel);
+                    SelectedChannel = channel;
+                    _logger.LogInformation("Loaded and set channel filter to {ChannelName} (ID: {ChannelId})", channel.Name, channelId);
+                }
+                else
+                {
+                    _logger.LogWarning("Channel with ID {ChannelId} not found", channelId);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting channel filter for ID {ChannelId}", channelId);
+        }
+    }
+
+    /// <summary>
+    /// Sets the playlist filter by playlist ID. Used when navigating from subscriptions.
+    /// </summary>
+    public async Task SetPlaylistFilterAsync(int playlistId)
+    {
+        try
+        {
+            // For now, use search to filter by playlist - could be enhanced later
+            var playlist = await _dbContext.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == playlistId);
+            if (playlist != null)
+            {
+                // Clear any channel filter first
+                SelectedChannel = null;
+                // Set search query to filter by playlist name (temporary approach)
+                // A better approach would be to add a dedicated playlist filter
+                SearchQuery = $"playlist:\"{playlist.Name}\"";
+                _logger.LogInformation("Set search filter for playlist {PlaylistName} (ID: {PlaylistId})", playlist.Name, playlistId);
+            }
+            else
+            {
+                _logger.LogWarning("Playlist with ID {PlaylistId} not found", playlistId);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting playlist filter for ID {PlaylistId}", playlistId);
+        }
+    }
+
     [RelayCommand]
     private void ClearChannelFilter()
     {
@@ -253,6 +331,18 @@ public partial class LibraryViewModel : ViewModelBase
             {
                 TotalCount = await _videoRepository.GetFavoritesCountAsync();
                 pageVideos = await _videoRepository.GetFavoritesAsync(skip: skip, take: PageSize);
+            }
+            else if (IsDownloadedFilter)
+            {
+                // Filter by downloaded status (FilePath is not null)
+                TotalCount = await GetDownloadedCountAsync(true);
+                pageVideos = await GetDownloadedPagedAsync(true, skip, PageSize);
+            }
+            else if (IsNotDownloadedFilter)
+            {
+                // Filter by not downloaded status (FilePath is null)
+                TotalCount = await GetDownloadedCountAsync(false);
+                pageVideos = await GetDownloadedPagedAsync(false, skip, PageSize);
             }
             else if (channelIdFilter.HasValue)
             {
@@ -347,6 +437,47 @@ public partial class LibraryViewModel : ViewModelBase
         return await query.Skip(skip).Take(take).ToListAsync();
     }
 
+    private async Task<int> GetDownloadedCountAsync(bool isDownloaded)
+    {
+        return await _dbContext.Videos
+            .AsNoTracking()
+            .Where(v => isDownloaded ? v.FilePath != null : v.FilePath == null)
+            .CountAsync();
+    }
+
+    private async Task<IEnumerable<Video>> GetDownloadedPagedAsync(bool isDownloaded, int skip, int take)
+    {
+        var query = _dbContext.Videos
+            .AsNoTracking()
+            .Where(v => isDownloaded ? v.FilePath != null : v.FilePath == null);
+
+        // Apply sorting
+        query = SelectedSort switch
+        {
+            VideoSortBy.DateDownloaded => SortDescending
+                ? query.OrderByDescending(v => v.DownloadedAt)
+                : query.OrderBy(v => v.DownloadedAt),
+            VideoSortBy.DateCreated => SortDescending
+                ? query.OrderByDescending(v => v.CreatedAt)
+                : query.OrderBy(v => v.CreatedAt),
+            VideoSortBy.Title => SortDescending
+                ? query.OrderByDescending(v => v.Title)
+                : query.OrderBy(v => v.Title),
+            VideoSortBy.Duration => SortDescending
+                ? query.OrderByDescending(v => v.Duration)
+                : query.OrderBy(v => v.Duration),
+            VideoSortBy.FileSize => SortDescending
+                ? query.OrderByDescending(v => v.FileSizeBytes)
+                : query.OrderBy(v => v.FileSizeBytes),
+            VideoSortBy.Uploader => SortDescending
+                ? query.OrderByDescending(v => v.Uploader)
+                : query.OrderBy(v => v.Uploader),
+            _ => query.OrderByDescending(v => v.DownloadedAt)
+        };
+
+        return await query.Skip(skip).Take(take).ToListAsync();
+    }
+
     private void UpdatePaginationCommands()
     {
         OnPropertyChanged(nameof(CanGoFirst));
@@ -400,6 +531,12 @@ public partial class LibraryViewModel : ViewModelBase
         // Adjust current page if it exceeds new total
         if (CurrentPage > TotalPages)
             CurrentPage = TotalPages;
+        _ = LoadPageAsync(CurrentPage);
+    }
+
+    partial void OnSortDescendingChanged(bool value)
+    {
+        // Reload data with new sort direction
         _ = LoadPageAsync(CurrentPage);
     }
 
@@ -589,15 +726,28 @@ public partial class LibraryViewModel : ViewModelBase
     {
         video ??= SelectedVideo;
         if (video == null)
+        {
+            _logger.LogWarning("AddToQueue called with null video");
             return;
+        }
+
+        if (string.IsNullOrEmpty(video.Url))
+        {
+            _logger.LogWarning("Cannot add video to queue - URL is null or empty: {Title}", video.Title);
+            return;
+        }
 
         try
         {
-            var queueManager = App.ServiceProvider?.GetService<DownloadQueueManager>();
+            var queueManager = App.ServiceProvider?.GetService<IDownloadQueueManager>();
             if (queueManager != null)
             {
                 await queueManager.AddToQueueAsync(video.Url, Models.DownloadPriority.Normal);
                 _logger.LogInformation("Video added to queue: {Title}", video.Title);
+            }
+            else
+            {
+                _logger.LogError("DownloadQueueManager not available");
             }
         }
         catch (Exception ex)
@@ -654,12 +804,16 @@ public partial class LibraryViewModel : ViewModelBase
             var updatedVideo = await _videoRepository.GetByIdAsync(video.Id);
             if (updatedVideo != null)
             {
-                video.IsFavorite = updatedVideo.IsFavorite;
-                video.FavoriteChangedAt = updatedVideo.FavoriteChangedAt;
-            }
+                // Replace video in collection to trigger UI update (Video doesn't implement INotifyPropertyChanged)
+                var index = Videos.IndexOf(video);
+                if (index >= 0)
+                {
+                    Videos[index] = updatedVideo;
+                }
 
-            _logger.LogInformation("Toggled favorite for video {Title}: {IsFavorite}",
-                video.Title, video.IsFavorite);
+                _logger.LogInformation("Toggled favorite for video {Title}: {IsFavorite}",
+                    updatedVideo.Title, updatedVideo.IsFavorite);
+            }
         }
         catch (Exception ex)
         {
