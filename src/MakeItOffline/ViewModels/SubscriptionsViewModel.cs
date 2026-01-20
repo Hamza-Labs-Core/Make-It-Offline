@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
@@ -90,10 +91,10 @@ public partial class SubscriptionsViewModel : ViewModelBase
     public SubscriptionsViewModel()
     {
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
-        var dbContext = new MakeItOfflineDbContext();
-        var channelRepo = new ChannelRepository(dbContext);
-        var playlistRepo = new PlaylistRepository(dbContext);
-        var videoRepo = new VideoRepository(dbContext);
+        var factory = new SimpleDbContextFactory();
+        var channelRepo = new ChannelRepository(factory);
+        var playlistRepo = new PlaylistRepository(factory);
+        var videoRepo = new VideoRepository(factory);
         var settings = new AppSettings();
 
         _subscriptionService = new SubscriptionService(channelRepo, playlistRepo, videoRepo, settings);
@@ -187,6 +188,9 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (string.IsNullOrWhiteSpace(NewSubscriptionUrl))
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "AddSubscription", AutoDownload = NewSubscriptionAutoDownload });
+
         try
         {
             var url = NewSubscriptionUrl.Trim();
@@ -198,6 +202,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
                 var playlist = await _subscriptionService.SubscribeToPlaylistAsync(url, NewSubscriptionAutoDownload);
                 Playlists.Add(playlist);
                 ActiveTab = "Playlists";
+                _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
+                    new { Type = "Playlist", Id = playlist.Id, Name = playlist.Name, AutoDownload = NewSubscriptionAutoDownload });
             }
             else
             {
@@ -205,6 +211,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
                 var channel = await _subscriptionService.SubscribeToChannelAsync(url, NewSubscriptionAutoDownload);
                 Channels.Add(channel);
                 ActiveTab = "Channels";
+                _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
+                    new { Type = "Channel", Id = channel.Id, Name = channel.Name, AutoDownload = NewSubscriptionAutoDownload });
             }
 
             IsAddSubscriptionDialogOpen = false;
@@ -212,8 +220,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error adding subscription. URL: {Url}", NewSubscriptionUrl);
-            // TODO: Show error dialog
+            _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
+                new { Url = NewSubscriptionUrl, Success = false, Error = ex.Message });
         }
     }
 
@@ -223,15 +231,21 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (channel == null)
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "UnsubscribeChannel", ChannelId = channel.Id, ChannelName = channel.Name });
+
         try
         {
             await _subscriptionService.UnsubscribeFromChannelAsync(channel.Id);
             Channels.Remove(channel);
             await LoadStatsAsync();
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionRemoved,
+                new { Type = "Channel", Id = channel.Id, Name = channel.Name });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error unsubscribing from channel: {ChannelId}", channel.Id);
+            _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.SubscriptionRemoved,
+                new { Type = "Channel", Id = channel.Id, Success = false, Error = ex.Message });
         }
     }
 
@@ -241,15 +255,21 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (playlist == null)
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "UnsubscribePlaylist", PlaylistId = playlist.Id, PlaylistName = playlist.Name });
+
         try
         {
             await _subscriptionService.UnsubscribeFromPlaylistAsync(playlist.Id);
             Playlists.Remove(playlist);
             await LoadStatsAsync();
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionRemoved,
+                new { Type = "Playlist", Id = playlist.Id, Name = playlist.Name });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error unsubscribing from playlist: {PlaylistId}", playlist.Id);
+            _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.SubscriptionRemoved,
+                new { Type = "Playlist", Id = playlist.Id, Success = false, Error = ex.Message });
         }
     }
 
@@ -326,11 +346,16 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (channel == null || IsCheckingChannel)
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "CheckChannel", ChannelId = channel.Id, ChannelName = channel.Name });
+
         IsCheckingChannel = true;
         CheckingChannelId = channel.Id;
 
         // Create terminal for live output
         var terminal = TerminalService.Instance.CreateTerminal($"Check: {channel.Name}");
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalCreated,
+            new { TerminalId = terminal.Id, Title = terminal.Title });
 
         // Add to operations history for the Queue view
         var historyService = OperationsHistoryService.Instance;
@@ -352,12 +377,22 @@ public partial class SubscriptionsViewModel : ViewModelBase
                     }));
 
             var newVideoCount = result.NewVideos.Count;
-            _logger.LogInformation("Found {Count} new videos for channel {ChannelName}", newVideoCount, channel.Name);
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.ChannelChecked,
+                new { 
+                    ChannelId = channel.Id, 
+                    ChannelName = channel.Name, 
+                    NewVideosFound = newVideoCount,
+                    ExistingSkipped = result.ExistingVideosSkipped,
+                    TotalEntries = result.TotalEntriesFound,
+                    Success = result.Success 
+                });
 
             // Store found videos in operation so user can download them
             if (newVideoCount > 0)
             {
                 operation.AddFoundVideos(result.NewVideos);
+                _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.NewVideosFound,
+                    new { ChannelId = channel.Id, Count = newVideoCount });
             }
 
             // Update operation with result
@@ -378,7 +413,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error checking channel for videos: {ChannelId}", channel.Id);
+            _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.ChannelChecked,
+                new { ChannelId = channel.Id, ChannelName = channel.Name, Success = false, Error = ex.Message });
             var errorMsg = $"[ERROR] {ex.GetType().Name}: {ex.Message}";
             terminal.AppendLine(errorMsg);
             operation.AppendOutput(errorMsg);
@@ -398,11 +434,16 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (playlist == null || IsCheckingPlaylist)
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "CheckPlaylist", PlaylistId = playlist.Id, PlaylistName = playlist.Name });
+
         IsCheckingPlaylist = true;
         CheckingPlaylistId = playlist.Id;
 
         // Create terminal for live output
         var terminal = TerminalService.Instance.CreateTerminal($"Check: {playlist.Name}");
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalCreated,
+            new { TerminalId = terminal.Id, Title = terminal.Title });
 
         // Add to operations history for the Queue view
         var historyService = OperationsHistoryService.Instance;
@@ -424,12 +465,22 @@ public partial class SubscriptionsViewModel : ViewModelBase
                     }));
 
             var newVideoCount = result.NewVideos.Count;
-            _logger.LogInformation("Found {Count} new videos for playlist {PlaylistName}", newVideoCount, playlist.Name);
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.PlaylistChecked,
+                new { 
+                    PlaylistId = playlist.Id, 
+                    PlaylistName = playlist.Name, 
+                    NewVideosFound = newVideoCount,
+                    ExistingSkipped = result.ExistingVideosSkipped,
+                    TotalEntries = result.TotalEntriesFound,
+                    Success = result.Success 
+                });
 
             // Store found videos in operation so user can download them
             if (newVideoCount > 0)
             {
                 operation.AddFoundVideos(result.NewVideos);
+                _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.NewVideosFound,
+                    new { PlaylistId = playlist.Id, Count = newVideoCount });
             }
 
             // Update operation with result
@@ -450,7 +501,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error checking playlist for videos: {PlaylistId}", playlist.Id);
+            _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.PlaylistChecked,
+                new { PlaylistId = playlist.Id, PlaylistName = playlist.Name, Success = false, Error = ex.Message });
             var errorMsg = $"[ERROR] {ex.GetType().Name}: {ex.Message}";
             terminal.AppendLine(errorMsg);
             operation.AppendOutput(errorMsg);

@@ -39,9 +39,74 @@ public partial class StatusBarViewModel : ViewModelBase
     [ObservableProperty]
     private double _overallProgress = 0.0;
 
+    [ObservableProperty]
+    private long _totalDownloadSpeed = 0;
+
+    [ObservableProperty]
+    private bool _isNetworkOnline = true;
+
+    [ObservableProperty]
+    private long _sessionDownloadedBytes = 0;
+
+    /// <summary>
+    /// Formatted total download speed across all active downloads
+    /// </summary>
+    public string FormattedTotalSpeed
+    {
+        get
+        {
+            if (TotalDownloadSpeed <= 0)
+                return "0 B/s";
+
+            double bytes = TotalDownloadSpeed;
+            string[] units = { "B/s", "KB/s", "MB/s", "GB/s" };
+            int unitIndex = 0;
+
+            while (bytes >= 1024 && unitIndex < units.Length - 1)
+            {
+                bytes /= 1024;
+                unitIndex++;
+            }
+
+            return $"{bytes:F1} {units[unitIndex]}";
+        }
+    }
+
+    /// <summary>
+    /// Network status string
+    /// </summary>
+    public string NetworkStatus => IsNetworkOnline ? "Online" : "Offline";
+
+    /// <summary>
+    /// Formatted session download total
+    /// </summary>
+    public string FormattedSessionTotal
+    {
+        get
+        {
+            if (SessionDownloadedBytes <= 0)
+                return "0 B";
+
+            double bytes = SessionDownloadedBytes;
+            string[] units = { "B", "KB", "MB", "GB", "TB" };
+            int unitIndex = 0;
+
+            while (bytes >= 1024 && unitIndex < units.Length - 1)
+            {
+                bytes /= 1024;
+                unitIndex++;
+            }
+
+            return $"{bytes:F1} {units[unitIndex]}";
+        }
+    }
+
     public StatusBarViewModel()
     {
         ActiveJobs.CollectionChanged += (s, e) => UpdateStatusSummary();
+
+        // Check network status periodically
+        StartNetworkStatusMonitoring();
     }
 
     /// <summary>
@@ -104,10 +169,16 @@ public partial class StatusBarViewModel : ViewModelBase
             j.JobType == BackgroundJobType.Download &&
             j.Status == BackgroundJobStatus.Queued);
 
+        // Calculate total download speed from active download jobs
+        TotalDownloadSpeed = ActiveJobs
+            .Where(j => j.JobType == BackgroundJobType.Download && j.Status == BackgroundJobStatus.Running)
+            .Sum(j => j.DownloadSpeedBytesPerSecond);
+
         if (!HasActiveJobs)
         {
             StatusSummary = "Ready";
             OverallProgress = 0;
+            TotalDownloadSpeed = 0;
             return;
         }
 
@@ -146,7 +217,10 @@ public partial class StatusBarViewModel : ViewModelBase
             var queuedCount = ActiveJobs.Count(j => j.Status == BackgroundJobStatus.Queued);
             StatusSummary = $"{queuedCount} job{(queuedCount > 1 ? "s" : "")} queued";
             OverallProgress = 0;
+            TotalDownloadSpeed = 0;
         }
+
+        OnPropertyChanged(nameof(FormattedTotalSpeed));
     }
 
     /// <summary>
@@ -212,5 +286,47 @@ public partial class StatusBarViewModel : ViewModelBase
         // This will be connected to a detail panel or popup
         // For now, just expand the status bar
         IsExpanded = true;
+    }
+
+    /// <summary>
+    /// Resets session statistics
+    /// </summary>
+    [RelayCommand]
+    private void ResetSessionStats()
+    {
+        SessionDownloadedBytes = 0;
+        OnPropertyChanged(nameof(FormattedSessionTotal));
+    }
+
+    /// <summary>
+    /// Starts monitoring network status
+    /// </summary>
+    private async void StartNetworkStatusMonitoring()
+    {
+        while (true)
+        {
+            await System.Threading.Tasks.Task.Delay(5000); // Check every 5 seconds
+
+            // Check network availability
+            try
+            {
+                IsNetworkOnline = System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
+                OnPropertyChanged(nameof(NetworkStatus));
+            }
+            catch
+            {
+                IsNetworkOnline = false;
+                OnPropertyChanged(nameof(NetworkStatus));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Updates session download total when a job completes
+    /// </summary>
+    public void UpdateSessionDownloadTotal(long bytes)
+    {
+        SessionDownloadedBytes += bytes;
+        OnPropertyChanged(nameof(FormattedSessionTotal));
     }
 }

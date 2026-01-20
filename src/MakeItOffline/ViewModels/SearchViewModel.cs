@@ -105,7 +105,7 @@ public partial class SearchViewModel : ViewModelBase
         ILoggerService? logger = null)
     {
         _logger = logger ?? LoggerService.ForContext<SearchViewModel>();
-        _videoRepository = videoRepository ?? new VideoRepository(new MakeItOffline.Avalonia.Data.MakeItOfflineDbContext());
+        _videoRepository = videoRepository ?? new VideoRepository(new MakeItOffline.Avalonia.Data.SimpleDbContextFactory());
         _savedSearchService = savedSearchService ?? new SavedSearchService(null, _logger);
 
         _logger.LogDebug("SearchViewModel initialized");

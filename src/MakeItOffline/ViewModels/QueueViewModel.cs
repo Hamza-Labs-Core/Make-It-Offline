@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 
@@ -132,6 +133,17 @@ public partial class QueueViewModel : ViewModelBase
     {
         _queueManager.MaxConcurrentDownloads = value;
         _logger.LogInformation("Max concurrent downloads changed to {Count}", value);
+
+        // Resize terminal pool if no downloads are active
+        if (Services.TerminalService.Instance.CanResizePool())
+        {
+            Services.TerminalService.Instance.InitializePool(value);
+            _logger.LogInformation("Terminal pool resized to {SlotCount} slots", value);
+        }
+        else
+        {
+            _logger.LogWarning("Cannot resize terminal pool while downloads are active. Pool will be resized after current downloads complete.");
+        }
     }
 
     #region Add URL Commands
@@ -445,84 +457,106 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task StartQueueAsync()
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "StartQueue", QueuedCount = Statistics.QueuedItems });
         try
         {
             await _queueManager.StartQueueAsync();
-            _logger.LogInformation("Queue started");
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.QueueStarted,
+                new { QueuedCount = Statistics.QueuedItems, ActiveCount = Statistics.ActiveItems });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to start queue");
+            _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.QueueStarted, ex.Message);
         }
     }
 
     [RelayCommand]
     private async Task StopQueueAsync()
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "StopQueue" });
         try
         {
             await _queueManager.StopQueueAsync();
-            _logger.LogInformation("Queue stopped");
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.QueueStopped,
+                new { ActiveCount = Statistics.ActiveItems });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to stop queue");
+            _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.QueueStopped, ex.Message);
         }
     }
 
     [RelayCommand]
     private async Task PauseAllAsync()
     {
+        var activeCount = Statistics.ActiveItems;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "PauseAll", ActiveCount = activeCount });
         try
         {
             await _queueManager.PauseAllAsync();
-            _logger.LogInformation("All downloads paused");
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.DownloadPaused,
+                new { PausedCount = activeCount });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to pause all downloads");
+            _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.DownloadPaused, ex.Message);
         }
     }
 
     [RelayCommand]
     private async Task ResumeAllAsync()
     {
+        var pausedCount = Statistics.PausedItems;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "ResumeAll", PausedCount = pausedCount });
         try
         {
             await _queueManager.ResumeAllAsync();
-            _logger.LogInformation("All downloads resumed");
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.DownloadResumed,
+                new { ResumedCount = pausedCount });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to resume all downloads");
+            _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.DownloadResumed, ex.Message);
         }
     }
 
     [RelayCommand]
     private async Task ClearCompletedAsync()
     {
+        var completedCount = Statistics.CompletedItems;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "ClearCompleted", CompletedCount = completedCount });
         try
         {
             await _queueManager.ClearCompletedAsync();
-            _logger.LogInformation("Cleared completed downloads");
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.QueueCleared,
+                new { ClearedCount = completedCount, Type = "Completed" });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to clear completed downloads");
+            _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.QueueCleared, ex.Message);
         }
     }
 
     [RelayCommand]
     private async Task RetryAllFailedAsync()
     {
+        var failedCount = Statistics.FailedItems;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "RetryAllFailed", FailedCount = failedCount });
         try
         {
             await _queueManager.RetryAllFailedAsync();
-            _logger.LogInformation("Retrying all failed downloads");
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.DownloadRetry,
+                new { RetryCount = failedCount, Type = "AllFailed" });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to retry failed downloads");
+            _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.DownloadRetry, ex.Message);
         }
     }
 
@@ -820,7 +854,8 @@ public partial class QueueViewModel : ViewModelBase
             return;
 
         var videoCount = entry.FoundVideos.Count;
-        _logger.LogInformation("Queueing {Count} found videos for download", videoCount);
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+            new { Action = "DownloadFoundVideos", VideoCount = videoCount, Operation = entry.OperationType });
 
         try
         {
@@ -845,16 +880,18 @@ public partial class QueueViewModel : ViewModelBase
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning("Failed to queue URL {Url}: {Error}", url, ex.Message);
+                    _logger.LogWarning("Event: {Event}, Data: {@Data}", LogEvents.DownloadFailed, 
+                        new { Url = url, Error = ex.Message });
                 }
             }
 
             entry.Description = $"Queued {added} of {videoCount} videos";
-            _logger.LogInformation("Successfully queued {Added}/{Total} videos", added, videoCount);
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.BatchDownload,
+                new { AddedCount = added, TotalCount = videoCount, Operation = entry.OperationType });
         }
         catch (Exception ex)
         {
-            _logger.LogError("Error queueing found videos: {Error}", ex.Message);
+            _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.BatchDownload, ex.Message);
             entry.Description = $"Error queueing videos: {ex.Message}";
         }
     }

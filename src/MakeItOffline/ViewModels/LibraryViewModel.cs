@@ -35,7 +35,7 @@ public enum ViewMode
 public partial class LibraryViewModel : ViewModelBase
 {
     private readonly IVideoRepository _videoRepository;
-    private readonly MakeItOfflineDbContext _dbContext;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly ILoggerService _logger;
 
     // Pagination constants and defaults
@@ -148,22 +148,22 @@ public partial class LibraryViewModel : ViewModelBase
 
     public LibraryViewModel(
         IVideoRepository? videoRepository = null,
-        MakeItOfflineDbContext? dbContext = null,
+        IDbContextFactory<MakeItOfflineDbContext>? contextFactory = null,
         IBatchOperationService? batchOperationService = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
-        _dbContext = dbContext ?? new MakeItOfflineDbContext();
-        _videoRepository = videoRepository ?? new VideoRepository(_dbContext);
+        _contextFactory = contextFactory ?? new SimpleDbContextFactory();
+        _videoRepository = videoRepository ?? new VideoRepository(_contextFactory);
 
         // Initialize folder repository and folder tree view model
-        var folderRepository = new FolderRepository(_dbContext);
+        var folderRepository = new FolderRepository(_contextFactory);
         FolderTreeViewModel = new FolderTreeViewModel(folderRepository);
 
         // Initialize batch operation service if not provided
         if (batchOperationService == null)
         {
-            var tagRepository = new TagRepository(_dbContext);
-            var collectionRepository = new CollectionRepository(_dbContext);
+            var tagRepository = new TagRepository(_contextFactory);
+            var collectionRepository = new CollectionRepository(_contextFactory);
             _batchOperationService = new BatchOperationService(
                 _videoRepository,
                 tagRepository,
@@ -204,7 +204,8 @@ public partial class LibraryViewModel : ViewModelBase
     {
         try
         {
-            var channels = await _dbContext.Channels
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var channels = await context.Channels
                 .AsNoTracking()
                 .OrderBy(c => c.Name)
                 .ToListAsync();
@@ -253,7 +254,8 @@ public partial class LibraryViewModel : ViewModelBase
             else
             {
                 // Channel not in sidebar list - load it from database
-                channel = await _dbContext.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == channelId);
+                await using var context = await _contextFactory.CreateDbContextAsync();
+                channel = await context.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == channelId);
                 if (channel != null)
                 {
                     Channels.Add(channel);
@@ -280,7 +282,8 @@ public partial class LibraryViewModel : ViewModelBase
         try
         {
             // For now, use search to filter by playlist - could be enhanced later
-            var playlist = await _dbContext.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == playlistId);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var playlist = await context.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == playlistId);
             if (playlist != null)
             {
                 // Clear any channel filter first
@@ -398,7 +401,8 @@ public partial class LibraryViewModel : ViewModelBase
 
     private async Task<int> GetChannelVideoCountAsync(int channelId)
     {
-        return await _dbContext.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
             .AsNoTracking()
             .Where(v => v.ChannelId == channelId)
             .CountAsync();
@@ -406,7 +410,8 @@ public partial class LibraryViewModel : ViewModelBase
 
     private async Task<IEnumerable<Video>> GetChannelVideosPagedAsync(int channelId, int skip, int take)
     {
-        var query = _dbContext.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Videos
             .AsNoTracking()
             .Where(v => v.ChannelId == channelId);
 
@@ -439,7 +444,8 @@ public partial class LibraryViewModel : ViewModelBase
 
     private async Task<int> GetDownloadedCountAsync(bool isDownloaded)
     {
-        return await _dbContext.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
             .AsNoTracking()
             .Where(v => isDownloaded ? v.FilePath != null : v.FilePath == null)
             .CountAsync();
@@ -447,7 +453,8 @@ public partial class LibraryViewModel : ViewModelBase
 
     private async Task<IEnumerable<Video>> GetDownloadedPagedAsync(bool isDownloaded, int skip, int take)
     {
-        var query = _dbContext.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Videos
             .AsNoTracking()
             .Where(v => isDownloaded ? v.FilePath != null : v.FilePath == null);
 

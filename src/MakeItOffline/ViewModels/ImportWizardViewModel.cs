@@ -107,16 +107,18 @@ public partial class ImportWizardViewModel : ViewModelBase
         if (coordinator == null)
         {
             // Fallback for design-time or testing
-            var dbContext = new MakeItOfflineDbContext();
-            var channelRepository = new ChannelRepository(dbContext);
-            var playlistRepository = new PlaylistRepository(dbContext);
-            var videoRepository = new VideoRepository(dbContext);
+            var factory = new SimpleDbContextFactory();
+            var channelRepository = new ChannelRepository(factory);
+            var playlistRepository = new PlaylistRepository(factory);
+            var videoRepository = new VideoRepository(factory);
             var mapper = new TartubeDataMapper();
 
             // Create logger using Serilog's static Log instance wrapped for Microsoft.Extensions.Logging
             var loggerFactory = new SerilogLoggerFactory(Serilog.Log.Logger, dispose: false);
             var importServiceLogger = loggerFactory.CreateLogger<TartubeImportService>();
 
+            // TartubeImportService still uses DbContext directly (not concurrent)
+            var dbContext = factory.CreateDbContext();
             var importService = new TartubeImportService(
                 dbContext,
                 channelRepository,

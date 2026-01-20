@@ -4,7 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
-using Serilog;
+using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -13,7 +13,7 @@ namespace MakeItOffline.Avalonia.ViewModels;
 /// </summary>
 public partial class ClipboardNotificationViewModel : ViewModelBase
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ClipboardNotificationViewModel> _logger;
     private readonly IDownloadQueueManager _queueManager;
     private readonly ISubscriptionService _subscriptionService;
     private readonly DownloadService _downloadService;
@@ -51,7 +51,7 @@ public partial class ClipboardNotificationViewModel : ViewModelBase
     public event EventHandler? CloseRequested;
 
     public ClipboardNotificationViewModel(
-        ILogger logger,
+        ILogger<ClipboardNotificationViewModel> logger,
         IDownloadQueueManager queueManager,
         ISubscriptionService subscriptionService,
         DownloadService downloadService)
@@ -69,11 +69,11 @@ public partial class ClipboardNotificationViewModel : ViewModelBase
     {
         if (urlResult == null)
         {
-            _logger.Warning("ShowNotificationAsync called with null URL result");
+            _logger.LogWarning("ShowNotificationAsync called with null URL result");
             return;
         }
 
-        _logger.Information("Showing clipboard notification for {Type} URL: {Url}",
+        _logger.LogInformation("Showing clipboard notification for {Type} URL: {Url}",
             urlResult.UrlType, urlResult.NormalizedUrl);
 
         DetectedUrl = urlResult;
@@ -102,7 +102,7 @@ public partial class ClipboardNotificationViewModel : ViewModelBase
         try
         {
             IsLoadingPreview = true;
-            _logger.Debug("Fetching video preview for: {Url}", url);
+            _logger.LogDebug("Fetching video preview for: {Url}", url);
 
             // Create a temporary download item for fetching info
             var tempItem = new DownloadItem
@@ -118,12 +118,12 @@ public partial class ClipboardNotificationViewModel : ViewModelBase
                 Description = videoInfo.Description ?? Description;
                 ThumbnailUrl = videoInfo.Thumbnail ?? ThumbnailUrl;
 
-                _logger.Debug("Video preview loaded: {Title}", Title);
+                _logger.LogDebug("Video preview loaded: {Title}", Title);
             }
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to fetch video preview for URL: {Url}", url);
+            _logger.LogWarning(ex, "Failed to fetch video preview for URL: {Url}", url);
             // Keep default title/description on error
         }
         finally
@@ -139,19 +139,19 @@ public partial class ClipboardNotificationViewModel : ViewModelBase
 
         try
         {
-            _logger.Information("Adding URL to download queue: {Url}", DetectedUrl.NormalizedUrl);
+            _logger.LogInformation("Adding URL to download queue: {Url}", DetectedUrl.NormalizedUrl);
 
             // AddToQueueAsync expects a string URL
             await _queueManager.AddToQueueAsync(DetectedUrl.NormalizedUrl);
 
-            _logger.Information("Successfully added to queue: {Title}", Title);
+            _logger.LogInformation("Successfully added to queue: {Title}", Title);
 
             // Close notification
             Close();
         }
         catch (Exception ex)
         {
-            _logger.Error(ex, "Failed to add URL to queue: {Url}", DetectedUrl?.NormalizedUrl);
+            _logger.LogError(ex, "Failed to add URL to queue: {Url}", DetectedUrl?.NormalizedUrl);
         }
     }
 
@@ -160,32 +160,32 @@ public partial class ClipboardNotificationViewModel : ViewModelBase
     {
         if (DetectedUrl == null || DetectedUrl.UrlType != UrlType.Channel)
         {
-            _logger.Warning("Subscribe called but URL is not a channel");
+            _logger.LogWarning("Subscribe called but URL is not a channel");
             return;
         }
 
         try
         {
-            _logger.Information("Subscribing to channel: {Url}", DetectedUrl.NormalizedUrl);
+            _logger.LogInformation("Subscribing to channel: {Url}", DetectedUrl.NormalizedUrl);
 
             // SubscribeToChannelAsync expects URL and autoDownload bool
             await _subscriptionService.SubscribeToChannelAsync(DetectedUrl.NormalizedUrl, false);
 
-            _logger.Information("Successfully subscribed to channel");
+            _logger.LogInformation("Successfully subscribed to channel");
 
             // Close notification
             Close();
         }
         catch (Exception ex)
         {
-            _logger.Error(ex, "Failed to subscribe to channel: {Url}", DetectedUrl?.NormalizedUrl);
+            _logger.LogError(ex, "Failed to subscribe to channel: {Url}", DetectedUrl?.NormalizedUrl);
         }
     }
 
     [RelayCommand]
     private void Dismiss()
     {
-        _logger.Debug("Notification dismissed by user");
+        _logger.LogDebug("Notification dismissed by user");
         Close();
     }
 
@@ -228,13 +228,13 @@ public partial class ClipboardNotificationViewModel : ViewModelBase
     {
         if (seconds <= 0) return;
 
-        _logger.Debug("Auto-dismiss scheduled for {Seconds} seconds", seconds);
+        _logger.LogDebug("Auto-dismiss scheduled for {Seconds} seconds", seconds);
 
         await Task.Delay(TimeSpan.FromSeconds(seconds));
 
         if (IsVisible)
         {
-            _logger.Debug("Auto-dismissing notification");
+            _logger.LogDebug("Auto-dismissing notification");
             Dismiss();
         }
     }
