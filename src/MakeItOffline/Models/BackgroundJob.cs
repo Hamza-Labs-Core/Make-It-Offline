@@ -53,6 +53,57 @@ public partial class BackgroundJob : ObservableObject
     [ObservableProperty]
     private int _itemsFailed = 0;
 
+    [ObservableProperty]
+    private long _downloadSpeedBytesPerSecond = 0;
+
+    [ObservableProperty]
+    private TimeSpan? _estimatedTimeRemaining = null;
+
+    /// <summary>
+    /// Formatted download speed (e.g., "5.2 MB/s")
+    /// </summary>
+    public string FormattedSpeed
+    {
+        get
+        {
+            if (DownloadSpeedBytesPerSecond <= 0)
+                return string.Empty;
+
+            double bytes = DownloadSpeedBytesPerSecond;
+            string[] units = { "B/s", "KB/s", "MB/s", "GB/s" };
+            int unitIndex = 0;
+
+            while (bytes >= 1024 && unitIndex < units.Length - 1)
+            {
+                bytes /= 1024;
+                unitIndex++;
+            }
+
+            return $"{bytes:F1} {units[unitIndex]}";
+        }
+    }
+
+    /// <summary>
+    /// Formatted estimated time remaining (e.g., "2m 30s")
+    /// </summary>
+    public string FormattedETA
+    {
+        get
+        {
+            if (EstimatedTimeRemaining == null || EstimatedTimeRemaining.Value.TotalSeconds <= 0)
+                return string.Empty;
+
+            var eta = EstimatedTimeRemaining.Value;
+
+            if (eta.TotalHours >= 1)
+                return $"{eta.Hours}h {eta.Minutes}m";
+            else if (eta.TotalMinutes >= 1)
+                return $"{eta.Minutes}m {eta.Seconds}s";
+            else
+                return $"{eta.Seconds}s";
+        }
+    }
+
     /// <summary>
     /// Icon path data for the job type
     /// </summary>

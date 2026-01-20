@@ -14,6 +14,31 @@ using YoutubeDLSharp.Options;
 namespace MakeItOffline.Avalonia.Services;
 
 /// <summary>
+/// Types of errors that can occur during yt-dlp downloads
+/// </summary>
+public enum YtDlpErrorType
+{
+    /// <summary>Unknown or unclassified error</summary>
+    Unknown,
+    /// <summary>YouTube bot detection - "Sign in to confirm you're not a bot"</summary>
+    BotDetection,
+    /// <summary>Rate limited - HTTP 429 Too Many Requests</summary>
+    RateLimited,
+    /// <summary>Authentication required - Private video, age-restricted</summary>
+    AuthRequired,
+    /// <summary>Geographic restriction - Not available in your country</summary>
+    GeoBlocked,
+    /// <summary>Video removed or unavailable</summary>
+    VideoUnavailable,
+    /// <summary>Network connectivity issues</summary>
+    NetworkError,
+    /// <summary>Requested format not available</summary>
+    FormatUnavailable,
+    /// <summary>Extractor error - Unsupported URL, no formats found</summary>
+    ExtractorError
+}
+
+/// <summary>
 /// Service for downloading videos using yt-dlp with database persistence and comprehensive telemetry
 /// </summary>
 public class DownloadService
@@ -137,7 +162,7 @@ public class DownloadService
         DownloadItem item,
         CancellationToken cancellationToken = default)
     {
-        return await DownloadVideoAsync(item, null, cancellationToken);
+        return await DownloadVideoAsync(item, profile: null, terminal: null, cancellationToken);
     }
 
     /// <summary>
@@ -158,7 +183,7 @@ public class DownloadService
         if (videoEntity == null)
         {
             _logger.LogWarning("Cannot resume: Video not found in database: URL={Url}", item.Url);
-            return await DownloadVideoAsync(item, null, cancellationToken);
+            return await DownloadVideoAsync(item, profile: null, terminal: null, cancellationToken);
         }
 
         // Check if partial file exists and is valid
@@ -166,7 +191,7 @@ public class DownloadService
         {
             _logger.LogWarning("Cannot resume: No valid partial file found: URL={Url}, PartialFilePath={PartialFilePath}",
                 item.Url, videoEntity.PartialFilePath ?? "null");
-            return await DownloadVideoAsync(item, null, cancellationToken);
+            return await DownloadVideoAsync(item, profile: null, terminal: null, cancellationToken);
         }
 
         var partialFileInfo = new FileInfo(videoEntity.PartialFilePath);
@@ -180,26 +205,42 @@ public class DownloadService
             videoEntity.PartialFilePath = null;
             await _videoRepository.UpdateAsync(videoEntity);
 
-            return await DownloadVideoAsync(item, null, cancellationToken);
+            return await DownloadVideoAsync(item, profile: null, terminal: null, cancellationToken);
         }
 
         _logger.LogInformation("Resuming download: URL={Url}, PartialFilePath={PartialFilePath}, PartialFileSize={PartialFileSize}MB",
             item.Url, videoEntity.PartialFilePath, partialFileInfo.Length / 1024.0 / 1024.0);
 
         // Use the normal download flow which will detect and resume from the partial file
-        return await DownloadVideoAsync(item, null, cancellationToken);
+        return await DownloadVideoAsync(item, profile: null, terminal: null, cancellationToken);
     }
 
     /// <summary>
     /// Download a video with progress tracking, database persistence, and optional profile
     /// </summary>
+    /// <param name="item">The download item</param>
+    /// <param name="profile">Optional download profile for quality/format settings</param>
+    /// <param name="terminal">Optional terminal instance for output. If null, one will be acquired from pool.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>True if download succeeded, false otherwise</returns>
     public async Task<bool> DownloadVideoAsync(
         DownloadItem item,
         DownloadProfile? profile,
+        TerminalInstance? terminal = null,
         CancellationToken cancellationToken = default)
     {
         var stopwatch = Stopwatch.StartNew();
         var downloadId = Guid.NewGuid();
+
+        // Use provided terminal or acquire one from pool
+        var ownTerminal = terminal == null;
+        terminal ??= await TerminalService.Instance.AcquireTerminalAsync(item.Title ?? item.Url)
+                     ?? TerminalService.Instance.CreateTerminal(item.Title ?? item.Url);
+
+        terminal.AppendLine($"Starting download: {item.Title ?? item.Url}");
+        terminal.AppendLine($"URL: {item.Url}");
+        terminal.AppendLine($"Profile: {profile?.Name ?? "Default"}");
+        terminal.AppendLine(new string('-', 50));
 
         _logger.LogInformation("Download started: DownloadId={DownloadId}, URL={Url}, Profile={ProfileName}",
             downloadId, item.Url, profile?.Name ?? "Default");
@@ -354,9 +395,16 @@ public class DownloadService
             _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}",
                 downloadId, videoData?.Title ?? item.Title);
 
+            // Create output reporter to pipe yt-dlp output to terminal
+            var outputReporter = new Progress<string>(output =>
+            {
+                terminal.AppendLine(output);
+            });
+
             var result = await _ytdl.RunVideoDownload(
                 item.Url,
                 progress: progressReporter,
+                output: outputReporter,
                 ct: cancellationToken,
                 overrideOptions: options);
 
@@ -420,6 +468,15 @@ public class DownloadService
                 item.Progress = 100;
                 item.CompletedDate = DateTime.Now;
                 item.ProgressInfo = "Complete";
+
+                terminal.AppendLine(new string('-', 50));
+                terminal.AppendLine($"Download completed successfully!");
+                terminal.AppendLine($"Output: {videoEntity.FilePath}");
+                if (ownTerminal)
+                {
+                    TerminalService.Instance.ReleaseTerminal(terminal, true);
+                }
+
                 return true;
             }
             else
@@ -431,8 +488,15 @@ public class DownloadService
                     ? string.Join("\n", result.ErrorOutput)
                     : "Download failed";
 
+                // Parse and classify the error type
+                var errorType = ParseYtDlpError(result.ErrorOutput);
+                var isRetryable = IsRetryableError(errorType);
+
+                _logger.LogWarning("Download error classified: DownloadId={DownloadId}, ErrorType={ErrorType}, IsRetryable={IsRetryable}",
+                    downloadId, errorType, isRetryable);
+
                 videoEntity.Status = Models.Data.DownloadStatus.Failed;
-                videoEntity.ErrorMessage = errorMessage;
+                videoEntity.ErrorMessage = $"[{errorType}] {errorMessage}";
 
                 // Handle partial file based on KeepPartialDownloads setting
                 if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
@@ -453,6 +517,15 @@ public class DownloadService
 
                 item.Status = Models.DownloadStatus.Failed;
                 item.ErrorMessage = errorMessage;
+
+                terminal.AppendLine(new string('-', 50));
+                terminal.AppendLine($"Download FAILED [{errorType}]: {errorMessage}");
+                terminal.AppendLine($"Retryable: {(isRetryable ? "Yes" : "No")}");
+                if (ownTerminal)
+                {
+                    TerminalService.Instance.ReleaseTerminal(terminal, false);
+                }
+
                 return false;
             }
         }
@@ -486,6 +559,14 @@ public class DownloadService
 
             item.Status = Models.DownloadStatus.Cancelled;
             item.ProgressInfo = "Cancelled";
+
+            terminal.AppendLine(new string('-', 50));
+            terminal.AppendLine("Download CANCELLED by user.");
+            if (ownTerminal)
+            {
+                TerminalService.Instance.ReleaseTerminal(terminal, false);
+            }
+
             return false;
         }
         catch (Exception ex)
@@ -521,6 +602,15 @@ public class DownloadService
             item.Status = Models.DownloadStatus.Failed;
             item.ErrorMessage = ex.Message;
             item.ProgressInfo = "Failed";
+
+            terminal.AppendLine(new string('-', 50));
+            terminal.AppendLine($"Download EXCEPTION: {ex.GetType().Name}");
+            terminal.AppendLine(ex.Message);
+            if (ownTerminal)
+            {
+                TerminalService.Instance.ReleaseTerminal(terminal, false);
+            }
+
             return false;
         }
         finally
@@ -896,6 +986,122 @@ public class DownloadService
             _logger.LogWarning("Failed to delete partial file: FilePath={PartialFilePath}, Reason={Reason}, Error={Error}",
                 partialFilePath, reason, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Parse yt-dlp error output to determine the type of error
+    /// </summary>
+    /// <param name="errorOutput">Error output from yt-dlp</param>
+    /// <returns>The classified error type</returns>
+    public static YtDlpErrorType ParseYtDlpError(string[]? errorOutput)
+    {
+        if (errorOutput == null || errorOutput.Length == 0)
+        {
+            return YtDlpErrorType.Unknown;
+        }
+
+        var combined = string.Join(" ", errorOutput).ToLowerInvariant();
+
+        // Bot detection / sign-in required
+        if ((combined.Contains("sign in") && combined.Contains("bot")) ||
+            combined.Contains("please sign in") ||
+            combined.Contains("confirm you're not a bot") ||
+            combined.Contains("sign_in_to_confirm"))
+        {
+            return YtDlpErrorType.BotDetection;
+        }
+
+        // Rate limiting
+        if (combined.Contains("429") ||
+            combined.Contains("too many requests") ||
+            combined.Contains("rate limit") ||
+            combined.Contains("ratelimit"))
+        {
+            return YtDlpErrorType.RateLimited;
+        }
+
+        // Authentication required
+        if (combined.Contains("private video") ||
+            combined.Contains("sign in to confirm your age") ||
+            combined.Contains("age-restricted") ||
+            combined.Contains("login required") ||
+            combined.Contains("members-only"))
+        {
+            return YtDlpErrorType.AuthRequired;
+        }
+
+        // Geographic blocking
+        if (combined.Contains("not available in your country") ||
+            combined.Contains("geo") && combined.Contains("block") ||
+            combined.Contains("uploader has not made this video available"))
+        {
+            return YtDlpErrorType.GeoBlocked;
+        }
+
+        // Video unavailable
+        if (combined.Contains("video unavailable") ||
+            combined.Contains("video has been removed") ||
+            combined.Contains("video is no longer available") ||
+            combined.Contains("this video has been deleted") ||
+            combined.Contains("video is private") ||
+            combined.Contains("404"))
+        {
+            return YtDlpErrorType.VideoUnavailable;
+        }
+
+        // Network errors
+        if (combined.Contains("unable to download") ||
+            combined.Contains("connection") ||
+            combined.Contains("timed out") ||
+            combined.Contains("timeout") ||
+            combined.Contains("network") ||
+            combined.Contains("socket") ||
+            combined.Contains("ssl") ||
+            combined.Contains("certificate"))
+        {
+            return YtDlpErrorType.NetworkError;
+        }
+
+        // Format unavailable
+        if (combined.Contains("requested format is not available") ||
+            combined.Contains("format not available") ||
+            combined.Contains("no suitable format"))
+        {
+            return YtDlpErrorType.FormatUnavailable;
+        }
+
+        // Extractor errors
+        if (combined.Contains("unsupported url") ||
+            combined.Contains("no video formats found") ||
+            combined.Contains("unable to extract") ||
+            combined.Contains("extractor error"))
+        {
+            return YtDlpErrorType.ExtractorError;
+        }
+
+        return YtDlpErrorType.Unknown;
+    }
+
+    /// <summary>
+    /// Determines if an error type is retryable
+    /// </summary>
+    /// <param name="errorType">The error type</param>
+    /// <returns>True if the error is potentially retryable</returns>
+    public static bool IsRetryableError(YtDlpErrorType errorType)
+    {
+        return errorType switch
+        {
+            YtDlpErrorType.NetworkError => true,     // Network issues often resolve themselves
+            YtDlpErrorType.RateLimited => true,      // Wait and retry
+            YtDlpErrorType.Unknown => true,          // Unknown errors might be transient
+            YtDlpErrorType.BotDetection => false,    // Needs authentication, not retry
+            YtDlpErrorType.AuthRequired => false,    // Needs credentials
+            YtDlpErrorType.GeoBlocked => false,      // Needs VPN/proxy
+            YtDlpErrorType.VideoUnavailable => false, // Video is gone
+            YtDlpErrorType.FormatUnavailable => false, // Format issue won't change
+            YtDlpErrorType.ExtractorError => false,  // URL not supported
+            _ => false
+        };
     }
 
     /// <summary>

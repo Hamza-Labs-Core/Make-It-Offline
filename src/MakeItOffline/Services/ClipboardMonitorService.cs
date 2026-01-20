@@ -8,7 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using MakeItOffline.Avalonia.Models;
-using Serilog;
+using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services;
 
@@ -17,7 +17,7 @@ namespace MakeItOffline.Avalonia.Services;
 /// </summary>
 public class ClipboardMonitorService : IClipboardMonitorService
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ClipboardMonitorService> _logger;
     private ClipboardMonitorSettings _settings;
     private Timer? _pollingTimer;
     private string? _lastProcessedUrl;
@@ -61,12 +61,12 @@ public class ClipboardMonitorService : IClipboardMonitorService
         @"(?:https?://)?(?:www\.)?dailymotion\.com/video/([a-zA-Z0-9]+)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    public ClipboardMonitorService(ILogger logger, ClipboardMonitorSettings settings)
+    public ClipboardMonitorService(ILogger<ClipboardMonitorService> logger, ClipboardMonitorSettings settings)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
-        _logger.Debug("ClipboardMonitorService initialized with settings: Enabled={Enabled}, AutoAdd={AutoAdd}, Continuous={Continuous}",
+        _logger.LogDebug("ClipboardMonitorService initialized with settings: Enabled={Enabled}, AutoAdd={AutoAdd}, Continuous={Continuous}",
             settings.Enabled, settings.AutoAddToQueue, settings.ContinuousMonitoring);
     }
 
@@ -74,17 +74,17 @@ public class ClipboardMonitorService : IClipboardMonitorService
     {
         if (!_settings.Enabled)
         {
-            _logger.Information("Clipboard monitoring is disabled in settings");
+            _logger.LogInformation("Clipboard monitoring is disabled in settings");
             return;
         }
 
         if (IsMonitoring)
         {
-            _logger.Warning("Clipboard monitoring is already active");
+            _logger.LogWarning("Clipboard monitoring is already active");
             return;
         }
 
-        _logger.Information("Starting clipboard monitoring (Continuous: {Continuous}, Interval: {Interval}s)",
+        _logger.LogInformation("Starting clipboard monitoring (Continuous: {Continuous}, Interval: {Interval}s)",
             _settings.ContinuousMonitoring, _settings.PollingIntervalSeconds);
 
         IsMonitoring = true;
@@ -103,11 +103,11 @@ public class ClipboardMonitorService : IClipboardMonitorService
                 TimeSpan.Zero,
                 interval);
 
-            _logger.Debug("Started continuous clipboard polling with {Interval}s interval", _settings.PollingIntervalSeconds);
+            _logger.LogDebug("Started continuous clipboard polling with {Interval}s interval", _settings.PollingIntervalSeconds);
         }
         else
         {
-            _logger.Debug("Focus-based monitoring enabled (no continuous polling)");
+            _logger.LogDebug("Focus-based monitoring enabled (no continuous polling)");
         }
 
         await Task.CompletedTask;
@@ -120,18 +120,18 @@ public class ClipboardMonitorService : IClipboardMonitorService
             return;
         }
 
-        _logger.Information("Stopping clipboard monitoring");
+        _logger.LogInformation("Stopping clipboard monitoring");
 
         _pollingTimer?.Dispose();
         _pollingTimer = null;
         IsMonitoring = false;
 
-        _logger.Debug("Clipboard monitoring stopped");
+        _logger.LogDebug("Clipboard monitoring stopped");
     }
 
     public async Task<UrlDetectionResult?> CheckClipboardOnceAsync()
     {
-        _logger.Debug("Manual clipboard check triggered");
+        _logger.LogDebug("Manual clipboard check triggered");
         return await CheckClipboardAsync();
     }
 
@@ -149,7 +149,7 @@ public class ClipboardMonitorService : IClipboardMonitorService
             // Check if this URL was already processed
             if (_settings.IgnoreDuplicates && _processedUrls.Contains(text))
             {
-                _logger.Debug("Ignoring duplicate URL: {Url}", text);
+                _logger.LogDebug("Ignoring duplicate URL: {Url}", text);
                 return null;
             }
 
@@ -159,14 +159,14 @@ public class ClipboardMonitorService : IClipboardMonitorService
                 return null;
             }
 
-            _logger.Debug("Clipboard content changed: {Text}", text.Length > 100 ? text.Substring(0, 100) + "..." : text);
+            _logger.LogDebug("Clipboard content changed: {Text}", text.Length > 100 ? text.Substring(0, 100) + "..." : text);
 
             // Try to parse as URL
             var result = ParseUrl(text);
 
             if (result.IsValid)
             {
-                _logger.Information("Valid {Type} URL detected: {Url} (Platform: {Platform})",
+                _logger.LogInformation("Valid {Type} URL detected: {Url} (Platform: {Platform})",
                     result.UrlType, result.NormalizedUrl, result.Platform);
 
                 _lastProcessedUrl = text;
@@ -182,7 +182,7 @@ public class ClipboardMonitorService : IClipboardMonitorService
             }
             else
             {
-                _logger.Debug("Clipboard content is not a supported video URL: {Text}",
+                _logger.LogDebug("Clipboard content is not a supported video URL: {Text}",
                     text.Length > 50 ? text.Substring(0, 50) + "..." : text);
             }
 
@@ -191,7 +191,7 @@ public class ClipboardMonitorService : IClipboardMonitorService
         }
         catch (Exception ex)
         {
-            _logger.Error(ex, "Error checking clipboard content");
+            _logger.LogError(ex, "Error checking clipboard content");
             return null;
         }
     }
@@ -208,16 +208,18 @@ public class ClipboardMonitorService : IClipboardMonitorService
 
             if (topLevel?.Clipboard == null)
             {
-                _logger.Warning("Clipboard instance not available (no TopLevel or MainWindow)");
+                _logger.LogWarning("Clipboard instance not available (no TopLevel or MainWindow)");
                 return null;
             }
 
+#pragma warning disable CS0618 // Type or member is obsolete
             var text = await topLevel.Clipboard.GetTextAsync();
+#pragma warning restore CS0618 // Type or member is obsolete
             return text;
         }
         catch (Exception ex)
         {
-            _logger.Error(ex, "Failed to read clipboard text");
+            _logger.LogError(ex, "Failed to read clipboard text");
             return null;
         }
     }
@@ -397,18 +399,20 @@ public class ClipboardMonitorService : IClipboardMonitorService
 
     public void UpdateSettings(ClipboardMonitorSettings settings)
     {
-        _logger.Information("Updating clipboard monitor settings");
+        ArgumentNullException.ThrowIfNull(settings);
+        
+        _logger.LogInformation("Updating clipboard monitor settings");
 
         var wasMonitoring = IsMonitoring;
         var settingsChanged = _settings.ContinuousMonitoring != settings.ContinuousMonitoring ||
                              _settings.PollingIntervalSeconds != settings.PollingIntervalSeconds;
 
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _settings = settings;
 
         // Restart monitoring if settings changed
         if (wasMonitoring && settingsChanged)
         {
-            _logger.Debug("Restarting monitoring due to settings change");
+            _logger.LogDebug("Restarting monitoring due to settings change");
             StopMonitoring();
             _ = StartMonitoringAsync();
         }

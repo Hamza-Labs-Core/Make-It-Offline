@@ -163,12 +163,12 @@ class Program
                 outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] [{ThreadId}] {Message:lj}{NewLine}{Exception}"
             );
 
-#if DEBUG
-        // Console logging (debug builds only)
+        // Console logging - useful when running from terminal
+        // Even for WinExe apps, output goes to attached console if run from terminal
         loggerConfig = loggerConfig.WriteTo.Console(
-            outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}"
+            outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}",
+            restrictedToMinimumLevel: Serilog.Events.LogEventLevel.Warning // Only warnings and errors to console
         );
-#endif
 
         // Splunk logging (if enabled and configured)
         if (splunkSettings?.Enabled == true && splunkSettings.IsValid())

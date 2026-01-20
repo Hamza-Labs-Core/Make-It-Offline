@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Media.Imaging;
+using MakeItOffline.Avalonia.Logging;
 
 namespace MakeItOffline.Avalonia.Services;
 
@@ -15,11 +16,15 @@ public class ThumbnailCacheService : IDisposable
     private readonly ConcurrentDictionary<string, CacheEntry> _cache = new();
     private readonly int _maxCacheSize;
     private readonly object _lock = new();
+    private readonly ILoggerService _logger;
     private bool _disposed = false;
 
     public ThumbnailCacheService(int maxCacheSize = 200)
     {
         _maxCacheSize = maxCacheSize;
+        _logger = LoggerService.ForContext<ThumbnailCacheService>();
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.ServiceInitialized,
+            new { Service = "ThumbnailCacheService", MaxCacheSize = maxCacheSize });
     }
 
     private class CacheEntry
@@ -39,9 +44,13 @@ public class ThumbnailCacheService : IDisposable
         if (_cache.TryGetValue(url, out var entry))
         {
             entry.LastAccessed = DateTime.UtcNow;
+            _logger.LogDebug("Event: {Event}, Data: {@Data}", LogEvents.CacheHit,
+                new { Key = url.GetHashCode(), CacheSize = _cache.Count });
             return entry.Bitmap;
         }
 
+        _logger.LogDebug("Event: {Event}, Data: {@Data}", LogEvents.CacheMiss,
+            new { Key = url.GetHashCode(), CacheSize = _cache.Count });
         return null;
     }
 
@@ -58,6 +67,8 @@ public class ThumbnailCacheService : IDisposable
             // Evict oldest entries if cache is full
             if (_cache.Count >= _maxCacheSize)
             {
+                _logger.LogDebug("Event: {Event}, Data: {@Data}", LogEvents.CacheEviction,
+                    new { Reason = "CacheFull", CacheSize = _cache.Count, MaxSize = _maxCacheSize });
                 EvictOldest();
             }
 
@@ -66,6 +77,9 @@ public class ThumbnailCacheService : IDisposable
                 Bitmap = bitmap,
                 LastAccessed = DateTime.UtcNow
             };
+
+            _logger.LogDebug("Event: {Event}, Data: {@Data}", "CacheSet",
+                new { Key = url.GetHashCode(), CacheSize = _cache.Count });
         }
     }
 
@@ -77,7 +91,11 @@ public class ThumbnailCacheService : IDisposable
         if (string.IsNullOrWhiteSpace(url))
             return;
 
-        _cache.TryRemove(url, out _);
+        if (_cache.TryRemove(url, out _))
+        {
+            _logger.LogDebug("Event: {Event}, Data: {@Data}", "CacheRemove",
+                new { Key = url.GetHashCode(), CacheSize = _cache.Count });
+        }
     }
 
     /// <summary>
@@ -85,11 +103,14 @@ public class ThumbnailCacheService : IDisposable
     /// </summary>
     public void Clear()
     {
+        var previousCount = _cache.Count;
         foreach (var entry in _cache.Values)
         {
             entry.Bitmap?.Dispose();
         }
         _cache.Clear();
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.CacheCleared,
+            new { ClearedCount = previousCount });
     }
 
     /// <summary>
@@ -119,6 +140,8 @@ public class ThumbnailCacheService : IDisposable
             if (_cache.TryRemove(oldestEntry.Key, out var removed))
             {
                 removed.Bitmap?.Dispose();
+                _logger.LogDebug("Event: {Event}, Data: {@Data}", LogEvents.CacheEviction,
+                    new { Key = oldestEntry.Key.GetHashCode(), CacheSize = _cache.Count });
             }
         }
     }
@@ -137,6 +160,8 @@ public class ThumbnailCacheService : IDisposable
     {
         if (!_disposed)
         {
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", "CacheDisposed",
+                new { CachedItemCount = _cache.Count });
             Clear();
             _disposed = true;
         }

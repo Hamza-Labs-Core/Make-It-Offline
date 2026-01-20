@@ -15,6 +15,11 @@ public class SettingsService
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly ILoggerService _logger;
 
+    /// <summary>
+    /// Gets the current application settings instance
+    /// </summary>
+    public AppSettings Settings { get; private set; }
+
     public SettingsService()
     {
         _logger = LoggerService.ForContext<SettingsService>();
@@ -29,6 +34,9 @@ public class SettingsService
             WriteIndented = true,
             PropertyNameCaseInsensitive = true
         };
+
+        // Load settings on construction
+        Settings = LoadSettings();
     }
 
     /// <summary>
@@ -79,6 +87,30 @@ public class SettingsService
     }
 
     /// <summary>
+    /// Save settings to file synchronously.
+    /// Use this when immediate save is needed (e.g., theme changes).
+    /// </summary>
+    public void SaveSettings()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(_settingsPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var json = JsonSerializer.Serialize(Settings, _jsonOptions);
+            File.WriteAllText(_settingsPath, json);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving settings to: {SettingsPath}", _settingsPath);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Save settings to file
     /// </summary>
     public async Task SaveSettingsAsync(AppSettings settings)
@@ -93,6 +125,7 @@ public class SettingsService
 
             var json = JsonSerializer.Serialize(settings, _jsonOptions);
             await File.WriteAllTextAsync(_settingsPath, json);
+            Settings = settings; // Update cached instance
         }
         catch (Exception ex)
         {

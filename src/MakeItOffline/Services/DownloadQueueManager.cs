@@ -374,8 +374,13 @@ public class DownloadQueueManager : IDownloadQueueManager
 
             _logger.LogInformation("Resumed download: {Url}", item.Url);
 
-            // Trigger queue processing
-            if (_isProcessing)
+            // Start or trigger queue processing
+            if (!_isProcessing)
+            {
+                _logger.LogDebug("Starting queue processor for resume");
+                await StartQueueAsync();
+            }
+            else
             {
                 _ = ProcessNextDownloadAsync();
             }
@@ -450,8 +455,13 @@ public class DownloadQueueManager : IDownloadQueueManager
 
             _logger.LogInformation("Retrying download: {Url} (Attempt {Count})", item.Url, item.RetryCount);
 
-            // Trigger queue processing
-            if (_isProcessing)
+            // Start or trigger queue processing
+            if (!_isProcessing)
+            {
+                _logger.LogDebug("Starting queue processor for retry");
+                await StartQueueAsync();
+            }
+            else
             {
                 _ = ProcessNextDownloadAsync();
             }
@@ -734,6 +744,23 @@ public class DownloadQueueManager : IDownloadQueueManager
         _logger.LogDebug("DownloadItemAsync started: QueueId={QueueId}, URL={Url}, Priority={Priority}",
             item.QueueId, item.Url, item.Priority);
 
+        // Acquire terminal slot for this download
+        var terminal = await TerminalService.Instance.AcquireTerminalAsync(item.Title ?? item.Url);
+        if (terminal == null)
+        {
+            // No terminal available - this shouldn't happen if throttle respects pool size
+            _logger.LogWarning("No terminal slot available for download: QueueId={QueueId}, URL={Url}",
+                item.QueueId, item.Url);
+            // Requeue the item
+            item.Status = Models.DownloadStatus.Queued;
+            item.ProgressInfo = "Waiting for terminal slot...";
+            await UpdateQueueItemAsync(item);
+            return;
+        }
+
+        _logger.LogDebug("Terminal slot acquired: SlotIndex={SlotIndex}, QueueId={QueueId}",
+            terminal.SlotIndex, item.QueueId);
+
         try
         {
             item.StartedDate = DateTime.UtcNow;
@@ -743,51 +770,102 @@ public class DownloadQueueManager : IDownloadQueueManager
             await UpdateQueueItemAsync(item);
             _logger.LogDebug("Queue item status updated to Downloading: QueueId={QueueId}", item.QueueId);
 
-            var result = await _downloadService.DownloadVideoAsync(
-                item,
-                item.CancellationTokenSource?.Token ?? CancellationToken.None);
+            // Retry loop with exponential backoff
+            var maxRetries = 3;
+            var retryDelayMs = 5000; // Start with 5 seconds
+            var attempt = 0;
+            var success = false;
 
-            stopwatch.Stop();
-
-            if (result)
+            while (attempt < maxRetries && !success)
             {
-                item.Status = Models.DownloadStatus.Complete;
-                item.CompletedDate = DateTime.UtcNow;
-                item.Progress = 100;
-                item.ProgressInfo = "Complete";
-
-                _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
+                attempt++;
+                if (attempt > 1)
                 {
-                    QueueId = item.QueueId,
-                    Title = item.Title,
-                    Url = item.Url,
-                    Priority = item.Priority,
-                    RetryCount = item.RetryCount,
-                    FileSize = item.FileSizeBytes,
-                    Success = true
-                });
+                    terminal.AppendLine($"\n--- Retry attempt {attempt}/{maxRetries} ---");
+                    _logger.LogInformation("Retrying download: QueueId={QueueId}, Attempt={Attempt}/{MaxRetries}",
+                        item.QueueId, attempt, maxRetries);
+                }
 
-                _logger.LogInformation("Download completed: Title={Title}, QueueId={QueueId}, Duration={Duration}s, FileSize={FileSize}MB",
-                    item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds, item.FileSizeBytes / 1024.0 / 1024.0);
-            }
-            else
-            {
-                item.Status = Models.DownloadStatus.Failed;
-                item.CompletedDate = DateTime.UtcNow;
-                item.ProgressInfo = "Failed";
+                var result = await _downloadService.DownloadVideoAsync(
+                    item,
+                    profile: null,
+                    terminal,
+                    item.CancellationTokenSource?.Token ?? CancellationToken.None);
 
-                _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
+                if (result)
                 {
-                    QueueId = item.QueueId,
-                    Title = item.Title,
-                    Url = item.Url,
-                    Priority = item.Priority,
-                    RetryCount = item.RetryCount,
-                    Success = false
-                });
+                    success = true;
+                    stopwatch.Stop();
+                    item.Status = Models.DownloadStatus.Complete;
+                    item.CompletedDate = DateTime.UtcNow;
+                    item.Progress = 100;
+                    item.ProgressInfo = "Complete";
+                    item.RetryCount = attempt - 1; // Number of retries (0 if succeeded first time)
 
-                _logger.LogWarning("Download failed: Title={Title}, QueueId={QueueId}, Duration={Duration}s",
-                    item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds);
+                    _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
+                    {
+                        QueueId = item.QueueId,
+                        Title = item.Title,
+                        Url = item.Url,
+                        Priority = item.Priority,
+                        RetryCount = item.RetryCount,
+                        FileSize = item.FileSizeBytes,
+                        Success = true
+                    });
+
+                    _logger.LogInformation("Download completed: Title={Title}, QueueId={QueueId}, Duration={Duration}s, FileSize={FileSize}MB, Retries={Retries}",
+                        item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds, item.FileSizeBytes / 1024.0 / 1024.0, item.RetryCount);
+                }
+                else
+                {
+                    // Check if error is retryable
+                    var errorType = ParseErrorTypeFromMessage(item.ErrorMessage);
+                    var isRetryable = DownloadService.IsRetryableError(errorType);
+
+                    _logger.LogWarning("Download attempt failed: QueueId={QueueId}, Attempt={Attempt}, ErrorType={ErrorType}, IsRetryable={IsRetryable}",
+                        item.QueueId, attempt, errorType, isRetryable);
+
+                    if (isRetryable && attempt < maxRetries)
+                    {
+                        // Wait before retrying with exponential backoff
+                        var delay = retryDelayMs * (int)Math.Pow(2, attempt - 1);
+                        terminal.AppendLine($"\nRetryable error ({errorType}). Waiting {delay / 1000}s before retry...");
+                        await Task.Delay(delay, item.CancellationTokenSource?.Token ?? CancellationToken.None);
+                    }
+                    else
+                    {
+                        // Not retryable or max retries reached
+                        stopwatch.Stop();
+                        item.Status = Models.DownloadStatus.Failed;
+                        item.CompletedDate = DateTime.UtcNow;
+                        item.ProgressInfo = "Failed";
+                        item.RetryCount = attempt;
+
+                        _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
+                        {
+                            QueueId = item.QueueId,
+                            Title = item.Title,
+                            Url = item.Url,
+                            Priority = item.Priority,
+                            RetryCount = item.RetryCount,
+                            Success = false
+                        });
+
+                        if (!isRetryable)
+                        {
+                            terminal.AppendLine($"\nError not retryable ({errorType}). Download failed.");
+                            _logger.LogWarning("Download failed (not retryable): Title={Title}, QueueId={QueueId}, ErrorType={ErrorType}",
+                                item.Title, item.QueueId, errorType);
+                        }
+                        else
+                        {
+                            terminal.AppendLine($"\nMax retries ({maxRetries}) reached. Download failed.");
+                            _logger.LogWarning("Download failed (max retries): Title={Title}, QueueId={QueueId}, Attempts={Attempts}",
+                                item.Title, item.QueueId, attempt);
+                        }
+                        break;
+                    }
+                }
             }
         }
         catch (OperationCanceledException)
@@ -820,6 +898,12 @@ public class DownloadQueueManager : IDownloadQueueManager
             _activeDownloads.Remove(item.QueueId);
             _logger.LogDebug("Removed from active downloads: QueueId={QueueId}, RemainingActive={Count}",
                 item.QueueId, _activeDownloads.Count);
+
+            // Release terminal slot back to pool
+            var success = item.Status == Models.DownloadStatus.Complete;
+            TerminalService.Instance.ReleaseTerminal(terminal, success);
+            _logger.LogDebug("Terminal slot released: SlotIndex={SlotIndex}, QueueId={QueueId}, Success={Success}",
+                terminal.SlotIndex, item.QueueId, success);
 
             // Release throttle slot
             await _throttleService.ReleaseSlotAsync(item.Domain, item.QueueId);
@@ -895,6 +979,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             DatabaseId = dbItem.Id,
             QueueId = dbItem.QueueId,
             Url = dbItem.Url,
+            Domain = ExtractDomain(dbItem.Url), // Extract domain from URL
             Title = dbItem.Title ?? "Unknown",
             ThumbnailUrl = dbItem.ThumbnailUrl ?? string.Empty,
             Status = MapFromDbStatus(dbItem.Status),
@@ -977,5 +1062,31 @@ public class DownloadQueueManager : IDownloadQueueManager
         {
             return "unknown";
         }
+    }
+
+    /// <summary>
+    /// Parse the error type from an error message that may contain [ErrorType] prefix
+    /// </summary>
+    /// <param name="errorMessage">Error message that may start with [ErrorType]</param>
+    /// <returns>Parsed YtDlpErrorType or Unknown if not parseable</returns>
+    private static YtDlpErrorType ParseErrorTypeFromMessage(string? errorMessage)
+    {
+        if (string.IsNullOrEmpty(errorMessage))
+            return YtDlpErrorType.Unknown;
+
+        // Error messages are prefixed with [ErrorType] by DownloadService
+        // e.g., "[BotDetection] Sign in to confirm you're not a bot"
+        if (errorMessage.StartsWith("[") && errorMessage.Contains("]"))
+        {
+            var endBracket = errorMessage.IndexOf(']');
+            var errorTypeStr = errorMessage.Substring(1, endBracket - 1);
+
+            if (Enum.TryParse<YtDlpErrorType>(errorTypeStr, out var errorType))
+            {
+                return errorType;
+            }
+        }
+
+        return YtDlpErrorType.Unknown;
     }
 }
