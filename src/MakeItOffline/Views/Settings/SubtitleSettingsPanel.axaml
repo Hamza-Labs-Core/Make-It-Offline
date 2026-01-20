@@ -16,7 +16,7 @@
                        FontWeight="Bold" />
 
             <!-- Auto Download -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="15">
@@ -41,7 +41,7 @@
             </Border>
 
             <!-- Language Selection -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsEnabled="{Binding AutoDownload}">
@@ -81,7 +81,7 @@
                         </Grid>
 
                         <!-- Selected Languages List -->
-                        <Border Background="#1E1E1E"
+                        <Border Background="{DynamicResource SecondaryBackgroundBrush}"
                                 CornerRadius="4"
                                 Padding="10"
                                 MinHeight="120"
@@ -116,13 +116,13 @@
 
                         <TextBlock Text="Tip: Languages higher in the list will be preferred if multiple languages are available."
                                    FontSize="12"
-                                   Foreground="#B0B0B0" />
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
 
             <!-- Format Settings -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsEnabled="{Binding AutoDownload}">
@@ -154,7 +154,7 @@
             </Border>
 
             <!-- Current Settings Summary -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="10">
@@ -164,7 +164,7 @@
 
                     <TextBlock Text="{Binding SettingsDescription}"
                                TextWrapping="Wrap"
-                               Foreground="#B0B0B0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
                                FontSize="14" />
                 </StackPanel>
             </Border>

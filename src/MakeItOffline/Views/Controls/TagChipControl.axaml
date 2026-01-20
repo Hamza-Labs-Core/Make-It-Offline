@@ -54,10 +54,10 @@
         <Setter Property="Background" Value="{Binding Color, FallbackValue=#6366F1}" />
       </Style>
       <Style Selector="Border.selected TextBlock">
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
       </Style>
       <Style Selector="Border.selected PathIcon">
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
       </Style>
       <Style Selector="Border:pointerover">
         <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />

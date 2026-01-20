@@ -16,7 +16,7 @@
                        FontWeight="Bold" />
 
             <!-- DeepL API Configuration -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="15">
@@ -57,14 +57,14 @@
                                 Padding="10"
                                 IsVisible="{Binding HasConnectionStatus}">
                             <TextBlock Text="{Binding ConnectionStatus}"
-                                       Foreground="White" />
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
                         </Border>
                     </StackPanel>
                 </StackPanel>
             </Border>
 
             <!-- Cache Settings -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="15">
@@ -96,7 +96,7 @@
             </Border>
 
             <!-- Performance Settings -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="15">
@@ -131,7 +131,7 @@
             </Border>
 
             <!-- Default Settings -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="15">
@@ -146,7 +146,7 @@
             </Border>
 
             <!-- Usage Statistics -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsVisible="{Binding HasUsageStats}">
@@ -184,7 +184,7 @@
                                      Foreground="{Binding UsageBarColor}" />
 
                         <TextBlock Text="{Binding UsageStats.UsagePercentage, StringFormat='Usage: {0:F1}%'}"
-                                   Foreground="#B0B0B0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    FontSize="12" />
                     </StackPanel>
 
@@ -196,7 +196,7 @@
                         <TextBlock Grid.Column="1"
                                    Text="{Binding UsageStats.CacheHitRate, StringFormat='{}{0:F1}%'}"
                                    FontWeight="SemiBold"
-                                   Foreground="#4CAF50"
+                                   Foreground="{DynamicResource SuccessBrush}"
                                    VerticalAlignment="Center" />
                     </Grid>
 
@@ -212,7 +212,7 @@
                     </Grid>
 
                     <!-- Reset Date -->
-                    <TextBlock Foreground="#B0B0B0"
+                    <TextBlock Foreground="{DynamicResource TextSecondaryBrush}"
                                FontSize="12"
                                IsVisible="{Binding HasResetDate}">
                         <Run Text="Quota resets:" />

@@ -32,7 +32,7 @@
 
         <!-- Language Selection -->
         <Border Grid.Row="0"
-                Background="#2D2D2D"
+                Background="{DynamicResource SurfaceBrush}"
                 CornerRadius="6"
                 Padding="15"
                 Margin="0,0,0,15">
@@ -67,7 +67,7 @@
                 <!-- Arrow Icon -->
                 <Path Grid.Row="0" Grid.Column="1"
                       Width="20" Height="20"
-                      Fill="#0078D4"
+                      Fill="{DynamicResource AccentBrush}"
                       Stretch="Uniform"
                       VerticalAlignment="Bottom"
                       Margin="0,0,0,8"
@@ -93,7 +93,7 @@
 
         <!-- Options -->
         <Border Grid.Row="1"
-                Background="#2D2D2D"
+                Background="{DynamicResource SurfaceBrush}"
                 CornerRadius="6"
                 Padding="15"
                 Margin="0,0,0,15">
@@ -112,7 +112,7 @@
 
         <!-- Selected Files Header -->
         <Border Grid.Row="2"
-                Background="#2D2D2D"
+                Background="{DynamicResource SurfaceBrush}"
                 CornerRadius="6"
                 Padding="10"
                 Margin="0,0,0,10">
@@ -123,7 +123,7 @@
 
         <!-- File List -->
         <Border Grid.Row="3"
-                Background="#2D2D2D"
+                Background="{DynamicResource SurfaceBrush}"
                 CornerRadius="6"
                 Padding="10"
                 Margin="0,0,0,15">
@@ -131,7 +131,7 @@
                 <ItemsControl ItemsSource="{Binding SelectedSubtitles}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:SubtitleFileViewModel">
-                            <Border Background="#3A3A3A"
+                            <Border Background="{DynamicResource BorderBrush}"
                                     CornerRadius="4"
                                     Padding="10"
                                     Margin="0,5">
@@ -151,16 +151,16 @@
                                                    FontWeight="SemiBold" />
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <TextBlock Text="{Binding LanguageName}"
-                                                       Foreground="#B0B0B0"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="12" />
                                             <TextBlock Text="•"
-                                                       Foreground="#B0B0B0" />
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
                                             <TextBlock Text="{Binding Format}"
-                                                       Foreground="#B0B0B0"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="12" />
                                             <TextBlock Text="•"
-                                                       Foreground="#B0B0B0" />
-                                            <TextBlock Foreground="#B0B0B0"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="12">
                                                 <Run Text="{Binding FileSize, Converter={StaticResource FileSizeConverter}}" />
                                             </TextBlock>
@@ -194,7 +194,7 @@
 
         <!-- Cost Estimate -->
         <Border Grid.Row="4"
-                Background="#2D2D2D"
+                Background="{DynamicResource SurfaceBrush}"
                 CornerRadius="6"
                 Padding="15"
                 Margin="0,0,0,15"
@@ -225,27 +225,27 @@
                     </Grid.RowDefinitions>
 
                     <!-- Left Column -->
-                    <TextBlock Grid.Row="0" Grid.Column="0" Foreground="#B0B0B0">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Foreground="{DynamicResource TextSecondaryBrush}">
                         <Run Text="Total characters:" />
                         <Run Text="{Binding CostEstimate.TotalCharacters, StringFormat='{}{0:N0}'}"
                              FontWeight="SemiBold"
-                             Foreground="White" />
+                             Foreground="{DynamicResource TextPrimaryBrush}" />
                     </TextBlock>
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Foreground="#B0B0B0">
+                    <TextBlock Grid.Row="2" Grid.Column="0" Foreground="{DynamicResource TextSecondaryBrush}">
                         <Run Text="Cached:" />
                         <Run Text="{Binding CostEstimate.CachedCharacters, StringFormat='{}{0:N0}'}"
                              FontWeight="SemiBold"
-                             Foreground="#4CAF50" />
+                             Foreground="{DynamicResource SuccessBrush}" />
                         <Run Text="{Binding CostEstimate.CacheHitRatePercentage, StringFormat='({0:F1}%)'}"
-                             Foreground="#4CAF50" />
+                             Foreground="{DynamicResource SuccessBrush}" />
                     </TextBlock>
 
-                    <TextBlock Grid.Row="4" Grid.Column="0" Foreground="#B0B0B0">
+                    <TextBlock Grid.Row="4" Grid.Column="0" Foreground="{DynamicResource TextSecondaryBrush}">
                         <Run Text="Billable:" />
                         <Run Text="{Binding CostEstimate.BillableCharacters, StringFormat='{}{0:N0}'}"
                              FontWeight="SemiBold"
-                             Foreground="White" />
+                             Foreground="{DynamicResource TextPrimaryBrush}" />
                     </TextBlock>
 
                     <!-- Right Column -->
@@ -254,16 +254,16 @@
                                FontSize="18"
                                FontWeight="Bold">
                         <Run Text="Cost: "
-                             Foreground="#B0B0B0"
+                             Foreground="{DynamicResource TextSecondaryBrush}"
                              FontSize="14"
                              FontWeight="Normal" />
                         <Run Text="{Binding CostEstimate.EstimatedCost, Converter={StaticResource CostConverter}}"
-                             Foreground="#0078D4" />
+                             Foreground="{DynamicResource AccentBrush}" />
                     </TextBlock>
 
                     <TextBlock Grid.Row="2" Grid.Column="1"
                                HorizontalAlignment="Right"
-                               Foreground="#4CAF50">
+                               Foreground="{DynamicResource SuccessBrush}">
                         <Run Text="Saved: " />
                         <Run Text="{Binding CostEstimate.CacheSavings, Converter={StaticResource CostConverter}}"
                              FontWeight="SemiBold" />
@@ -274,7 +274,7 @@
 
         <!-- Progress -->
         <Border Grid.Row="5"
-                Background="#2D2D2D"
+                Background="{DynamicResource SurfaceBrush}"
                 CornerRadius="6"
                 Padding="15"
                 Margin="0,0,0,15"
@@ -286,7 +286,7 @@
                              Maximum="100"
                              Height="8" />
                 <TextBlock Text="{Binding CurrentFile}"
-                           Foreground="#B0B0B0"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
                            FontSize="12"
                            IsVisible="{Binding HasCurrentFile}" />
             </StackPanel>
@@ -295,33 +295,33 @@
         <!-- Messages -->
         <StackPanel Grid.Row="6" Spacing="10" Margin="0,0,0,15">
             <!-- Error Message -->
-            <Border Background="#D32F2F"
+            <Border Background="{DynamicResource ErrorBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsVisible="{Binding HasErrorMessage}">
                 <StackPanel Orientation="Horizontal" Spacing="10">
                     <Path Width="20" Height="20"
-                          Fill="White"
+                          Fill="{DynamicResource TextPrimaryBrush}"
                           Stretch="Uniform"
                           Data="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16" />
                     <TextBlock Text="{Binding ErrorMessage}"
-                               Foreground="White"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
                                TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 
             <!-- Success Message -->
-            <Border Background="#4CAF50"
+            <Border Background="{DynamicResource SuccessBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsVisible="{Binding HasSuccessMessage}">
                 <StackPanel Orientation="Horizontal" Spacing="10">
                     <Path Width="20" Height="20"
-                          Fill="White"
+                          Fill="{DynamicResource TextPrimaryBrush}"
                           Stretch="Uniform"
                           Data="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z" />
                     <TextBlock Text="{Binding SuccessMessage}"
-                               Foreground="White"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
                                TextWrapping="Wrap" />
                 </StackPanel>
             </Border>

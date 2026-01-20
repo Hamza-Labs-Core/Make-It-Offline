@@ -12,7 +12,7 @@
         Title="{Binding Title}"
         Width="1280"
         Height="720"
-        Background="#1E1E1E">
+        Background="{DynamicResource AppBackgroundBrush}">
 
     <Design.DataContext>
         <vm:MainWindowViewModel/>
@@ -21,18 +21,18 @@
     <!-- Main Grid Layout -->
     <Grid RowDefinitions="Auto,*,Auto">
         <!-- Top Header Bar (Compact) -->
-        <Border Grid.Row="0" Background="#1A1A1A" BorderBrush="#2D2D2D" BorderThickness="0,0,0,1" Padding="8,4">
+        <Border Grid.Row="0" Background="{DynamicResource SecondaryBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,4">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                 <!-- Logo -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="8,0">
-                    <Border Width="28" Height="28" Background="#0078D4" CornerRadius="6" VerticalAlignment="Center">
-                        <TextBlock Text="M" FontSize="14" FontWeight="Bold" Foreground="White"
+                    <Border Width="28" Height="28" Background="{DynamicResource AccentBrush}" CornerRadius="6" VerticalAlignment="Center">
+                        <TextBlock Text="M" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="Make-It-Offline"
                               FontSize="14"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               VerticalAlignment="Center"/>
                 </StackPanel>
 
@@ -57,7 +57,7 @@
                     <TextBox Classes="SearchBox" Height="28" FontSize="12"
                             Watermark="Search videos, channels, playlists..."/>
                     <PathIcon Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
-                              Width="16" Height="16" Foreground="#888"
+                              Width="16" Height="16" Foreground="{DynamicResource TextTertiaryBrush}"
                               HorizontalAlignment="Left" Margin="8,0,0,0"
                               IsHitTestVisible="False"/>
                 </Grid>
@@ -132,28 +132,28 @@
 
         <!-- Add Download Dialog (Overlay) -->
         <Border Grid.RowSpan="2"
-               Background="#AA000000"
+               Background="{DynamicResource OverlayBackgroundBrush}"
                IsVisible="{Binding IsAddDownloadDialogOpen}">
-            <Border Background="#252525"
+            <Border Background="{DynamicResource SecondaryBackgroundBrush}"
                    CornerRadius="8"
                    Width="480"
-                   BorderBrush="#3A3A3A"
+                   BorderBrush="{DynamicResource BorderBrush}"
                    BorderThickness="1"
                    Padding="20">
                 <StackPanel Spacing="12">
                     <!-- Dialog Header -->
-                    <TextBlock Text="Add Download" FontSize="18" FontWeight="Bold" Foreground="White"/>
-                    <TextBlock Text="Enter a video URL to download" FontSize="12" Foreground="#B0B0B0"/>
+                    <TextBlock Text="Add Download" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="Enter a video URL to download" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                     <!-- URL Input -->
-                    <TextBlock Text="URL" FontSize="12" Foreground="White" Margin="0,8,0,4"/>
+                    <TextBlock Text="URL" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,4"/>
                     <TextBox Text="{Binding NewDownloadUrl}"
                             Watermark="https://www.youtube.com/watch?v=..."
                             Classes="DarkTextBox"
                             Height="32" FontSize="12"/>
 
                     <!-- Save Location -->
-                    <TextBlock Text="Save to" FontSize="12" Foreground="White" Margin="0,8,0,4"/>
+                    <TextBlock Text="Save to" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,4"/>
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBox Text="{Binding Settings.DownloadFolder}"
                                 Classes="DarkTextBox"
@@ -183,7 +183,7 @@
 
         <!-- Settings Overlay Panel -->
         <Border Grid.RowSpan="2"
-                Background="#CC000000"
+                Background="{DynamicResource OverlayBackgroundBrush}"
                 IsVisible="{Binding IsSettingsOverlayVisible}">
             <Grid ColumnDefinitions="*,600">
                 <!-- Click outside to close -->
@@ -214,7 +214,7 @@
                                            Text="Settings"
                                            FontSize="14"
                                            FontWeight="SemiBold"
-                                           Foreground="White"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
                                            VerticalAlignment="Center"
                                            Margin="12,0,0,0"/>
                                 <Button Grid.Column="2"
@@ -239,13 +239,13 @@
 
         <!-- Clipboard Notification Overlay (Bottom-Right) -->
         <Grid Grid.RowSpan="3"
-              IsHitTestVisible="{Binding IsClipboardNotificationVisible}"
+              IsHitTestVisible="{Binding IsClipboardNotificationVisible, FallbackValue=False}"
               VerticalAlignment="Bottom"
               HorizontalAlignment="Right"
               Margin="0,0,20,50"
               ZIndex="100">
             <views:ClipboardNotificationView DataContext="{Binding ClipboardNotificationViewModel}"
-                                             IsVisible="{Binding $parent[Window].DataContext.IsClipboardNotificationVisible}"/>
+                                             IsVisible="{Binding $parent[Window].DataContext.IsClipboardNotificationVisible, FallbackValue=False}"/>
         </Grid>
 
         <!-- Bottom Status Bar -->

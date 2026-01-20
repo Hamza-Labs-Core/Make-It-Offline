@@ -16,7 +16,7 @@
                        FontWeight="Bold" />
 
             <!-- Enable/Disable Clipboard Monitoring -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="15">
@@ -30,14 +30,14 @@
 
                     <TextBlock Text="When enabled, Make-It-Offline will monitor your clipboard and detect video URLs from supported platforms (YouTube, Vimeo, etc.). You'll be notified when a URL is detected."
                                FontSize="12"
-                               Foreground="#B0B0B0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
                                TextWrapping="Wrap"
                                Margin="0,5,0,0" />
                 </StackPanel>
             </Border>
 
             <!-- Monitoring Behavior -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsEnabled="{Binding Enabled}">
@@ -73,7 +73,7 @@
 
                         <TextBlock Text="Lower values detect URLs faster but use more resources."
                                    FontSize="11"
-                                   Foreground="#B0B0B0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    Margin="0,5,0,0" />
                     </StackPanel>
@@ -85,7 +85,7 @@
             </Border>
 
             <!-- Auto-Actions -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsEnabled="{Binding Enabled}">
@@ -104,7 +104,7 @@
 
                     <TextBlock Text="Note: Auto-add will immediately queue downloads without showing a notification."
                                FontSize="11"
-                               Foreground="#B0B0B0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
                                TextWrapping="Wrap"
                                Margin="0,5,0,0"
                                IsVisible="{Binding AutoAddToQueue}" />
@@ -112,7 +112,7 @@
             </Border>
 
             <!-- Notification Settings -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15"
                     IsEnabled="{Binding Enabled}">
@@ -134,7 +134,7 @@
 
                         <TextBlock Text="Popup: Shows a window inside the app. Toast: Uses system notifications (Windows 10/11)."
                                    FontSize="11"
-                                   Foreground="#B0B0B0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    Margin="0,5,0,0" />
                     </StackPanel>
@@ -162,7 +162,7 @@
 
                         <TextBlock Text="Set to 0 to disable auto-dismiss (notification stays until you interact with it)."
                                    FontSize="11"
-                                   Foreground="#B0B0B0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    Margin="0,5,0,0" />
                     </StackPanel>
@@ -173,7 +173,7 @@
 
                     <TextBlock Text="Preview info requires fetching metadata, which may take a moment."
                                FontSize="11"
-                               Foreground="#B0B0B0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
                                TextWrapping="Wrap"
                                Margin="0,5,0,0"
                                IsVisible="{Binding ShowPreviewInfo}" />
@@ -181,7 +181,7 @@
             </Border>
 
             <!-- Supported Platforms Info -->
-            <Border Background="#2D2D2D"
+            <Border Background="{DynamicResource SurfaceBrush}"
                     CornerRadius="6"
                     Padding="15">
                 <StackPanel Spacing="15">
@@ -191,7 +191,7 @@
 
                     <TextBlock TextWrapping="Wrap"
                                FontSize="13"
-                               Foreground="#B0B0B0">
+                               Foreground="{DynamicResource TextSecondaryBrush}">
                         <Run Text="Currently supports URL detection for:" />
                         <LineBreak />
                         <Run Text="• YouTube (videos, channels, playlists, shorts, live streams)" />

@@ -23,7 +23,7 @@
 
         <!-- Error Icon and Title -->
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="0,0,0,20">
-            <Path Width="32" Height="32" Fill="#FF5252" Stretch="Uniform"
+            <Path Width="32" Height="32" Fill="{DynamicResource ErrorBrush}" Stretch="Uniform"
                   Data="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16" />
             <TextBlock Text="{Binding Title}"
                        FontSize="20"

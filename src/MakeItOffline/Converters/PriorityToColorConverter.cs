@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Avalonia;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 using MakeItOffline.Avalonia.Models;
@@ -7,28 +8,42 @@ using MakeItOffline.Avalonia.Models;
 namespace MakeItOffline.Avalonia.Converters;
 
 /// <summary>
-/// Converts DownloadPriority to color
+/// Converts DownloadPriority to theme-aware color brush
 /// </summary>
 public class PriorityToColorConverter : IValueConverter
 {
+    private static readonly SolidColorBrush FallbackBrush = new(Colors.Gray);
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is DownloadPriority priority)
         {
-            return priority switch
+            var brushKey = priority switch
             {
-                DownloadPriority.High => new SolidColorBrush(Color.Parse("#F48771")), // Red
-                DownloadPriority.Normal => new SolidColorBrush(Color.Parse("#B0B0B0")), // Gray
-                DownloadPriority.Low => new SolidColorBrush(Color.Parse("#808080")), // Dark Gray
-                _ => new SolidColorBrush(Colors.White)
+                DownloadPriority.High => "PriorityHighBrush",
+                DownloadPriority.Normal => "PriorityNormalBrush",
+                DownloadPriority.Low => "PriorityLowBrush",
+                _ => "TextPrimaryBrush"
             };
+            return GetThemeBrush(brushKey);
         }
 
-        return new SolidColorBrush(Colors.White);
+        return GetThemeBrush("TextPrimaryBrush");
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         throw new NotImplementedException();
+    }
+
+    private static SolidColorBrush GetThemeBrush(string key)
+    {
+        if (Application.Current?.Resources.TryGetResource(key,
+            Application.Current.ActualThemeVariant, out var resource) == true
+            && resource is SolidColorBrush brush)
+        {
+            return brush;
+        }
+        return FallbackBrush;
     }
 }

@@ -16,35 +16,35 @@
     </Design.DataContext>
 
     <Grid RowDefinitions="Auto,*,Auto" Margin="20">
-        
+
         <!-- Header -->
         <StackPanel Grid.Row="0" Margin="0,0,0,20">
-            <TextBlock Text="Import from Tartube" 
-                       FontSize="24" 
+            <TextBlock Text="Import from Tartube"
+                       FontSize="24"
                        FontWeight="Bold"/>
-            <TextBlock Text="Import your Tartube database into Make-It-Offline" 
-                       Foreground="#888" 
+            <TextBlock Text="Import your Tartube database into Make-It-Offline"
+                       Foreground="{DynamicResource TextTertiaryBrush}"
                        Margin="0,5,0,0"/>
         </StackPanel>
 
         <!-- Content Area -->
-        <Border Grid.Row="1" 
-                BorderBrush="#333" 
-                BorderThickness="1" 
+        <Border Grid.Row="1"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
                 CornerRadius="4"
-                Background="#1E1E1E"
+                Background="{DynamicResource SecondaryBackgroundBrush}"
                 Padding="20">
-            
+
             <!-- Container for all steps -->
             <Panel>
                 <!-- Step 1: File Selection -->
                 <StackPanel IsVisible="{Binding IsStep1}" Spacing="15">
                 <!-- Loading Indicator for Step 1 -->
-                <Border BorderBrush="#444"
+                <Border BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="4"
                         Padding="15"
-                        Background="#252525"
+                        Background="{DynamicResource SurfaceBrush}"
                         IsVisible="{Binding IsLoadingFile}">
                     <StackPanel Spacing="10" HorizontalAlignment="Center">
                         <ProgressBar IsIndeterminate="True"
@@ -52,7 +52,7 @@
                                      Width="200"/>
                         <TextBlock Text="{Binding ProgressMessage}"
                                    HorizontalAlignment="Center"
-                                   Foreground="#CCC"/>
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </Border>
 
@@ -62,7 +62,7 @@
 
                 <TextBlock Text="Select your Tartube database file (tartube.db) or JSON export. The app will automatically convert pickle databases."
                            TextWrapping="Wrap"
-                           Foreground="#CCC"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
                            Margin="0,0,0,10"/>
 
                 <StackPanel Spacing="8">
@@ -84,15 +84,15 @@
                     </Grid>
                     <TextBlock Text="💡 Tip: Tartube database is usually at ~/tartube-data/tartube.db"
                                FontSize="11"
-                               Foreground="#888"/>
+                               Foreground="{DynamicResource TextTertiaryBrush}"/>
                 </StackPanel>
 
                 <!-- Error Display with Copy Button -->
-                <Border BorderBrush="OrangeRed"
+                <Border BorderBrush="{DynamicResource ErrorBrush}"
                         BorderThickness="1"
                         CornerRadius="4"
                         Padding="10"
-                        Background="#330000"
+                        Background="{DynamicResource SurfaceBrush}"
                         IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                     <StackPanel Spacing="8">
                         <DockPanel>
@@ -104,7 +104,7 @@
                                     ToolTip.Tip="Copy error message to clipboard"/>
                             <TextBlock Text="Error:"
                                        FontWeight="SemiBold"
-                                       Foreground="OrangeRed"/>
+                                       Foreground="{DynamicResource ErrorBrush}"/>
                         </DockPanel>
                         <TextBox Text="{Binding ErrorMessage, Mode=OneWay}"
                                  IsReadOnly="True"
@@ -112,9 +112,9 @@
                                  AcceptsReturn="True"
                                  MinHeight="60"
                                  MaxHeight="150"
-                                 Foreground="OrangeRed"
-                                 Background="#220000"
-                                 BorderBrush="#660000"
+                                 Foreground="{DynamicResource ErrorBrush}"
+                                 Background="{DynamicResource SecondaryBackgroundBrush}"
+                                 BorderBrush="{DynamicResource ErrorBrush}"
                                  BorderThickness="1"/>
                     </StackPanel>
                 </Border>
@@ -124,11 +124,11 @@
             <ScrollViewer IsVisible="{Binding IsStep2}">
                 <StackPanel Spacing="15">
                     <!-- Loading Indicator for Step 2 (Preview Generation) -->
-                    <Border BorderBrush="#444"
+                    <Border BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="20"
-                            Background="#252525"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding IsLoadingPreview}">
                         <StackPanel Spacing="15" HorizontalAlignment="Center">
                             <TextBlock Text="Loading preview..."
@@ -143,10 +143,10 @@
                                        TextWrapping="Wrap"
                                        TextAlignment="Center"
                                        MaxWidth="400"
-                                       Foreground="#CCC"/>
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <TextBlock Text="This may take a moment for large databases..."
                                        HorizontalAlignment="Center"
-                                       Foreground="#888"
+                                       Foreground="{DynamicResource TextTertiaryBrush}"
                                        FontSize="12"/>
                         </StackPanel>
                     </Border>
@@ -156,28 +156,28 @@
                                FontWeight="SemiBold"/>
 
                     <!-- Statistics Preview -->
-                    <Border BorderBrush="#444" 
-                            BorderThickness="1" 
-                            CornerRadius="4" 
+                    <Border BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
                             Padding="15"
-                            Background="#252525"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding PreviewStatistics, Converter={x:Static ObjectConverters.IsNotNull}}">
                         <StackPanel Spacing="8">
                             <TextBlock Text="What will be imported:" FontWeight="SemiBold"/>
                             <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Channels:" Foreground="#AAA" Margin="0,2"/>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Channels:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2"/>
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PreviewStatistics.TotalChannels}" Margin="0,2"/>
-                                
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Playlists:" Foreground="#AAA" Margin="0,2"/>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Playlists:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2"/>
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PreviewStatistics.TotalPlaylists}" Margin="0,2"/>
-                                
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Videos:" Foreground="#AAA" Margin="0,2"/>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Videos:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2"/>
                                 <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding PreviewStatistics.TotalVideos}" Margin="0,2"/>
-                                
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Files found:" Foreground="#AAA" Margin="0,2"/>
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Files found:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2"/>
                                 <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding PreviewStatistics.FilesFound}" Margin="0,2"/>
-                                
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Files missing:" Foreground="#AAA" Margin="0,2"/>
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Files missing:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2"/>
                                 <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding PreviewStatistics.FilesMissing}" Margin="0,2"/>
                             </Grid>
                         </StackPanel>
@@ -186,7 +186,7 @@
                     <!-- Import Options -->
                     <StackPanel Spacing="10">
                         <TextBlock Text="Import Options:" FontWeight="SemiBold"/>
-                        
+
                         <StackPanel Spacing="8">
                             <TextBlock Text="Tartube Downloads Folder:" FontWeight="Medium"/>
                             <Grid ColumnDefinitions="*,Auto">
@@ -201,40 +201,40 @@
                             </Grid>
                             <TextBlock Text="💡 Used to validate downloaded files. Supports network paths (SMB, NFS, GVFS mounts)"
                                        FontSize="11"
-                                       Foreground="#888"/>
+                                       Foreground="{DynamicResource TextTertiaryBrush}"/>
                         </StackPanel>
 
                         <CheckBox Content="Skip duplicates (don't import existing channels/videos)"
                                   IsChecked="{Binding SkipDuplicates}"/>
-                        
+
                         <CheckBox Content="Mark all channels as subscribed"
                                   IsChecked="{Binding MarkChannelsAsSubscribed}"/>
-                        
+
                         <CheckBox Content="Preserve Tartube auto-download settings"
                                   IsChecked="{Binding PreserveAutoDownloadSettings}"/>
-                        
+
                         <CheckBox Content="Import playlists"
                                   IsChecked="{Binding ImportPlaylists}"/>
-                        
+
                         <CheckBox Content="Import videos"
                                   IsChecked="{Binding ImportVideos}"/>
                     </StackPanel>
 
                     <!-- Warnings -->
-                    <Border BorderBrush="Orange" 
-                            BorderThickness="1" 
-                            CornerRadius="4" 
+                    <Border BorderBrush="{DynamicResource WarningBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
                             Padding="10"
-                            Background="#332200"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding Warnings.Count}">
                         <StackPanel Spacing="5">
-                            <TextBlock Text="⚠ Warnings:" FontWeight="SemiBold" Foreground="Orange"/>
+                            <TextBlock Text="⚠ Warnings:" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/>
                             <ItemsControl ItemsSource="{Binding Warnings}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" 
-                                                   TextWrapping="Wrap" 
-                                                   Foreground="Orange"
+                                        <TextBlock Text="{Binding}"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource WarningBrush}"
                                                    Margin="0,2"/>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -261,11 +261,11 @@
                 <TextBlock Text="{Binding ProgressMessage}"
                            HorizontalAlignment="Center"
                            TextWrapping="Wrap"
-                           Foreground="#CCC"/>
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                 <TextBlock Text="You can hide this window - the import will continue and progress shows in the main window."
                            HorizontalAlignment="Center"
-                           Foreground="#888"
+                           Foreground="{DynamicResource TextTertiaryBrush}"
                            FontSize="12"/>
 
                 <Button Content="Hide Import Window"
@@ -279,33 +279,33 @@
             <!-- Step 4: Results -->
             <ScrollViewer IsVisible="{Binding IsStep4}">
                 <StackPanel Spacing="15">
-                    <TextBlock Text="Step 4: Import Complete" 
-                               FontSize="18" 
+                    <TextBlock Text="Step 4: Import Complete"
+                               FontSize="18"
                                FontWeight="SemiBold"/>
 
                     <!-- Success Message -->
-                    <Border BorderBrush="LimeGreen" 
-                            BorderThickness="2" 
-                            CornerRadius="4" 
+                    <Border BorderBrush="{DynamicResource SuccessBrush}"
+                            BorderThickness="2"
+                            CornerRadius="4"
                             Padding="15"
-                            Background="#003300"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding ImportSuccessful}">
                         <StackPanel Spacing="10">
-                            <TextBlock Text="✓ Import Successful!" 
-                                       FontSize="16" 
-                                       FontWeight="Bold" 
-                                       Foreground="LimeGreen"/>
-                            <TextBlock Text="Your Tartube library has been successfully imported into Make-It-Offline." 
+                            <TextBlock Text="✓ Import Successful!"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource SuccessBrush}"/>
+                            <TextBlock Text="Your Tartube library has been successfully imported into Make-It-Offline."
                                        TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 
                     <!-- Error Message -->
-                    <Border BorderBrush="OrangeRed"
+                    <Border BorderBrush="{DynamicResource ErrorBrush}"
                             BorderThickness="2"
                             CornerRadius="4"
                             Padding="15"
-                            Background="#330000"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding !ImportSuccessful}">
                         <StackPanel Spacing="10">
                             <DockPanel>
@@ -317,7 +317,7 @@
                                 <TextBlock Text="✗ Import Failed"
                                            FontSize="16"
                                            FontWeight="Bold"
-                                           Foreground="OrangeRed"/>
+                                           Foreground="{DynamicResource ErrorBrush}"/>
                             </DockPanel>
                             <TextBox Text="{Binding ErrorMessage, Mode=OneWay}"
                                      IsReadOnly="True"
@@ -325,19 +325,19 @@
                                      AcceptsReturn="True"
                                      MinHeight="80"
                                      MaxHeight="200"
-                                     Foreground="OrangeRed"
-                                     Background="#220000"
-                                     BorderBrush="#660000"
+                                     Foreground="{DynamicResource ErrorBrush}"
+                                     Background="{DynamicResource SecondaryBackgroundBrush}"
+                                     BorderBrush="{DynamicResource ErrorBrush}"
                                      BorderThickness="1"/>
                         </StackPanel>
                     </Border>
 
                     <!-- Import Statistics -->
-                    <Border BorderBrush="#444" 
-                            BorderThickness="1" 
-                            CornerRadius="4" 
+                    <Border BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
                             Padding="15"
-                            Background="#252525"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding ImportResult, Converter={x:Static ObjectConverters.IsNotNull}}">
                         <StackPanel Spacing="10">
                             <TextBlock Text="Import Statistics:" FontWeight="SemiBold"/>
@@ -346,50 +346,50 @@
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="Imported" FontWeight="Medium" Margin="10,3"/>
                                 <TextBlock Grid.Row="0" Grid.Column="2" Text="Skipped" FontWeight="Medium" Margin="10,3"/>
                                 <TextBlock Grid.Row="0" Grid.Column="3" Text="Failed" FontWeight="Medium" Margin="10,3"/>
-                                
+
                                 <!-- Channels -->
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Channels:" Foreground="#AAA" Margin="0,3"/>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Channels:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ImportResult.ImportedChannels}" Margin="10,3"/>
                                 <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ImportResult.SkippedChannels}" Margin="10,3"/>
                                 <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding ImportResult.FailedChannels}" Margin="10,3"/>
-                                
+
                                 <!-- Playlists -->
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Playlists:" Foreground="#AAA" Margin="0,3"/>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Playlists:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
                                 <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ImportResult.ImportedPlaylists}" Margin="10,3"/>
                                 <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding ImportResult.SkippedPlaylists}" Margin="10,3"/>
                                 <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding ImportResult.FailedPlaylists}" Margin="10,3"/>
-                                
+
                                 <!-- Videos -->
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Videos:" Foreground="#AAA" Margin="0,3"/>
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Videos:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
                                 <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ImportResult.ImportedVideos}" Margin="10,3"/>
                                 <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding ImportResult.SkippedVideos}" Margin="10,3"/>
                                 <TextBlock Grid.Row="3" Grid.Column="3" Text="{Binding ImportResult.FailedVideos}" Margin="10,3"/>
-                                
+
                                 <!-- Duration -->
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Duration:" Foreground="#AAA" Margin="0,3"/>
-                                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" 
-                                           Text="{Binding ImportResult.Duration}" 
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Duration:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
+                                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3"
+                                           Text="{Binding ImportResult.Duration}"
                                            Margin="10,3"/>
                             </Grid>
                         </StackPanel>
                     </Border>
 
                     <!-- Errors -->
-                    <Border BorderBrush="OrangeRed" 
-                            BorderThickness="1" 
-                            CornerRadius="4" 
+                    <Border BorderBrush="{DynamicResource ErrorBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
                             Padding="10"
-                            Background="#330000"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding Errors.Count}">
                         <StackPanel Spacing="5">
-                            <TextBlock Text="Errors:" FontWeight="SemiBold" Foreground="OrangeRed"/>
+                            <TextBlock Text="Errors:" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}"/>
                             <ScrollViewer MaxHeight="150">
                                 <ItemsControl ItemsSource="{Binding Errors}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding}" 
-                                                       TextWrapping="Wrap" 
-                                                       Foreground="OrangeRed"
+                                            <TextBlock Text="{Binding}"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource ErrorBrush}"
                                                        Margin="0,2"
                                                        FontSize="11"/>
                                         </DataTemplate>
@@ -400,21 +400,21 @@
                     </Border>
 
                     <!-- Warnings -->
-                    <Border BorderBrush="Orange" 
-                            BorderThickness="1" 
-                            CornerRadius="4" 
+                    <Border BorderBrush="{DynamicResource WarningBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
                             Padding="10"
-                            Background="#332200"
+                            Background="{DynamicResource SurfaceBrush}"
                             IsVisible="{Binding Warnings.Count}">
                         <StackPanel Spacing="5">
-                            <TextBlock Text="Warnings:" FontWeight="SemiBold" Foreground="Orange"/>
+                            <TextBlock Text="Warnings:" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/>
                             <ScrollViewer MaxHeight="150">
                                 <ItemsControl ItemsSource="{Binding Warnings}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding}" 
-                                                       TextWrapping="Wrap" 
-                                                       Foreground="Orange"
+                                            <TextBlock Text="{Binding}"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource WarningBrush}"
                                                        Margin="0,2"
                                                        FontSize="11"/>
                                         </DataTemplate>
@@ -429,10 +429,10 @@
         </Border>
 
         <!-- Footer - Navigation Buttons -->
-        <Grid Grid.Row="2" 
-              ColumnDefinitions="Auto,*,Auto,Auto,Auto" 
+        <Grid Grid.Row="2"
+              ColumnDefinitions="Auto,*,Auto,Auto,Auto"
               Margin="0,20,0,0">
-            
+
             <Button Grid.Column="0"
                     Content="← Back"
                     Command="{Binding GoBackCommand}"

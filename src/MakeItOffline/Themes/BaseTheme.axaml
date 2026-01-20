@@ -8,6 +8,7 @@
     <SolidColorBrush x:Key="AppBackgroundBrush" Color="{DynamicResource PrimaryBackgroundColor}"/>
     <SolidColorBrush x:Key="SecondaryBackgroundBrush" Color="{DynamicResource SecondaryBackgroundColor}"/>
     <SolidColorBrush x:Key="SurfaceBrush" Color="{DynamicResource SurfaceColor}"/>
+    <SolidColorBrush x:Key="OverlayBackgroundBrush" Color="{DynamicResource OverlayBackgroundColor}"/>
 
     <!-- Text Brushes -->
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="{DynamicResource TextPrimaryColor}"/>
@@ -28,5 +29,33 @@
     <!-- Interaction State Brushes (optional, not all themes define these) -->
     <SolidColorBrush x:Key="HoverStateBrush" Color="{DynamicResource HoverStateColor}" />
     <SolidColorBrush x:Key="ActiveStateBrush" Color="{DynamicResource ActiveStateColor}" />
+
+    <!-- Status Indicator Brushes -->
+    <SolidColorBrush x:Key="StatusQueuedBrush" Color="{DynamicResource StatusQueuedColor}"/>
+    <SolidColorBrush x:Key="StatusDownloadingBrush" Color="{DynamicResource StatusDownloadingColor}"/>
+    <SolidColorBrush x:Key="StatusCompleteBrush" Color="{DynamicResource StatusCompleteColor}"/>
+    <SolidColorBrush x:Key="StatusFailedBrush" Color="{DynamicResource StatusFailedColor}"/>
+    <SolidColorBrush x:Key="StatusPausedBrush" Color="{DynamicResource StatusPausedColor}"/>
+
+    <!-- Priority Brushes -->
+    <SolidColorBrush x:Key="PriorityHighBrush" Color="{DynamicResource PriorityHighColor}"/>
+    <SolidColorBrush x:Key="PriorityNormalBrush" Color="{DynamicResource PriorityNormalColor}"/>
+    <SolidColorBrush x:Key="PriorityLowBrush" Color="{DynamicResource PriorityLowColor}"/>
+
+    <!-- Network Status Brushes -->
+    <SolidColorBrush x:Key="NetworkOnlineBrush" Color="{DynamicResource NetworkOnlineColor}"/>
+    <SolidColorBrush x:Key="NetworkOfflineBrush" Color="{DynamicResource NetworkOfflineColor}"/>
+
+    <!-- Terminal/Code Brushes -->
+    <SolidColorBrush x:Key="TerminalBackgroundBrush" Color="{DynamicResource TerminalBackgroundColor}"/>
+    <SolidColorBrush x:Key="TerminalTextBrush" Color="{DynamicResource TerminalTextColor}"/>
+
+    <!-- Divider and Badge Brushes -->
+    <SolidColorBrush x:Key="DividerBrush" Color="{DynamicResource DividerColor}"/>
+    <SolidColorBrush x:Key="BadgeBrush" Color="{DynamicResource BadgeColor}"/>
+
+    <!-- Shadow Colors (for BoxShadow) -->
+    <Color x:Key="ShadowColor">#40000000</Color>
+    <Color x:Key="ShadowHeavyColor">#80000000</Color>
 
 </ResourceDictionary>

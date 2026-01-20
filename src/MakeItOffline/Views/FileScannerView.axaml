@@ -24,16 +24,16 @@
                        FontSize="24"
                        FontWeight="Bold"/>
             <TextBlock Text="Match video files on disk to database records"
-                       Foreground="#888"
+                       Foreground="{DynamicResource TextTertiaryBrush}"
                        Margin="0,5,0,0"/>
         </StackPanel>
 
         <!-- Content Area -->
         <Border Grid.Row="1"
-                BorderBrush="#333"
+                BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1"
                 CornerRadius="4"
-                Background="#1E1E1E"
+                Background="{DynamicResource SecondaryBackgroundBrush}"
                 Padding="20">
 
             <Panel>
@@ -53,22 +53,22 @@
                     </Grid>
                     <TextBlock Text="💡 Tip: This should be the folder where Tartube downloaded your videos"
                                FontSize="11"
-                               Foreground="#888"/>
+                               Foreground="{DynamicResource TextTertiaryBrush}"/>
 
                     <TextBlock Text="The scanner will:" Margin="0,10,0,0" FontWeight="Medium"/>
                     <StackPanel Margin="10,0,0,0" Spacing="5">
-                        <TextBlock Text="• Find all video files and thumbnails in the folder" Foreground="#AAA"/>
-                        <TextBlock Text="• Match files to database records using fuzzy title matching" Foreground="#AAA"/>
-                        <TextBlock Text="• Update FilePath, Status, and ThumbnailUrl for matched videos" Foreground="#AAA"/>
-                        <TextBlock Text="• Save all changes to the database" Foreground="#AAA"/>
+                        <TextBlock Text="• Find all video files and thumbnails in the folder" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="• Match files to database records using fuzzy title matching" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="• Update FilePath, Status, and ThumbnailUrl for matched videos" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="• Save all changes to the database" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
 
                     <!-- Show results if scan completed -->
-                    <Border BorderBrush="#444"
+                    <Border BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="15"
-                            Background="#252525"
+                            Background="{DynamicResource SurfaceBrush}"
                             Margin="0,10,0,0"
                             IsVisible="{Binding ScanComplete}">
                         <StackPanel Spacing="15">
@@ -77,7 +77,7 @@
                                 <TextBlock Text="✓ Scan Complete!"
                                            FontSize="18"
                                            FontWeight="Bold"
-                                           Foreground="#4CAF50"/>
+                                           Foreground="{DynamicResource SuccessBrush}"/>
 
                                 <!-- Summary Grid -->
                                 <Grid ColumnDefinitions="220,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
@@ -85,42 +85,42 @@
                                     <TextBlock Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3"
                                                Text="Video Files"
                                                FontWeight="SemiBold"
-                                               Foreground="#CCC"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
                                                Margin="0,5,0,3"/>
 
                                     <!-- Videos without paths -->
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Videos without paths:" Foreground="#AAA" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Videos without paths:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
                                     <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TotalVideosWithoutPaths}" Margin="10,3" FontWeight="SemiBold"/>
 
                                     <!-- Files found -->
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Video files found on disk:" Foreground="#AAA" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Video files found on disk:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
                                     <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding TotalFilesFound}" Margin="10,3" FontWeight="SemiBold"/>
 
                                     <!-- Successfully matched -->
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Successfully matched:" Foreground="#AAA" Margin="10,3,0,3"/>
-                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding MatchedVideos}" Margin="10,3" FontWeight="Bold" Foreground="#4CAF50"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Successfully matched:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding MatchedVideos}" Margin="10,3" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}"/>
                                     <TextBlock Grid.Row="3" Grid.Column="2"
                                                Text="{Binding MatchPercentage, StringFormat='({0:F1}%)'}"
-                                               Foreground="#4CAF50"
+                                               Foreground="{DynamicResource SuccessBrush}"
                                                Margin="5,3"/>
 
                                     <!-- Thumbnails Section Header -->
                                     <TextBlock Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3"
                                                Text="Thumbnails"
                                                FontWeight="SemiBold"
-                                               Foreground="#CCC"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
                                                Margin="0,10,0,3"/>
 
                                     <!-- Thumbnails found -->
-                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Thumbnail files found:" Foreground="#AAA" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Thumbnail files found:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
                                     <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding TotalThumbnailsFound}" Margin="10,3" FontWeight="SemiBold"/>
 
                                     <!-- Thumbnails matched -->
-                                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Videos updated:" Foreground="#AAA" Margin="10,3,0,3"/>
-                                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding VideosWithThumbnailsUpdated}" Margin="10,3" FontWeight="Bold" Foreground="#2196F3"/>
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Videos updated:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding VideosWithThumbnailsUpdated}" Margin="10,3" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}"/>
 
                                     <!-- Duration -->
-                                    <TextBlock Grid.Row="7" Grid.Column="0" Text="Total duration:" Foreground="#AAA" Margin="0,10,0,3"/>
+                                    <TextBlock Grid.Row="7" Grid.Column="0" Text="Total duration:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,10,0,3"/>
                                     <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding Duration}" Margin="10,10,10,3"/>
                                 </Grid>
 
@@ -136,10 +136,10 @@
                                 <TextBlock Text="✗ Scan Failed"
                                            FontSize="18"
                                            FontWeight="Bold"
-                                           Foreground="#F44336"/>
+                                           Foreground="{DynamicResource ErrorBrush}"/>
                                 <TextBlock Text="{Binding ErrorMessage}"
                                            TextWrapping="Wrap"
-                                           Foreground="#F44336"
+                                           Foreground="{DynamicResource ErrorBrush}"
                                            Margin="0,5,0,0"/>
                             </StackPanel>
                         </StackPanel>
@@ -162,26 +162,26 @@
 
                     <!-- Progress Details -->
                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Status:" Foreground="#AAA" Margin="0,2" VerticalAlignment="Top"/>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Status:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2" VerticalAlignment="Top"/>
                         <TextBlock Grid.Row="0" Grid.Column="1"
                                    Text="{Binding StatusMessage}"
                                    TextWrapping="Wrap"
-                                   Foreground="#CCC"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="10,2"/>
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Progress:" Foreground="#AAA" Margin="0,2" IsVisible="{Binding !!TotalItems}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Progress:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2" IsVisible="{Binding !!TotalItems}"/>
                         <TextBlock Grid.Row="1" Grid.Column="1" Margin="10,2" IsVisible="{Binding !!TotalItems}">
                             <Run Text="{Binding ProcessedItems}"/>
-                            <Run Text="/" Foreground="#AAA"/>
+                            <Run Text="/" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <Run Text="{Binding TotalItems}"/>
-                            <Run Text="videos processed" Foreground="#AAA"/>
+                            <Run Text="videos processed" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </TextBlock>
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Matched:" Foreground="#AAA" Margin="0,2" IsVisible="{Binding !!MatchedVideos}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Matched:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2" IsVisible="{Binding !!MatchedVideos}"/>
                         <TextBlock Grid.Row="2" Grid.Column="1"
                                    Text="{Binding MatchedVideos}"
                                    Margin="10,2"
-                                   Foreground="#4CAF50"
+                                   Foreground="{DynamicResource SuccessBrush}"
                                    FontWeight="Bold"
                                    IsVisible="{Binding !!MatchedVideos}"/>
                     </Grid>
@@ -192,15 +192,15 @@
                             HorizontalAlignment="Center"
                             Width="150"
                             Padding="15,8"
-                            Background="#D32F2F"
-                            Foreground="White"
+                            Background="{DynamicResource ErrorBrush}"
+                            Foreground="{DynamicResource TextPrimaryBrush}"
                             FontWeight="Bold"/>
 
                     <!-- Recent Matches (Live Feed) - Always visible -->
-                    <Border BorderBrush="#333"
+                    <Border BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
-                            Background="#1A1A1A"
+                            Background="{DynamicResource SecondaryBackgroundBrush}"
                             Padding="10"
                             MinHeight="150"
                             MaxHeight="300">
@@ -208,7 +208,7 @@
                             <TextBlock Grid.Row="0"
                                        Text="Live Activity Log:"
                                        FontWeight="SemiBold"
-                                       Foreground="#888"
+                                       Foreground="{DynamicResource TextTertiaryBrush}"
                                        Margin="0,0,0,5"/>
                             <ScrollViewer Grid.Row="1"
                                           VerticalScrollBarVisibility="Auto"
@@ -217,7 +217,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding}"
-                                                       Foreground="#AAA"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="11"
                                                        FontFamily="Consolas,Courier New,monospace"
                                                        TextWrapping="NoWrap"

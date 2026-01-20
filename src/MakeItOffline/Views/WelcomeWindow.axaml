@@ -11,7 +11,7 @@
         Height="720"
         WindowStartupLocation="CenterScreen"
         CanResize="False"
-        Background="#1E1E1E"
+        Background="{DynamicResource SecondaryBackgroundBrush}"
         Icon="/Assets/avalonia-logo.ico">
 
     <Window.Styles>
@@ -37,18 +37,18 @@
 
         <!-- Header -->
         <Border Grid.Row="0"
-                Background="#252525"
-                BorderBrush="#3A3A3A"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="30,20">
             <StackPanel Spacing="8">
                 <TextBlock Text="Welcome to Make-It-Offline"
                           FontSize="24"
                           FontWeight="Bold"
-                          Foreground="White"/>
+                          Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBlock Text="A modern, high-performance video downloading and management application"
                           FontSize="14"
-                          Foreground="#B0B0B0"/>
+                          Foreground="{DynamicResource TextSecondaryBrush}"/>
             </StackPanel>
         </Border>
 
@@ -61,11 +61,11 @@
                     <TextBlock Text="Getting Started"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"/>
+                              Foreground="{DynamicResource TextPrimaryBrush}"/>
 
                     <TextBlock TextWrapping="Wrap"
                               FontSize="12"
-                              Foreground="#D0D0D0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               LineHeight="18">
                         <Run Text="Thank you for choosing Make-It-Offline! This application allows you to download and manage videos from YouTube and 1000+ other sites with ease."/>
                     </TextBlock>
@@ -76,7 +76,7 @@
                     <TextBlock Text="Key Features"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"/>
+                              Foreground="{DynamicResource TextPrimaryBrush}"/>
 
                     <UniformGrid Columns="2" ColumnSpacing="12" RowSpacing="12">
                         <!-- Feature 1: Download -->
@@ -86,11 +86,11 @@
                                 <TextBlock Text="Smart Downloads"
                                           FontSize="13"
                                           FontWeight="SemiBold"
-                                          Foreground="White"/>
+                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Download from 1000+ sites with quality selection"
                                           TextWrapping="Wrap"
                                           FontSize="11"
-                                          Foreground="#B0B0B0"
+                                          Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
                         </Border>
@@ -102,11 +102,11 @@
                                 <TextBlock Text="Library Management"
                                           FontSize="13"
                                           FontWeight="SemiBold"
-                                          Foreground="White"/>
+                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Organize with folders, tags, and search"
                                           TextWrapping="Wrap"
                                           FontSize="11"
-                                          Foreground="#B0B0B0"
+                                          Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
                         </Border>
@@ -118,11 +118,11 @@
                                 <TextBlock Text="Subscriptions"
                                           FontSize="13"
                                           FontWeight="SemiBold"
-                                          Foreground="White"/>
+                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Auto-download from channels and playlists"
                                           TextWrapping="Wrap"
                                           FontSize="11"
-                                          Foreground="#B0B0B0"
+                                          Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
                         </Border>
@@ -134,11 +134,11 @@
                                 <TextBlock Text="High Performance"
                                           FontSize="13"
                                           FontWeight="SemiBold"
-                                          Foreground="White"/>
+                                          Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Fast startup and efficient resource usage"
                                           TextWrapping="Wrap"
                                           FontSize="11"
-                                          Foreground="#B0B0B0"
+                                          Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
                         </Border>
@@ -147,38 +147,40 @@
 
                 <!-- Quick Setup Option -->
                 <Border Classes="Card"
-                       Background="#0A3A5C"
-                       BorderBrush="#0078D4"
-                       Padding="14">
+                       Background="{DynamicResource InfoBrush}"
+                       BorderBrush="{DynamicResource AccentBrush}"
+                       Padding="14"
+                       Opacity="0.9">
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="💡" FontSize="16" VerticalAlignment="Center"/>
                             <TextBlock Text="First Time Setup"
                                       FontSize="14"
                                       FontWeight="SemiBold"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       VerticalAlignment="Center"/>
                         </StackPanel>
 
                         <TextBlock TextWrapping="Wrap"
                                   FontSize="12"
-                                  Foreground="#E0E0E0"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
                                   LineHeight="16">
                             <Run Text="Run the setup wizard to configure download locations and preferences."/>
                         </TextBlock>
 
                         <CheckBox Content="Show setup wizard"
                                  IsChecked="{Binding ShowSetupWizard}"
-                                 Foreground="White"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  Margin="0,4,0,0"/>
                     </StackPanel>
                 </Border>
 
                 <!-- Migration Notice (if applicable) -->
                 <Border Classes="Card"
-                       Background="#2D2D1E"
-                       BorderBrush="#6B6B3A"
+                       Background="{DynamicResource WarningBrush}"
+                       BorderBrush="{DynamicResource WarningBrush}"
                        Padding="14"
+                       Opacity="0.9"
                        IsVisible="{Binding CanMigrateFromTartube}">
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -186,20 +188,20 @@
                             <TextBlock Text="Migrate from Tartube"
                                       FontSize="14"
                                       FontWeight="SemiBold"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       VerticalAlignment="Center"/>
                         </StackPanel>
 
                         <TextBlock TextWrapping="Wrap"
                                   FontSize="12"
-                                  Foreground="#E0E0E0"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
                                   LineHeight="16">
                             <Run Text="Import your existing Tartube library, channels, and playlists."/>
                         </TextBlock>
 
                         <CheckBox Content="Import Tartube library"
                                  IsChecked="{Binding ImportTartubeData}"
-                                 Foreground="White"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  Margin="0,4,0,0"/>
                     </StackPanel>
                 </Border>
@@ -208,8 +210,8 @@
 
         <!-- Footer Actions -->
         <Border Grid.Row="2"
-                Background="#252525"
-                BorderBrush="#3A3A3A"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="30,16">
             <Grid>
@@ -221,7 +223,7 @@
                 <CheckBox Grid.Column="0"
                          Content="Don't show this welcome screen again"
                          IsChecked="{Binding DontShowAgain}"
-                         Foreground="#B0B0B0"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
                          VerticalAlignment="Center"/>
 
                 <StackPanel Grid.Column="1"

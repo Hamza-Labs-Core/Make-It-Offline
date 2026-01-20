@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:asyncImageLoader="using:AsyncImageLoader"
              mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="250"
              x:Class="MakeItOffline.Avalonia.Views.ClipboardNotificationView"
              x:DataType="vm:ClipboardNotificationViewModel">
@@ -92,7 +93,7 @@
                             Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
                             Height="120"
                             IsVisible="{Binding ThumbnailUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                        <Image Source="{Binding ThumbnailUrl}"
+                        <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
                                Stretch="UniformToFill"/>
                     </Border>
 

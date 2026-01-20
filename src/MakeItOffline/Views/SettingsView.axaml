@@ -6,16 +6,16 @@
 
     <StackPanel Spacing="12" Margin="16">
         <!-- Save Confirmation Message -->
-        <Border Background="#2E7D32"
+        <Border Background="{DynamicResource SuccessBrush}"
                 CornerRadius="4"
                 Padding="12,8"
                 IsVisible="{Binding IsSettingsSaveMessageVisible}">
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
                           Width="14" Height="14"
-                          Foreground="White"/>
+                          Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBlock Text="{Binding SettingsSaveMessage}"
-                           Foreground="White"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
                            FontSize="12"
                            FontWeight="SemiBold"
                            VerticalAlignment="Center"/>
@@ -43,7 +43,7 @@
             </ComboBox>
         </Grid>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Download Folder -->
         <StackPanel Spacing="4">
@@ -65,7 +65,7 @@
             </Grid>
         </StackPanel>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Concurrent Downloads -->
         <Grid ColumnDefinitions="*,Auto">
@@ -81,7 +81,7 @@
                           Height="28"/>
         </Grid>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Preferred Quality -->
         <Grid ColumnDefinitions="*,Auto">
@@ -101,7 +101,7 @@
             </ComboBox>
         </Grid>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Bandwidth Limiting -->
         <StackPanel Spacing="8">
@@ -119,13 +119,13 @@
                 <TextBlock Grid.Column="1"
                           Text="{Binding BandwidthDisplay}"
                           FontSize="11"
-                          Foreground="White"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
                           VerticalAlignment="Center"
                           HorizontalAlignment="Right"/>
             </Grid>
         </StackPanel>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Subtitles -->
         <StackPanel Spacing="8">
@@ -143,7 +143,7 @@
             </StackPanel>
         </StackPanel>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Download Behavior -->
         <StackPanel Spacing="8">
@@ -155,7 +155,7 @@
                      IsChecked="{Binding Settings.KeepPartialDownloads}"
                      FontSize="12"/>
             <Grid ColumnDefinitions="*,80" Margin="0,4,0,0">
-                <TextBlock Text="Per-domain limit" FontSize="12" Foreground="#B0B0B0" VerticalAlignment="Center"/>
+                <TextBlock Text="Per-domain limit" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 <NumericUpDown Grid.Column="1"
                               Value="{Binding Settings.PerDomainConcurrentLimit}"
                               Minimum="1"
@@ -165,7 +165,7 @@
             </Grid>
         </StackPanel>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Subscriptions -->
         <Grid ColumnDefinitions="*,Auto">
@@ -181,20 +181,20 @@
                           Height="28"/>
         </Grid>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- External Tools -->
         <StackPanel Spacing="8">
             <TextBlock Text="External Tools" Classes="SectionHeader"/>
             <StackPanel Spacing="4">
-                <TextBlock Text="yt-dlp Path" FontSize="11" Foreground="#B0B0B0"/>
+                <TextBlock Text="yt-dlp Path" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBox Text="{Binding Settings.YtDlpPath}"
                         Classes="DarkTextBox"
                         Height="26"
                         FontSize="11"/>
             </StackPanel>
             <StackPanel Spacing="4">
-                <TextBlock Text="FFmpeg Path" FontSize="11" Foreground="#B0B0B0"/>
+                <TextBlock Text="FFmpeg Path" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBox Text="{Binding Settings.FFmpegPath}"
                         Classes="DarkTextBox"
                         Height="26"
@@ -202,7 +202,7 @@
             </StackPanel>
         </StackPanel>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Data Management -->
         <StackPanel Spacing="8">
@@ -221,7 +221,7 @@
             </StackPanel>
         </StackPanel>
 
-        <Separator Background="#3A3A3A"/>
+        <Separator Background="{DynamicResource BorderBrush}"/>
 
         <!-- Reset -->
         <Button Content="Reset to Defaults"

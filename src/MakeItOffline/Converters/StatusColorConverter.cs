@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Avalonia;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 using MakeItOffline.Avalonia.Models.Data;
@@ -7,29 +8,43 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Converters;
 
 /// <summary>
-/// Converts DownloadStatus to color brush for status badge
+/// Converts DownloadStatus to theme-aware color brush for status badge
 /// </summary>
 public class StatusColorConverter : IValueConverter
 {
+    private static readonly SolidColorBrush FallbackBrush = new(Colors.Gray);
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not DownloadStatus status)
-            return new SolidColorBrush(Colors.Gray);
+            return FallbackBrush;
 
-        return status switch
+        var brushKey = status switch
         {
-            DownloadStatus.Complete => new SolidColorBrush(Color.Parse("#28A745")), // Green
-            DownloadStatus.Downloading => new SolidColorBrush(Color.Parse("#007BFF")), // Blue
-            DownloadStatus.Failed => new SolidColorBrush(Color.Parse("#DC3545")), // Red
-            DownloadStatus.Queued => new SolidColorBrush(Color.Parse("#FFC107")), // Yellow
-            DownloadStatus.Cancelled => new SolidColorBrush(Color.Parse("#6C757D")), // Gray
-            DownloadStatus.Paused => new SolidColorBrush(Color.Parse("#17A2B8")), // Cyan
-            _ => new SolidColorBrush(Colors.Gray)
+            DownloadStatus.Complete => "StatusCompleteBrush",
+            DownloadStatus.Downloading => "StatusDownloadingBrush",
+            DownloadStatus.Failed => "StatusFailedBrush",
+            DownloadStatus.Queued => "StatusQueuedBrush",
+            DownloadStatus.Cancelled => "StatusQueuedBrush",
+            DownloadStatus.Paused => "StatusPausedBrush",
+            _ => "TextTertiaryBrush"
         };
+        return GetThemeBrush(brushKey);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         throw new NotImplementedException();
+    }
+
+    private static SolidColorBrush GetThemeBrush(string key)
+    {
+        if (Application.Current?.Resources.TryGetResource(key,
+            Application.Current.ActualThemeVariant, out var resource) == true
+            && resource is SolidColorBrush brush)
+        {
+            return brush;
+        }
+        return FallbackBrush;
     }
 }

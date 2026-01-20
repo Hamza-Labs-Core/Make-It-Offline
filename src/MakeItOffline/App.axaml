@@ -80,8 +80,8 @@
 
         <!-- Primary Action Buttons -->
         <Style Selector="Button.PrimaryButton">
-            <Setter Property="Background" Value="#0078D4"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Padding" Value="14,8"/>
@@ -90,35 +90,35 @@
             <Setter Property="FontSize" Value="13"/>
         </Style>
         <Style Selector="Button.PrimaryButton:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#1084E0"/>
+            <Setter Property="Background" Value="{DynamicResource HoverStateBrush}"/>
         </Style>
         <Style Selector="Button.PrimaryButton:pressed /template/ ContentPresenter">
-            <Setter Property="Background" Value="#006AC1"/>
+            <Setter Property="Background" Value="{DynamicResource ActiveStateBrush}"/>
         </Style>
 
         <!-- Secondary Buttons -->
         <Style Selector="Button.SecondaryButton">
-            <Setter Property="Background" Value="#2D2D2D"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Padding" Value="14,8"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="13"/>
         </Style>
         <Style Selector="Button.SecondaryButton:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="{DynamicResource HoverStateBrush}"/>
         </Style>
         <Style Selector="Button.SecondaryButton:pressed /template/ ContentPresenter">
-            <Setter Property="Background" Value="#252525"/>
+            <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}"/>
         </Style>
 
         <!-- Sidebar Navigation Buttons -->
         <Style Selector="Button.SidebarButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A0A0A0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -130,26 +130,26 @@
             <Setter Property="Margin" Value="4,2"/>
         </Style>
         <Style Selector="Button.SidebarButton:pointerover">
-            <Setter Property="Background" Value="#2A2A2A"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
         <Style Selector="Button.SidebarButton:pressed">
-            <Setter Property="Background" Value="#333333"/>
+            <Setter Property="Background" Value="{DynamicResource HoverStateBrush}"/>
         </Style>
 
         <!-- Active Sidebar Button -->
         <Style Selector="Button.SidebarButton.Active">
-            <Setter Property="Background" Value="#0078D4"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
         <Style Selector="Button.SidebarButton.Active:pointerover">
-            <Setter Property="Background" Value="#1084E0"/>
+            <Setter Property="Background" Value="{DynamicResource HoverStateBrush}"/>
         </Style>
 
         <!-- Navigation Tab Buttons (Top Header) -->
         <Style Selector="Button.NavTabButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#909090"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Padding" Value="14,6"/>
@@ -159,22 +159,22 @@
             <Setter Property="MinWidth" Value="80"/>
         </Style>
         <Style Selector="Button.NavTabButton:pointerover">
-            <Setter Property="Background" Value="#2A2A2A"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
         <Style Selector="Button.NavTabButton:pressed">
-            <Setter Property="Background" Value="#333333"/>
+            <Setter Property="Background" Value="{DynamicResource HoverStateBrush}"/>
         </Style>
         <Style Selector="Button.NavTabButton:disabled">
-            <Setter Property="Background" Value="#0078D4"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Opacity" Value="1"/>
         </Style>
 
         <!-- Icon Buttons (compact) -->
         <Style Selector="Button.IconButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A0A0A0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="FontSize" Value="16"/>
             <Setter Property="Width" Value="40"/>
             <Setter Property="Height" Value="40"/>
@@ -184,17 +184,17 @@
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style Selector="Button.IconButton:pointerover">
-            <Setter Property="Background" Value="#2D2D2D"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
         <Style Selector="Button.IconButton:pressed">
-            <Setter Property="Background" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="{DynamicResource HoverStateBrush}"/>
         </Style>
 
         <!-- Danger Button (for delete actions) -->
         <Style Selector="Button.DangerButton">
-            <Setter Property="Background" Value="#E81123"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource ErrorBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="20,12"/>
@@ -202,32 +202,32 @@
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style Selector="Button.DangerButton:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#F1313E"/>
+            <Setter Property="Background" Value="{DynamicResource ErrorBrush}"/>
         </Style>
 
         <!-- Text Input Fields -->
         <Style Selector="TextBox.DarkTextBox">
-            <Setter Property="Background" Value="#2D2D2D"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Padding" Value="10,6"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
         <Style Selector="TextBox.DarkTextBox:focus /template/ Border#PART_BorderElement">
-            <Setter Property="BorderBrush" Value="#0078D4"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="BorderThickness" Value="2"/>
         </Style>
         <Style Selector="TextBox.DarkTextBox:pointerover /template/ Border#PART_BorderElement">
-            <Setter Property="BorderBrush" Value="#5A5A5A"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         </Style>
 
         <!-- Search Box -->
         <Style Selector="TextBox.SearchBox">
-            <Setter Property="Background" Value="#2D2D2D"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="28,6,10,6"/>
@@ -237,29 +237,29 @@
 
         <!-- Progress Bars -->
         <Style Selector="ProgressBar">
-            <Setter Property="Foreground" Value="#0078D4"/>
-            <Setter Property="Background" Value="#2D2D2D"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Height" Value="8"/>
         </Style>
 
         <!-- Cards -->
         <Style Selector="Border.Card">
-            <Setter Property="Background" Value="#252525"/>
-            <Setter Property="BorderBrush" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="12"/>
         </Style>
         <Style Selector="Border.Card:pointerover">
-            <Setter Property="Background" Value="#2A2A2A"/>
-            <Setter Property="BorderBrush" Value="#4A4A4A"/>
+            <Setter Property="Background" Value="{DynamicResource HoverStateBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         </Style>
 
         <!-- Compact Cards -->
         <Style Selector="Border.CardCompact">
-            <Setter Property="Background" Value="#252525"/>
-            <Setter Property="BorderBrush" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Padding" Value="10"/>
@@ -271,7 +271,7 @@
         </Style>
         <Style Selector="TabItem">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A0A0A0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="Padding" Value="12,8"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="FontSize" Value="12"/>
@@ -279,16 +279,16 @@
             <Setter Property="BorderBrush" Value="Transparent"/>
         </Style>
         <Style Selector="TabItem:selected">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#0078D4"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
         </Style>
         <Style Selector="TabItem:pointerover">
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
 
         <!-- Separator -->
         <Style Selector="Separator">
-            <Setter Property="Background" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="Height" Value="1"/>
         </Style>
 
@@ -299,15 +299,15 @@
 
         <!-- Overlay Panel -->
         <Style Selector="Border.OverlayPanel">
-            <Setter Property="Background" Value="#1E1E1E"/>
-            <Setter Property="BorderBrush" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1,0,0,0"/>
         </Style>
 
         <!-- Overlay Header -->
         <Style Selector="Border.OverlayHeader">
-            <Setter Property="Background" Value="#252525"/>
-            <Setter Property="BorderBrush" Value="#3A3A3A"/>
+            <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
             <Setter Property="Padding" Value="16,10"/>
         </Style>
@@ -316,21 +316,21 @@
         <Style Selector="TextBlock.SectionHeader">
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Margin" Value="0,0,0,6"/>
         </Style>
 
         <!-- Compact Section Description -->
         <Style Selector="TextBlock.SectionDesc">
             <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Foreground" Value="#909090"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}"/>
             <Setter Property="Margin" Value="0,0,0,8"/>
         </Style>
 
         <!-- Small Icon Button -->
         <Style Selector="Button.SmallIconButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A0A0A0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="Width" Value="28"/>
             <Setter Property="Height" Value="28"/>
             <Setter Property="Padding" Value="4"/>
@@ -339,8 +339,8 @@
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style Selector="Button.SmallIconButton:pointerover">
-            <Setter Property="Background" Value="#2D2D2D"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
     </Application.Styles>
 </Application>

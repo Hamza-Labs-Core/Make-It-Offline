@@ -22,14 +22,14 @@
                 <TextBlock Text="Queue &amp; Operations"
                           FontSize="16"
                           FontWeight="Bold"
-                          Foreground="White"/>
+                          Foreground="{DynamicResource TextPrimaryBrush}"/>
             </StackPanel>
             <!-- Concurrent Downloads Control -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <TextBlock Text="Concurrent:"
                           FontSize="12"
                           VerticalAlignment="Center"
-                          Foreground="#808080"/>
+                          Foreground="{DynamicResource TextTertiaryBrush}"/>
                 <NumericUpDown Value="{Binding MaxConcurrentDownloads}"
                               Minimum="1"
                               Maximum="10"
@@ -42,7 +42,7 @@
 
         <!-- Toolbar - Compact -->
         <Border Grid.Row="1"
-                Background="#1E1E1E"
+                Background="{DynamicResource SecondaryBackgroundBrush}"
                 CornerRadius="4"
                 Padding="6"
                 Margin="0,0,0,6">
@@ -87,7 +87,7 @@
                            ToolTip.Tip="Stop queue">
                         <TextBlock Text="⏹ Stop"/>
                     </Button>
-                    <Rectangle Width="1" Fill="#3A3A3A" Margin="4,2"/>
+                    <Rectangle Width="1" Fill="{DynamicResource BorderBrush}" Margin="4,2"/>
                     <Button Command="{Binding PauseAllCommand}"
                            Padding="6,4"
                            FontSize="12"
@@ -127,23 +127,23 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Downloads" FontSize="12"/>
-                        <Border Background="#007ACC" CornerRadius="8" Padding="6,1" IsVisible="{Binding QueueItems.Count}">
-                            <TextBlock Text="{Binding QueueItems.Count}" FontSize="10" Foreground="White"/>
+                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="8" Padding="6,1" IsVisible="{Binding QueueItems.Count}">
+                            <TextBlock Text="{Binding QueueItems.Count}" FontSize="10" Foreground="{DynamicResource TextPrimaryBrush}"/>
                         </Border>
                     </StackPanel>
                 </TabItem.Header>
-                <Border Background="#1E1E1E" CornerRadius="4">
+                <Border Background="{DynamicResource SecondaryBackgroundBrush}" CornerRadius="4">
                     <Grid>
                         <ScrollViewer>
                             <ItemsControl x:Name="QueueItemsControl" ItemsSource="{Binding QueueItems}" Margin="4">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="models:DownloadItem">
                                         <!-- Queue Item Card - Compact -->
-                                        <Border Background="#252525"
+                                        <Border Background="{DynamicResource SurfaceBrush}"
                                                CornerRadius="4"
                                                Margin="0,0,0,2"
                                                Padding="6"
-                                               BorderBrush="#333"
+                                               BorderBrush="{DynamicResource BorderBrush}"
                                                BorderThickness="1">
                                             <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                                                 <!-- Status Icon -->
@@ -159,11 +159,11 @@
                                                     <TextBlock Text="{Binding Title}"
                                                               FontSize="13"
                                                               FontWeight="SemiBold"
-                                                              Foreground="White"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
                                                               TextTrimming="CharacterEllipsis"/>
                                                     <TextBlock Text="{Binding Url}"
                                                               FontSize="10"
-                                                              Foreground="#606060"
+                                                              Foreground="{DynamicResource TextTertiaryBrush}"
                                                               TextTrimming="CharacterEllipsis"
                                                               Margin="0,2,0,0"/>
                                                 </StackPanel>
@@ -182,21 +182,21 @@
                                                     <StackPanel Orientation="Horizontal" Spacing="12">
                                                         <TextBlock Text="{Binding ProgressInfo}"
                                                                   FontSize="10"
-                                                                  Foreground="#808080"/>
+                                                                  Foreground="{DynamicResource TextTertiaryBrush}"/>
                                                         <TextBlock Text="{Binding FormattedSpeed}"
                                                                   FontSize="10"
-                                                                  Foreground="#4EC9B0"
+                                                                  Foreground="{DynamicResource SuccessBrush}"
                                                                   IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
                                                         <TextBlock Text="{Binding FormattedETA, StringFormat='ETA: {0}'}"
                                                                   FontSize="10"
-                                                                  Foreground="#808080"
+                                                                  Foreground="{DynamicResource TextTertiaryBrush}"
                                                                   IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Downloading}"/>
                                                     </StackPanel>
 
                                                     <!-- Error Message (Only for Failed) -->
                                                     <TextBlock Text="{Binding ErrorMessage}"
                                                               FontSize="10"
-                                                              Foreground="#F48771"
+                                                              Foreground="{DynamicResource ErrorBrush}"
                                                               TextTrimming="CharacterEllipsis"
                                                               IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Failed}"/>
                                                 </StackPanel>
@@ -289,7 +289,7 @@
                         <!-- Empty state for downloads -->
                         <TextBlock Text="No downloads in queue"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   FontSize="12" Foreground="#606060"
+                                   FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                    IsVisible="{Binding !QueueItems.Count}"/>
                     </Grid>
                 </Border>
@@ -300,16 +300,16 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Operations" FontSize="12"/>
-                        <Border Background="#4EC9B0" CornerRadius="8" Padding="6,1" IsVisible="{Binding OperationsHistory.Count}">
-                            <TextBlock Text="{Binding OperationsHistory.Count}" FontSize="10" Foreground="White"/>
+                        <Border Background="{DynamicResource SuccessBrush}" CornerRadius="8" Padding="6,1" IsVisible="{Binding OperationsHistory.Count}">
+                            <TextBlock Text="{Binding OperationsHistory.Count}" FontSize="10" Foreground="{DynamicResource TextPrimaryBrush}"/>
                         </Border>
                     </StackPanel>
                 </TabItem.Header>
-                <Border Background="#1E1E1E" CornerRadius="4" Padding="6">
+                <Border Background="{DynamicResource SecondaryBackgroundBrush}" CornerRadius="4" Padding="6">
                     <Grid RowDefinitions="Auto,*">
                         <!-- Header with Clear buttons -->
                         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
-                            <TextBlock Text="Background operations (checks, imports, etc.)" FontSize="11" Foreground="#808080" VerticalAlignment="Center"/>
+                            <TextBlock Text="Background operations (checks, imports, etc.)" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                             <Button Content="Clear All" Command="{Binding ClearOperationsHistoryCommand}"
                                     Padding="6,2" FontSize="10"
                                     IsEnabled="{Binding OperationsHistory.Count}"/>
@@ -324,41 +324,41 @@
                                 <ItemsControl ItemsSource="{Binding OperationsHistory}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="models:OperationHistoryEntry">
-                                            <Border Background="#252525" CornerRadius="4" Padding="8" Margin="0,0,0,4">
+                                            <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8" Margin="0,0,0,4">
                                                 <StackPanel>
                                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                                         <!-- Status Icon -->
                                                         <Panel Grid.Column="0" Width="24" Margin="0,0,8,0" VerticalAlignment="Center">
                                                             <!-- In Progress - spinning -->
-                                                            <TextBlock Text="⟳" FontSize="16" Foreground="#007ACC"
+                                                            <TextBlock Text="⟳" FontSize="16" Foreground="{DynamicResource AccentBrush}"
                                                                        IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=InProgress}"/>
                                                             <!-- Completed -->
-                                                            <TextBlock Text="✓" FontSize="16" Foreground="#4EC9B0"
+                                                            <TextBlock Text="✓" FontSize="16" Foreground="{DynamicResource SuccessBrush}"
                                                                        IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=Completed}"/>
                                                             <!-- Failed -->
-                                                            <TextBlock Text="✗" FontSize="16" Foreground="#F48771"
+                                                            <TextBlock Text="✗" FontSize="16" Foreground="{DynamicResource ErrorBrush}"
                                                                        IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=Failed}"/>
                                                             <!-- Cancelled -->
-                                                            <TextBlock Text="⊘" FontSize="16" Foreground="#808080"
+                                                            <TextBlock Text="⊘" FontSize="16" Foreground="{DynamicResource TextTertiaryBrush}"
                                                                        IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=Cancelled}"/>
                                                         </Panel>
 
                                                         <!-- Info -->
                                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                                                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
-                                                                <Border Background="#3A3A3A" CornerRadius="3" Padding="4,1">
-                                                                    <TextBlock Text="{Binding OperationType}" FontSize="9" Foreground="#B0B0B0"/>
+                                                                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                                <Border Background="{DynamicResource BorderBrush}" CornerRadius="3" Padding="4,1">
+                                                                    <TextBlock Text="{Binding OperationType}" FontSize="9" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                                                 </Border>
                                                             </StackPanel>
-                                                            <TextBlock Text="{Binding Description}" FontSize="10" Foreground="#808080"
+                                                            <TextBlock Text="{Binding Description}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"
                                                                        TextTrimming="CharacterEllipsis"
                                                                        IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                             <!-- Progress bar for in-progress items -->
                                                             <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0"
                                                                   IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}, ConverterParameter=InProgress}">
                                                                 <ProgressBar Grid.Column="0" Value="{Binding Progress}" Minimum="0" Maximum="100" Height="4"/>
-                                                                <TextBlock Grid.Column="1" FontSize="9" Foreground="#808080" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                                <TextBlock Grid.Column="1" FontSize="9" Foreground="{DynamicResource TextTertiaryBrush}" Margin="6,0,0,0" VerticalAlignment="Center">
                                                                     <Run Text="{Binding ProgressCurrent}"/>/<Run Text="{Binding ProgressTotal}"/>
                                                                 </TextBlock>
                                                             </Grid>
@@ -366,16 +366,16 @@
 
                                                         <!-- Duration -->
                                                         <TextBlock Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0"
-                                                                   FontSize="10" Foreground="#808080"
+                                                                   FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"
                                                                    Text="{Binding DurationFormatted}"/>
                                                     </Grid>
 
                                                     <!-- Found Videos Action -->
-                                                    <Border Background="#2D4A2D" CornerRadius="4" Padding="8" Margin="0,6,0,0"
+                                                    <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8" Margin="0,6,0,0"
                                                             IsVisible="{Binding HasFoundVideos}">
                                                         <Grid ColumnDefinitions="*,Auto">
                                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                                <TextBlock FontSize="12" Foreground="#90EE90">
+                                                                <TextBlock FontSize="12" Foreground="{DynamicResource SuccessBrush}">
                                                                     <Run Text="{Binding FoundVideos.Count}"/>
                                                                     <Run Text=" new video(s) found"/>
                                                                 </TextBlock>
@@ -386,8 +386,8 @@
                                                                     CommandParameter="{Binding}"
                                                                     Padding="12,4"
                                                                     FontSize="11"
-                                                                    Background="#4EC9B0"
-                                                                    Foreground="Black"
+                                                                    Background="{DynamicResource SuccessBrush}"
+                                                                    Foreground="{DynamicResource TextPrimaryBrush}"
                                                                     FontWeight="SemiBold"/>
                                                         </Grid>
                                                     </Border>
@@ -402,7 +402,7 @@
                             <!-- Empty state -->
                             <TextBlock Text="No operations yet"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       FontSize="12" Foreground="#606060"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                        IsVisible="{Binding !OperationsHistory.Count}"/>
                         </Grid>
                     </Grid>
@@ -414,18 +414,18 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Terminal" FontSize="12"/>
-                        <Border Background="#FF6B00" CornerRadius="8" Padding="6,1" IsVisible="{Binding Terminals.Count}">
-                            <TextBlock Text="{Binding Terminals.Count}" FontSize="10" Foreground="White"/>
+                        <Border Background="{DynamicResource WarningBrush}" CornerRadius="8" Padding="6,1" IsVisible="{Binding Terminals.Count}">
+                            <TextBlock Text="{Binding Terminals.Count}" FontSize="10" Foreground="{DynamicResource TextPrimaryBrush}"/>
                         </Border>
                     </StackPanel>
                 </TabItem.Header>
-                <Border Background="#0C0C0C" CornerRadius="4">
+                <Border Background="{DynamicResource TerminalBackgroundBrush}" CornerRadius="4">
                     <Grid RowDefinitions="Auto,*">
                         <!-- Terminal Header with controls -->
-                        <Border Grid.Row="0" Background="#1A1A1A" Padding="6,4">
+                        <Border Grid.Row="0" Background="{DynamicResource SecondaryBackgroundBrush}" Padding="6,4">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Grid.Column="0" Text="Tool Output Terminals"
-                                           FontSize="11" Foreground="#808080" VerticalAlignment="Center"/>
+                                           FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
                                     <Button Content="Clear Done" Command="{Binding ClearCompletedTerminalsCommand}"
                                             Padding="8,2" FontSize="10"/>
@@ -462,8 +462,8 @@
                                             <TextBlock Text="{Binding Output}"
                                                        FontFamily="Consolas, Courier New, monospace"
                                                        FontSize="11"
-                                                       Foreground="#00FF00"
-                                                       Background="#0C0C0C"
+                                                       Foreground="{DynamicResource TerminalTextBrush}"
+                                                       Background="{DynamicResource TerminalBackgroundBrush}"
                                                        TextWrapping="NoWrap"
                                                        Padding="8"/>
                                         </ScrollViewer>
@@ -474,7 +474,7 @@
                             <!-- Empty state -->
                             <TextBlock Text="No active terminals"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       FontSize="12" Foreground="#606060"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                        IsVisible="{Binding !Terminals.Count}"/>
                         </Grid>
                     </Grid>
@@ -484,45 +484,45 @@
 
         <!-- Statistics Bar - Compact Horizontal -->
         <Border Grid.Row="3"
-                Background="#1E1E1E"
+                Background="{DynamicResource SecondaryBackgroundBrush}"
                 CornerRadius="4"
                 Padding="6"
                 Margin="0,6,0,0">
             <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
                 <!-- Total -->
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="Total:" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Statistics.TotalItems}" FontSize="12" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="Total:" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Statistics.TotalItems}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Text="|" Foreground="#404040" VerticalAlignment="Center"/>
+                <TextBlock Text="|" Foreground="{DynamicResource DividerBrush}" VerticalAlignment="Center"/>
                 <!-- Queued -->
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="Queued:" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Statistics.QueuedItems}" FontSize="12" FontWeight="Bold" Foreground="#B0B0B0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Queued:" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Statistics.QueuedItems}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Text="|" Foreground="#404040" VerticalAlignment="Center"/>
+                <TextBlock Text="|" Foreground="{DynamicResource DividerBrush}" VerticalAlignment="Center"/>
                 <!-- Active -->
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="Active:" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Statistics.ActiveItems}" FontSize="12" FontWeight="Bold" Foreground="#007ACC" VerticalAlignment="Center"/>
+                    <TextBlock Text="Active:" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Statistics.ActiveItems}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Text="|" Foreground="#404040" VerticalAlignment="Center"/>
+                <TextBlock Text="|" Foreground="{DynamicResource DividerBrush}" VerticalAlignment="Center"/>
                 <!-- Completed -->
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="Done:" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Statistics.CompletedItems}" FontSize="12" FontWeight="Bold" Foreground="#4EC9B0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Done:" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Statistics.CompletedItems}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Text="|" Foreground="#404040" VerticalAlignment="Center"/>
+                <TextBlock Text="|" Foreground="{DynamicResource DividerBrush}" VerticalAlignment="Center"/>
                 <!-- Failed -->
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="Failed:" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Statistics.FailedItems}" FontSize="12" FontWeight="Bold" Foreground="#F48771" VerticalAlignment="Center"/>
+                    <TextBlock Text="Failed:" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Statistics.FailedItems}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource ErrorBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Text="|" Foreground="#404040" VerticalAlignment="Center"/>
+                <TextBlock Text="|" Foreground="{DynamicResource DividerBrush}" VerticalAlignment="Center"/>
                 <!-- Speed -->
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="Speed:" FontSize="12" Foreground="#808080" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding FormattedAverageSpeed}" FontSize="12" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="Speed:" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding FormattedAverageSpeed}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -531,13 +531,13 @@
         <Border Grid.Row="0"
                x:Name="AddUrlDialog"
                Grid.RowSpan="4"
-               Background="#CC000000"
+               Background="{DynamicResource OverlayBackgroundBrush}"
                IsVisible="{Binding IsAddUrlDialogOpen}">
-            <Border Background="#252525"
+            <Border Background="{DynamicResource SurfaceBrush}"
                    CornerRadius="8"
                    Width="500"
                    MaxHeight="400"
-                   BorderBrush="#3A3A3A"
+                   BorderBrush="{DynamicResource BorderBrush}"
                    BorderThickness="1"
                    Padding="20">
                 <Grid RowDefinitions="Auto,*,Auto">
@@ -546,10 +546,10 @@
                         <TextBlock Text="Add URL"
                                   FontSize="18"
                                   FontWeight="Bold"
-                                  Foreground="White"/>
+                                  Foreground="{DynamicResource TextPrimaryBrush}"/>
                         <TextBlock Text="Enter a video or playlist URL"
                                   FontSize="12"
-                                  Foreground="#808080"
+                                  Foreground="{DynamicResource TextTertiaryBrush}"
                                   Margin="0,4,0,0"/>
                     </StackPanel>
 
@@ -565,7 +565,7 @@
 
                             <!-- Playlist Info Panel (Shown when playlist detected) -->
                             <Border IsVisible="{Binding IsPlaylistMode}"
-                                   Background="#1E1E1E"
+                                   Background="{DynamicResource SecondaryBackgroundBrush}"
                                    CornerRadius="4"
                                    Padding="12"
                                    Margin="0,0,0,12">
@@ -573,16 +573,16 @@
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <TextBlock Text="📋" FontSize="16" VerticalAlignment="Center"/>
                                         <StackPanel>
-                                            <TextBlock Text="Playlist Detected" FontSize="12" FontWeight="Bold" Foreground="#4EC9B0"/>
-                                            <TextBlock Text="{Binding PlaylistTitle}" FontSize="11" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="Playlist Detected" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}"/>
+                                            <TextBlock Text="{Binding PlaylistTitle}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </StackPanel>
-                                    <TextBlock FontSize="11" Foreground="#808080">
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}">
                                         <Run Text="{Binding PlaylistVideoCount}"/>
                                         <Run Text=" videos"/>
                                     </TextBlock>
-                                    <CheckBox IsChecked="{Binding DownloadThumbnails}" Content="Thumbnails" Foreground="White" FontSize="11"/>
-                                    <CheckBox IsChecked="{Binding DownloadSubtitles}" Content="Subtitles" Foreground="White" FontSize="11"/>
+                                    <CheckBox IsChecked="{Binding DownloadThumbnails}" Content="Thumbnails" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11"/>
+                                    <CheckBox IsChecked="{Binding DownloadSubtitles}" Content="Subtitles" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -621,13 +621,13 @@
         <!-- Add Multiple URLs Dialog (Overlay) - Compact -->
         <Border Grid.Row="0"
                Grid.RowSpan="4"
-               Background="#CC000000"
+               Background="{DynamicResource OverlayBackgroundBrush}"
                IsVisible="{Binding IsAddMultipleDialogOpen}">
-            <Border Background="#252525"
+            <Border Background="{DynamicResource SurfaceBrush}"
                    CornerRadius="8"
                    Width="500"
                    Height="350"
-                   BorderBrush="#3A3A3A"
+                   BorderBrush="{DynamicResource BorderBrush}"
                    BorderThickness="1"
                    Padding="20">
                 <Grid RowDefinitions="Auto,*,Auto">
@@ -636,10 +636,10 @@
                         <TextBlock Text="Add Multiple URLs"
                                   FontSize="18"
                                   FontWeight="Bold"
-                                  Foreground="White"/>
+                                  Foreground="{DynamicResource TextPrimaryBrush}"/>
                         <TextBlock Text="One URL per line"
                                   FontSize="12"
-                                  Foreground="#808080"
+                                  Foreground="{DynamicResource TextTertiaryBrush}"
                                   Margin="0,4,0,0"/>
                     </StackPanel>
 

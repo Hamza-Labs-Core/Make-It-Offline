@@ -26,15 +26,15 @@
 
         <!-- Clean progress bar style -->
         <Style Selector="ProgressBar.PulseProgress">
-            <Setter Property="Foreground" Value="#0078D4"/>
-            <Setter Property="Background" Value="#2D2D2D"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
         </Style>
     </Window.Styles>
 
     <!-- Main Container - Clean Modern Design -->
     <Border CornerRadius="12"
-            Background="#F0121212"
-            BorderBrush="#40FFFFFF"
+            Background="{DynamicResource SecondaryBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1">
 
         <Grid>
@@ -54,14 +54,14 @@
                 <Border Width="48"
                        Height="48"
                        CornerRadius="10"
-                       Background="#FF0078D4"
+                       Background="{DynamicResource AccentBrush}"
                        HorizontalAlignment="Center">
 
                     <Viewbox Width="28" Height="28">
                         <Canvas Width="24" Height="24">
                             <!-- Download Icon -->
                             <Path Data="M12,2 L12,14 M12,14 L8,10 M12,14 L16,10 M4,16 L4,18 C4,19.1046 4.89543,20 6,20 L18,20 C19.1046,20 20,19.1046 20,18 L20,16"
-                                  Stroke="White"
+                                  Stroke="{DynamicResource TextPrimaryBrush}"
                                   StrokeThickness="2"
                                   StrokeLineCap="Round"/>
                         </Canvas>
@@ -72,29 +72,29 @@
                 <TextBlock Text="Make-It-Offline"
                           FontSize="20"
                           FontWeight="SemiBold"
-                          Foreground="White"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
                           HorizontalAlignment="Center"
                           TextAlignment="Center"/>
 
                 <!-- App Tagline -->
                 <TextBlock Text="Video Downloading &amp; Management"
                           FontSize="11"
-                          Foreground="#A0A0A0"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
                           HorizontalAlignment="Center"
                           TextAlignment="Center"/>
 
                 <!-- Version -->
                 <TextBlock Text="{Binding Version}"
                           FontSize="10"
-                          Foreground="#707070"
+                          Foreground="{DynamicResource TextTertiaryBrush}"
                           HorizontalAlignment="Center"
                           TextAlignment="Center"/>
             </StackPanel>
 
             <!-- Progress Section -->
             <Border Grid.Row="1"
-                   Background="#181818"
-                   BorderBrush="#252525"
+                   Background="{DynamicResource SecondaryBackgroundBrush}"
+                   BorderBrush="{DynamicResource SurfaceBrush}"
                    BorderThickness="0,1,0,0"
                    Padding="24,0">
 
@@ -109,7 +109,7 @@
                     <TextBlock Grid.Row="0"
                               Text="{Binding StatusMessage}"
                               FontSize="12"
-                              Foreground="#C0C0C0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               VerticalAlignment="Center"
                               HorizontalAlignment="Center"/>
 
@@ -126,7 +126,7 @@
                     <TextBlock Grid.Row="2"
                               Text="{Binding ProgressText}"
                               FontSize="10"
-                              Foreground="#808080"
+                              Foreground="{DynamicResource TextTertiaryBrush}"
                               VerticalAlignment="Center"
                               HorizontalAlignment="Center"/>
                 </Grid>
@@ -143,15 +143,15 @@
                            HorizontalAlignment="Center"
                            Spacing="6"
                            IsVisible="{Binding IsLoading}">
-                    <Ellipse Width="6" Height="6" Fill="#0078D4" Opacity="0.5"/>
-                    <Ellipse Width="6" Height="6" Fill="#0078D4" Opacity="0.7"/>
-                    <Ellipse Width="6" Height="6" Fill="#0078D4" Opacity="0.9"/>
+                    <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" Opacity="0.5"/>
+                    <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" Opacity="0.7"/>
+                    <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" Opacity="0.9"/>
                 </StackPanel>
 
                 <!-- Copyright -->
                 <TextBlock Text="© 2024-2025 Make-It-Offline Contributors"
                           FontSize="10"
-                          Foreground="#505050"
+                          Foreground="{DynamicResource TextTertiaryBrush}"
                           HorizontalAlignment="Center"/>
             </StackPanel>
         </Grid>

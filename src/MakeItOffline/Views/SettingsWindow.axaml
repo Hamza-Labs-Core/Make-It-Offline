@@ -9,7 +9,7 @@
         Title="Settings - Make-It-Offline"
         Width="800"
         Height="600"
-        Background="#1E1E1E">
+        Background="{DynamicResource SecondaryBackgroundBrush}">
 
     <!-- Settings Window Layout -->
     <Grid>
@@ -19,12 +19,12 @@
         </Grid.ColumnDefinitions>
 
         <!-- Settings Sidebar -->
-        <Border Grid.Column="0" Background="#252525" BorderBrush="#3A3A3A" BorderThickness="0,0,1,0">
+        <Border Grid.Column="0" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
             <StackPanel Margin="0,20,0,0">
                 <TextBlock Text="Settings"
                           FontSize="20"
                           FontWeight="Bold"
-                          Foreground="White"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
                           Margin="20,0,0,30"/>
 
                 <!-- Settings Categories -->
@@ -60,10 +60,10 @@
                     <TextBlock Text="General Settings"
                               FontSize="28"
                               FontWeight="Bold"
-                              Foreground="White"/>
+                              Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <TextBlock Text="Configure your download preferences"
                               FontSize="14"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,8,0,0"/>
                 </StackPanel>
 
@@ -72,11 +72,11 @@
                     <TextBlock Text="Download Folder"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Choose where downloaded videos will be saved"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -98,18 +98,18 @@
                     </Grid>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Max Concurrent Downloads -->
                 <StackPanel>
                     <TextBlock Text="Concurrent Downloads"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Maximum number of simultaneous downloads"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
                     <NumericUpDown Value="{Binding Settings.MaxConcurrentDownloads}"
                                   Minimum="1"
@@ -119,18 +119,18 @@
                                   Height="40"/>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Preferred Quality -->
                 <StackPanel>
                     <TextBlock Text="Preferred Video Quality"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Default quality for video downloads"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
                     <ComboBox SelectedItem="{Binding Settings.PreferredQuality}"
                              Width="200"
@@ -144,23 +144,23 @@
                     </ComboBox>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Bandwidth Limiting Section -->
                 <StackPanel>
                     <TextBlock Text="Bandwidth Limiting"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Control download speed to prevent network congestion"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 
                     <CheckBox Content="Enable bandwidth limiting"
                              IsChecked="{Binding Settings.Bandwidth.LimitEnabled}"
-                             Foreground="White"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
                              Margin="0,0,0,12"
                              ToolTip.Tip="Limit download speed for all videos"/>
 
@@ -169,7 +169,7 @@
                             <TextBlock Grid.Column="0"
                                       Text="Speed limit:"
                                       FontSize="12"
-                                      Foreground="#B0B0B0"
+                                      Foreground="{DynamicResource TextSecondaryBrush}"
                                       VerticalAlignment="Center"
                                       Margin="0,0,10,0"/>
 
@@ -183,7 +183,7 @@
                             <TextBlock Grid.Column="2"
                                       Text="{Binding BandwidthDisplay}"
                                       FontSize="12"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       VerticalAlignment="Center"
                                       Margin="10,0,0,0"
                                       MinWidth="80"/>
@@ -191,98 +191,98 @@
 
                         <CheckBox Content="Enable scheduling (limit only during specific hours)"
                                  IsChecked="{Binding Settings.Bandwidth.ScheduleEnabled}"
-                                 Foreground="White"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  Margin="0,8,0,0"/>
 
                         <TextBlock Text="Click 'Advanced Settings' for detailed bandwidth configuration"
                                   FontSize="11"
-                                  Foreground="#808080"
+                                  Foreground="{DynamicResource TextTertiaryBrush}"
                                   FontStyle="Italic"
                                   Margin="0,8,0,0"/>
                     </StackPanel>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Subtitle Settings Section -->
                 <StackPanel>
                     <TextBlock Text="Subtitle Settings"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Configure subtitle download preferences"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 
                     <CheckBox Content="Automatically download subtitles"
                              IsChecked="{Binding Settings.Subtitle.AutoDownload}"
-                             Foreground="White"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
                              Margin="0,0,0,12"
                              ToolTip.Tip="Download subtitles for all videos by default"/>
 
                     <StackPanel Margin="20,0,0,0" Spacing="8" IsEnabled="{Binding Settings.Subtitle.AutoDownload}">
                         <CheckBox Content="Include auto-generated subtitles"
                                  IsChecked="{Binding Settings.Subtitle.IncludeAutoGenerated}"
-                                 Foreground="White"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  ToolTip.Tip="Download auto-generated subtitles when manual subtitles unavailable"/>
 
                         <CheckBox Content="Embed subtitles in video file"
                                  IsChecked="{Binding Settings.Subtitle.EmbedInVideo}"
-                                 Foreground="White"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  ToolTip.Tip="Embed subtitle tracks into the video file (MKV format)"/>
 
                         <StackPanel Spacing="5" Margin="0,8,0,0">
                             <TextBlock Text="Preferred languages:"
                                       FontSize="12"
-                                      Foreground="#B0B0B0"/>
+                                      Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <TextBlock Text="{Binding SubtitleLanguagesDisplay}"
                                       FontSize="12"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       TextWrapping="Wrap"/>
                             <TextBlock Text="Click 'Advanced Settings' to configure languages and format"
                                       FontSize="11"
-                                      Foreground="#808080"
+                                      Foreground="{DynamicResource TextTertiaryBrush}"
                                       FontStyle="Italic"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Dark Mode -->
                 <StackPanel>
                     <TextBlock Text="Appearance"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <CheckBox Content="Dark mode (restart required)"
                              IsChecked="{Binding Settings.DarkMode}"
-                             Foreground="White"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
                              Margin="0,12,0,0"/>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Subscription Settings -->
                 <StackPanel>
                     <TextBlock Text="Subscriptions"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Configure how subscriptions are checked for new videos"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 
                     <StackPanel Spacing="12">
                         <StackPanel>
                             <TextBlock Text="Check interval (minutes)"
                                       FontSize="14"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       Margin="0,0,0,8"/>
                             <NumericUpDown Value="{Binding Settings.SubscriptionPollingIntervalMinutes}"
                                           Minimum="5"
@@ -295,35 +295,35 @@
                     </StackPanel>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Download Behavior -->
                 <StackPanel>
                     <TextBlock Text="Download Behavior"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Configure how downloads are handled"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 
                     <StackPanel Spacing="12">
                         <CheckBox Content="Auto-resume incomplete downloads on startup"
                                  IsChecked="{Binding Settings.AutoResumeEnabled}"
-                                 Foreground="White"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  ToolTip.Tip="Automatically resume downloads that were interrupted when the app starts"/>
 
                         <CheckBox Content="Keep partial download files (.part)"
                                  IsChecked="{Binding Settings.KeepPartialDownloads}"
-                                 Foreground="White"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  ToolTip.Tip="Keep partial files for future resume attempts. If disabled, partial files are deleted on failure."/>
 
                         <StackPanel>
                             <TextBlock Text="Per-domain concurrent limit"
                                       FontSize="14"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       Margin="0,8,0,8"/>
                             <NumericUpDown Value="{Binding Settings.PerDomainConcurrentLimit}"
                                           Minimum="1"
@@ -337,7 +337,7 @@
                         <StackPanel>
                             <TextBlock Text="Delay between downloads (ms)"
                                       FontSize="14"
-                                      Foreground="White"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
                                       Margin="0,8,0,8"/>
                             <NumericUpDown Value="{Binding Settings.DelayBetweenDownloadsMs}"
                                           Minimum="0"
@@ -351,18 +351,18 @@
                     </StackPanel>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Data Management -->
                 <StackPanel>
                     <TextBlock Text="Data Management"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Export and backup your data"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 
                     <StackPanel Orientation="Horizontal" Spacing="12">
@@ -379,23 +379,23 @@
                     </StackPanel>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- External Tools Paths -->
                 <StackPanel>
                     <TextBlock Text="External Tools"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Paths to yt-dlp and FFmpeg executables"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 
                     <TextBlock Text="yt-dlp Path"
                               FontSize="14"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBox Text="{Binding Settings.YtDlpPath}"
                             Classes="DarkTextBox"
@@ -404,41 +404,41 @@
 
                     <TextBlock Text="FFmpeg Path"
                               FontSize="14"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBox Text="{Binding Settings.FFmpegPath}"
                             Classes="DarkTextBox"
                             Height="40"/>
                 </StackPanel>
 
-                <Separator Background="#3A3A3A"/>
+                <Separator Background="{DynamicResource BorderBrush}"/>
 
                 <!-- Splunk Logging Configuration -->
                 <StackPanel>
                     <TextBlock Text="Splunk Logging (Advanced)"
                               FontSize="16"
                               FontWeight="SemiBold"
-                              Foreground="White"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
                               Margin="0,0,0,8"/>
                     <TextBlock Text="Configure Splunk HTTP Event Collector (HEC) integration for centralized logging"
                               FontSize="12"
-                              Foreground="#B0B0B0"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
 
                     <CheckBox Content="Enable Splunk logging"
                              IsChecked="{Binding Settings.Splunk.Enabled}"
-                             Foreground="White"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
                              Margin="0,0,0,16"/>
 
                     <!-- Splunk settings (only visible when enabled) -->
                     <StackPanel IsVisible="{Binding Settings.Splunk.Enabled}">
                         <TextBlock Text="Splunk HEC URL"
                                   FontSize="14"
-                                  Foreground="White"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBlock Text="Example: https://splunk.example.com:8088"
                                   FontSize="11"
-                                  Foreground="#808080"
+                                  Foreground="{DynamicResource TextTertiaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBox Text="{Binding Settings.Splunk.Host}"
                                 Classes="DarkTextBox"
@@ -447,11 +447,11 @@
 
                         <TextBlock Text="HEC Token"
                                   FontSize="14"
-                                  Foreground="White"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBlock Text="Your Splunk HTTP Event Collector authentication token"
                                   FontSize="11"
-                                  Foreground="#808080"
+                                  Foreground="{DynamicResource TextTertiaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBox Text="{Binding Settings.Splunk.Token}"
                                 Classes="DarkTextBox"
@@ -469,7 +469,7 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Index"
                                           FontSize="14"
-                                          Foreground="White"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
                                           Margin="0,0,0,8"/>
                                 <TextBox Text="{Binding Settings.Splunk.Index}"
                                         Classes="DarkTextBox"
@@ -479,7 +479,7 @@
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Source"
                                           FontSize="14"
-                                          Foreground="White"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
                                           Margin="0,0,0,8"/>
                                 <TextBox Text="{Binding Settings.Splunk.Source}"
                                         Classes="DarkTextBox"
@@ -489,7 +489,7 @@
 
                         <TextBlock Text="Minimum Log Level"
                                   FontSize="14"
-                                  Foreground="White"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
                                   Margin="0,16,0,8"/>
                         <ComboBox SelectedItem="{Binding Settings.Splunk.MinimumLevel}"
                                  Width="200"
@@ -504,7 +504,7 @@
 
                         <CheckBox Content="Skip SSL certificate validation (for testing only)"
                                  IsChecked="{Binding Settings.Splunk.SkipCertificateValidation}"
-                                 Foreground="#FFA500"
+                                 Foreground="{DynamicResource WarningBrush}"
                                  Margin="0,16,0,0"/>
                     </StackPanel>
                 </StackPanel>
@@ -518,7 +518,7 @@
 
                     <!-- Save Confirmation Message -->
                     <Border Grid.Column="0"
-                            Background="#2E7D32"
+                            Background="{DynamicResource SuccessBrush}"
                             CornerRadius="6"
                             Padding="16,10"
                             VerticalAlignment="Center"
@@ -527,9 +527,9 @@
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
                                       Width="18" Height="18"
-                                      Foreground="White"/>
+                                      Foreground="{DynamicResource TextPrimaryBrush}"/>
                             <TextBlock Text="{Binding SettingsSaveMessage}"
-                                       Foreground="White"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center"/>
                         </StackPanel>

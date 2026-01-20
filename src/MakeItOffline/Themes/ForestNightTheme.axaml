@@ -6,6 +6,7 @@
     <Color x:Key="PrimaryBackgroundColor">#0D1F0D</Color>
     <Color x:Key="SecondaryBackgroundColor">#132513</Color>
     <Color x:Key="SurfaceColor">#1A331A</Color>
+    <Color x:Key="OverlayBackgroundColor">#CC000000</Color>
 
     <!-- Text Colors -->
     <Color x:Key="TextPrimaryColor">#FFFFFF</Color>
@@ -26,5 +27,29 @@
     <!-- Interaction States -->
     <Color x:Key="HoverStateColor">#1F3A1F</Color>
     <Color x:Key="ActiveStateColor">#2E7D32</Color>
+
+    <!-- Status Indicator Colors -->
+    <Color x:Key="StatusQueuedColor">#6B8E6B</Color>
+    <Color x:Key="StatusDownloadingColor">#4CAF50</Color>
+    <Color x:Key="StatusCompleteColor">#66BB6A</Color>
+    <Color x:Key="StatusFailedColor">#EF5350</Color>
+    <Color x:Key="StatusPausedColor">#FFA726</Color>
+
+    <!-- Priority Colors -->
+    <Color x:Key="PriorityHighColor">#EF5350</Color>
+    <Color x:Key="PriorityNormalColor">#4CAF50</Color>
+    <Color x:Key="PriorityLowColor">#6B8E6B</Color>
+
+    <!-- Network Status Colors -->
+    <Color x:Key="NetworkOnlineColor">#66BB6A</Color>
+    <Color x:Key="NetworkOfflineColor">#EF5350</Color>
+
+    <!-- Terminal/Code Colors -->
+    <Color x:Key="TerminalBackgroundColor">#081408</Color>
+    <Color x:Key="TerminalTextColor">#A5D6A7</Color>
+
+    <!-- Divider and Badge Colors -->
+    <Color x:Key="DividerColor">#2E7D32</Color>
+    <Color x:Key="BadgeColor">#4CAF50</Color>
 
 </ResourceDictionary>

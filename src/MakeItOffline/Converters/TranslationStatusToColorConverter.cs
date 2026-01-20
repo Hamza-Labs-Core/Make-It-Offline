@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Avalonia;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 using MakeItOffline.Avalonia.ViewModels;
@@ -7,28 +8,42 @@ using MakeItOffline.Avalonia.ViewModels;
 namespace MakeItOffline.Avalonia.Converters;
 
 /// <summary>
-/// Converts TranslationStatus to a color for UI display
+/// Converts TranslationStatus to a theme-aware color for UI display
 /// </summary>
 public class TranslationStatusToColorConverter : IValueConverter
 {
+    private static readonly SolidColorBrush FallbackBrush = new(Colors.Gray);
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not TranslationStatus status)
-            return new SolidColorBrush(Colors.Gray);
+            return FallbackBrush;
 
-        return status switch
+        var brushKey = status switch
         {
-            TranslationStatus.Pending => new SolidColorBrush(Color.Parse("#757575")),      // Gray
-            TranslationStatus.InProgress => new SolidColorBrush(Color.Parse("#2196F3")),   // Blue
-            TranslationStatus.Completed => new SolidColorBrush(Color.Parse("#4CAF50")),    // Green
-            TranslationStatus.Failed => new SolidColorBrush(Color.Parse("#F44336")),       // Red
-            TranslationStatus.Cancelled => new SolidColorBrush(Color.Parse("#FF9800")),    // Orange
-            _ => new SolidColorBrush(Colors.Gray)
+            TranslationStatus.Pending => "StatusQueuedBrush",
+            TranslationStatus.InProgress => "StatusDownloadingBrush",
+            TranslationStatus.Completed => "StatusCompleteBrush",
+            TranslationStatus.Failed => "StatusFailedBrush",
+            TranslationStatus.Cancelled => "StatusPausedBrush",
+            _ => "TextTertiaryBrush"
         };
+        return GetThemeBrush(brushKey);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         throw new NotImplementedException();
+    }
+
+    private static SolidColorBrush GetThemeBrush(string key)
+    {
+        if (Application.Current?.Resources.TryGetResource(key,
+            Application.Current.ActualThemeVariant, out var resource) == true
+            && resource is SolidColorBrush brush)
+        {
+            return brush;
+        }
+        return FallbackBrush;
     }
 }

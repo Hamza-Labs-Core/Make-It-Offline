@@ -68,7 +68,7 @@
                         Width="32"
                         Height="32"
                         CornerRadius="16"
-                        Background="#2D2D2D"
+                        Background="{DynamicResource SurfaceBrush}"
                         ClipToBounds="True"
                         Margin="0,0,8,0">
                   <!-- Always show fallback icon in background -->
@@ -77,7 +77,7 @@
                       <!-- Fallback icon (always present, behind images) -->
                       <PathIcon Data="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"
                                 Width="16" Height="16"
-                                Foreground="#606060"
+                                Foreground="{DynamicResource TextTertiaryBrush}"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center" />
                       <!-- HTTP thumbnail (overlays fallback when loaded) -->
@@ -245,20 +245,20 @@
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
           <TextBlock Text="{Binding SelectedCount, StringFormat='{}{0} selected'}"
                      FontWeight="SemiBold"
-                     Foreground="White"
+                     Foreground="{DynamicResource TextPrimaryBrush}"
                      VerticalAlignment="Center" />
 
           <Button Content="Select All"
                   Command="{Binding SelectAllCommand}"
                   Background="Transparent"
-                  Foreground="White"
+                  Foreground="{DynamicResource TextPrimaryBrush}"
                   BorderThickness="1"
                   BorderBrush="White" />
 
           <Button Content="Clear"
                   Command="{Binding ClearSelectionCommand}"
                   Background="Transparent"
-                  Foreground="White"
+                  Foreground="{DynamicResource TextPrimaryBrush}"
                   BorderThickness="1"
                   BorderBrush="White" />
         </StackPanel>
@@ -274,7 +274,7 @@
                        Height="20"
                        VerticalAlignment="Center" />
           <TextBlock Text="{Binding BatchOperationStatus}"
-                     Foreground="White"
+                     Foreground="{DynamicResource TextPrimaryBrush}"
                      VerticalAlignment="Center" />
         </StackPanel>
 
@@ -286,8 +286,8 @@
           <Button Content="Delete"
                   Command="{Binding DeleteSelectedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
-                  Background="#E74C3C"
-                  Foreground="White">
+                  Background="{DynamicResource ErrorBrush}"
+                  Foreground="{DynamicResource TextPrimaryBrush}">
             <Button.Styles>
               <Style Selector="Button:disabled">
                 <Setter Property="Opacity" Value="0.5" />
@@ -299,7 +299,7 @@
                   Command="{Binding ReDownloadSelectedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Background="Transparent"
-                  Foreground="White"
+                  Foreground="{DynamicResource TextPrimaryBrush}"
                   BorderThickness="1"
                   BorderBrush="White" />
         </StackPanel>
@@ -353,17 +353,17 @@
                   <Border Grid.Column="1"
                           Width="100"
                           Height="56"
-                          Background="#1E1E1E"
+                          Background="{DynamicResource SecondaryBackgroundBrush}"
                           CornerRadius="4"
                           ClipToBounds="True">
                     <Panel x:Name="ListThumbnailPanel">
                       <!-- Loading indicator (shown while image is loading) -->
-                      <Border Background="#2A2A2A">
+                      <Border Background="{DynamicResource SurfaceBrush}">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                           <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
                                     Width="24"
                                     Height="24"
-                                    Foreground="#404040" />
+                                    Foreground="{DynamicResource TextTertiaryBrush}" />
                         </StackPanel>
                       </Border>
 
@@ -381,22 +381,22 @@
                              IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
 
                       <!-- Placeholder when thumbnail is missing or failed to load -->
-                      <Border Background="#2A2A2A"
+                      <Border Background="{DynamicResource SurfaceBrush}"
                               IsVisible="{Binding ThumbnailDisplay, Converter={x:Static ObjectConverters.IsNull}}">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
                           <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
                                     Width="32"
                                     Height="32"
-                                    Foreground="#555555" />
+                                    Foreground="{DynamicResource TextTertiaryBrush}" />
                           <TextBlock Text="No Thumbnail"
                                      FontSize="10"
-                                     Foreground="#555555"
+                                     Foreground="{DynamicResource TextTertiaryBrush}"
                                      HorizontalAlignment="Center" />
                         </StackPanel>
                       </Border>
 
                       <!-- Duration overlay -->
-                      <Border Background="#CC000000"
+                      <Border Background="{DynamicResource OverlayBackgroundBrush}"
                               VerticalAlignment="Bottom"
                               HorizontalAlignment="Right"
                               Margin="4"
@@ -405,11 +405,11 @@
                               IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
                         <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
                                    FontSize="11"
-                                   Foreground="White" />
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
                       </Border>
 
                       <!-- Hover overlay with play button -->
-                      <Border Background="#66000000"
+                      <Border Background="{DynamicResource OverlayBackgroundBrush}"
                               IsVisible="{Binding #ListThumbnailPanel.IsPointerOver}">
                         <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenVideoFileCommand}"
                                 CommandParameter="{Binding}"
@@ -420,11 +420,11 @@
                                 Cursor="Hand"
                                 IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
                                 ToolTip.Tip="Play video">
-                          <Border Background="#99000000" CornerRadius="20" Padding="10">
+                          <Border Background="{DynamicResource OverlayBackgroundBrush}" CornerRadius="20" Padding="10">
                             <PathIcon Data="M8 5v14l11-7z"
                                       Width="20"
                                       Height="20"
-                                      Foreground="White" />
+                                      Foreground="{DynamicResource TextPrimaryBrush}" />
                           </Border>
                         </Button>
                       </Border>
@@ -485,12 +485,12 @@
                         <!-- Filled heart when favorited -->
                         <PathIcon Data="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
                                   Width="20" Height="20"
-                                  Foreground="#E74C3C"
+                                  Foreground="{DynamicResource ErrorBrush}"
                                   IsVisible="{Binding IsFavorite}" />
                         <!-- Outline heart when not favorited -->
                         <PathIcon Data="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
                                   Width="20" Height="20"
-                                  Foreground="#E74C3C"
+                                  Foreground="{DynamicResource ErrorBrush}"
                                   IsVisible="{Binding !IsFavorite}" />
                       </Panel>
                     </Button>
@@ -501,39 +501,39 @@
                     <!-- Add to Queue -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
                             CommandParameter="{Binding}"
-                            Background="#2A2A2A"
+                            Background="{DynamicResource SurfaceBrush}"
                             BorderThickness="1"
-                            BorderBrush="#404040"
+                            BorderBrush="{DynamicResource BorderBrush}"
                             CornerRadius="4"
                             Padding="8"
                             Cursor="Hand"
                             ToolTip.Tip="Add to download queue">
                       <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
                                 Width="16" Height="16"
-                                Foreground="#4CAF50" />
+                                Foreground="{DynamicResource SuccessBrush}" />
                     </Button>
 
                     <!-- Open in Browser -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenInBrowserCommand}"
                             CommandParameter="{Binding}"
-                            Background="#2A2A2A"
+                            Background="{DynamicResource SurfaceBrush}"
                             BorderThickness="1"
-                            BorderBrush="#404040"
+                            BorderBrush="{DynamicResource BorderBrush}"
                             CornerRadius="4"
                             Padding="8"
                             Cursor="Hand"
                             ToolTip.Tip="Open in browser">
                       <PathIcon Data="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
                                 Width="16" Height="16"
-                                Foreground="#2196F3" />
+                                Foreground="{DynamicResource InfoBrush}" />
                     </Button>
 
                     <!-- Open Folder -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenVideoFolderCommand}"
                             CommandParameter="{Binding}"
-                            Background="#2A2A2A"
+                            Background="{DynamicResource SurfaceBrush}"
                             BorderThickness="1"
-                            BorderBrush="#404040"
+                            BorderBrush="{DynamicResource BorderBrush}"
                             CornerRadius="4"
                             Padding="8"
                             Cursor="Hand"
@@ -541,22 +541,22 @@
                             ToolTip.Tip="Open folder">
                       <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
                                 Width="16" Height="16"
-                                Foreground="#FFC107" />
+                                Foreground="{DynamicResource WarningBrush}" />
                     </Button>
 
                     <!-- Delete -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).DeleteVideoCommand}"
                             CommandParameter="{Binding}"
-                            Background="#2A2A2A"
+                            Background="{DynamicResource SurfaceBrush}"
                             BorderThickness="1"
-                            BorderBrush="#404040"
+                            BorderBrush="{DynamicResource BorderBrush}"
                             CornerRadius="4"
                             Padding="8"
                             Cursor="Hand"
                             ToolTip.Tip="Delete video">
                       <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
                                 Width="16" Height="16"
-                                Foreground="#F44336" />
+                                Foreground="{DynamicResource ErrorBrush}" />
                     </Button>
                   </StackPanel>
                 </Grid>
@@ -593,15 +593,15 @@
                     <!-- Thumbnail Section with overlay trigger -->
                     <Panel Grid.Row="0">
                       <Border x:Name="ThumbnailSection"
-                              Background="#1E1E1E"
+                              Background="{DynamicResource SecondaryBackgroundBrush}"
                               ClipToBounds="True">
                         <Panel x:Name="ThumbnailPanel">
                           <!-- Loading indicator -->
-                          <Border Background="#2A2A2A">
+                          <Border Background="{DynamicResource SurfaceBrush}">
                             <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
                                       Width="32"
                                       Height="32"
-                                      Foreground="#404040"
+                                      Foreground="{DynamicResource TextTertiaryBrush}"
                                       VerticalAlignment="Center"
                                       HorizontalAlignment="Center" />
                           </Border>
@@ -619,7 +619,7 @@
                                  IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
 
                           <!-- Duration badge -->
-                          <Border Background="#CC000000"
+                          <Border Background="{DynamicResource OverlayBackgroundBrush}"
                                   VerticalAlignment="Bottom"
                                   HorizontalAlignment="Right"
                                   Margin="4"
@@ -629,12 +629,12 @@
                             <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
                                        FontSize="10"
                                        FontWeight="SemiBold"
-                                       Foreground="White" />
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
                           </Border>
 
                           <!-- Hover overlay with action buttons -->
                           <Border Name="HoverOverlay"
-                                  Background="#66000000"
+                                  Background="{DynamicResource OverlayBackgroundBrush}"
                                   IsVisible="{Binding #ThumbnailPanel.IsPointerOver}">
                             <Grid>
                               <!-- Center play button -->
@@ -652,16 +652,16 @@
                                     <Setter Property="Background" Value="Transparent"/>
                                   </Style>
                                 </Button.Styles>
-                                <Border Background="#CC000000" CornerRadius="16" Padding="8">
+                                <Border Background="{DynamicResource OverlayBackgroundBrush}" CornerRadius="16" Padding="8">
                                   <PathIcon Data="M8 5v14l11-7z"
                                             Width="16"
                                             Height="16"
-                                            Foreground="White" />
+                                            Foreground="{DynamicResource TextPrimaryBrush}" />
                                 </Border>
                               </Button>
 
                               <!-- Bottom action bar -->
-                              <Border Background="#99000000"
+                              <Border Background="{DynamicResource OverlayBackgroundBrush}"
                                       VerticalAlignment="Bottom"
                                       HorizontalAlignment="Stretch"
                                       Padding="2">
@@ -679,7 +679,7 @@
                                           ToolTip.Tip="Add to download queue">
                                     <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
                                               Width="14" Height="14"
-                                              Foreground="White" />
+                                              Foreground="{DynamicResource TextPrimaryBrush}" />
                                   </Button>
 
                                   <!-- Open in Browser -->
@@ -692,7 +692,7 @@
                                           ToolTip.Tip="Open in browser">
                                     <PathIcon Data="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
                                               Width="14" Height="14"
-                                              Foreground="White" />
+                                              Foreground="{DynamicResource TextPrimaryBrush}" />
                                   </Button>
 
                                   <!-- Open Folder -->
@@ -706,7 +706,7 @@
                                           ToolTip.Tip="Open folder">
                                     <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
                                               Width="14" Height="14"
-                                              Foreground="White" />
+                                              Foreground="{DynamicResource TextPrimaryBrush}" />
                                   </Button>
 
                                   <!-- Delete -->
@@ -719,7 +719,7 @@
                                           ToolTip.Tip="Delete video">
                                     <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
                                               Width="14" Height="14"
-                                              Foreground="#FF6B6B" />
+                                              Foreground="{DynamicResource ErrorBrush}" />
                                   </Button>
                                 </StackPanel>
                               </Border>
@@ -732,7 +732,7 @@
                       <Button VerticalAlignment="Top"
                               HorizontalAlignment="Right"
                               Margin="4"
-                              Background="#99000000"
+                              Background="{DynamicResource OverlayBackgroundBrush}"
                               BorderThickness="0"
                               Padding="4"
                               CornerRadius="4"
@@ -744,12 +744,12 @@
                           <!-- Filled heart (favorite) -->
                           <PathIcon Data="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
                                     Width="14" Height="14"
-                                    Foreground="#E74C3C"
+                                    Foreground="{DynamicResource ErrorBrush}"
                                     IsVisible="{Binding IsFavorite}" />
                           <!-- Outline heart (not favorite) -->
                           <PathIcon Data="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
                                     Width="14" Height="14"
-                                    Foreground="#E74C3C"
+                                    Foreground="{DynamicResource ErrorBrush}"
                                     IsVisible="{Binding !IsFavorite}" />
                         </Panel>
                       </Button>
@@ -882,12 +882,12 @@
 
     <!-- Loading Overlay -->
     <Border Grid.Row="0" Grid.RowSpan="4"
-            Background="#AA000000"
+            Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsLoading}">
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
         <ProgressBar IsIndeterminate="True" Width="200" Margin="0,0,0,10" />
         <TextBlock Text="Loading videos..."
-                   Foreground="White"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
                    HorizontalAlignment="Center" />
       </StackPanel>
     </Border>
