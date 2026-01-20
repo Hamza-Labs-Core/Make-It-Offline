@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Search;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
+using MakeItOffline.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -19,6 +20,7 @@ namespace MakeItOffline.Tests.ViewModels;
 public class SearchViewModelTests : IDisposable
 {
     private readonly MakeItOfflineDbContext _dbContext;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly IVideoRepository _videoRepository;
     private readonly Mock<ILoggerService> _mockLogger;
     private readonly SearchViewModel _viewModel;
@@ -31,7 +33,8 @@ public class SearchViewModelTests : IDisposable
             .Options;
 
         _dbContext = new MakeItOfflineDbContext(options);
-        _videoRepository = new VideoRepository(_dbContext);
+        _contextFactory = new TestDbContextFactory(options);
+        _videoRepository = new VideoRepository(_contextFactory);
         _mockLogger = new Mock<ILoggerService>();
         _savedSearchService = new SavedSearchService(_dbContext, _mockLogger.Object);
 

@@ -11,6 +11,7 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Moq;
 using Xunit;
 using DataDownloadPriority = MakeItOffline.Avalonia.Models.Data.DownloadPriority;
@@ -28,6 +29,7 @@ public class DownloadRuleServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly DownloadRuleRepository _ruleRepository;
     private readonly Mock<IDownloadQueueManager> _mockQueueManager;
     private readonly DownloadRuleService _service;
@@ -44,8 +46,9 @@ public class DownloadRuleServiceTests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _ruleRepository = new DownloadRuleRepository(_context);
+        _ruleRepository = new DownloadRuleRepository(_contextFactory);
         _mockQueueManager = new Mock<IDownloadQueueManager>();
 
         _service = new DownloadRuleService(_ruleRepository, _mockQueueManager.Object);

@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.ViewModels;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
@@ -22,6 +23,7 @@ public class LibraryViewModelTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly IVideoRepository _repository;
     private readonly LibraryViewModel _viewModel;
 
@@ -38,8 +40,9 @@ public class LibraryViewModelTests : IDisposable
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
 
-        _repository = new VideoRepository(_context);
-        _viewModel = new LibraryViewModel(_repository, _context);
+        _contextFactory = new TestDbContextFactory(options);
+        _repository = new VideoRepository(_contextFactory);
+        _viewModel = new LibraryViewModel(_repository, _contextFactory);
     }
 
     public void Dispose()
@@ -60,7 +63,7 @@ public class LibraryViewModelTests : IDisposable
         _viewModel.Videos.Should().NotBeNull();
         _viewModel.TotalCount.Should().Be(0);
         _viewModel.LoadedCount.Should().Be(0);
-        _viewModel.HasMore.Should().BeFalse();
+        _viewModel.CanGoNext.Should().BeFalse();
     }
 
     [Fact]
@@ -79,14 +82,14 @@ public class LibraryViewModelTests : IDisposable
         }
 
         // Act - Create new view model to trigger initialization
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500); // Wait for async initialization
 
         // Assert
-        viewModel.Videos.Should().HaveCount(50); // Page size is 50
+        viewModel.Videos.Should().HaveCount(25); // Default page size is 25
         viewModel.TotalCount.Should().Be(100);
-        viewModel.LoadedCount.Should().Be(50);
-        viewModel.HasMore.Should().BeTrue();
+        viewModel.LoadedCount.Should().Be(25);
+        viewModel.CanGoNext.Should().BeTrue();
     }
 
     #endregion
@@ -94,7 +97,7 @@ public class LibraryViewModelTests : IDisposable
     #region Paged Loading Tests
 
     [Fact]
-    public async Task LoadMoreAsync_ShouldLoadNextPage()
+    public async Task GoToNextPageAsync_ShouldLoadNextPage()
     {
         // Arrange - Add 100 videos
         for (int i = 0; i < 100; i++)
@@ -108,24 +111,25 @@ public class LibraryViewModelTests : IDisposable
             });
         }
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500); // Wait for initial load
 
-        // Act
-        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+        // Act - Go to second page
+        await viewModel.GoToNextPageCommand.ExecuteAsync(null);
         await Task.Delay(100);
 
-        // Assert
-        viewModel.Videos.Should().HaveCount(100);
-        viewModel.LoadedCount.Should().Be(100);
-        viewModel.HasMore.Should().BeFalse();
+        // Assert - With 100 videos and 25 per page, page 2 shows items 26-50 (25 items)
+        viewModel.Videos.Should().HaveCount(25);
+        viewModel.CurrentPage.Should().Be(2);
+        viewModel.TotalPages.Should().Be(4); // 100 videos / 25 per page = 4 pages
+        viewModel.CanGoNext.Should().BeTrue(); // Pages 3 and 4 remaining
     }
 
     [Fact]
-    public async Task LoadMoreAsync_WhenNoMoreVideos_ShouldNotAddDuplicates()
+    public async Task GoToNextPageAsync_WhenOnLastPage_ShouldNotNavigate()
     {
-        // Arrange - Add exactly 50 videos (one page)
-        for (int i = 0; i < 50; i++)
+        // Arrange - Add exactly 25 videos (one page with default page size)
+        for (int i = 0; i < 25; i++)
         {
             await _repository.AddAsync(new Video
             {
@@ -136,22 +140,22 @@ public class LibraryViewModelTests : IDisposable
             });
         }
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
-        // Act - Try to load more when already at end
-        await viewModel.LoadMoreCommand.ExecuteAsync(null);
-        await Task.Delay(100);
+        // Act - Try to go to next page when already on last page
+        viewModel.CurrentPage.Should().Be(1);
+        viewModel.CanGoNext.Should().BeFalse();
 
         // Assert
-        viewModel.Videos.Should().HaveCount(50);
-        viewModel.HasMore.Should().BeFalse();
+        viewModel.Videos.Should().HaveCount(25);
+        viewModel.TotalPages.Should().Be(1);
     }
 
     [Fact]
-    public async Task LoadMoreAsync_ShouldUpdateLoadedCount()
+    public async Task GoToLastPageAsync_ShouldNavigateToLastPage()
     {
-        // Arrange
+        // Arrange - 150 videos / 25 per page = 6 pages
         for (int i = 0; i < 150; i++)
         {
             await _repository.AddAsync(new Video
@@ -163,19 +167,19 @@ public class LibraryViewModelTests : IDisposable
             });
         }
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
-        // Act
-        await viewModel.LoadMoreCommand.ExecuteAsync(null);
-        await Task.Delay(100);
-        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+        // Act - Navigate to last page
+        await viewModel.GoToLastPageCommand.ExecuteAsync(null);
         await Task.Delay(100);
 
         // Assert
-        viewModel.LoadedCount.Should().Be(150);
+        viewModel.CurrentPage.Should().Be(6);
         viewModel.TotalCount.Should().Be(150);
-        viewModel.HasMore.Should().BeFalse();
+        viewModel.TotalPages.Should().Be(6);
+        viewModel.CanGoNext.Should().BeFalse();
+        viewModel.CanGoPrevious.Should().BeTrue();
     }
 
     #endregion
@@ -208,7 +212,7 @@ public class LibraryViewModelTests : IDisposable
             CreatedAt = DateTime.UtcNow
         });
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act
@@ -235,7 +239,7 @@ public class LibraryViewModelTests : IDisposable
             });
         }
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // First search
@@ -270,7 +274,7 @@ public class LibraryViewModelTests : IDisposable
             CreatedAt = DateTime.UtcNow
         });
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act
@@ -312,7 +316,7 @@ public class LibraryViewModelTests : IDisposable
             CreatedAt = DateTime.UtcNow
         });
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act
@@ -344,7 +348,7 @@ public class LibraryViewModelTests : IDisposable
             CreatedAt = DateTime.UtcNow
         });
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act - Sort by title descending
@@ -385,7 +389,7 @@ public class LibraryViewModelTests : IDisposable
             CreatedAt = DateTime.UtcNow
         });
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act
@@ -415,7 +419,7 @@ public class LibraryViewModelTests : IDisposable
         };
         await _repository.AddAsync(video);
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act
@@ -493,7 +497,7 @@ public class LibraryViewModelTests : IDisposable
         };
         await _repository.AddAsync(video);
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
         var testVideo = viewModel.Videos[0];
 
@@ -522,7 +526,7 @@ public class LibraryViewModelTests : IDisposable
             CreatedAt = DateTime.UtcNow
         });
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
         var initialCount = viewModel.Videos.Count;
 
@@ -568,12 +572,12 @@ public class LibraryViewModelTests : IDisposable
 
         // Act
         var startTime = DateTime.UtcNow;
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(1000); // Wait for initialization
         var loadTime = (DateTime.UtcNow - startTime).TotalMilliseconds;
 
         // Assert
-        viewModel.Videos.Should().HaveCount(50); // Only first page loaded
+        viewModel.Videos.Should().HaveCount(25); // Only first page loaded (default page size is 25)
         viewModel.TotalCount.Should().Be(1000);
         loadTime.Should().BeLessThan(2000); // Should load in < 2 seconds
     }
@@ -593,7 +597,7 @@ public class LibraryViewModelTests : IDisposable
             });
         }
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act
@@ -626,7 +630,7 @@ public class LibraryViewModelTests : IDisposable
         };
         await _repository.AddAsync(video);
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
         var testVideo = viewModel.Videos[0];
 
@@ -656,7 +660,7 @@ public class LibraryViewModelTests : IDisposable
         };
         await _repository.AddAsync(video);
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
         var testVideo = viewModel.Videos[0];
 
@@ -685,7 +689,7 @@ public class LibraryViewModelTests : IDisposable
         };
         await _repository.AddAsync(video);
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
         var testVideo = viewModel.Videos[0];
         var initialFavoriteState = testVideo.IsFavorite;
@@ -694,8 +698,9 @@ public class LibraryViewModelTests : IDisposable
         await viewModel.ToggleFavoriteCommand.ExecuteAsync(testVideo);
         await Task.Delay(200);
 
-        // Assert
-        testVideo.IsFavorite.Should().Be(!initialFavoriteState);
+        // Assert - The video in the collection is replaced, so check the collection item
+        var updatedVideo = viewModel.Videos[0];
+        updatedVideo.IsFavorite.Should().Be(!initialFavoriteState);
     }
 
     [Fact]
@@ -730,7 +735,7 @@ public class LibraryViewModelTests : IDisposable
             FavoriteChangedAt = DateTime.UtcNow
         });
 
-        var viewModel = new LibraryViewModel(_repository, _context);
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
         await Task.Delay(500);
 
         // Act - We'll need to add a Favorites filter value

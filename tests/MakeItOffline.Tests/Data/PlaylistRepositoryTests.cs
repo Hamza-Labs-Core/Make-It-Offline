@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 
 namespace MakeItOffline.Tests.Data;
@@ -15,6 +16,7 @@ public class PlaylistRepositoryTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly PlaylistRepository _repository;
 
     public PlaylistRepositoryTests()
@@ -29,8 +31,9 @@ public class PlaylistRepositoryTests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _repository = new PlaylistRepository(_context);
+        _repository = new PlaylistRepository(_contextFactory);
     }
 
     public void Dispose()

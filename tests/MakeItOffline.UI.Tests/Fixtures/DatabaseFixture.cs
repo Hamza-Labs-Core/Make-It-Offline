@@ -10,6 +10,7 @@ namespace MakeItOffline.UI.Tests.Fixtures;
 public class DatabaseFixture : IDisposable
 {
     public MakeItOfflineDbContext Context { get; private set; }
+    private readonly DbContextOptions<MakeItOfflineDbContext> _sharedOptions;
 
     public DatabaseFixture()
     {
@@ -18,6 +19,7 @@ public class DatabaseFixture : IDisposable
             .UseSqlite("DataSource=:memory:")
             .Options;
 
+        _sharedOptions = options;
         Context = new MakeItOfflineDbContext(options);
 
         // Open connection (required for in-memory SQLite)
@@ -40,9 +42,41 @@ public class DatabaseFixture : IDisposable
         return new MakeItOfflineDbContext(options);
     }
 
+    /// <summary>
+    /// Creates a context factory for a new context with the same database connection.
+    /// Use this for services that require IDbContextFactory.
+    /// </summary>
+    public IDbContextFactory<MakeItOfflineDbContext> CreateContextFactory()
+    {
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+            .UseSqlite(Context.Database.GetDbConnection())
+            .Options;
+
+        return new TestDbContextFactory(options);
+    }
+
     public void Dispose()
     {
         Context.Database.CloseConnection();
         Context.Dispose();
+    }
+}
+
+/// <summary>
+/// A test implementation of IDbContextFactory that creates contexts from provided options.
+/// Used for unit testing services that require IDbContextFactory.
+/// </summary>
+public class TestDbContextFactory : IDbContextFactory<MakeItOfflineDbContext>
+{
+    private readonly DbContextOptions<MakeItOfflineDbContext> _options;
+
+    public TestDbContextFactory(DbContextOptions<MakeItOfflineDbContext> options)
+    {
+        _options = options;
+    }
+
+    public MakeItOfflineDbContext CreateDbContext()
+    {
+        return new MakeItOfflineDbContext(_options);
     }
 }

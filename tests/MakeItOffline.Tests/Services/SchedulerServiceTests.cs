@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Moq;
 using Xunit;
 
@@ -23,6 +24,7 @@ public class SchedulerServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly ScheduledDownloadRepository _scheduledDownloadRepository;
     private readonly Mock<IDownloadQueueManager> _mockQueueManager;
     private readonly SchedulerService _service;
@@ -40,7 +42,8 @@ public class SchedulerServiceTests : IDisposable
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
 
-        _scheduledDownloadRepository = new ScheduledDownloadRepository(_context);
+        _contextFactory = new TestDbContextFactory(options);
+        _scheduledDownloadRepository = new ScheduledDownloadRepository(_contextFactory);
         _mockQueueManager = new Mock<IDownloadQueueManager>();
 
         _service = new SchedulerService(_scheduledDownloadRepository, _mockQueueManager.Object);

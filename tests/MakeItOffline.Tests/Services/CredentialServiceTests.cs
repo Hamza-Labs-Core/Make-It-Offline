@@ -8,6 +8,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Moq;
 using Xunit;
 
@@ -21,6 +22,7 @@ public class CredentialServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly SiteCredentialRepository _repository;
     private readonly Mock<ILoggerService> _mockLogger;
     private readonly CredentialService _service;
@@ -37,8 +39,9 @@ public class CredentialServiceTests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _repository = new SiteCredentialRepository(_context);
+        _repository = new SiteCredentialRepository(_contextFactory);
         _mockLogger = new Mock<ILoggerService>();
         _service = new CredentialService(_repository, _mockLogger.Object);
     }

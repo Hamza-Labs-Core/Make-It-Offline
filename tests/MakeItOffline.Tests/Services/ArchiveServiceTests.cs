@@ -8,6 +8,7 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -19,6 +20,7 @@ namespace MakeItOffline.Tests.Services;
 public class ArchiveServiceTests : IDisposable
 {
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly IVideoRepository _videoRepository;
     private readonly IArchiveService _archiveService;
     private readonly ILoggerService _logger;
@@ -34,7 +36,8 @@ public class ArchiveServiceTests : IDisposable
             .Options;
 
         _context = new MakeItOfflineDbContext(options);
-        _videoRepository = new VideoRepository(_context);
+        _contextFactory = new TestDbContextFactory(options);
+        _videoRepository = new VideoRepository(_contextFactory);
         _logger = new TestLoggerService();
 
         // Create temporary test folders

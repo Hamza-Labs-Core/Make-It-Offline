@@ -14,6 +14,7 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 
 namespace MakeItOffline.Tests.Performance;
 
@@ -42,9 +43,10 @@ public class SimpleConcurrentDownloadTests
 
         using var context = new MakeItOfflineDbContext(options);
         await context.Database.EnsureCreatedAsync();
+        var contextFactory = new TestDbContextFactory(options);
 
-        var queueRepository = new DownloadQueueRepository(context);
-        var videoRepository = new VideoRepository(context);
+        var queueRepository = new DownloadQueueRepository(contextFactory);
+        var videoRepository = new VideoRepository(contextFactory);
 
         var settings = new AppSettings
         {
@@ -100,9 +102,10 @@ public class SimpleConcurrentDownloadTests
 
         using var context = new MakeItOfflineDbContext(options);
         await context.Database.EnsureCreatedAsync();
+        var contextFactory = new TestDbContextFactory(options);
 
-        var queueRepository = new DownloadQueueRepository(context);
-        var videoRepository = new VideoRepository(context);
+        var queueRepository = new DownloadQueueRepository(contextFactory);
+        var videoRepository = new VideoRepository(contextFactory);
 
         var settings = new AppSettings
         {
@@ -184,9 +187,10 @@ public class SimpleConcurrentDownloadTests
 
         using var context = new MakeItOfflineDbContext(options);
         await context.Database.EnsureCreatedAsync();
+        var contextFactory = new TestDbContextFactory(options);
 
-        var queueRepository = new DownloadQueueRepository(context);
-        var videoRepository = new VideoRepository(context);
+        var queueRepository = new DownloadQueueRepository(contextFactory);
+        var videoRepository = new VideoRepository(contextFactory);
 
         var settings = new AppSettings
         {

@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 
 namespace MakeItOffline.Tests.ViewModels;
@@ -21,6 +22,7 @@ public class LibraryViewModelBatchTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly VideoRepository _videoRepository;
     private readonly TagRepository _tagRepository;
     private readonly CollectionRepository _collectionRepository;
@@ -40,11 +42,12 @@ public class LibraryViewModelBatchTests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _videoRepository = new VideoRepository(_context);
-        _tagRepository = new TagRepository(_context);
-        _collectionRepository = new CollectionRepository(_context);
-        _folderRepository = new FolderRepository(_context);
+        _videoRepository = new VideoRepository(_contextFactory);
+        _tagRepository = new TagRepository(_contextFactory);
+        _collectionRepository = new CollectionRepository(_contextFactory);
+        _folderRepository = new FolderRepository(_contextFactory);
 
         var logger = LoggerService.ForContext<LibraryViewModelBatchTests>();
         _batchOperationService = new BatchOperationService(
@@ -55,7 +58,7 @@ public class LibraryViewModelBatchTests : IDisposable
             logger
         );
 
-        _viewModel = new LibraryViewModel(_videoRepository, _context, _batchOperationService);
+        _viewModel = new LibraryViewModel(_videoRepository, _contextFactory, _batchOperationService);
     }
 
     public void Dispose()

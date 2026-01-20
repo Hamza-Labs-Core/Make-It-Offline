@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
@@ -22,6 +23,7 @@ public class VideoRepositoryWave3Tests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly VideoRepository _repository;
 
     public VideoRepositoryWave3Tests()
@@ -36,8 +38,9 @@ public class VideoRepositoryWave3Tests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _repository = new VideoRepository(_context);
+        _repository = new VideoRepository(_contextFactory);
     }
 
     public void Dispose()

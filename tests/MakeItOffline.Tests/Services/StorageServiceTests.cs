@@ -11,6 +11,7 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 
 namespace MakeItOffline.Tests.Services;
@@ -23,6 +24,7 @@ public class StorageServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly VideoRepository _videoRepository;
     private readonly ILoggerService _logger;
     private readonly string _testDownloadFolder;
@@ -42,7 +44,8 @@ public class StorageServiceTests : IDisposable
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
 
-        _videoRepository = new VideoRepository(_context);
+        _contextFactory = new TestDbContextFactory(options);
+        _videoRepository = new VideoRepository(_contextFactory);
         _logger = LoggerService.ForContext<StorageServiceTests>();
 
         // Create test download folder

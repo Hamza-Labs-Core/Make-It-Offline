@@ -3,8 +3,8 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
-using Serilog;
-using Serilog.Core;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace MakeItOffline.Tests.Services;
@@ -14,16 +14,13 @@ namespace MakeItOffline.Tests.Services;
 /// </summary>
 public class ClipboardMonitorServiceTests : IDisposable
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ClipboardMonitorService> _logger;
     private readonly ClipboardMonitorSettings _defaultSettings;
 
     public ClipboardMonitorServiceTests()
     {
-        // Create a test logger
-        _logger = new LoggerConfiguration()
-            .MinimumLevel.Debug()
-            .WriteTo.Console()
-            .CreateLogger();
+        // Create a null logger for testing (doesn't output anything but satisfies interface)
+        _logger = NullLogger<ClipboardMonitorService>.Instance;
 
         // Create default settings
         _defaultSettings = new ClipboardMonitorSettings

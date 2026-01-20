@@ -6,6 +6,7 @@ using Xunit;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Tests.Fixtures;
 
 namespace MakeItOffline.Tests.Repositories;
 
@@ -16,6 +17,7 @@ namespace MakeItOffline.Tests.Repositories;
 public class TagRepositoryTests : IDisposable
 {
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly TagRepository _repository;
 
     public TagRepositoryTests()
@@ -27,8 +29,9 @@ public class TagRepositoryTests : IDisposable
         _context = new MakeItOfflineDbContext(options);
         _context.Database.OpenConnection();
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _repository = new TagRepository(_context);
+        _repository = new TagRepository(_contextFactory);
     }
 
     public void Dispose()

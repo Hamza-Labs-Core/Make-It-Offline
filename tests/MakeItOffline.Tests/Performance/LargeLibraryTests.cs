@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using MakeItOffline.Tests.Utilities;
 using Xunit;
 using Xunit.Abstractions;
@@ -22,6 +23,7 @@ public class LargeLibraryTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly VideoRepository _repository;
     private readonly VideoCacheService _cacheService;
     private readonly ITestOutputHelper _output;
@@ -40,9 +42,10 @@ public class LargeLibraryTests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
         _cacheService = new VideoCacheService();
-        _repository = new VideoRepository(_context, _cacheService);
+        _repository = new VideoRepository(_contextFactory, _cacheService);
     }
 
     public void Dispose()

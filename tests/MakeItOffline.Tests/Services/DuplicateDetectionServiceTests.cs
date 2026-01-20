@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -24,6 +25,7 @@ public class DuplicateDetectionServiceTests : IDisposable
     private readonly Mock<ILoggerService> _mockLogger;
     private readonly Mock<IHashService> _mockHashService;
     private readonly MakeItOfflineDbContext _dbContext;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly IVideoRepository _videoRepository;
     private readonly DuplicateDetectionService _service;
 
@@ -35,7 +37,8 @@ public class DuplicateDetectionServiceTests : IDisposable
             .Options;
 
         _dbContext = new MakeItOfflineDbContext(options);
-        _videoRepository = new VideoRepository(_dbContext);
+        _contextFactory = new TestDbContextFactory(options);
+        _videoRepository = new VideoRepository(_contextFactory);
         _mockLogger = new Mock<ILoggerService>();
         _mockHashService = new Mock<IHashService>();
 

@@ -10,6 +10,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.ViewModels;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
@@ -24,6 +25,7 @@ public class LibraryViewModelWave3Tests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly IVideoRepository _repository;
     private readonly LibraryViewModel _viewModel;
 
@@ -39,9 +41,10 @@ public class LibraryViewModelWave3Tests : IDisposable
 
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _repository = new VideoRepository(_context);
-        _viewModel = new LibraryViewModel(_repository, _context);
+        _repository = new VideoRepository(_contextFactory);
+        _viewModel = new LibraryViewModel(_repository, _contextFactory);
     }
 
     public void Dispose()

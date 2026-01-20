@@ -5,6 +5,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -16,6 +17,7 @@ namespace MakeItOffline.Tests.Services;
 public class DownloadQueueManagerTests : IAsyncLifetime
 {
     private MakeItOfflineDbContext _context = null!;
+    private TestDbContextFactory _contextFactory = null!;
     private IDownloadQueueRepository _queueRepository = null!;
     private IVideoRepository _videoRepository = null!;
     private DownloadService _downloadService = null!;
@@ -33,9 +35,10 @@ public class DownloadQueueManagerTests : IAsyncLifetime
 
         _context = new MakeItOfflineDbContext(options);
         await _context.Database.EnsureCreatedAsync();
+        _contextFactory = new TestDbContextFactory(options);
 
-        _queueRepository = new DownloadQueueRepository(_context);
-        _videoRepository = new VideoRepository(_context);
+        _queueRepository = new DownloadQueueRepository(_contextFactory);
+        _videoRepository = new VideoRepository(_contextFactory);
         _logger = new TestLoggerService();
 
         _settings = new AppSettings

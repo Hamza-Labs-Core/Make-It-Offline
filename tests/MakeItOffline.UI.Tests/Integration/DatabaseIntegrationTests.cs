@@ -25,7 +25,8 @@ public class DatabaseIntegrationTests : AvaloniaTestBase, IClassFixture<Database
     {
         // Arrange
         using var context = _dbFixture.CreateNewContext();
-        var videoRepo = new VideoRepository(context);
+        var contextFactory = _dbFixture.CreateContextFactory();
+        var videoRepo = new VideoRepository(contextFactory);
 
         var video = TestDataGenerator.CreateTestVideo("Test Video", DownloadStatus.Queued);
 
@@ -48,7 +49,8 @@ public class DatabaseIntegrationTests : AvaloniaTestBase, IClassFixture<Database
     {
         // Arrange
         using var context = _dbFixture.CreateNewContext();
-        var videoRepo = new VideoRepository(context);
+        var contextFactory = _dbFixture.CreateContextFactory();
+        var videoRepo = new VideoRepository(contextFactory);
 
         var video = TestDataGenerator.CreateTestVideo("Test Video", DownloadStatus.Downloading);
         await videoRepo.AddAsync(video);
@@ -73,7 +75,8 @@ public class DatabaseIntegrationTests : AvaloniaTestBase, IClassFixture<Database
     {
         // Arrange
         using var context = _dbFixture.CreateNewContext();
-        var videoRepo = new VideoRepository(context);
+        var contextFactory = _dbFixture.CreateContextFactory();
+        var videoRepo = new VideoRepository(contextFactory);
 
         var video = TestDataGenerator.CreateTestVideo("Test Video", DownloadStatus.Complete);
         await videoRepo.AddAsync(video);
@@ -95,7 +98,8 @@ public class DatabaseIntegrationTests : AvaloniaTestBase, IClassFixture<Database
     {
         // Arrange
         using var context = _dbFixture.CreateNewContext();
-        var videoRepo = new VideoRepository(context);
+        var contextFactory = _dbFixture.CreateContextFactory();
+        var videoRepo = new VideoRepository(contextFactory);
 
         // Add test videos to database
         await videoRepo.AddAsync(TestDataGenerator.CreateTestVideo("Video 1", DownloadStatus.Complete));
@@ -115,7 +119,8 @@ public class DatabaseIntegrationTests : AvaloniaTestBase, IClassFixture<Database
     {
         // Arrange
         using var context = _dbFixture.CreateNewContext();
-        var videoRepo = new VideoRepository(context);
+        var contextFactory = _dbFixture.CreateContextFactory();
+        var videoRepo = new VideoRepository(contextFactory);
 
         await videoRepo.AddAsync(TestDataGenerator.CreateTestVideo("Python Tutorial", DownloadStatus.Complete));
         await videoRepo.AddAsync(TestDataGenerator.CreateTestVideo("JavaScript Guide", DownloadStatus.Complete));
@@ -135,7 +140,8 @@ public class DatabaseIntegrationTests : AvaloniaTestBase, IClassFixture<Database
     {
         // Arrange
         using var context = _dbFixture.CreateNewContext();
-        var videoRepo = new VideoRepository(context);
+        var contextFactory = _dbFixture.CreateContextFactory();
+        var videoRepo = new VideoRepository(contextFactory);
 
         // Add test videos
         for (int i = 1; i <= 10; i++)
@@ -145,7 +151,7 @@ public class DatabaseIntegrationTests : AvaloniaTestBase, IClassFixture<Database
         await context.SaveChangesAsync();
 
         // Act - Create LibraryViewModel (integration test)
-        var viewModel = RunOnUIThread(() => new LibraryViewModel(videoRepo, context));
+        var viewModel = RunOnUIThread(() => new LibraryViewModel(videoRepo, contextFactory));
         await Task.Delay(300); // Wait for async initialization
         WaitForIdle();
 

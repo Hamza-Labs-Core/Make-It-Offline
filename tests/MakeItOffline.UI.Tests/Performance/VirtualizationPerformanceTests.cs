@@ -158,7 +158,8 @@ public class VirtualizationPerformanceTests
 
         // Assert
         viewModel.Videos.Count.Should().BeLessThan(1000, "Should not load all videos on initialization");
-        viewModel.HasMore.Should().BeFalse("No data loaded yet, so no more data");
+        // CanGoNext indicates if there are more pages to load
+        viewModel.CanGoNext.Should().BeFalse("No data loaded yet, so cannot go to next page");
 
         _output.WriteLine($"Initial video count: {viewModel.Videos.Count}");
     }

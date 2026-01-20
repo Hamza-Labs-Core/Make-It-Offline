@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 
 namespace MakeItOffline.Tests.Services;
@@ -17,6 +18,7 @@ public class SubscriptionServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
+    private readonly TestDbContextFactory _contextFactory;
     private readonly ChannelRepository _channelRepository;
     private readonly PlaylistRepository _playlistRepository;
     private readonly VideoRepository _videoRepository;
@@ -36,9 +38,10 @@ public class SubscriptionServiceTests : IDisposable
         _context = new MakeItOfflineDbContext(options);
         _context.Database.EnsureCreated();
 
-        _channelRepository = new ChannelRepository(_context);
-        _playlistRepository = new PlaylistRepository(_context);
-        _videoRepository = new VideoRepository(_context);
+        _contextFactory = new TestDbContextFactory(options);
+        _channelRepository = new ChannelRepository(_contextFactory);
+        _playlistRepository = new PlaylistRepository(_contextFactory);
+        _videoRepository = new VideoRepository(_contextFactory);
 
         _settings = new AppSettings
         {
