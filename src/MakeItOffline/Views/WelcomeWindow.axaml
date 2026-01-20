@@ -1,0 +1,242 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="720"
+        x:Class="MakeItOffline.Avalonia.Views.WelcomeWindow"
+        x:DataType="vm:WelcomeViewModel"
+        Title="Welcome to Make-It-Offline"
+        Width="700"
+        Height="720"
+        WindowStartupLocation="CenterScreen"
+        CanResize="False"
+        Background="#1E1E1E"
+        Icon="/Assets/avalonia-logo.ico">
+
+    <Window.Styles>
+        <!-- Feature Card Hover Effect -->
+        <Style Selector="Border.FeatureCard">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.FeatureCard:pointerover">
+            <Setter Property="RenderTransform" Value="scale(1.02)"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0"
+                Background="#252525"
+                BorderBrush="#3A3A3A"
+                BorderThickness="0,0,0,1"
+                Padding="30,20">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Welcome to Make-It-Offline"
+                          FontSize="24"
+                          FontWeight="Bold"
+                          Foreground="White"/>
+                <TextBlock Text="A modern, high-performance video downloading and management application"
+                          FontSize="14"
+                          Foreground="#B0B0B0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Content -->
+        <ScrollViewer Grid.Row="1" Padding="30,20">
+            <StackPanel Spacing="20">
+
+                <!-- Getting Started Section -->
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Getting Started"
+                              FontSize="16"
+                              FontWeight="SemiBold"
+                              Foreground="White"/>
+
+                    <TextBlock TextWrapping="Wrap"
+                              FontSize="12"
+                              Foreground="#D0D0D0"
+                              LineHeight="18">
+                        <Run Text="Thank you for choosing Make-It-Offline! This application allows you to download and manage videos from YouTube and 1000+ other sites with ease."/>
+                    </TextBlock>
+                </StackPanel>
+
+                <!-- Key Features -->
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Key Features"
+                              FontSize="16"
+                              FontWeight="SemiBold"
+                              Foreground="White"/>
+
+                    <UniformGrid Columns="2" ColumnSpacing="12" RowSpacing="12">
+                        <!-- Feature 1: Download -->
+                        <Border Classes="Card FeatureCard">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="📥" FontSize="24"/>
+                                <TextBlock Text="Smart Downloads"
+                                          FontSize="13"
+                                          FontWeight="SemiBold"
+                                          Foreground="White"/>
+                                <TextBlock Text="Download from 1000+ sites with quality selection"
+                                          TextWrapping="Wrap"
+                                          FontSize="11"
+                                          Foreground="#B0B0B0"
+                                          LineHeight="16"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Feature 2: Organize -->
+                        <Border Classes="Card FeatureCard">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="📚" FontSize="24"/>
+                                <TextBlock Text="Library Management"
+                                          FontSize="13"
+                                          FontWeight="SemiBold"
+                                          Foreground="White"/>
+                                <TextBlock Text="Organize with folders, tags, and search"
+                                          TextWrapping="Wrap"
+                                          FontSize="11"
+                                          Foreground="#B0B0B0"
+                                          LineHeight="16"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Feature 3: Subscriptions -->
+                        <Border Classes="Card FeatureCard">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="🔔" FontSize="24"/>
+                                <TextBlock Text="Subscriptions"
+                                          FontSize="13"
+                                          FontWeight="SemiBold"
+                                          Foreground="White"/>
+                                <TextBlock Text="Auto-download from channels and playlists"
+                                          TextWrapping="Wrap"
+                                          FontSize="11"
+                                          Foreground="#B0B0B0"
+                                          LineHeight="16"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Feature 4: Performance -->
+                        <Border Classes="Card FeatureCard">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="⚡" FontSize="24"/>
+                                <TextBlock Text="High Performance"
+                                          FontSize="13"
+                                          FontWeight="SemiBold"
+                                          Foreground="White"/>
+                                <TextBlock Text="Fast startup and efficient resource usage"
+                                          TextWrapping="Wrap"
+                                          FontSize="11"
+                                          Foreground="#B0B0B0"
+                                          LineHeight="16"/>
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+                </StackPanel>
+
+                <!-- Quick Setup Option -->
+                <Border Classes="Card"
+                       Background="#0A3A5C"
+                       BorderBrush="#0078D4"
+                       Padding="14">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="💡" FontSize="16" VerticalAlignment="Center"/>
+                            <TextBlock Text="First Time Setup"
+                                      FontSize="14"
+                                      FontWeight="SemiBold"
+                                      Foreground="White"
+                                      VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock TextWrapping="Wrap"
+                                  FontSize="12"
+                                  Foreground="#E0E0E0"
+                                  LineHeight="16">
+                            <Run Text="Run the setup wizard to configure download locations and preferences."/>
+                        </TextBlock>
+
+                        <CheckBox Content="Show setup wizard"
+                                 IsChecked="{Binding ShowSetupWizard}"
+                                 Foreground="White"
+                                 Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Migration Notice (if applicable) -->
+                <Border Classes="Card"
+                       Background="#2D2D1E"
+                       BorderBrush="#6B6B3A"
+                       Padding="14"
+                       IsVisible="{Binding CanMigrateFromTartube}">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="🔄" FontSize="16" VerticalAlignment="Center"/>
+                            <TextBlock Text="Migrate from Tartube"
+                                      FontSize="14"
+                                      FontWeight="SemiBold"
+                                      Foreground="White"
+                                      VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock TextWrapping="Wrap"
+                                  FontSize="12"
+                                  Foreground="#E0E0E0"
+                                  LineHeight="16">
+                            <Run Text="Import your existing Tartube library, channels, and playlists."/>
+                        </TextBlock>
+
+                        <CheckBox Content="Import Tartube library"
+                                 IsChecked="{Binding ImportTartubeData}"
+                                 Foreground="White"
+                                 Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer Actions -->
+        <Border Grid.Row="2"
+                Background="#252525"
+                BorderBrush="#3A3A3A"
+                BorderThickness="0,1,0,0"
+                Padding="30,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <CheckBox Grid.Column="0"
+                         Content="Don't show this welcome screen again"
+                         IsChecked="{Binding DontShowAgain}"
+                         Foreground="#B0B0B0"
+                         VerticalAlignment="Center"/>
+
+                <StackPanel Grid.Column="1"
+                           Orientation="Horizontal"
+                           Spacing="12">
+                    <Button Content="Skip"
+                           Classes="SecondaryButton"
+                           Command="{Binding SkipCommand}"
+                           Width="120"/>
+                    <Button Content="Get Started"
+                           Classes="PrimaryButton"
+                           Command="{Binding GetStartedCommand}"
+                           Width="140"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -110,4 +110,18 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private ClipboardMonitorSettings _clipboardMonitor = new ClipboardMonitorSettings();
+
+    /// <summary>
+    /// Tracks whether the welcome screen has been shown to the user
+    /// Default: false (show welcome screen on first run)
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasShownWelcomeScreen = false;
+
+    /// <summary>
+    /// Active theme ID
+    /// Default: "ClassicDark"
+    /// </summary>
+    [ObservableProperty]
+    private string _theme = "ClassicDark";
 }
