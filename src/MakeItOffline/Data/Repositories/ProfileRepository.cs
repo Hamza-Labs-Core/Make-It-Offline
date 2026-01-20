@@ -9,16 +9,18 @@ using Microsoft.Extensions.Logging;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for DownloadProfile entity operations
+/// Repository implementation for DownloadProfile entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access.
 /// </summary>
 public class ProfileRepository : IProfileRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly ILogger<ProfileRepository>? _logger;
 
-    public ProfileRepository(MakeItOfflineDbContext context, ILogger<ProfileRepository>? logger = null)
+    public ProfileRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory, ILogger<ProfileRepository>? logger = null)
     {
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
         _logger = logger;
     }
 
@@ -28,7 +30,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profile = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profile = await context.DownloadProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(p => p.Id == id);
 
@@ -48,7 +51,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profile = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profile = await context.DownloadProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(p => p.Name == name);
 
@@ -68,7 +72,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profiles = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profiles = await context.DownloadProfiles
                 .AsNoTracking()
                 .OrderBy(p => p.IsBuiltIn ? 0 : 1)
                 .ThenBy(p => p.Name)
@@ -90,7 +95,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profiles = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profiles = await context.DownloadProfiles
                 .AsNoTracking()
                 .OrderBy(p => p.IsBuiltIn ? 0 : 1)
                 .ThenBy(p => p.Name)
@@ -112,7 +118,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profile = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profile = await context.DownloadProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(p => p.IsDefault);
 
@@ -132,7 +139,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profiles = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profiles = await context.DownloadProfiles
                 .AsNoTracking()
                 .Where(p => p.IsBuiltIn)
                 .OrderBy(p => p.Name)
@@ -154,7 +162,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profiles = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profiles = await context.DownloadProfiles
                 .AsNoTracking()
                 .Where(p => !p.IsBuiltIn)
                 .OrderBy(p => p.Name)
@@ -177,8 +186,9 @@ public class ProfileRepository : IProfileRepository
         try
         {
             profile.CreatedAt = DateTime.UtcNow;
-            _context.DownloadProfiles.Add(profile);
-            await _context.SaveChangesAsync();
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            context.DownloadProfiles.Add(profile);
+            await context.SaveChangesAsync();
 
             _logger?.LogInformation("Profile '{ProfileName}' added with ID: {ProfileId}", profile.Name, profile.Id);
             return profile;
@@ -197,8 +207,9 @@ public class ProfileRepository : IProfileRepository
         try
         {
             profile.UpdatedAt = DateTime.UtcNow;
-            _context.DownloadProfiles.Update(profile);
-            await _context.SaveChangesAsync();
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            context.DownloadProfiles.Update(profile);
+            await context.SaveChangesAsync();
 
             _logger?.LogInformation("Profile '{ProfileName}' (ID: {ProfileId}) updated", profile.Name, profile.Id);
             return profile;
@@ -216,7 +227,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var profile = await _context.DownloadProfiles.FindAsync(id);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var profile = await context.DownloadProfiles.FindAsync(id);
             if (profile != null)
             {
                 if (profile.IsBuiltIn)
@@ -225,8 +237,8 @@ public class ProfileRepository : IProfileRepository
                     throw new InvalidOperationException("Cannot delete built-in profiles");
                 }
 
-                _context.DownloadProfiles.Remove(profile);
-                await _context.SaveChangesAsync();
+                context.DownloadProfiles.Remove(profile);
+                await context.SaveChangesAsync();
 
                 _logger?.LogInformation("Profile '{ProfileName}' (ID: {ProfileId}) deleted", profile.Name, id);
             }
@@ -248,7 +260,8 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var exists = await _context.DownloadProfiles
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var exists = await context.DownloadProfiles
                 .AnyAsync(p => p.Name == name);
 
             _logger?.LogDebug("Profile '{ProfileName}' exists: {Exists}", name, exists);
@@ -267,8 +280,10 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+
             // Get the profile to set as default
-            var profile = await _context.DownloadProfiles.FindAsync(profileId);
+            var profile = await context.DownloadProfiles.FindAsync(profileId);
             if (profile == null)
             {
                 _logger?.LogWarning("Attempted to set non-existent profile as default: {ProfileId}", profileId);
@@ -276,7 +291,7 @@ public class ProfileRepository : IProfileRepository
             }
 
             // Unset all existing defaults
-            var currentDefaults = await _context.DownloadProfiles
+            var currentDefaults = await context.DownloadProfiles
                 .Where(p => p.IsDefault)
                 .ToListAsync();
 
@@ -290,7 +305,7 @@ public class ProfileRepository : IProfileRepository
             profile.IsDefault = true;
             profile.UpdatedAt = DateTime.UtcNow;
 
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
 
             _logger?.LogInformation("Profile '{ProfileName}' (ID: {ProfileId}) set as default", profile.Name, profileId);
         }
@@ -307,10 +322,11 @@ public class ProfileRepository : IProfileRepository
 
         try
         {
-            var channelCount = await _context.Channels
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var channelCount = await context.Channels
                 .CountAsync(c => c.DownloadProfileId == profileId);
 
-            var playlistCount = await _context.Playlists
+            var playlistCount = await context.Playlists
                 .CountAsync(p => p.DownloadProfileId == profileId);
 
             var totalCount = channelCount + playlistCount;

@@ -8,21 +8,23 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for Tag entity operations
-/// Handles tag CRUD operations and many-to-many relationships with videos
+/// Repository implementation for Tag entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access.
 /// </summary>
 public class TagRepository : ITagRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public TagRepository(MakeItOfflineDbContext context)
+    public TagRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context;
+        _contextFactory = contextFactory;
     }
 
     public async Task<Tag?> GetByIdAsync(int id)
     {
-        return await _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Tags
             .AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == id);
     }
@@ -32,21 +34,14 @@ public class TagRepository : ITagRepository
     /// </summary>
     public async Task<Tag?> GetByIdForEditAsync(int id)
     {
-        // Check if entity is already tracked to avoid conflicts
-        var localEntry = _context.ChangeTracker.Entries<Tag>()
-            .FirstOrDefault(e => e.Entity.Id == id);
-
-        if (localEntry != null)
-        {
-            return localEntry.Entity;
-        }
-
-        return await _context.Tags.FirstOrDefaultAsync(t => t.Id == id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Tags.FirstOrDefaultAsync(t => t.Id == id);
     }
 
     public async Task<IEnumerable<Tag>> GetAllAsync()
     {
-        return await _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Tags
             .AsNoTracking()
             .OrderBy(t => t.Name)
             .ToListAsync();
@@ -54,7 +49,8 @@ public class TagRepository : ITagRepository
 
     public async Task<Tag?> GetByNameAsync(string name)
     {
-        return await _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Tags
             .AsNoTracking()
             .Where(t => t.Name.ToLower() == name.ToLower())
             .FirstOrDefaultAsync();
@@ -62,9 +58,10 @@ public class TagRepository : ITagRepository
 
     public async Task<IEnumerable<Tag>> SearchByNameAsync(string searchQuery, int limit = 10)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         if (string.IsNullOrWhiteSpace(searchQuery))
         {
-            return await _context.Tags
+            return await context.Tags
                 .AsNoTracking()
                 .OrderBy(t => t.Name)
                 .Take(limit)
@@ -72,7 +69,7 @@ public class TagRepository : ITagRepository
         }
 
         var lowerQuery = searchQuery.ToLower();
-        return await _context.Tags
+        return await context.Tags
             .AsNoTracking()
             .Where(t => t.Name.ToLower().Contains(lowerQuery))
             .OrderBy(t => t.Name)
@@ -82,7 +79,8 @@ public class TagRepository : ITagRepository
 
     public async Task<IEnumerable<Tag>> GetTagsForVideoAsync(int videoId)
     {
-        var video = await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos
             .AsNoTracking()
             .Include(v => v.Tags)
             .FirstOrDefaultAsync(v => v.Id == videoId);
@@ -94,40 +92,44 @@ public class TagRepository : ITagRepository
     {
         tag.CreatedAt = DateTime.UtcNow;
 
-        _context.Tags.Add(tag);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Tags.Add(tag);
+        await context.SaveChangesAsync();
 
         return tag;
     }
 
     public async Task<Tag> UpdateAsync(Tag tag)
     {
-        _context.Tags.Update(tag);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Tags.Update(tag);
+        await context.SaveChangesAsync();
 
         return tag;
     }
 
     public async Task DeleteAsync(int id)
     {
-        var tag = await _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var tag = await context.Tags
             .Include(t => t.Videos)
             .FirstOrDefaultAsync(t => t.Id == id);
 
         if (tag == null)
             return;
 
-        _context.Tags.Remove(tag);
-        await _context.SaveChangesAsync();
+        context.Tags.Remove(tag);
+        await context.SaveChangesAsync();
     }
 
     public async Task AddTagToVideoAsync(int tagId, int videoId)
     {
-        var tag = await _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var tag = await context.Tags
             .Include(t => t.Videos)
             .FirstOrDefaultAsync(t => t.Id == tagId);
 
-        var video = await _context.Videos
+        var video = await context.Videos
             .Include(v => v.Tags)
             .FirstOrDefaultAsync(v => v.Id == videoId);
 
@@ -137,13 +139,14 @@ public class TagRepository : ITagRepository
         if (!video.Tags.Any(t => t.Id == tagId))
         {
             video.Tags.Add(tag);
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task RemoveTagFromVideoAsync(int tagId, int videoId)
     {
-        var video = await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos
             .Include(v => v.Tags)
             .FirstOrDefaultAsync(v => v.Id == videoId);
 
@@ -154,13 +157,14 @@ public class TagRepository : ITagRepository
         if (tagToRemove != null)
         {
             video.Tags.Remove(tagToRemove);
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task<int> GetVideoCountForTagAsync(int tagId)
     {
-        var tag = await _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var tag = await context.Tags
             .AsNoTracking()
             .Include(t => t.Videos)
             .FirstOrDefaultAsync(t => t.Id == tagId);
@@ -170,7 +174,8 @@ public class TagRepository : ITagRepository
 
     public async Task<IEnumerable<Tag>> GetMostUsedTagsAsync(int limit = 10)
     {
-        return await _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Tags
             .AsNoTracking()
             .Include(t => t.Videos)
             .OrderByDescending(t => t.Videos.Count)
@@ -181,12 +186,14 @@ public class TagRepository : ITagRepository
 
     public async Task<bool> ExistsAsync(int id)
     {
-        return await _context.Tags.AnyAsync(t => t.Id == id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Tags.AnyAsync(t => t.Id == id);
     }
 
     public async Task<bool> NameExistsAsync(string name, int? excludeTagId = null)
     {
-        var query = _context.Tags
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Tags
             .Where(t => t.Name.ToLower() == name.ToLower());
 
         if (excludeTagId.HasValue)

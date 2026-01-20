@@ -8,58 +8,69 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for download queue persistence
+/// Repository implementation for download queue persistence.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access during parallel downloads.
 /// </summary>
 public class DownloadQueueRepository : IDownloadQueueRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public DownloadQueueRepository(MakeItOfflineDbContext context)
+    public DownloadQueueRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context;
+        _contextFactory = contextFactory;
     }
 
     public async Task<DownloadQueueItem> AddAsync(DownloadQueueItem item)
     {
-        _context.DownloadQueue.Add(item);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.DownloadQueue.Add(item);
+        await context.SaveChangesAsync();
         return item;
     }
 
     public async Task<DownloadQueueItem> UpdateAsync(DownloadQueueItem item)
     {
-        _context.DownloadQueue.Update(item);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.DownloadQueue.Update(item);
+        await context.SaveChangesAsync();
         return item;
     }
 
     public async Task DeleteAsync(int id)
     {
-        var item = await _context.DownloadQueue.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var item = await context.DownloadQueue.FindAsync(id);
         if (item != null)
         {
-            _context.DownloadQueue.Remove(item);
-            await _context.SaveChangesAsync();
+            context.DownloadQueue.Remove(item);
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task<DownloadQueueItem?> GetByIdAsync(int id)
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
+            .AsNoTracking()
             .Include(q => q.Video)
             .FirstOrDefaultAsync(q => q.Id == id);
     }
 
     public async Task<DownloadQueueItem?> GetByQueueIdAsync(Guid queueId)
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
+            .AsNoTracking()
             .Include(q => q.Video)
             .FirstOrDefaultAsync(q => q.QueueId == queueId);
     }
 
     public async Task<List<DownloadQueueItem>> GetAllAsync()
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
+            .AsNoTracking()
             .Include(q => q.Video)
             .OrderBy(q => q.QueuePosition)
             .ToListAsync();
@@ -67,7 +78,9 @@ public class DownloadQueueRepository : IDownloadQueueRepository
 
     public async Task<List<DownloadQueueItem>> GetByStatusAsync(DownloadStatus status)
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
+            .AsNoTracking()
             .Include(q => q.Video)
             .Where(q => q.Status == status)
             .OrderBy(q => q.QueuePosition)
@@ -76,7 +89,9 @@ public class DownloadQueueRepository : IDownloadQueueRepository
 
     public async Task<List<DownloadQueueItem>> GetQueuedItemsAsync()
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
+            .AsNoTracking()
             .Include(q => q.Video)
             .Where(q => q.Status == DownloadStatus.Queued || q.Status == DownloadStatus.Paused)
             .OrderByDescending(q => q.Priority)
@@ -86,7 +101,9 @@ public class DownloadQueueRepository : IDownloadQueueRepository
 
     public async Task<List<DownloadQueueItem>> GetActiveItemsAsync()
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
+            .AsNoTracking()
             .Include(q => q.Video)
             .Where(q => q.Status == DownloadStatus.Downloading)
             .OrderBy(q => q.StartedDate)
@@ -95,7 +112,9 @@ public class DownloadQueueRepository : IDownloadQueueRepository
 
     public async Task<List<DownloadQueueItem>> GetFailedItemsAsync()
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
+            .AsNoTracking()
             .Include(q => q.Video)
             .Where(q => q.Status == DownloadStatus.Failed)
             .OrderByDescending(q => q.CompletedDate)
@@ -104,23 +123,26 @@ public class DownloadQueueRepository : IDownloadQueueRepository
 
     public async Task<int> GetCountByStatusAsync(DownloadStatus status)
     {
-        return await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadQueue
             .Where(q => q.Status == status)
             .CountAsync();
     }
 
     public async Task UpdateQueuePositionsAsync(List<DownloadQueueItem> items)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         foreach (var item in items)
         {
-            _context.DownloadQueue.Update(item);
+            context.DownloadQueue.Update(item);
         }
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
     }
 
     public async Task<int> GetNextQueuePositionAsync()
     {
-        var maxPosition = await _context.DownloadQueue
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var maxPosition = await context.DownloadQueue
             .MaxAsync(q => (int?)q.QueuePosition) ?? 0;
         return maxPosition + 1;
     }

@@ -8,33 +8,25 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for Collection entity
-/// Provides data access for custom collections/playlists
+/// Repository implementation for Collection entity.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access.
 /// </summary>
 public class CollectionRepository : ICollectionRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public CollectionRepository(MakeItOfflineDbContext context)
+    public CollectionRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
     }
 
     /// <inheritdoc/>
     public async Task<Collection?> GetByIdAsync(int id)
     {
-        // Check if entity is already tracked to avoid conflicts
-        var localEntry = _context.ChangeTracker.Entries<Collection>()
-            .FirstOrDefault(e => e.Entity.Id == id);
-
-        if (localEntry != null)
-        {
-            // Load navigation properties if not already loaded
-            await _context.Entry(localEntry.Entity).Collection(c => c.Videos).LoadAsync();
-            return localEntry.Entity;
-        }
-
-        return await _context.Collections
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Collections
+            .AsNoTracking()
             .Include(c => c.Videos)
             .FirstOrDefaultAsync(c => c.Id == id);
     }
@@ -42,7 +34,9 @@ public class CollectionRepository : ICollectionRepository
     /// <inheritdoc/>
     public async Task<IEnumerable<Collection>> GetAllAsync()
     {
-        return await _context.Collections
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Collections
+            .AsNoTracking()
             .OrderBy(c => c.Name)
             .ToListAsync();
     }
@@ -55,6 +49,7 @@ public class CollectionRepository : ICollectionRepository
             throw new ArgumentException("Collection name cannot be null or whitespace.", nameof(name));
         }
 
+        await using var context = await _contextFactory.CreateDbContextAsync();
         var collection = new Collection
         {
             Name = name.Trim(),
@@ -63,8 +58,8 @@ public class CollectionRepository : ICollectionRepository
             CreatedAt = DateTime.UtcNow
         };
 
-        _context.Collections.Add(collection);
-        await _context.SaveChangesAsync();
+        context.Collections.Add(collection);
+        await context.SaveChangesAsync();
 
         return collection;
     }
@@ -77,7 +72,8 @@ public class CollectionRepository : ICollectionRepository
             throw new ArgumentNullException(nameof(collection));
         }
 
-        var existing = await _context.Collections.FindAsync(collection.Id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var existing = await context.Collections.FindAsync(collection.Id);
         if (existing == null)
         {
             throw new DbUpdateConcurrencyException($"Collection with ID {collection.Id} not found.");
@@ -88,24 +84,26 @@ public class CollectionRepository : ICollectionRepository
         existing.Color = collection.Color;
         existing.UpdatedAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
     }
 
     /// <inheritdoc/>
     public async Task DeleteAsync(int id)
     {
-        var collection = await _context.Collections.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var collection = await context.Collections.FindAsync(id);
         if (collection != null)
         {
-            _context.Collections.Remove(collection);
-            await _context.SaveChangesAsync();
+            context.Collections.Remove(collection);
+            await context.SaveChangesAsync();
         }
     }
 
     /// <inheritdoc/>
     public async Task AddVideoToCollectionAsync(int collectionId, int videoId)
     {
-        var collection = await _context.Collections
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var collection = await context.Collections
             .Include(c => c.Videos)
             .FirstOrDefaultAsync(c => c.Id == collectionId);
 
@@ -114,7 +112,7 @@ public class CollectionRepository : ICollectionRepository
             throw new InvalidOperationException($"Collection with ID {collectionId} not found.");
         }
 
-        var video = await _context.Videos.FindAsync(videoId);
+        var video = await context.Videos.FindAsync(videoId);
         if (video == null)
         {
             throw new InvalidOperationException($"Video with ID {videoId} not found.");
@@ -124,14 +122,15 @@ public class CollectionRepository : ICollectionRepository
         {
             collection.Videos.Add(video);
             collection.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
     }
 
     /// <inheritdoc/>
     public async Task RemoveVideoFromCollectionAsync(int collectionId, int videoId)
     {
-        var collection = await _context.Collections
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var collection = await context.Collections
             .Include(c => c.Videos)
             .FirstOrDefaultAsync(c => c.Id == collectionId);
 
@@ -142,7 +141,7 @@ public class CollectionRepository : ICollectionRepository
             {
                 collection.Videos.Remove(video);
                 collection.UpdatedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync();
+                await context.SaveChangesAsync();
             }
         }
     }
@@ -150,7 +149,9 @@ public class CollectionRepository : ICollectionRepository
     /// <inheritdoc/>
     public async Task<IEnumerable<Video>> GetVideosInCollectionAsync(int collectionId, int skip, int take)
     {
-        var collection = await _context.Collections
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var collection = await context.Collections
+            .AsNoTracking()
             .Include(c => c.Videos)
             .FirstOrDefaultAsync(c => c.Id == collectionId);
 
@@ -168,7 +169,9 @@ public class CollectionRepository : ICollectionRepository
     /// <inheritdoc/>
     public async Task<int> GetVideoCountAsync(int collectionId)
     {
-        var collection = await _context.Collections
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var collection = await context.Collections
+            .AsNoTracking()
             .Include(c => c.Videos)
             .FirstOrDefaultAsync(c => c.Id == collectionId);
 

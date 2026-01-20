@@ -8,20 +8,24 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for Channel entity operations
+/// Repository implementation for Channel entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access.
 /// </summary>
 public class ChannelRepository : IChannelRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public ChannelRepository(MakeItOfflineDbContext context)
+    public ChannelRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context;
+        _contextFactory = contextFactory;
     }
 
     public async Task<Channel?> GetByIdAsync(int id)
     {
-        return await _context.Channels
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels
+            .AsNoTracking()
             .Include(c => c.Videos)
             .Include(c => c.Playlists)
             .FirstOrDefaultAsync(c => c.Id == id);
@@ -29,27 +33,35 @@ public class ChannelRepository : IChannelRepository
 
     public async Task<Channel?> GetByUrlAsync(string url)
     {
-        return await _context.Channels
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels
+            .AsNoTracking()
             .FirstOrDefaultAsync(c => c.Url == url);
     }
 
     public async Task<Channel?> GetByChannelIdAsync(string channelId)
     {
-        return await _context.Channels
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels
+            .AsNoTracking()
             .Include(c => c.Videos)
             .FirstOrDefaultAsync(c => c.ChannelId == channelId);
     }
 
     public async Task<IEnumerable<Channel>> GetAllAsync()
     {
-        return await _context.Channels
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels
+            .AsNoTracking()
             .OrderBy(c => c.Name)
             .ToListAsync();
     }
 
     public async Task<IEnumerable<Channel>> GetSubscribedAsync()
     {
-        return await _context.Channels
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels
+            .AsNoTracking()
             .Where(c => c.IsSubscribed)
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync();
@@ -57,9 +69,11 @@ public class ChannelRepository : IChannelRepository
 
     public async Task<IEnumerable<Channel>> GetDueForCheckAsync(int maxIntervalMinutes)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         var cutoffTime = DateTime.UtcNow.AddMinutes(-maxIntervalMinutes);
 
-        return await _context.Channels
+        return await context.Channels
+            .AsNoTracking()
             .Where(c => c.IsSubscribed &&
                        (c.LastChecked == null || c.LastChecked < cutoffTime))
             .OrderBy(c => c.LastChecked)
@@ -68,40 +82,46 @@ public class ChannelRepository : IChannelRepository
 
     public async Task<Channel> AddAsync(Channel channel)
     {
-        _context.Channels.Add(channel);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Channels.Add(channel);
+        await context.SaveChangesAsync();
         return channel;
     }
 
     public async Task<Channel> UpdateAsync(Channel channel)
     {
-        _context.Channels.Update(channel);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Channels.Update(channel);
+        await context.SaveChangesAsync();
         return channel;
     }
 
     public async Task DeleteAsync(int id)
     {
-        var channel = await _context.Channels.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var channel = await context.Channels.FindAsync(id);
         if (channel != null)
         {
-            _context.Channels.Remove(channel);
-            await _context.SaveChangesAsync();
+            context.Channels.Remove(channel);
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task<bool> ExistsAsync(string url)
     {
-        return await _context.Channels.AnyAsync(c => c.Url == url);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels.AnyAsync(c => c.Url == url);
     }
 
     public async Task<int> GetTotalCountAsync()
     {
-        return await _context.Channels.CountAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels.CountAsync();
     }
 
     public async Task<int> GetSubscribedCountAsync()
     {
-        return await _context.Channels.CountAsync(c => c.IsSubscribed);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Channels.CountAsync(c => c.IsSubscribed);
     }
 }

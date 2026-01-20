@@ -8,20 +8,24 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for Playlist entity operations
+/// Repository implementation for Playlist entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access.
 /// </summary>
 public class PlaylistRepository : IPlaylistRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public PlaylistRepository(MakeItOfflineDbContext context)
+    public PlaylistRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context;
+        _contextFactory = contextFactory;
     }
 
     public async Task<Playlist?> GetByIdAsync(int id)
     {
-        return await _context.Playlists
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists
+            .AsNoTracking()
             .Include(p => p.PlaylistVideos)
             .ThenInclude(pv => pv.Video)
             .FirstOrDefaultAsync(p => p.Id == id);
@@ -29,13 +33,17 @@ public class PlaylistRepository : IPlaylistRepository
 
     public async Task<Playlist?> GetByUrlAsync(string url)
     {
-        return await _context.Playlists
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists
+            .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Url == url);
     }
 
     public async Task<Playlist?> GetByPlaylistIdAsync(string playlistId)
     {
-        return await _context.Playlists
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists
+            .AsNoTracking()
             .Include(p => p.Channel)
             .Include(p => p.PlaylistVideos)
                 .ThenInclude(pv => pv.Video)
@@ -44,14 +52,18 @@ public class PlaylistRepository : IPlaylistRepository
 
     public async Task<IEnumerable<Playlist>> GetAllAsync()
     {
-        return await _context.Playlists
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists
+            .AsNoTracking()
             .OrderBy(p => p.Name)
             .ToListAsync();
     }
 
     public async Task<IEnumerable<Playlist>> GetSubscribedAsync()
     {
-        return await _context.Playlists
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists
+            .AsNoTracking()
             .Where(p => p.IsSubscribed)
             .OrderByDescending(p => p.CreatedAt)
             .ToListAsync();
@@ -59,9 +71,11 @@ public class PlaylistRepository : IPlaylistRepository
 
     public async Task<IEnumerable<Playlist>> GetDueForCheckAsync(int maxIntervalMinutes)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         var cutoffTime = DateTime.UtcNow.AddMinutes(-maxIntervalMinutes);
 
-        return await _context.Playlists
+        return await context.Playlists
+            .AsNoTracking()
             .Where(p => p.IsSubscribed &&
                        (p.LastChecked == null || p.LastChecked < cutoffTime))
             .OrderBy(p => p.LastChecked)
@@ -70,7 +84,9 @@ public class PlaylistRepository : IPlaylistRepository
 
     public async Task<IEnumerable<Playlist>> GetByChannelIdAsync(int channelId)
     {
-        return await _context.Playlists
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists
+            .AsNoTracking()
             .Include(p => p.Channel)
             .Where(p => p.ChannelId == channelId)
             .OrderByDescending(p => p.CreatedAt)
@@ -79,40 +95,46 @@ public class PlaylistRepository : IPlaylistRepository
 
     public async Task<Playlist> AddAsync(Playlist playlist)
     {
-        _context.Playlists.Add(playlist);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Playlists.Add(playlist);
+        await context.SaveChangesAsync();
         return playlist;
     }
 
     public async Task<Playlist> UpdateAsync(Playlist playlist)
     {
-        _context.Playlists.Update(playlist);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Playlists.Update(playlist);
+        await context.SaveChangesAsync();
         return playlist;
     }
 
     public async Task DeleteAsync(int id)
     {
-        var playlist = await _context.Playlists.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var playlist = await context.Playlists.FindAsync(id);
         if (playlist != null)
         {
-            _context.Playlists.Remove(playlist);
-            await _context.SaveChangesAsync();
+            context.Playlists.Remove(playlist);
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task<bool> ExistsAsync(string url)
     {
-        return await _context.Playlists.AnyAsync(p => p.Url == url);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists.AnyAsync(p => p.Url == url);
     }
 
     public async Task<int> GetTotalCountAsync()
     {
-        return await _context.Playlists.CountAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists.CountAsync();
     }
 
     public async Task<int> GetSubscribedCountAsync()
     {
-        return await _context.Playlists.CountAsync(p => p.IsSubscribed);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Playlists.CountAsync(p => p.IsSubscribed);
     }
 }

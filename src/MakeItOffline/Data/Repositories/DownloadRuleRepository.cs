@@ -8,26 +8,32 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for DownloadRule entity operations
+/// Repository implementation for DownloadRule entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access.
 /// </summary>
 public class DownloadRuleRepository : IDownloadRuleRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public DownloadRuleRepository(MakeItOfflineDbContext context)
+    public DownloadRuleRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context;
+        _contextFactory = contextFactory;
     }
 
     public async Task<DownloadRule?> GetByIdAsync(int id)
     {
-        return await _context.DownloadRules
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadRules
+            .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id);
     }
 
     public async Task<IEnumerable<DownloadRule>> GetAllAsync()
     {
-        return await _context.DownloadRules
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadRules
+            .AsNoTracking()
             .OrderByDescending(r => r.Priority)
             .ThenBy(r => r.Name)
             .ToListAsync();
@@ -35,7 +41,9 @@ public class DownloadRuleRepository : IDownloadRuleRepository
 
     public async Task<IEnumerable<DownloadRule>> GetEnabledAsync()
     {
-        return await _context.DownloadRules
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadRules
+            .AsNoTracking()
             .Where(r => r.IsEnabled)
             .OrderByDescending(r => r.Priority)
             .ThenBy(r => r.Name)
@@ -44,7 +52,9 @@ public class DownloadRuleRepository : IDownloadRuleRepository
 
     public async Task<IEnumerable<DownloadRule>> GetByPriorityAsync()
     {
-        return await _context.DownloadRules
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadRules
+            .AsNoTracking()
             .OrderByDescending(r => r.Priority)
             .ThenBy(r => r.Name)
             .ToListAsync();
@@ -52,51 +62,58 @@ public class DownloadRuleRepository : IDownloadRuleRepository
 
     public async Task<DownloadRule> AddAsync(DownloadRule rule)
     {
-        _context.DownloadRules.Add(rule);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.DownloadRules.Add(rule);
+        await context.SaveChangesAsync();
         return rule;
     }
 
     public async Task<DownloadRule> UpdateAsync(DownloadRule rule)
     {
         rule.UpdatedAt = DateTime.UtcNow;
-        _context.DownloadRules.Update(rule);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.DownloadRules.Update(rule);
+        await context.SaveChangesAsync();
         return rule;
     }
 
     public async Task DeleteAsync(int id)
     {
-        var rule = await _context.DownloadRules.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var rule = await context.DownloadRules.FindAsync(id);
         if (rule != null)
         {
-            _context.DownloadRules.Remove(rule);
-            await _context.SaveChangesAsync();
+            context.DownloadRules.Remove(rule);
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task<bool> ExistsByNameAsync(string name)
     {
-        return await _context.DownloadRules.AnyAsync(r => r.Name == name);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadRules.AnyAsync(r => r.Name == name);
     }
 
     public async Task<int> GetTotalCountAsync()
     {
-        return await _context.DownloadRules.CountAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadRules.CountAsync();
     }
 
     public async Task<int> GetEnabledCountAsync()
     {
-        return await _context.DownloadRules.CountAsync(r => r.IsEnabled);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.DownloadRules.CountAsync(r => r.IsEnabled);
     }
 
     public async Task UpdateMatchStatisticsAsync(int id)
     {
-        var rule = await _context.DownloadRules.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var rule = await context.DownloadRules.FindAsync(id);
         if (rule != null)
         {
             rule.RecordMatch();
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
     }
 }

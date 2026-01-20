@@ -9,23 +9,26 @@ using MakeItOffline.Avalonia.Services;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for Video entity operations
+/// Repository implementation for Video entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access during parallel downloads.
 /// </summary>
 public class VideoRepository : IVideoRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly VideoCacheService? _cacheService;
 
-    public VideoRepository(MakeItOfflineDbContext context, VideoCacheService? cacheService = null)
+    public VideoRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory, VideoCacheService? cacheService = null)
     {
-        _context = context;
+        _contextFactory = contextFactory;
         _cacheService = cacheService;
     }
 
     public async Task<Video?> GetByIdAsync(int id)
     {
-        return await _context.Videos
-            .AsNoTracking()  // Performance: Read-only query
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .Include(v => v.SubtitleFiles)
@@ -38,23 +41,8 @@ public class VideoRepository : IVideoRepository
     /// </summary>
     public async Task<Video?> GetByIdForEditAsync(int id)
     {
-        // Check if entity is already tracked to avoid conflicts
-        var localEntry = _context.ChangeTracker.Entries<Video>()
-            .FirstOrDefault(e => e.Entity.Id == id);
-
-        if (localEntry != null)
-        {
-            // Load navigation properties if not already loaded
-            await _context.Entry(localEntry.Entity).Collection(v => v.Tags).LoadAsync();
-            await _context.Entry(localEntry.Entity).Collection(v => v.SubtitleFiles).LoadAsync();
-            if (localEntry.Entity.ChannelId.HasValue)
-            {
-                await _context.Entry(localEntry.Entity).Reference(v => v.Channel).LoadAsync();
-            }
-            return localEntry.Entity;
-        }
-
-        return await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .Include(v => v.SubtitleFiles)
@@ -63,8 +51,9 @@ public class VideoRepository : IVideoRepository
 
     public async Task<Video?> GetByUrlAsync(string url)
     {
-        return await _context.Videos
-            .AsNoTracking()  // Performance: Read-only query
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .Include(v => v.SubtitleFiles)
@@ -76,9 +65,8 @@ public class VideoRepository : IVideoRepository
         if (string.IsNullOrEmpty(videoId))
             return false;
 
-        // Check if any video URL contains this video ID AND has Complete status
-        // This handles different URL formats: youtube.com/watch?v=ID, youtu.be/ID, etc.
-        return await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
             .AsNoTracking()
             .AnyAsync(v => v.Url != null &&
                           v.Url.Contains(videoId) &&
@@ -87,8 +75,9 @@ public class VideoRepository : IVideoRepository
 
     public async Task<IEnumerable<Video>> GetAllAsync()
     {
-        return await _context.Videos
-            .AsNoTracking()  // Performance: Read-only query
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .OrderByDescending(v => v.CreatedAt)
@@ -97,8 +86,9 @@ public class VideoRepository : IVideoRepository
 
     public async Task<IEnumerable<Video>> GetByStatusAsync(DownloadStatus status)
     {
-        return await _context.Videos
-            .AsNoTracking()  // Performance: Read-only query
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .Where(v => v.Status == status)
@@ -108,8 +98,9 @@ public class VideoRepository : IVideoRepository
 
     public async Task<IEnumerable<Video>> GetByChannelIdAsync(int channelId)
     {
-        return await _context.Videos
-            .AsNoTracking()  // Performance: Read-only query
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .Where(v => v.ChannelId == channelId)
@@ -119,8 +110,9 @@ public class VideoRepository : IVideoRepository
 
     public async Task<Video> AddAsync(Video video)
     {
-        _context.Videos.Add(video);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Videos.Add(video);
+        await context.SaveChangesAsync();
 
         // Invalidate cache after adding new video
         _cacheService?.InvalidateGroup("videos");
@@ -128,7 +120,6 @@ public class VideoRepository : IVideoRepository
 
         return video;
     }
-
 
     /// <summary>
     /// Adds multiple videos in a single transaction for better performance.
@@ -138,8 +129,9 @@ public class VideoRepository : IVideoRepository
         var videoList = videos.ToList();
         if (videoList.Count == 0) return 0;
 
-        _context.Videos.AddRange(videoList);
-        var count = await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Videos.AddRange(videoList);
+        var count = await context.SaveChangesAsync();
 
         // Invalidate cache after adding videos
         _cacheService?.InvalidateGroup("videos");
@@ -157,8 +149,9 @@ public class VideoRepository : IVideoRepository
         var videoList = videos.ToList();
         if (videoList.Count == 0) return 0;
 
-        _context.Videos.UpdateRange(videoList);
-        var count = await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Videos.UpdateRange(videoList);
+        var count = await context.SaveChangesAsync();
 
         // Invalidate cache after updating videos
         _cacheService?.InvalidateGroup("videos");
@@ -172,7 +165,8 @@ public class VideoRepository : IVideoRepository
     /// </summary>
     public async Task<HashSet<string>> GetExistingUrlsAsync()
     {
-        var urls = await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var urls = await context.Videos
             .Select(v => v.Url)
             .ToListAsync();
         return new HashSet<string>(urls, StringComparer.OrdinalIgnoreCase);
@@ -180,8 +174,9 @@ public class VideoRepository : IVideoRepository
 
     public async Task<Video> UpdateAsync(Video video)
     {
-        _context.Videos.Update(video);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Videos.Update(video);
+        await context.SaveChangesAsync();
 
         // Invalidate cache after updating video
         _cacheService?.InvalidateGroup("videos");
@@ -192,11 +187,12 @@ public class VideoRepository : IVideoRepository
 
     public async Task DeleteAsync(int id)
     {
-        var video = await _context.Videos.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos.FindAsync(id);
         if (video != null)
         {
-            _context.Videos.Remove(video);
-            await _context.SaveChangesAsync();
+            context.Videos.Remove(video);
+            await context.SaveChangesAsync();
 
             // Invalidate cache after deleting video
             _cacheService?.InvalidateGroup("videos");
@@ -206,7 +202,8 @@ public class VideoRepository : IVideoRepository
 
     public async Task<bool> ExistsAsync(string url)
     {
-        return await _context.Videos.AnyAsync(v => v.Url == url);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos.AnyAsync(v => v.Url == url);
     }
 
     public async Task<IEnumerable<Video>> GetPagedAsync(
@@ -216,8 +213,9 @@ public class VideoRepository : IVideoRepository
         bool descending = true,
         DownloadStatus? statusFilter = null)
     {
-        var query = _context.Videos
-            .AsNoTracking()  // Performance: Read-only query, no change tracking needed
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Videos
+            .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .AsQueryable();
@@ -246,8 +244,9 @@ public class VideoRepository : IVideoRepository
         bool descending = true,
         DownloadStatus? statusFilter = null)
     {
-        var query = _context.Videos
-            .AsNoTracking()  // Performance: Read-only query, no change tracking needed
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Videos
+            .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
             .AsQueryable();
@@ -286,7 +285,8 @@ public class VideoRepository : IVideoRepository
             var cacheKey = VideoCacheService.GetCountCacheKey(statusFilter);
             return await _cacheService.GetOrSetCountAsync(cacheKey, async () =>
             {
-                var query = _context.Videos.AsQueryable();
+                await using var context = await _contextFactory.CreateDbContextAsync();
+                var query = context.Videos.AsQueryable();
 
                 if (statusFilter.HasValue)
                 {
@@ -298,7 +298,8 @@ public class VideoRepository : IVideoRepository
         }
 
         // Fallback without cache
-        var directQuery = _context.Videos.AsQueryable();
+        await using var directContext = await _contextFactory.CreateDbContextAsync();
+        var directQuery = directContext.Videos.AsQueryable();
 
         if (statusFilter.HasValue)
         {
@@ -316,7 +317,8 @@ public class VideoRepository : IVideoRepository
             var cacheKey = VideoCacheService.GetSearchCountCacheKey(searchQuery, statusFilter);
             return await _cacheService.GetOrSetCountAsync(cacheKey, async () =>
             {
-                var query = _context.Videos.AsQueryable();
+                await using var context = await _contextFactory.CreateDbContextAsync();
+                var query = context.Videos.AsQueryable();
 
                 if (statusFilter.HasValue)
                 {
@@ -337,7 +339,8 @@ public class VideoRepository : IVideoRepository
         }
 
         // Fallback without cache
-        var directQuery = _context.Videos.AsQueryable();
+        await using var directContext = await _contextFactory.CreateDbContextAsync();
+        var directQuery = directContext.Videos.AsQueryable();
 
         if (statusFilter.HasValue)
         {
@@ -364,14 +367,17 @@ public class VideoRepository : IVideoRepository
             return Enumerable.Empty<Video>();
         }
 
-        return await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
             .Where(v => idList.Contains(v.Id))
             .ToListAsync();
     }
 
     public async Task UpdateTagsAsync(int videoId, IEnumerable<int> tagIds)
     {
-        var video = await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos
             .Include(v => v.Tags)
             .FirstOrDefaultAsync(v => v.Id == videoId);
 
@@ -381,7 +387,7 @@ public class VideoRepository : IVideoRepository
         }
 
         var tagIdList = tagIds.ToList();
-        var tags = await _context.Tags
+        var tags = await context.Tags
             .Where(t => tagIdList.Contains(t.Id))
             .ToListAsync();
 
@@ -391,7 +397,7 @@ public class VideoRepository : IVideoRepository
             video.Tags.Add(tag);
         }
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         // Invalidate cache for this video
         _cacheService?.Invalidate($"video_{videoId}");
@@ -399,7 +405,8 @@ public class VideoRepository : IVideoRepository
 
     public async Task<IEnumerable<Video>> GetFavoritesAsync(int skip, int take)
     {
-        return await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
             .AsNoTracking()
             .Include(v => v.Channel)
             .Include(v => v.Tags)
@@ -413,14 +420,16 @@ public class VideoRepository : IVideoRepository
 
     public async Task<int> GetFavoritesCountAsync()
     {
-        return await _context.Videos
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
             .Where(v => v.IsFavorite)
             .CountAsync();
     }
 
     public async Task ToggleFavoriteAsync(int videoId)
     {
-        var video = await _context.Videos.FindAsync(videoId);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos.FindAsync(videoId);
         if (video == null)
         {
             throw new InvalidOperationException($"Video with ID {videoId} not found");
@@ -429,7 +438,7 @@ public class VideoRepository : IVideoRepository
         video.IsFavorite = !video.IsFavorite;
         video.FavoriteChangedAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         _cacheService?.InvalidateGroup("videos");
         _cacheService?.InvalidateGroup("counts");
@@ -439,7 +448,6 @@ public class VideoRepository : IVideoRepository
     {
         return sortBy switch
         {
-            // Nullable DateTime - nulls last in ascending, first in descending
             VideoSortBy.DateDownloaded => descending
                 ? query.OrderByDescending(v => v.DownloadedAt.HasValue).ThenByDescending(v => v.DownloadedAt)
                 : query.OrderBy(v => v.DownloadedAt.HasValue).ThenBy(v => v.DownloadedAt),
@@ -452,17 +460,14 @@ public class VideoRepository : IVideoRepository
                 ? query.OrderByDescending(v => v.Title)
                 : query.OrderBy(v => v.Title),
 
-            // Nullable long - nulls last in ascending, first in descending
             VideoSortBy.FileSize => descending
                 ? query.OrderByDescending(v => v.FileSizeBytes.HasValue).ThenByDescending(v => v.FileSizeBytes)
                 : query.OrderBy(v => v.FileSizeBytes.HasValue).ThenBy(v => v.FileSizeBytes),
 
-            // Nullable TimeSpan - nulls last in ascending, first in descending
             VideoSortBy.Duration => descending
                 ? query.OrderByDescending(v => v.Duration.HasValue).ThenByDescending(v => v.Duration)
                 : query.OrderBy(v => v.Duration.HasValue).ThenBy(v => v.Duration),
 
-            // Nullable string - nulls last in ascending, first in descending
             VideoSortBy.Uploader => descending
                 ? query.OrderByDescending(v => v.Uploader != null).ThenByDescending(v => v.Uploader)
                 : query.OrderBy(v => v.Uploader != null).ThenBy(v => v.Uploader),

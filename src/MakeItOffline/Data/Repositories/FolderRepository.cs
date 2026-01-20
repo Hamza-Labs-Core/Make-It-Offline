@@ -8,21 +8,23 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for Folder entity operations
-/// Handles hierarchical folder structure with efficient queries
+/// Repository implementation for Folder entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access.
 /// </summary>
 public class FolderRepository : IFolderRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public FolderRepository(MakeItOfflineDbContext context)
+    public FolderRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context;
+        _contextFactory = contextFactory;
     }
 
     public async Task<Folder?> GetByIdAsync(int id)
     {
-        return await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Folders
             .AsNoTracking()
             .Include(f => f.ParentFolder)
             .FirstOrDefaultAsync(f => f.Id == id);
@@ -30,7 +32,8 @@ public class FolderRepository : IFolderRepository
 
     public async Task<Folder?> GetByIdWithChildrenAsync(int id)
     {
-        var folder = await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var folder = await context.Folders
             .AsNoTracking()
             .Include(f => f.ParentFolder)
             .Include(f => f.ChildFolders)
@@ -46,7 +49,8 @@ public class FolderRepository : IFolderRepository
 
     public async Task<IEnumerable<Folder>> GetAllAsync()
     {
-        return await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Folders
             .AsNoTracking()
             .OrderBy(f => f.Name)
             .ToListAsync();
@@ -54,7 +58,8 @@ public class FolderRepository : IFolderRepository
 
     public async Task<IEnumerable<Folder>> GetRootFoldersAsync()
     {
-        return await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Folders
             .AsNoTracking()
             .Where(f => f.ParentFolderId == null)
             .OrderBy(f => f.SortOrder)
@@ -64,7 +69,8 @@ public class FolderRepository : IFolderRepository
 
     public async Task<IEnumerable<Folder>> GetRootFoldersWithChildrenAsync()
     {
-        return await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Folders
             .AsNoTracking()
             .Include(f => f.ChildFolders.OrderBy(c => c.SortOrder).ThenBy(c => c.Name))
             .Where(f => f.ParentFolderId == null)
@@ -75,7 +81,8 @@ public class FolderRepository : IFolderRepository
 
     public async Task<IEnumerable<Folder>> GetFolderTreeAsync()
     {
-        var rootFolders = await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var rootFolders = await context.Folders
             .AsNoTracking()
             .Where(f => f.ParentFolderId == null)
             .OrderBy(f => f.SortOrder)
@@ -92,7 +99,8 @@ public class FolderRepository : IFolderRepository
 
     public async Task<IEnumerable<Folder>> GetChildFoldersAsync(int parentFolderId)
     {
-        return await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Folders
             .AsNoTracking()
             .Where(f => f.ParentFolderId == parentFolderId)
             .OrderBy(f => f.SortOrder)
@@ -102,7 +110,8 @@ public class FolderRepository : IFolderRepository
 
     public async Task<Folder?> GetByNameAsync(string name, int? parentFolderId = null)
     {
-        return await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Folders
             .AsNoTracking()
             .Where(f => f.Name.ToLower() == name.ToLower() && f.ParentFolderId == parentFolderId)
             .FirstOrDefaultAsync();
@@ -154,8 +163,9 @@ public class FolderRepository : IFolderRepository
             folder.SortOrder = rootFolders.Any() ? rootFolders.Max(f => f.SortOrder) + 1 : 0;
         }
 
-        _context.Folders.Add(folder);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Folders.Add(folder);
+        await context.SaveChangesAsync();
 
         return folder;
     }
@@ -163,15 +173,17 @@ public class FolderRepository : IFolderRepository
     public async Task<Folder> UpdateAsync(Folder folder)
     {
         folder.ModifiedAt = DateTime.UtcNow;
-        _context.Folders.Update(folder);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Folders.Update(folder);
+        await context.SaveChangesAsync();
 
         return folder;
     }
 
     public async Task DeleteAsync(int id, int? moveVideosToFolderId = null, bool deleteChildren = false)
     {
-        var folder = await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var folder = await context.Folders
             .Include(f => f.ChildFolders)
             .Include(f => f.Videos)
             .FirstOrDefaultAsync(f => f.Id == id);
@@ -184,7 +196,7 @@ public class FolderRepository : IFolderRepository
             var descendants = await GetAllDescendantsAsync(id);
             foreach (var descendant in descendants)
             {
-                var childFolder = await _context.Folders
+                var childFolder = await context.Folders
                     .Include(f => f.Videos)
                     .FirstOrDefaultAsync(f => f.Id == descendant.Id);
 
@@ -194,7 +206,7 @@ public class FolderRepository : IFolderRepository
                     {
                         video.FolderId = moveVideosToFolderId;
                     }
-                    _context.Folders.Remove(childFolder);
+                    context.Folders.Remove(childFolder);
                 }
             }
         }
@@ -211,13 +223,14 @@ public class FolderRepository : IFolderRepository
             video.FolderId = moveVideosToFolderId;
         }
 
-        _context.Folders.Remove(folder);
-        await _context.SaveChangesAsync();
+        context.Folders.Remove(folder);
+        await context.SaveChangesAsync();
     }
 
     public async Task<Folder> MoveAsync(int folderId, int? newParentFolderId)
     {
-        var folder = await _context.Folders.FindAsync(folderId);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var folder = await context.Folders.FindAsync(folderId);
         if (folder == null)
             throw new InvalidOperationException($"Folder with ID {folderId} not found");
 
@@ -243,20 +256,22 @@ public class FolderRepository : IFolderRepository
 
         folder.SortOrder = siblings.Any() ? siblings.Max(f => f.SortOrder) + 1 : 0;
 
-        _context.Folders.Update(folder);
-        await _context.SaveChangesAsync();
+        context.Folders.Update(folder);
+        await context.SaveChangesAsync();
 
         return folder;
     }
 
     public async Task<bool> ExistsAsync(int id)
     {
-        return await _context.Folders.AnyAsync(f => f.Id == id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Folders.AnyAsync(f => f.Id == id);
     }
 
     public async Task<bool> NameExistsAsync(string name, int? parentFolderId = null, int? excludeFolderId = null)
     {
-        var query = _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Folders
             .Where(f => f.Name.ToLower() == name.ToLower() && f.ParentFolderId == parentFolderId);
 
         if (excludeFolderId.HasValue)
@@ -269,23 +284,25 @@ public class FolderRepository : IFolderRepository
 
     public async Task<int> GetVideoCountAsync(int folderId, bool includeSubfolders = false)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         if (!includeSubfolders)
         {
-            return await _context.Videos.CountAsync(v => v.FolderId == folderId);
+            return await context.Videos.CountAsync(v => v.FolderId == folderId);
         }
 
         var folderIds = new List<int> { folderId };
         var descendants = await GetAllDescendantsAsync(folderId);
         folderIds.AddRange(descendants.Select(d => d.Id));
 
-        return await _context.Videos.CountAsync(v => v.FolderId != null && folderIds.Contains(v.FolderId.Value));
+        return await context.Videos.CountAsync(v => v.FolderId != null && folderIds.Contains(v.FolderId.Value));
     }
 
     public async Task<long> GetTotalSizeAsync(int folderId, bool includeSubfolders = false)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         if (!includeSubfolders)
         {
-            return await _context.Videos
+            return await context.Videos
                 .Where(v => v.FolderId == folderId && v.FileSizeBytes != null)
                 .SumAsync(v => v.FileSizeBytes ?? 0);
         }
@@ -294,7 +311,7 @@ public class FolderRepository : IFolderRepository
         var descendants = await GetAllDescendantsAsync(folderId);
         folderIds.AddRange(descendants.Select(d => d.Id));
 
-        return await _context.Videos
+        return await context.Videos
             .Where(v => v.FolderId != null && folderIds.Contains(v.FolderId.Value) && v.FileSizeBytes != null)
             .SumAsync(v => v.FileSizeBytes ?? 0);
     }
@@ -304,8 +321,9 @@ public class FolderRepository : IFolderRepository
         if (string.IsNullOrWhiteSpace(searchQuery))
             return await GetAllAsync();
 
+        await using var context = await _contextFactory.CreateDbContextAsync();
         var lowerQuery = searchQuery.ToLower();
-        return await _context.Folders
+        return await context.Folders
             .AsNoTracking()
             .Where(f => f.Name.ToLower().Contains(lowerQuery) ||
                        (f.Description != null && f.Description.ToLower().Contains(lowerQuery)))
@@ -315,9 +333,10 @@ public class FolderRepository : IFolderRepository
 
     public async Task UpdateSortOrdersAsync(Dictionary<int, int> folderSortOrders)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         foreach (var kvp in folderSortOrders)
         {
-            var folder = await _context.Folders.FindAsync(kvp.Key);
+            var folder = await context.Folders.FindAsync(kvp.Key);
             if (folder != null)
             {
                 folder.SortOrder = kvp.Value;
@@ -325,12 +344,13 @@ public class FolderRepository : IFolderRepository
             }
         }
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
     }
 
     private async Task LoadChildrenRecursivelyAsync(Folder folder)
     {
-        var children = await _context.Folders
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var children = await context.Folders
             .AsNoTracking()
             .Where(f => f.ParentFolderId == folder.Id)
             .OrderBy(f => f.SortOrder)

@@ -8,20 +8,24 @@ using MakeItOffline.Avalonia.Models.Data;
 namespace MakeItOffline.Avalonia.Data.Repositories;
 
 /// <summary>
-/// Repository implementation for ScheduledDownload entity operations
+/// Repository implementation for ScheduledDownload entity operations.
+/// Uses DbContextFactory to create short-lived DbContext instances per operation
+/// for thread-safe concurrent access during background timer operations.
 /// </summary>
 public class ScheduledDownloadRepository : IScheduledDownloadRepository
 {
-    private readonly MakeItOfflineDbContext _context;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
 
-    public ScheduledDownloadRepository(MakeItOfflineDbContext context)
+    public ScheduledDownloadRepository(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
     {
-        _context = context;
+        _contextFactory = contextFactory;
     }
 
     public async Task<ScheduledDownload?> GetByIdAsync(int id)
     {
-        return await _context.ScheduledDownloads
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.ScheduledDownloads
+            .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
             .FirstOrDefaultAsync(s => s.Id == id);
@@ -29,7 +33,9 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
 
     public async Task<IEnumerable<ScheduledDownload>> GetAllAsync()
     {
-        return await _context.ScheduledDownloads
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.ScheduledDownloads
+            .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
             .OrderBy(s => s.NextRunTime)
@@ -38,7 +44,9 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
 
     public async Task<IEnumerable<ScheduledDownload>> GetEnabledAsync()
     {
-        return await _context.ScheduledDownloads
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.ScheduledDownloads
+            .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
             .Where(s => s.IsEnabled)
@@ -48,8 +56,10 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
 
     public async Task<IEnumerable<ScheduledDownload>> GetDueSchedulesAsync()
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         var now = DateTime.UtcNow;
-        return await _context.ScheduledDownloads
+        return await context.ScheduledDownloads
+            .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
             .Where(s => s.IsEnabled && s.NextRunTime <= now)
@@ -59,7 +69,9 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
 
     public async Task<IEnumerable<ScheduledDownload>> GetByChannelIdAsync(int channelId)
     {
-        return await _context.ScheduledDownloads
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.ScheduledDownloads
+            .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
             .Where(s => s.ChannelId == channelId)
@@ -69,52 +81,59 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
 
     public async Task<ScheduledDownload> AddAsync(ScheduledDownload schedule)
     {
-        _context.ScheduledDownloads.Add(schedule);
-        await _context.SaveChangesAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.ScheduledDownloads.Add(schedule);
+        await context.SaveChangesAsync();
         return schedule;
     }
 
     public async Task<ScheduledDownload> UpdateAsync(ScheduledDownload schedule)
     {
+        await using var context = await _contextFactory.CreateDbContextAsync();
         schedule.UpdatedAt = DateTime.UtcNow;
-        _context.ScheduledDownloads.Update(schedule);
-        await _context.SaveChangesAsync();
+        context.ScheduledDownloads.Update(schedule);
+        await context.SaveChangesAsync();
         return schedule;
     }
 
     public async Task UpdateNextRunTimeAsync(int id, DateTime nextRunTime)
     {
-        var schedule = await _context.ScheduledDownloads.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var schedule = await context.ScheduledDownloads.FindAsync(id);
         if (schedule != null)
         {
             schedule.NextRunTime = nextRunTime;
             schedule.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task DeleteAsync(int id)
     {
-        var schedule = await _context.ScheduledDownloads.FindAsync(id);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var schedule = await context.ScheduledDownloads.FindAsync(id);
         if (schedule != null)
         {
-            _context.ScheduledDownloads.Remove(schedule);
-            await _context.SaveChangesAsync();
+            context.ScheduledDownloads.Remove(schedule);
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task<bool> ExistsByNameAsync(string name)
     {
-        return await _context.ScheduledDownloads.AnyAsync(s => s.Name == name);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.ScheduledDownloads.AnyAsync(s => s.Name == name);
     }
 
     public async Task<int> GetTotalCountAsync()
     {
-        return await _context.ScheduledDownloads.CountAsync();
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.ScheduledDownloads.CountAsync();
     }
 
     public async Task<int> GetEnabledCountAsync()
     {
-        return await _context.ScheduledDownloads.CountAsync(s => s.IsEnabled);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.ScheduledDownloads.CountAsync(s => s.IsEnabled);
     }
 }

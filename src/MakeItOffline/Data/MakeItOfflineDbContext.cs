@@ -581,7 +581,7 @@ public class MakeItOfflineDbContext : DbContext
         });
     }
 
-    private static string GetDatabasePath()
+    public static string GetDatabasePath()
     {
         var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var appFolder = Path.Combine(appDataPath, "Make-It-Offline");
