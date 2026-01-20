@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -10,6 +11,7 @@ using MakeItOffline.Avalonia.Services.Import;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Views;
+using Microsoft.EntityFrameworkCore;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -18,14 +20,29 @@ public partial class MainWindowViewModel : ViewModelBase
     private DownloadService _downloadService;
     private readonly SettingsService _settingsService;
     private readonly IVideoRepository _videoRepository;
-    private readonly MakeItOfflineDbContext _dbContext;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly LibraryViewModel _libraryViewModel;
     private readonly SubscriptionsViewModel _subscriptionsViewModel;
     private readonly QueueViewModel? _queueViewModel;
     private readonly ILoggerService _logger;
+    private readonly IClipboardMonitorService? _clipboardMonitorService;
+    private readonly IDownloadQueueManager? _downloadQueueManager;
+    private IThemeService? _themeService;
 
     [ObservableProperty]
     private string _title = "Make-It-Offline";
+
+    /// <summary>
+    /// List of available themes for selection
+    /// </summary>
+    [ObservableProperty]
+    private ObservableCollection<ThemeInfo> _availableThemes = new();
+
+    /// <summary>
+    /// Currently selected theme
+    /// </summary>
+    [ObservableProperty]
+    private ThemeInfo? _selectedTheme;
 
     [ObservableProperty]
     private ObservableCollection<DownloadItem> _downloadItems = new();
@@ -151,6 +168,12 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private StatusBarViewModel _statusBarViewModel;
 
+    [ObservableProperty]
+    private ClipboardNotificationViewModel? _clipboardNotificationViewModel;
+
+    [ObservableProperty]
+    private bool _isClipboardNotificationVisible = false;
+
     public MainWindowViewModel()
     {
         // Initialize logger
@@ -158,28 +181,33 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize services
         _settingsService = new SettingsService();
-        _dbContext = new MakeItOfflineDbContext();
-        _videoRepository = new VideoRepository(_dbContext);
+        _contextFactory = new SimpleDbContextFactory();
+        _videoRepository = new VideoRepository(_contextFactory);
 
         // Initialize download service with default settings
         _downloadService = new DownloadService(Settings, _videoRepository, _logger);
 
         // Initialize library view model
-        _libraryViewModel = new LibraryViewModel(_videoRepository, _dbContext);
+        _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
 
         // Initialize subscriptions view model
-        var channelRepo = new Data.Repositories.ChannelRepository(_dbContext);
-        var playlistRepo = new Data.Repositories.PlaylistRepository(_dbContext);
+        var channelRepo = new Data.Repositories.ChannelRepository(_contextFactory);
+        var playlistRepo = new Data.Repositories.PlaylistRepository(_contextFactory);
         var subscriptionService = new Services.SubscriptionService(channelRepo, playlistRepo, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService);
 
+        // Wire up navigation events from subscriptions to library
+        _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
+        _subscriptionsViewModel.NavigateToPlaylistVideos += OnNavigateToPlaylistVideos;
+
         // Initialize queue view model (requires DownloadQueueManager)
         try
         {
-            var queueRepo = new Data.Repositories.DownloadQueueRepository(_dbContext);
+            var queueRepo = new Data.Repositories.DownloadQueueRepository(_contextFactory);
             var throttleService = new Services.DownloadThrottleService(Settings, _logger);
             var queueManager = new Services.DownloadQueueManager(queueRepo, _downloadService, _logger, throttleService, Settings);
+            _downloadQueueManager = queueManager;
             var batchImportService = new Services.BatchImportService(_logger);
             _queueViewModel = new QueueViewModel(queueManager, _logger, batchImportService);
             _logger.LogInformation("Queue management initialized successfully");
@@ -188,10 +216,12 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Failed to initialize queue management. Queue view will not be available.");
             _queueViewModel = null;
+            _downloadQueueManager = null;
         }
 
-        // Initialize background import service
-        var importService = new TartubeImportService(_dbContext, channelRepo, playlistRepo, _videoRepository, new TartubeDataMapper());
+        // Initialize background import service (TartubeImportService uses DbContext directly)
+        var dbContext = _contextFactory.CreateDbContext();
+        var importService = new TartubeImportService(dbContext, channelRepo, playlistRepo, _videoRepository, new TartubeDataMapper());
         var importCoordinator = new TartubeImportCoordinator(importService);
         _backgroundImportService = new BackgroundImportService(importCoordinator);
 
@@ -202,6 +232,10 @@ public partial class MainWindowViewModel : ViewModelBase
         _backgroundJobService = new BackgroundJobService();
         _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
 
+        // Initialize clipboard monitoring (will be injected via DI in real app)
+        // For now, we'll leave it null and it will be injected later
+        _clipboardMonitorService = null;
+
         // Set default view to Library
         _currentContentViewModel = _libraryViewModel;
         _currentView = "Library";
@@ -210,7 +244,107 @@ public partial class MainWindowViewModel : ViewModelBase
         _ = InitializeAsync();
     }
 
-    private async Task InitializeAsync()
+    /// <summary>
+    /// Initialize clipboard monitoring service (called after DI injection if available)
+    /// </summary>
+    public void InitializeClipboardMonitoring(
+        IClipboardMonitorService clipboardService,
+        IDownloadQueueManager queueManager,
+        ISubscriptionService subscriptionService,
+        Microsoft.Extensions.Logging.ILogger<ClipboardNotificationViewModel> notificationLogger)
+    {
+        if (_clipboardMonitorService != null)
+        {
+            _logger.LogWarning("Clipboard monitoring already initialized");
+            return;
+        }
+
+        // Initialize clipboard notification view model
+        ClipboardNotificationViewModel = new ClipboardNotificationViewModel(
+            notificationLogger,
+            queueManager,
+            subscriptionService,
+            _downloadService);
+
+        // Subscribe to clipboard URL detection events
+        clipboardService.UrlDetected += OnUrlDetected;
+
+        // Subscribe to notification close event
+        if (ClipboardNotificationViewModel != null)
+        {
+            ClipboardNotificationViewModel.CloseRequested += (s, e) =>
+            {
+                IsClipboardNotificationVisible = false;
+            };
+        }
+
+        _logger.LogInformation("Clipboard monitoring initialized in MainWindowViewModel");
+    }
+
+    /// <summary>
+    /// Handle clipboard URL detection
+    /// </summary>
+    private async void OnUrlDetected(object? sender, UrlDetectionResult urlResult)
+    {
+        try
+        {
+            _logger.LogInformation("URL detected from clipboard: {Type} - {Url}", urlResult.UrlType, urlResult.NormalizedUrl);
+
+            // Check if auto-add is enabled
+            if (Settings?.ClipboardMonitor?.AutoAddToQueue == true && _downloadQueueManager != null)
+            {
+                // Auto-add to queue without showing notification
+                _logger.LogInformation("Auto-adding URL to queue: {Url}", urlResult.NormalizedUrl);
+                await _downloadQueueManager.AddToQueueAsync(urlResult.NormalizedUrl);
+            }
+            else
+            {
+                // Show notification popup
+                await ShowClipboardNotificationAsync(urlResult);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to handle detected URL: {Url}", urlResult.NormalizedUrl);
+        }
+    }
+
+    /// <summary>
+    /// Show clipboard notification with detected URL
+    /// </summary>
+    private async System.Threading.Tasks.Task ShowClipboardNotificationAsync(UrlDetectionResult urlResult)
+    {
+        if (ClipboardNotificationViewModel == null)
+        {
+            _logger.LogWarning("Cannot show clipboard notification - ViewModel not initialized");
+            return;
+        }
+
+        try
+        {
+            _logger.LogInformation("Showing clipboard notification for: {Url}", urlResult.NormalizedUrl);
+
+            // Show notification with preview enabled
+            var showPreview = Settings?.ClipboardMonitor?.ShowPreviewInfo ?? true;
+            await ClipboardNotificationViewModel.ShowNotificationAsync(urlResult, showPreview);
+
+            // Set visibility
+            IsClipboardNotificationVisible = true;
+
+            // Auto-dismiss if configured
+            var timeout = Settings?.ClipboardMonitor?.NotificationTimeoutSeconds ?? 0;
+            if (timeout > 0)
+            {
+                _ = ClipboardNotificationViewModel.AutoDismissAfterAsync(timeout);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to show clipboard notification");
+        }
+    }
+
+    private async System.Threading.Tasks.Task InitializeAsync()
     {
         await LoadSettingsAsync();
         RecreateDownloadService();
@@ -233,6 +367,47 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         // Recreate download service with updated settings
         _downloadService = new DownloadService(Settings, _videoRepository, _logger);
+    }
+
+    /// <summary>
+    /// Initialize theme service (called after DI injection)
+    /// </summary>
+    public void InitializeThemeService(IThemeService themeService)
+    {
+        _themeService = themeService;
+
+        // Populate available themes
+        AvailableThemes.Clear();
+        foreach (var theme in themeService.AvailableThemes)
+        {
+            AvailableThemes.Add(theme);
+        }
+
+        // Set current theme selection
+        var currentThemeId = Settings?.Theme ?? "ClassicDark";
+        SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == currentThemeId)
+                        ?? AvailableThemes.FirstOrDefault(t => t.Id == "ClassicDark");
+
+        _logger.LogInformation("Theme service initialized. Current theme: {Theme}", SelectedTheme?.Id);
+    }
+
+    /// <summary>
+    /// Handle theme selection change
+    /// </summary>
+    partial void OnSelectedThemeChanged(ThemeInfo? value)
+    {
+        if (value == null || _themeService == null)
+            return;
+
+        try
+        {
+            _themeService.SetTheme(value.Id);
+            _logger.LogInformation("Theme changed to: {Theme}", value.Id);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to change theme to: {Theme}", value.Id);
+        }
     }
 
     [RelayCommand]
@@ -314,6 +489,30 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
+    }
+
+    private async void OnNavigateToChannelVideos(int channelId, string channelName)
+    {
+        _logger.LogInformation("Navigating to library filtered by channel: {ChannelName} (ID: {ChannelId})", channelName, channelId);
+
+        // Switch to library view
+        CurrentView = "Library";
+        CurrentContentViewModel = _libraryViewModel;
+
+        // Set the channel filter
+        await _libraryViewModel.SetChannelFilterAsync(channelId);
+    }
+
+    private async void OnNavigateToPlaylistVideos(int playlistId, string playlistName)
+    {
+        _logger.LogInformation("Navigating to library filtered by playlist: {PlaylistName} (ID: {PlaylistId})", playlistName, playlistId);
+
+        // Switch to library view
+        CurrentView = "Library";
+        CurrentContentViewModel = _libraryViewModel;
+
+        // Set the playlist filter
+        await _libraryViewModel.SetPlaylistFilterAsync(playlistId);
     }
 
     [RelayCommand]

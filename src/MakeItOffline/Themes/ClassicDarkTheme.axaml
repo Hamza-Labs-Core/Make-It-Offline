@@ -1,0 +1,30 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Classic Dark Theme (Default) -->
+    <!-- Background Colors -->
+    <Color x:Key="PrimaryBackgroundColor">#121212</Color>
+    <Color x:Key="SecondaryBackgroundColor">#1E1E1E</Color>
+    <Color x:Key="SurfaceColor">#252525</Color>
+
+    <!-- Text Colors -->
+    <Color x:Key="TextPrimaryColor">#FFFFFF</Color>
+    <Color x:Key="TextSecondaryColor">#B0B0B0</Color>
+    <Color x:Key="TextTertiaryColor">#808080</Color>
+
+    <!-- Accent Colors -->
+    <Color x:Key="PrimaryAccentColor">#0078D4</Color>
+    <Color x:Key="SecondaryAccentColor">#4DA3FF</Color>
+    <Color x:Key="BorderColor">#3A3A3A</Color>
+
+    <!-- Status Colors -->
+    <Color x:Key="SuccessColor">#4EC9B0</Color>
+    <Color x:Key="ErrorColor">#F48771</Color>
+    <Color x:Key="WarningColor">#CE9178</Color>
+    <Color x:Key="InfoColor">#0078D4</Color>
+
+    <!-- Interaction States -->
+    <Color x:Key="HoverStateColor">#2D2D2D</Color>
+    <Color x:Key="ActiveStateColor">#3A3A3A</Color>
+
+</ResourceDictionary>

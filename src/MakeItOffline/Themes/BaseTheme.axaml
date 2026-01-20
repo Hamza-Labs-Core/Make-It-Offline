@@ -1,0 +1,32 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Semantic Color Tokens using DynamicResource -->
+    <!-- These brushes reference Color resources that each theme will define -->
+
+    <!-- Background Brushes -->
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="{DynamicResource PrimaryBackgroundColor}"/>
+    <SolidColorBrush x:Key="SecondaryBackgroundBrush" Color="{DynamicResource SecondaryBackgroundColor}"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="{DynamicResource SurfaceColor}"/>
+
+    <!-- Text Brushes -->
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="{DynamicResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="TextTertiaryBrush" Color="{DynamicResource TextTertiaryColor}"/>
+
+    <!-- Accent Brushes -->
+    <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource PrimaryAccentColor}"/>
+    <SolidColorBrush x:Key="SecondaryAccentBrush" Color="{DynamicResource SecondaryAccentColor}"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="{DynamicResource BorderColor}"/>
+
+    <!-- Status Brushes -->
+    <SolidColorBrush x:Key="SuccessBrush" Color="{DynamicResource SuccessColor}"/>
+    <SolidColorBrush x:Key="ErrorBrush" Color="{DynamicResource ErrorColor}"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="{DynamicResource WarningColor}"/>
+    <SolidColorBrush x:Key="InfoBrush" Color="{DynamicResource InfoColor}"/>
+
+    <!-- Interaction State Brushes (optional, not all themes define these) -->
+    <SolidColorBrush x:Key="HoverStateBrush" Color="{DynamicResource HoverStateColor}" />
+    <SolidColorBrush x:Key="ActiveStateBrush" Color="{DynamicResource ActiveStateColor}" />
+
+</ResourceDictionary>

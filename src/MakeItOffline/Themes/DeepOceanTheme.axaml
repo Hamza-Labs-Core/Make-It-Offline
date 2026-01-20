@@ -1,0 +1,30 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Deep Ocean Theme -->
+    <!-- Background Colors -->
+    <Color x:Key="PrimaryBackgroundColor">#0A1929</Color>
+    <Color x:Key="SecondaryBackgroundColor">#0D2137</Color>
+    <Color x:Key="SurfaceColor">#132F4C</Color>
+
+    <!-- Text Colors -->
+    <Color x:Key="TextPrimaryColor">#FFFFFF</Color>
+    <Color x:Key="TextSecondaryColor">#B2BAC2</Color>
+    <Color x:Key="TextTertiaryColor">#6F7E8C</Color>
+
+    <!-- Accent Colors -->
+    <Color x:Key="PrimaryAccentColor">#5090D3</Color>
+    <Color x:Key="SecondaryAccentColor">#66B2FF</Color>
+    <Color x:Key="BorderColor">#1E4976</Color>
+
+    <!-- Status Colors -->
+    <Color x:Key="SuccessColor">#4CAF50</Color>
+    <Color x:Key="ErrorColor">#F44336</Color>
+    <Color x:Key="WarningColor">#FF9800</Color>
+    <Color x:Key="InfoColor">#2196F3</Color>
+
+    <!-- Interaction States -->
+    <Color x:Key="HoverStateColor">#1A3A5C</Color>
+    <Color x:Key="ActiveStateColor">#0D47A1</Color>
+
+</ResourceDictionary>

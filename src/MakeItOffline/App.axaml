@@ -10,29 +10,40 @@
     </Application.DataTemplates>
 
     <Application.Resources>
-        <converters:FileSizeConverter x:Key="FileSizeConverter" />
-        <converters:StatusColorConverter x:Key="StatusColorConverter" />
-        <converters:AutoDownloadConverter x:Key="AutoDownloadConverter" />
-        <converters:AutoDownloadButtonConverter x:Key="AutoDownloadButtonConverter" />
-        <converters:TabIndexConverter x:Key="TabIndexConverter" />
-        <converters:DownloadStatusToColorConverter x:Key="DownloadStatusToColorConverter" />
-        <converters:DownloadStatusToIconConverter x:Key="DownloadStatusToIconConverter" />
-        <converters:DownloadStatusToBoolConverter x:Key="DownloadStatusToBoolConverter" />
-        <converters:PriorityToColorConverter x:Key="PriorityToColorConverter" />
-        <converters:PlayPauseIconConverter x:Key="PlayPauseIconConverter" />
-        <converters:VolumeIconConverter x:Key="VolumeIconConverter" />
-        <converters:EqualsConverter x:Key="EqualsConverter" />
-        <converters:GreaterThanZeroConverter x:Key="GreaterThanZeroConverter" />
-        <converters:CollectionContainsConverter x:Key="CollectionContainsConverter" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Theme Resources -->
+                <ResourceInclude Source="avares://MakeItOffline.Avalonia/Themes/BaseTheme.axaml"/>
+                <ResourceInclude Source="avares://MakeItOffline.Avalonia/Themes/ClassicDarkTheme.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
 
-        <!-- Translation Converters -->
-        <converters:TranslationStatusToColorConverter x:Key="TranslationStatusToColorConverter" />
-        <converters:CostConverter x:Key="CostConverter" />
-        <converters:LanguageCodeToNameConverter x:Key="LanguageCodeToNameConverter" />
+            <!-- Converters -->
+            <converters:FileSizeConverter x:Key="FileSizeConverter" />
+            <converters:StatusColorConverter x:Key="StatusColorConverter" />
+            <converters:AutoDownloadConverter x:Key="AutoDownloadConverter" />
+            <converters:AutoDownloadButtonConverter x:Key="AutoDownloadButtonConverter" />
+            <converters:TabIndexConverter x:Key="TabIndexConverter" />
+            <converters:DownloadStatusToColorConverter x:Key="DownloadStatusToColorConverter" />
+            <converters:DownloadStatusToIconConverter x:Key="DownloadStatusToIconConverter" />
+            <converters:DownloadStatusToBoolConverter x:Key="DownloadStatusToBoolConverter" />
+            <converters:PriorityToColorConverter x:Key="PriorityToColorConverter" />
+            <converters:PlayPauseIconConverter x:Key="PlayPauseIconConverter" />
+            <converters:VolumeIconConverter x:Key="VolumeIconConverter" />
+            <converters:EqualsConverter x:Key="EqualsConverter" />
+            <converters:GreaterThanZeroConverter x:Key="GreaterThanZeroConverter" />
+            <converters:CollectionContainsConverter x:Key="CollectionContainsConverter" />
+            <converters:BoolToAngleConverter x:Key="BoolToAngleConverter" />
+            <converters:BoolToNetworkColorConverter x:Key="BoolToNetworkColorConverter" />
 
-        <!-- View Mode Converters -->
-        <converters:ViewModeToVisibilityConverter x:Key="ViewModeToVisibilityConverter" />
-        <converters:ViewModeToIconConverter x:Key="ViewModeToIconConverter" />
+            <!-- Translation Converters -->
+            <converters:TranslationStatusToColorConverter x:Key="TranslationStatusToColorConverter" />
+            <converters:CostConverter x:Key="CostConverter" />
+            <converters:LanguageCodeToNameConverter x:Key="LanguageCodeToNameConverter" />
+
+            <!-- View Mode Converters -->
+            <converters:ViewModeToVisibilityConverter x:Key="ViewModeToVisibilityConverter" />
+            <converters:ViewModeToIconConverter x:Key="ViewModeToIconConverter" />
+        </ResourceDictionary>
     </Application.Resources>
 
     <Application.Styles>

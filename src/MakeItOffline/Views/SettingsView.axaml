@@ -22,6 +22,29 @@
             </StackPanel>
         </Border>
 
+        <!-- Theme Selection -->
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="Theme" Classes="SectionHeader"/>
+                <TextBlock Text="Choose your preferred color theme" Classes="SectionDesc"/>
+            </StackPanel>
+            <ComboBox Grid.Column="1"
+                     ItemsSource="{Binding AvailableThemes}"
+                     SelectedItem="{Binding SelectedTheme}"
+                     Width="180"
+                     Height="28">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </Grid>
+
+        <Separator Background="#3A3A3A"/>
+
         <!-- Download Folder -->
         <StackPanel Spacing="4">
             <TextBlock Text="Download Folder" Classes="SectionHeader"/>
