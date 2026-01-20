@@ -214,6 +214,7 @@ public partial class App : Application
         services.AddSingleton<AutoDownloadService>();
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
         services.AddSingleton<SchedulerService>();
+        services.AddSingleton<BackgroundJobService>();
 
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();

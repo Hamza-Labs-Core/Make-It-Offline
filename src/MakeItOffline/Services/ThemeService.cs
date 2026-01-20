@@ -81,11 +81,13 @@ public class ThemeService : IThemeService
                 Source = themeUri
             };
 
-            // Find and remove existing theme resource (any ResourceInclude with "Theme" in the path)
+            // Find and remove existing color theme resource (not BaseTheme)
+            // Color themes are named like "ClassicDarkTheme.axaml", "DeepOceanTheme.axaml", etc.
             var existingTheme = app.Resources.MergedDictionaries
                 .OfType<ResourceInclude>()
                 .FirstOrDefault(d => d.Source?.ToString().Contains("/Themes/") == true &&
-                                     d.Source?.ToString().Contains("Theme.axaml") == true);
+                                     d.Source?.ToString().EndsWith("Theme.axaml") == true &&
+                                     !d.Source?.ToString().Contains("BaseTheme") == true);
 
             if (existingTheme != null)
             {

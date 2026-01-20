@@ -174,12 +174,76 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isClipboardNotificationVisible = false;
 
+    /// <summary>
+    /// Constructor for DI - uses injected services
+    /// </summary>
+    public MainWindowViewModel(
+        IDbContextFactory<MakeItOfflineDbContext> contextFactory,
+        IVideoRepository videoRepository,
+        SettingsService settingsService,
+        IChannelRepository channelRepository,
+        IPlaylistRepository playlistRepository,
+        IDownloadQueueManager downloadQueueManager,
+        BackgroundJobService backgroundJobService)
+    {
+        _logger = LoggerService.ForContext<MainWindowViewModel>();
+        _settingsService = settingsService;
+        _contextFactory = contextFactory;
+        _videoRepository = videoRepository;
+        _downloadQueueManager = downloadQueueManager;
+
+        // Load settings
+        Settings = _settingsService.Settings;
+
+        // Initialize download service
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger);
+
+        // Initialize library view model
+        _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
+
+        // Initialize subscriptions view model
+        var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
+        var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService);
+
+        // Wire up navigation events
+        _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
+        _subscriptionsViewModel.NavigateToPlaylistVideos += OnNavigateToPlaylistVideos;
+
+        // Initialize queue view model
+        var batchImportService = new Services.BatchImportService(_logger);
+        _queueViewModel = new QueueViewModel((DownloadQueueManager)downloadQueueManager, _logger, batchImportService);
+
+        // Initialize background import service
+        var dbContext = _contextFactory.CreateDbContext();
+        var importService = new TartubeImportService(dbContext, channelRepository, playlistRepository, _videoRepository, new TartubeDataMapper());
+        var importCoordinator = new TartubeImportCoordinator(importService);
+        _backgroundImportService = new BackgroundImportService(importCoordinator);
+        _backgroundImportService.ImportCompleted += OnImportCompleted;
+
+        // Initialize status bar
+        _backgroundJobService = backgroundJobService;
+        _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
+
+        // Clipboard monitoring will be initialized later
+        _clipboardMonitorService = null;
+
+        // Set default view
+        _currentContentViewModel = _libraryViewModel;
+        _currentView = "Library";
+
+        _logger.LogInformation("MainWindowViewModel initialized via DI");
+    }
+
+    /// <summary>
+    /// Parameterless constructor for design-time support
+    /// </summary>
     public MainWindowViewModel()
     {
         // Initialize logger
         _logger = LoggerService.ForContext<MainWindowViewModel>();
 
-        // Initialize services
+        // Initialize services (fallback for design-time)
         _settingsService = new SettingsService();
         _contextFactory = new SimpleDbContextFactory();
         _videoRepository = new VideoRepository(_contextFactory);
