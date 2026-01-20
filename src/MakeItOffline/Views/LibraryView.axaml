@@ -167,30 +167,47 @@
                Margin="0,0,10,0"
                VerticalAlignment="Center" />
 
-      <!-- Sort Dropdown -->
-      <ComboBox Grid.Column="4"
-                SelectedItem="{Binding SelectedSort}"
-                Margin="0,0,10,0"
-                VerticalAlignment="Center"
-                MinWidth="150">
-        <ComboBoxItem Content="Date Downloaded" Tag="DateDownloaded" />
-        <ComboBoxItem Content="Date Created" Tag="DateCreated" />
-        <ComboBoxItem Content="Title" Tag="Title" />
-        <ComboBoxItem Content="File Size" Tag="FileSize" />
-        <ComboBoxItem Content="Duration" Tag="Duration" />
-        <ComboBoxItem Content="Uploader" Tag="Uploader" />
-        <ComboBoxItem Content="Has Thumbnail" Tag="HasThumbnail" />
-      </ComboBox>
+      <!-- Sort Dropdown and Direction -->
+      <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
+        <ComboBox SelectedItem="{Binding SelectedSort}"
+                  VerticalAlignment="Center"
+                  MinWidth="140">
+          <ComboBoxItem Content="Date Downloaded" Tag="DateDownloaded" />
+          <ComboBoxItem Content="Date Created" Tag="DateCreated" />
+          <ComboBoxItem Content="Title" Tag="Title" />
+          <ComboBoxItem Content="File Size" Tag="FileSize" />
+          <ComboBoxItem Content="Duration" Tag="Duration" />
+          <ComboBoxItem Content="Uploader" Tag="Uploader" />
+          <ComboBoxItem Content="Has Thumbnail" Tag="HasThumbnail" />
+        </ComboBox>
+        <!-- Sort Direction Toggle -->
+        <ToggleButton IsChecked="{Binding SortDescending}"
+                      VerticalAlignment="Center"
+                      Margin="4,0,0,0"
+                      Padding="6,4"
+                      ToolTip.Tip="Toggle sort direction (Ascending/Descending)">
+          <Panel>
+            <!-- Descending icon (arrow down) - shown when SortDescending=true -->
+            <PathIcon Data="M7 10l5 5 5-5z" Width="14" Height="14"
+                      IsVisible="{Binding SortDescending}" />
+            <!-- Ascending icon (arrow up) - shown when SortDescending=false -->
+            <PathIcon Data="M7 14l5-5 5 5z" Width="14" Height="14"
+                      IsVisible="{Binding !SortDescending}" />
+          </Panel>
+        </ToggleButton>
+      </StackPanel>
 
       <!-- Status Filter -->
       <ComboBox Grid.Column="5"
                 x:Name="StatusFilterComboBox"
                 Margin="0,0,10,0"
                 VerticalAlignment="Center"
-                MinWidth="120"
+                MinWidth="130"
                 SelectionChanged="StatusFilterComboBox_SelectionChanged">
         <ComboBoxItem Content="All Videos" Tag="All" />
         <ComboBoxItem Content="Favorites" Tag="Favorites" />
+        <ComboBoxItem Content="Downloaded" Tag="Downloaded" />
+        <ComboBoxItem Content="Not Downloaded" Tag="NotDownloaded" />
         <ComboBoxItem Content="Complete" Tag="Complete" />
         <ComboBoxItem Content="Downloading" Tag="Downloading" />
         <ComboBoxItem Content="Failed" Tag="Failed" />
@@ -473,7 +490,7 @@
                         <!-- Outline heart when not favorited -->
                         <PathIcon Data="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
                                   Width="20" Height="20"
-                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                  Foreground="#E74C3C"
                                   IsVisible="{Binding !IsFavorite}" />
                       </Panel>
                     </Button>
@@ -573,165 +590,170 @@
                         Margin="4"
                         ClipToBounds="True">
                   <Grid RowDefinitions="100,*">
-                    <!-- Thumbnail Section -->
-                    <Border x:Name="ThumbnailSection"
-                            Grid.Row="0"
-                            Background="#1E1E1E"
-                            ClipToBounds="True">
-                      <Panel x:Name="ThumbnailPanel">
-                        <!-- Loading indicator -->
-                        <Border Background="#2A2A2A">
-                          <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
-                                    Width="32"
-                                    Height="32"
-                                    Foreground="#404040"
-                                    VerticalAlignment="Center"
-                                    HorizontalAlignment="Center" />
-                        </Border>
+                    <!-- Thumbnail Section with overlay trigger -->
+                    <Panel Grid.Row="0">
+                      <Border x:Name="ThumbnailSection"
+                              Background="#1E1E1E"
+                              ClipToBounds="True">
+                        <Panel x:Name="ThumbnailPanel">
+                          <!-- Loading indicator -->
+                          <Border Background="#2A2A2A">
+                            <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
+                                      Width="32"
+                                      Height="32"
+                                      Foreground="#404040"
+                                      VerticalAlignment="Center"
+                                      HorizontalAlignment="Center" />
+                          </Border>
 
-                        <!-- Thumbnail image - HTTP URLs -->
-                        <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailDisplay}"
-                               Stretch="UniformToFill"
-                               RenderOptions.BitmapInterpolationMode="LowQuality"
-                               IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsHttpUrlConverter}}" />
+                          <!-- Thumbnail image - HTTP URLs -->
+                          <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailDisplay}"
+                                 Stretch="UniformToFill"
+                                 RenderOptions.BitmapInterpolationMode="LowQuality"
+                                 IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsHttpUrlConverter}}" />
 
-                        <!-- Thumbnail image - Local files -->
-                        <Image Source="{Binding ThumbnailDisplay, Converter={StaticResource FilePathToBitmapConverter}}"
-                               Stretch="UniformToFill"
-                               RenderOptions.BitmapInterpolationMode="LowQuality"
-                               IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
+                          <!-- Thumbnail image - Local files -->
+                          <Image Source="{Binding ThumbnailDisplay, Converter={StaticResource FilePathToBitmapConverter}}"
+                                 Stretch="UniformToFill"
+                                 RenderOptions.BitmapInterpolationMode="LowQuality"
+                                 IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
 
-                        <!-- Duration badge -->
-                        <Border Background="#CC000000"
-                                VerticalAlignment="Bottom"
-                                HorizontalAlignment="Right"
-                                Margin="4"
-                                Padding="4,2"
-                                CornerRadius="2"
-                                IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
-                          <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
-                                     FontSize="10"
-                                     FontWeight="SemiBold"
-                                     Foreground="White" />
-                        </Border>
+                          <!-- Duration badge -->
+                          <Border Background="#CC000000"
+                                  VerticalAlignment="Bottom"
+                                  HorizontalAlignment="Right"
+                                  Margin="4"
+                                  Padding="4,2"
+                                  CornerRadius="2"
+                                  IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       Foreground="White" />
+                          </Border>
 
-                        <!-- Favorite heart icon (top-right corner) -->
-                        <Border Background="#99000000"
-                                VerticalAlignment="Top"
-                                HorizontalAlignment="Right"
-                                Margin="4"
-                                Padding="2"
-                                CornerRadius="2">
-                          <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ToggleFavoriteCommand}"
-                                  CommandParameter="{Binding}"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  Padding="2"
-                                  Cursor="Hand">
-                            <Panel>
-                              <!-- Filled heart when favorited -->
-                              <PathIcon Data="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
-                                        Width="14" Height="14"
-                                        Foreground="#E74C3C"
-                                        IsVisible="{Binding IsFavorite}" />
-                              <!-- Outline heart when not favorited -->
-                              <PathIcon Data="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
-                                        Width="14" Height="14"
-                                        Foreground="White"
-                                        IsVisible="{Binding !IsFavorite}" />
-                            </Panel>
-                          </Button>
-                        </Border>
+                          <!-- Hover overlay with action buttons -->
+                          <Border Name="HoverOverlay"
+                                  Background="#66000000"
+                                  IsVisible="{Binding #ThumbnailPanel.IsPointerOver}">
+                            <Grid>
+                              <!-- Center play button -->
+                              <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenVideoFileCommand}"
+                                      CommandParameter="{Binding}"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Cursor="Hand"
+                                      IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                      ToolTip.Tip="Play video">
+                                <Button.Styles>
+                                  <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                  </Style>
+                                </Button.Styles>
+                                <Border Background="#CC000000" CornerRadius="16" Padding="8">
+                                  <PathIcon Data="M8 5v14l11-7z"
+                                            Width="16"
+                                            Height="16"
+                                            Foreground="White" />
+                                </Border>
+                              </Button>
 
-                        <!-- Hover overlay with action buttons -->
-                        <Border Name="HoverOverlay"
-                                Background="#66000000"
-                                IsVisible="{Binding #ThumbnailPanel.IsPointerOver}">
-                          <Grid>
-                            <!-- Center play button -->
-                            <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenVideoFileCommand}"
-                                    CommandParameter="{Binding}"
-                                    Background="Transparent"
-                                    BorderThickness="0"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Cursor="Hand"
-                                    IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                    ToolTip.Tip="Play video">
-                              <Border Background="#CC000000" CornerRadius="16" Padding="8">
-                                <PathIcon Data="M8 5v14l11-7z"
-                                          Width="16"
-                                          Height="16"
-                                          Foreground="White" />
+                              <!-- Bottom action bar -->
+                              <Border Background="#99000000"
+                                      VerticalAlignment="Bottom"
+                                      HorizontalAlignment="Stretch"
+                                      Padding="2">
+                                <StackPanel Orientation="Horizontal"
+                                            HorizontalAlignment="Center"
+                                            Spacing="0">
+                                  <!-- Add to Queue - only show for non-downloaded videos -->
+                                  <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
+                                          CommandParameter="{Binding}"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="6"
+                                          Cursor="Hand"
+                                          IsVisible="{Binding FilePath, Converter={x:Static ObjectConverters.IsNull}}"
+                                          ToolTip.Tip="Add to download queue">
+                                    <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
+                                              Width="14" Height="14"
+                                              Foreground="White" />
+                                  </Button>
+
+                                  <!-- Open in Browser -->
+                                  <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenInBrowserCommand}"
+                                          CommandParameter="{Binding}"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="6"
+                                          Cursor="Hand"
+                                          ToolTip.Tip="Open in browser">
+                                    <PathIcon Data="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
+                                              Width="14" Height="14"
+                                              Foreground="White" />
+                                  </Button>
+
+                                  <!-- Open Folder -->
+                                  <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenVideoFolderCommand}"
+                                          CommandParameter="{Binding}"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="6"
+                                          Cursor="Hand"
+                                          IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                          ToolTip.Tip="Open folder">
+                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+                                              Width="14" Height="14"
+                                              Foreground="White" />
+                                  </Button>
+
+                                  <!-- Delete -->
+                                  <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).DeleteVideoCommand}"
+                                          CommandParameter="{Binding}"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="6"
+                                          Cursor="Hand"
+                                          ToolTip.Tip="Delete video">
+                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
+                                              Width="14" Height="14"
+                                              Foreground="#FF6B6B" />
+                                  </Button>
+                                </StackPanel>
                               </Border>
-                            </Button>
+                            </Grid>
+                          </Border>
+                        </Panel>
+                      </Border>
 
-                            <!-- Bottom action bar -->
-                            <Border Background="#99000000"
-                                    VerticalAlignment="Bottom"
-                                    HorizontalAlignment="Stretch"
-                                    Padding="2">
-                              <StackPanel Orientation="Horizontal"
-                                          HorizontalAlignment="Center"
-                                          Spacing="0">
-                                <!-- Add to Queue -->
-                                <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
-                                        CommandParameter="{Binding}"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Padding="6"
-                                        Cursor="Hand"
-                                        ToolTip.Tip="Add to download queue">
-                                  <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
-                                            Width="14" Height="14"
-                                            Foreground="White" />
-                                </Button>
-
-                                <!-- Open in Browser -->
-                                <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenInBrowserCommand}"
-                                        CommandParameter="{Binding}"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Padding="6"
-                                        Cursor="Hand"
-                                        ToolTip.Tip="Open in browser">
-                                  <PathIcon Data="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
-                                            Width="14" Height="14"
-                                            Foreground="White" />
-                                </Button>
-
-                                <!-- Open Folder -->
-                                <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenVideoFolderCommand}"
-                                        CommandParameter="{Binding}"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Padding="6"
-                                        Cursor="Hand"
-                                        IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                        ToolTip.Tip="Open folder">
-                                  <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
-                                            Width="14" Height="14"
-                                            Foreground="White" />
-                                </Button>
-
-                                <!-- Delete -->
-                                <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).DeleteVideoCommand}"
-                                        CommandParameter="{Binding}"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Padding="6"
-                                        Cursor="Hand"
-                                        ToolTip.Tip="Delete video">
-                                  <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
-                                            Width="14" Height="14"
-                                            Foreground="#FF6B6B" />
-                                </Button>
-                              </StackPanel>
-                            </Border>
-                          </Grid>
-                        </Border>
-                      </Panel>
-                    </Border>
+                      <!-- Favorite Button - OUTSIDE ThumbnailPanel so it doesn't trigger overlay -->
+                      <Button VerticalAlignment="Top"
+                              HorizontalAlignment="Right"
+                              Margin="4"
+                              Background="#99000000"
+                              BorderThickness="0"
+                              Padding="4"
+                              CornerRadius="4"
+                              Cursor="Hand"
+                              Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ToggleFavoriteCommand}"
+                              CommandParameter="{Binding}"
+                              ToolTip.Tip="Toggle favorite">
+                        <Panel>
+                          <!-- Filled heart (favorite) -->
+                          <PathIcon Data="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+                                    Width="14" Height="14"
+                                    Foreground="#E74C3C"
+                                    IsVisible="{Binding IsFavorite}" />
+                          <!-- Outline heart (not favorite) -->
+                          <PathIcon Data="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
+                                    Width="14" Height="14"
+                                    Foreground="#E74C3C"
+                                    IsVisible="{Binding !IsFavorite}" />
+                        </Panel>
+                      </Button>
+                    </Panel>
 
                     <!-- Info Section -->
                     <Grid Grid.Row="1" Margin="6,4" RowDefinitions="Auto,Auto">

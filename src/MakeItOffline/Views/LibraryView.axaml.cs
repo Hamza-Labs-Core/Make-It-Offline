@@ -89,19 +89,30 @@ public partial class LibraryView : UserControl
 
         var tag = selectedItem.Tag as string;
 
+        // Reset all filter flags first
+        viewModel.IsFavoritesFilter = false;
+        viewModel.IsDownloadedFilter = false;
+        viewModel.IsNotDownloadedFilter = false;
+        viewModel.StatusFilter = null;
+
         if (tag == "Favorites")
         {
             viewModel.IsFavoritesFilter = true;
-            viewModel.StatusFilter = null;
+        }
+        else if (tag == "Downloaded")
+        {
+            viewModel.IsDownloadedFilter = true;
+        }
+        else if (tag == "NotDownloaded")
+        {
+            viewModel.IsNotDownloadedFilter = true;
         }
         else if (tag == "All")
         {
-            viewModel.IsFavoritesFilter = false;
-            viewModel.StatusFilter = null;
+            // All filters already reset above
         }
         else if (!string.IsNullOrEmpty(tag) && System.Enum.TryParse<DownloadStatus>(tag, out var status))
         {
-            viewModel.IsFavoritesFilter = false;
             viewModel.StatusFilter = status;
         }
 
