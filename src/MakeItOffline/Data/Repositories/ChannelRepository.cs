@@ -91,7 +91,22 @@ public class ChannelRepository : IChannelRepository
     public async Task<Channel> UpdateAsync(Channel channel)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
-        context.Channels.Update(channel);
+
+        // Check if entity is already tracked
+        var existingEntry = context.ChangeTracker.Entries<Channel>()
+            .FirstOrDefault(e => e.Entity.Id == channel.Id);
+
+        if (existingEntry != null)
+        {
+            // Update tracked entity's values
+            existingEntry.CurrentValues.SetValues(channel);
+        }
+        else
+        {
+            // Attach and mark as modified
+            context.Entry(channel).State = EntityState.Modified;
+        }
+
         await context.SaveChangesAsync();
         return channel;
     }
