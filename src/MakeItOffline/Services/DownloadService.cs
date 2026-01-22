@@ -107,7 +107,8 @@ public class DownloadService
 
             _logger.LogInformation("Fetching video metadata: URL={Url}", item.Url);
 
-            var result = await _ytdl.RunVideoDataFetch(item.Url, ct: cancellationToken);
+            var fetchOptions = BuildFetchOptions();
+            var result = await _ytdl.RunVideoDataFetch(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
 
             if (result.Success && result.Data != null)
             {
@@ -366,7 +367,8 @@ public class DownloadService
 
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
-            var metadataResult = await _ytdl.RunVideoDataFetch(item.Url, ct: cancellationToken);
+            var fetchOptions = BuildFetchOptions();
+            var metadataResult = await _ytdl.RunVideoDataFetch(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
 
             if (videoData != null)
@@ -622,6 +624,23 @@ public class DownloadService
     }
 
     /// <summary>
+    /// Build yt-dlp options for metadata fetch operations
+    /// </summary>
+    private OptionSet BuildFetchOptions()
+    {
+        var options = new OptionSet
+        {
+            // Suppress "No supported JavaScript runtime" warning for YouTube
+            ExtractorArgs = "youtube:player_client=default"
+        };
+
+        // Apply cookie authentication from settings
+        ApplyCookieAuthenticationFromSettings(options);
+
+        return options;
+    }
+
+    /// <summary>
     /// Build yt-dlp options from a download profile
     /// </summary>
     private OptionSet BuildOptionsFromProfile(DownloadProfile? profile)
@@ -636,7 +655,10 @@ public class DownloadService
     {
         var options = new OptionSet
         {
-            Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s")
+            Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s"),
+            // Suppress "No supported JavaScript runtime" warning for YouTube
+            // Uses default player client which doesn't require JS runtime
+            ExtractorArgs = "youtube:player_client=default"
         };
 
         if (profile == null)
@@ -650,6 +672,9 @@ public class DownloadService
             ApplyProfileSettings(profile, options);
         }
 
+        // Apply cookie authentication from settings (for YouTube bot detection bypass)
+        ApplyCookieAuthenticationFromSettings(options);
+
         // Apply authentication credentials if available
         if (!string.IsNullOrEmpty(url) && _credentialService != null)
         {
@@ -657,6 +682,35 @@ public class DownloadService
         }
 
         return options;
+    }
+
+    /// <summary>
+    /// Apply cookie authentication from app settings to OptionSet
+    /// </summary>
+    private void ApplyCookieAuthenticationFromSettings(OptionSet options)
+    {
+        if (_settings.Download == null ||
+            string.IsNullOrEmpty(_settings.Download.CookiesFromBrowser) ||
+            _settings.Download.CookiesFromBrowser == "none")
+        {
+            return;
+        }
+
+        if (!_settings.Download.Validate())
+        {
+            _logger.LogWarning("Invalid cookie browser setting: {Browser}", _settings.Download.CookiesFromBrowser);
+            return;
+        }
+
+        // Build the cookies-from-browser value: "browser" or "browser:profile"
+        var cookiesBrowser = _settings.Download.CookiesFromBrowser;
+        if (!string.IsNullOrEmpty(_settings.Download.BrowserProfile))
+        {
+            cookiesBrowser = $"{cookiesBrowser}:{_settings.Download.BrowserProfile}";
+        }
+
+        options.CookiesFromBrowser = cookiesBrowser;
+        _logger.LogInformation("Cookie authentication enabled: {CookiesBrowser}", cookiesBrowser);
     }
 
     /// <summary>
