@@ -523,8 +523,9 @@ public class SubscriptionService : ISubscriptionService
 
             var entryList = entries.ToList();
             result.TotalEntriesFound = entryList.Count;
+            var totalToProcess = Math.Min(entryList.Count, MaxVideosToCheck);
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
-            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
             // Process each video entry from the channel
             int processed = 0;
@@ -533,7 +534,7 @@ public class SubscriptionService : ISubscriptionService
                 processed++;
                 if (string.IsNullOrEmpty(entry.ID))
                 {
-                    result.ToolOutput.Add($"  [{processed}] Skipped: no ID");
+                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] Skipped: no ID");
                     continue;
                 }
 
@@ -544,7 +545,7 @@ public class SubscriptionService : ISubscriptionService
                 if (isDownloaded)
                 {
                     result.ExistingVideosSkipped++;
-                    result.ToolOutput.Add($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                     continue;
                 }
 
@@ -567,7 +568,7 @@ public class SubscriptionService : ISubscriptionService
 
                 newVideo = await _videoRepository.AddAsync(newVideo);
                 result.NewVideos.Add(newVideo);
-                result.ToolOutput.Add($"  [{processed}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
 
             // Update last checked time
@@ -668,8 +669,9 @@ public class SubscriptionService : ISubscriptionService
 
             var entryList = entries.ToList();
             result.TotalEntriesFound = entryList.Count;
+            var totalToProcess = Math.Min(entryList.Count, MaxVideosToCheck);
             Log($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
-            Log($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+            Log($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
             int processed = 0;
             foreach (var entry in entryList.Take(MaxVideosToCheck))
@@ -677,7 +679,7 @@ public class SubscriptionService : ISubscriptionService
                 processed++;
                 if (string.IsNullOrEmpty(entry.ID))
                 {
-                    Log($"  [{processed}] Skipped: no ID");
+                    Log($"  [{processed}/{totalToProcess}] Skipped: no ID");
                     continue;
                 }
 
@@ -687,7 +689,7 @@ public class SubscriptionService : ISubscriptionService
                 if (isDownloaded)
                 {
                     result.ExistingVideosSkipped++;
-                    Log($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    Log($"  [{processed}/{totalToProcess}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                     continue;
                 }
 
@@ -709,7 +711,7 @@ public class SubscriptionService : ISubscriptionService
 
                 newVideo = await _videoRepository.AddAsync(newVideo);
                 result.NewVideos.Add(newVideo);
-                Log($"  [{processed}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                Log($"  [{processed}/{totalToProcess}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
 
             channel.LastChecked = DateTime.UtcNow;
@@ -925,8 +927,9 @@ public class SubscriptionService : ISubscriptionService
 
             var entryList = entries.ToList();
             result.TotalEntriesFound = entryList.Count;
+            var totalToProcess = Math.Min(entryList.Count, MaxVideosToCheck);
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
-            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
             int processed = 0;
             foreach (var entry in entryList.Take(MaxVideosToCheck))
@@ -934,7 +937,7 @@ public class SubscriptionService : ISubscriptionService
                 processed++;
                 if (string.IsNullOrEmpty(entry.ID))
                 {
-                    result.ToolOutput.Add($"  [{processed}] Skipped: no ID");
+                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] Skipped: no ID");
                     continue;
                 }
 
@@ -964,18 +967,18 @@ public class SubscriptionService : ISubscriptionService
                     };
 
                     video = await _videoRepository.AddAsync(video);
-                    result.ToolOutput.Add($"  [{processed}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
                 else if (isDownloaded)
                 {
                     video = existingVideo;
                     result.ExistingVideosSkipped++;
-                    result.ToolOutput.Add($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
                 else
                 {
                     video = existingVideo;
-                    result.ToolOutput.Add($"  [{processed}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
 
                 // Link video to playlist if not already linked
@@ -1103,8 +1106,9 @@ public class SubscriptionService : ISubscriptionService
 
             var entryList = entries.ToList();
             result.TotalEntriesFound = entryList.Count;
+            var totalToProcess = Math.Min(entryList.Count, MaxVideosToCheck);
             Log($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
-            Log($"[{DateTime.Now:HH:mm:ss}] Processing up to {MaxVideosToCheck} entries...");
+            Log($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
             int processed = 0;
             foreach (var entry in entryList.Take(MaxVideosToCheck))
@@ -1112,7 +1116,7 @@ public class SubscriptionService : ISubscriptionService
                 processed++;
                 if (string.IsNullOrEmpty(entry.ID))
                 {
-                    Log($"  [{processed}] Skipped: no ID");
+                    Log($"  [{processed}/{totalToProcess}] Skipped: no ID");
                     continue;
                 }
 
@@ -1142,18 +1146,18 @@ public class SubscriptionService : ISubscriptionService
                     };
 
                     video = await _videoRepository.AddAsync(video);
-                    Log($"  [{processed}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    Log($"  [{processed}/{totalToProcess}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
                 else if (isDownloaded)
                 {
                     video = existingVideo;
                     result.ExistingVideosSkipped++;
-                    Log($"  [{processed}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    Log($"  [{processed}/{totalToProcess}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
                 else
                 {
                     video = existingVideo;
-                    Log($"  [{processed}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    Log($"  [{processed}/{totalToProcess}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
 
                 var existingLink = playlist.PlaylistVideos?.FirstOrDefault(pv => pv.VideoId == video.Id);
