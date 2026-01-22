@@ -459,7 +459,7 @@
                                         <ScrollViewer HorizontalScrollBarVisibility="Auto"
                                                       VerticalScrollBarVisibility="Auto"
                                                       behaviors:AutoScrollBehavior.AutoScroll="True">
-                                            <TextBlock Text="{Binding Output}"
+                                            <SelectableTextBlock Text="{Binding Output}"
                                                        FontFamily="Consolas, Courier New, monospace"
                                                        FontSize="11"
                                                        Foreground="{DynamicResource TerminalTextBrush}"
