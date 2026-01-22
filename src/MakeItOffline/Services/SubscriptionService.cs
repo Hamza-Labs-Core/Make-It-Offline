@@ -55,7 +55,9 @@ public class SubscriptionService : ISubscriptionService
         return new OptionSet
         {
             // Fetch up to maxVideos entries (fetches multiple pages)
-            PlaylistEnd = maxVideos
+            PlaylistEnd = maxVideos,
+            // Use Android player client to bypass YouTube's n-parameter JavaScript challenge
+            ExtractorArgs = "youtube:player_client=android,web"
             // Note: We don't use FlatPlaylist because we need full metadata
             // (title, description, thumbnail, duration) for new videos
         };

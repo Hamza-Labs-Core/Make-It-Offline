@@ -665,8 +665,9 @@ public class DownloadService
     {
         var options = new OptionSet
         {
-            // Suppress "No supported JavaScript runtime" warning for YouTube
-            ExtractorArgs = "youtube:player_client=default"
+            // Use Android player client to bypass YouTube's n-parameter JavaScript challenge
+            // This avoids the "n challenge solving failed" error that requires a JS runtime
+            ExtractorArgs = "youtube:player_client=android,web"
         };
 
         // Apply cookie authentication from settings
@@ -691,9 +692,9 @@ public class DownloadService
         var options = new OptionSet
         {
             Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s"),
-            // Suppress "No supported JavaScript runtime" warning for YouTube
-            // Uses default player client which doesn't require JS runtime
-            ExtractorArgs = "youtube:player_client=default"
+            // Use Android player client to bypass YouTube's n-parameter JavaScript challenge
+            // Falls back to web client if Android fails
+            ExtractorArgs = "youtube:player_client=android,web"
         };
 
         if (profile == null)
