@@ -34,8 +34,28 @@ public class AutoDownloadService
             // Check all subscriptions for new videos
             var newVideos = await _subscriptionService.CheckAllSubscriptionsForNewVideosAsync();
 
+            // Queue videos using the overload that accepts a collection
+            queuedCount = await QueueVideosForAutoDownloadAsync(newVideos);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking for new videos");
+        }
+
+        return queuedCount;
+    }
+
+    /// <summary>
+    /// Queue already-fetched videos for auto-download (used by BackgroundPollingService to avoid duplicate checks)
+    /// </summary>
+    public async Task<int> QueueVideosForAutoDownloadAsync(IEnumerable<Video> videos)
+    {
+        var queuedCount = 0;
+
+        try
+        {
             // Queue videos for download from subscriptions with auto-download enabled
-            foreach (var video in newVideos)
+            foreach (var video in videos)
             {
                 // Check if the video's channel or playlist has auto-download enabled
                 var shouldAutoDownload = await ShouldAutoDownloadVideoAsync(video);
@@ -72,7 +92,7 @@ public class AutoDownloadService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error checking for new videos");
+            _logger.LogError(ex, "Error queuing videos for auto-download");
         }
 
         return queuedCount;

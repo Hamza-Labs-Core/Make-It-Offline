@@ -10,9 +10,6 @@ public partial class WelcomeWindow : Window
     public WelcomeWindow()
     {
         InitializeComponent();
-#if DEBUG
-        this.AttachDevTools();
-#endif
     }
 
     public WelcomeWindow(WelcomeViewModel viewModel) : this()

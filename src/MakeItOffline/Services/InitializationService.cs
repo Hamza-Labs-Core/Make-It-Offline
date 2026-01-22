@@ -224,6 +224,20 @@ public class InitializationService
         {
             Log.Information("Starting background services...");
 
+            // Initialize terminal pool based on MaxConcurrentDownloads setting
+            var appSettings = _serviceProvider.GetService<Models.AppSettings>();
+            if (appSettings != null)
+            {
+                Services.TerminalService.Instance.InitializePool(appSettings.MaxConcurrentDownloads);
+                Log.Information("Terminal pool initialized with {SlotCount} slots", appSettings.MaxConcurrentDownloads);
+            }
+            else
+            {
+                // Fallback to default of 3 if settings not available
+                Services.TerminalService.Instance.InitializePool(3);
+                Log.Warning("AppSettings not available, terminal pool initialized with default 3 slots");
+            }
+
             // Start the background polling service (checks subscriptions periodically)
             var pollingService = _serviceProvider.GetService<BackgroundPollingService>();
             if (pollingService != null)
@@ -238,6 +252,14 @@ public class InitializationService
             {
                 await schedulerService.StartAsync();
                 Log.Information("SchedulerService started successfully");
+            }
+
+            // Start the clipboard monitoring service
+            var clipboardService = _serviceProvider.GetService<IClipboardMonitorService>();
+            if (clipboardService != null)
+            {
+                await clipboardService.StartMonitoringAsync();
+                Log.Information("ClipboardMonitorService started successfully");
             }
 
             Log.Information("Background services started");

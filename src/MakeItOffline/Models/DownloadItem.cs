@@ -82,6 +82,12 @@ public partial class DownloadItem : ObservableObject
     private CancellationTokenSource? _cancellationTokenSource;
 
     /// <summary>
+    /// The next time this item can be retried (for exponential backoff)
+    /// </summary>
+    [ObservableProperty]
+    private DateTime? _nextRetryAt;
+
+    /// <summary>
     /// Formatted progress text (e.g., "70% - 150 MB / 215 MB")
     /// </summary>
     public string ProgressText =>

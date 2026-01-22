@@ -450,6 +450,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             item.ProgressInfo = "Queued";
             item.ErrorMessage = string.Empty;
             item.RetryCount++;
+            item.NextRetryAt = null; // Clear retry backoff for manual retry
 
             await UpdateQueueItemAsync(item);
 
@@ -674,8 +675,11 @@ public class DownloadQueueManager : IDownloadQueueManager
         try
         {
             // Get queued items sorted by priority and intelligent domain spreading
+            // Filter out items that are waiting for retry
+            var now = DateTime.UtcNow;
             var queuedItems = QueueItems
                 .Where(q => q.Status == Models.DownloadStatus.Queued)
+                .Where(q => !q.NextRetryAt.HasValue || q.NextRetryAt.Value <= now)
                 .OrderByDescending(q => q.Priority)
                 .ThenBy(q => q.QueuedDate)
                 .ToList();
@@ -748,13 +752,23 @@ public class DownloadQueueManager : IDownloadQueueManager
         var terminal = await TerminalService.Instance.AcquireTerminalAsync(item.Title ?? item.Url);
         if (terminal == null)
         {
-            // No terminal available - this shouldn't happen if throttle respects pool size
-            _logger.LogWarning("No terminal slot available for download: QueueId={QueueId}, URL={Url}",
-                item.QueueId, item.Url);
-            // Requeue the item
+            // No terminal available - apply exponential backoff to prevent spam
+            var retryDelay = Math.Min(1000 * Math.Pow(2, item.RetryCount), 30000); // Max 30s
+            item.NextRetryAt = DateTime.UtcNow.AddMilliseconds(retryDelay);
             item.Status = Models.DownloadStatus.Queued;
-            item.ProgressInfo = "Waiting for terminal slot...";
+            item.ProgressInfo = $"Waiting for terminal slot (retry in {retryDelay / 1000}s)...";
+
+            _logger.LogWarning("No terminal slot available for download: QueueId={QueueId}, URL={Url}, RetryCount={RetryCount}, NextRetryIn={RetryDelay}s",
+                item.QueueId, item.Url, item.RetryCount, retryDelay / 1000);
+
             await UpdateQueueItemAsync(item);
+
+            // Release throttle slot since we're not actually downloading
+            await _throttleService.ReleaseSlotAsync(item.Domain, item.QueueId);
+
+            // Remove from active downloads
+            _activeDownloads.Remove(item.QueueId);
+
             return;
         }
 
@@ -801,6 +815,7 @@ public class DownloadQueueManager : IDownloadQueueManager
                     item.Progress = 100;
                     item.ProgressInfo = "Complete";
                     item.RetryCount = attempt - 1; // Number of retries (0 if succeeded first time)
+                    item.NextRetryAt = null; // Clear retry backoff
 
                     _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
                     {
@@ -840,6 +855,7 @@ public class DownloadQueueManager : IDownloadQueueManager
                         item.CompletedDate = DateTime.UtcNow;
                         item.ProgressInfo = "Failed";
                         item.RetryCount = attempt;
+                        item.NextRetryAt = null; // Clear retry backoff
 
                         _logger.LogPerformance("QueueDownload", stopwatch.Elapsed, new
                         {
@@ -879,6 +895,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                 item.ProgressInfo = "Cancelled";
             }
 
+            item.NextRetryAt = null; // Clear retry backoff
+
             _logger.LogInformation("Download cancelled: Title={Title}, QueueId={QueueId}, Duration={Duration}s, Status={Status}",
                 item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds, item.Status);
         }
@@ -889,6 +907,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             item.Status = Models.DownloadStatus.Failed;
             item.ErrorMessage = ex.Message;
             item.ProgressInfo = "Failed";
+            item.NextRetryAt = null; // Clear retry backoff
 
             _logger.LogError(ex, "Download error: Title={Title}, QueueId={QueueId}, Duration={Duration}s, ErrorType={ErrorType}",
                 item.Title, item.QueueId, stopwatch.Elapsed.TotalSeconds, ex.GetType().Name);

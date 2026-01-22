@@ -641,8 +641,9 @@ public class DownloadService
 
         if (profile == null)
         {
-            // Default options
-            options.Format = "best";
+            // Default options - use bestvideo+bestaudio to avoid yt-dlp warning about "-f best"
+            // Falls back to "best" if merging is not possible
+            options.Format = "bestvideo+bestaudio/best";
         }
         else
         {
@@ -702,7 +703,8 @@ public class DownloadService
             }
             else
             {
-                options.Format = "best";
+                // Default format - use bestvideo+bestaudio to avoid yt-dlp warning
+                options.Format = "bestvideo+bestaudio/best";
             }
 
             // Merge output format
@@ -794,6 +796,13 @@ public class DownloadService
             _logger.LogDebug("Applying proxy settings: {ProxyOptions}", string.Join(" ", proxyOptions));
         }
 
+        // Apply cookie authentication settings
+        var cookieOptions = GetCookieOptionsFromSettings();
+        if (cookieOptions.Count > 0)
+        {
+            _logger.LogDebug("Applying cookie authentication: {CookieOptions}", string.Join(" ", cookieOptions));
+        }
+
         // Custom arguments would need to be handled separately as YoutubeDLSharp
         // doesn't expose all yt-dlp options directly
         // They would be passed via the CustomArgs property if available
@@ -833,13 +842,22 @@ public class DownloadService
             if (credential.UseCookies && !string.IsNullOrEmpty(credential.CookiesFilePath))
             {
                 // Use cookies file for authentication
-                _logger.LogInformation("Using cookies file for authentication: {CookiesFilePath}",
-                    credential.CookiesFilePath);
+                if (File.Exists(credential.CookiesFilePath))
+                {
+                    _logger.LogInformation("Using cookies file for authentication: {CookiesFilePath}",
+                        credential.CookiesFilePath);
 
-                // Note: YoutubeDLSharp OptionSet doesn't directly expose Cookies property
-                // This would need to be passed via custom args or direct yt-dlp command
-                // For now, we log that cookies should be used
-                _logger.LogDebug("Cookie authentication configured (requires custom args support in YoutubeDLSharp)");
+                    // YoutubeDLSharp OptionSet has a Cookies property for cookie file path
+                    options.Cookies = credential.CookiesFilePath;
+
+                    _logger.LogDebug("Cookie file authentication configured: Path={CookiesFilePath}",
+                        credential.CookiesFilePath);
+                }
+                else
+                {
+                    _logger.LogWarning("Cookies file not found: {CookiesFilePath}. Skipping cookie authentication.",
+                        credential.CookiesFilePath);
+                }
             }
             else
             {
@@ -849,9 +867,10 @@ public class DownloadService
                 _logger.LogInformation("Using username/password authentication for domain: {Domain}, Username={Username}",
                     domain, credential.Username);
 
-                // Note: YoutubeDLSharp OptionSet doesn't directly expose Username/Password properties
-                // These would need to be passed via custom args or direct yt-dlp command
-                // Standard yt-dlp flags: --username <username> --password <password>
+                // YoutubeDLSharp OptionSet has Username and Password properties
+                options.Username = credential.Username;
+                options.Password = plainPassword;
+
                 _logger.LogDebug("Username/password authentication configured: Username={Username}",
                     credential.Username);
             }
@@ -950,6 +969,35 @@ public class DownloadService
         {
             _logger.LogInformation("Proxy configured for downloads: {ProxyDescription}",
                 _settings.Proxy.GetDescription());
+        }
+
+        return options;
+    }
+
+    /// <summary>
+    /// Get cookie authentication options from settings
+    /// </summary>
+    private List<string> GetCookieOptionsFromSettings()
+    {
+        if (_settings.Download == null)
+        {
+            return new List<string>();
+        }
+
+        // Validate cookie settings before using them
+        if (!_settings.Download.Validate())
+        {
+            _logger.LogWarning("Cookie settings are invalid and will not be applied: Browser={Browser}",
+                _settings.Download.CookiesFromBrowser);
+            return new List<string>();
+        }
+
+        var options = _settings.Download.ToYtDlpOptions();
+
+        if (options.Count > 0)
+        {
+            _logger.LogInformation("Cookie authentication configured for downloads: {CookieDescription}",
+                _settings.Download.GetDescription());
         }
 
         return options;

@@ -153,20 +153,7 @@ public class VideoRepository : IVideoRepository
 
         foreach (var video in videoList)
         {
-            // Check if entity is already tracked
-            var existingEntry = context.ChangeTracker.Entries<Video>()
-                .FirstOrDefault(e => e.Entity.Id == video.Id);
-
-            if (existingEntry != null)
-            {
-                // Update tracked entity's values
-                existingEntry.CurrentValues.SetValues(video);
-            }
-            else
-            {
-                // Attach and mark as modified
-                context.Entry(video).State = EntityState.Modified;
-            }
+            context.Entry(video).State = EntityState.Modified;
         }
 
         var count = await context.SaveChangesAsync();
@@ -193,22 +180,7 @@ public class VideoRepository : IVideoRepository
     public async Task<Video> UpdateAsync(Video video)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
-
-        // Check if entity is already tracked
-        var existingEntry = context.ChangeTracker.Entries<Video>()
-            .FirstOrDefault(e => e.Entity.Id == video.Id);
-
-        if (existingEntry != null)
-        {
-            // Update tracked entity's values
-            existingEntry.CurrentValues.SetValues(video);
-        }
-        else
-        {
-            // Attach and mark as modified
-            context.Entry(video).State = EntityState.Modified;
-        }
-
+        context.Entry(video).State = EntityState.Modified;
         await context.SaveChangesAsync();
 
         // Invalidate cache after updating video

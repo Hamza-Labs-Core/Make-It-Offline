@@ -13,9 +13,6 @@ public partial class SplashWindow : Window
     public SplashWindow()
     {
         InitializeComponent();
-#if DEBUG
-        this.AttachDevTools();
-#endif
     }
 
     public SplashWindow(SplashViewModel viewModel) : this()

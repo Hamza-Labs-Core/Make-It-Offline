@@ -26,8 +26,9 @@ public class FileScannerService
     }
 
     /// <summary>
-    /// Scan directory for video files and match them to videos in the database
-    /// Reports progress via IProgress callback
+    /// Scan directory for video files and thumbnails, matching them to videos in the database.
+    /// Combines file matching and thumbnail scanning in a single pass.
+    /// Reports progress via IProgress callback.
     /// </summary>
     public async Task<FileScanResult> ScanAndMatchFilesAsync(
         string downloadsPath,
@@ -41,7 +42,7 @@ public class FileScannerService
 
         try
         {
-            _logger?.LogInformation("Starting file scan. Path: {Path}", downloadsPath);
+            _logger?.LogInformation("Starting combined file + thumbnail scan. Path: {Path}", downloadsPath);
 
             if (!Directory.Exists(downloadsPath))
             {
@@ -60,13 +61,18 @@ public class FileScannerService
                 ProgressPercent = 0
             });
 
-            // Get all videos that don't have file paths set
-            var videosNeedingFiles = await _context.Videos
-                .Where(v => string.IsNullOrEmpty(v.FilePath))
-                .ToListAsync(cancellationToken);
+            // Load ALL videos - we need to check thumbnails for videos with paths too
+            var allVideos = await _context.Videos.ToListAsync(cancellationToken);
+            var videosNeedingFiles = allVideos.Where(v => string.IsNullOrEmpty(v.FilePath)).ToList();
+            var videosNeedingThumbnails = allVideos.Where(v =>
+                !string.IsNullOrEmpty(v.FilePath) &&
+                string.IsNullOrEmpty(v.ThumbnailFilePath)).ToList();
 
             result.TotalVideosWithoutPaths = videosNeedingFiles.Count;
-            _logger?.LogInformation("Found {Count} videos without file paths", result.TotalVideosWithoutPaths);
+            result.VideosWithMissingThumbnails = videosNeedingThumbnails.Count;
+
+            _logger?.LogInformation("Found {FileCount} videos without file paths, {ThumbCount} videos with paths but missing thumbnails",
+                result.TotalVideosWithoutPaths, videosNeedingThumbnails.Count);
 
             if (cancellationToken.IsCancellationRequested)
             {
@@ -79,36 +85,39 @@ public class FileScannerService
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.ScanningDirectory,
-                Message = "Scanning directory for video files...",
-                ProgressPercent = 10
+                Message = "Scanning directory for video and thumbnail files...",
+                ProgressPercent = 5
             });
 
             // Common video extensions
             var videoExtensions = new[] { "*.mp4", "*.webm", "*.mkv", "*.avi", "*.mov", "*.flv", "*.m4v", "*.wmv", "*.3gp", "*.ogv" };
+            var thumbnailExtensions = new[] { "*.jpg", "*.jpeg", "*.webp", "*.png" };
 
-            // Build a list of all video files in the directory and subdirectories
+            // Build lists of all video files and thumbnail files in one pass
             var allVideoFiles = new List<string>();
+            var allThumbnailFiles = new List<string>();
+
+            // Scan for video files
             int extensionIndex = 0;
+            int totalExtensions = videoExtensions.Length + thumbnailExtensions.Length;
+
             foreach (var ext in videoExtensions)
             {
                 try
                 {
                     extensionIndex++;
-                    var progressPercent = 10 + (extensionIndex * 10 / videoExtensions.Length);
+                    var progressPercent = 5 + (extensionIndex * 10 / totalExtensions);
 
-                    // Report progress for each extension being scanned
                     progress?.Report(new FileScanProgress
                     {
                         Stage = ScanStage.ScanningDirectory,
-                        Message = $"Scanning for {ext} files... ({extensionIndex}/{videoExtensions.Length})",
+                        Message = $"Scanning for {ext} files...",
                         ProgressPercent = progressPercent
                     });
 
-                    _logger?.LogDebug("Scanning for {Extension} files ({Index}/{Total})", ext, extensionIndex, videoExtensions.Length);
-
+                    _logger?.LogDebug("Scanning for {Extension} files", ext);
                     var files = Directory.GetFiles(downloadsPath, ext, SearchOption.AllDirectories);
                     allVideoFiles.AddRange(files);
-
                     _logger?.LogDebug("Found {Count} {Extension} files", files.Length, ext);
 
                     if (cancellationToken.IsCancellationRequested)
@@ -120,7 +129,44 @@ public class FileScannerService
                 }
                 catch (UnauthorizedAccessException ex)
                 {
-                    _logger?.LogWarning(ex, "Access denied to some directories while scanning {Extension}", ext);
+                    _logger?.LogWarning(ex, "Access denied while scanning {Extension}", ext);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Error scanning for {Extension} files", ext);
+                }
+            }
+
+            // Scan for thumbnail files
+            foreach (var ext in thumbnailExtensions)
+            {
+                try
+                {
+                    extensionIndex++;
+                    var progressPercent = 5 + (extensionIndex * 10 / totalExtensions);
+
+                    progress?.Report(new FileScanProgress
+                    {
+                        Stage = ScanStage.ScanningDirectory,
+                        Message = $"Scanning for {ext} thumbnails...",
+                        ProgressPercent = progressPercent
+                    });
+
+                    _logger?.LogDebug("Scanning for {Extension} thumbnail files", ext);
+                    var files = Directory.GetFiles(downloadsPath, ext, SearchOption.AllDirectories);
+                    allThumbnailFiles.AddRange(files);
+                    _logger?.LogDebug("Found {Count} {Extension} thumbnail files", files.Length, ext);
+
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        result.Success = false;
+                        result.ErrorMessage = "Cancelled by user";
+                        return result;
+                    }
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    _logger?.LogWarning(ex, "Access denied while scanning {Extension}", ext);
                 }
                 catch (Exception ex)
                 {
@@ -129,7 +175,9 @@ public class FileScannerService
             }
 
             result.TotalFilesFound = allVideoFiles.Count;
-            _logger?.LogInformation("Found {Count} video files in directory", result.TotalFilesFound);
+            result.TotalThumbnailsFound = allThumbnailFiles.Count;
+            _logger?.LogInformation("Found {VideoCount} video files and {ThumbCount} thumbnail files",
+                result.TotalFilesFound, result.TotalThumbnailsFound);
 
             if (cancellationToken.IsCancellationRequested)
             {
@@ -138,18 +186,33 @@ public class FileScannerService
                 return result;
             }
 
-            // Report progress
+            // Build thumbnail lookup dictionary for fast matching (by directory + base name)
+            var thumbnailLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var thumbPath in allThumbnailFiles)
+            {
+                var dir = Path.GetDirectoryName(thumbPath) ?? "";
+                var baseName = Path.GetFileNameWithoutExtension(thumbPath);
+                var key = Path.Combine(dir, baseName);
+                // Keep first match (prefer jpg over png etc)
+                if (!thumbnailLookup.ContainsKey(key))
+                {
+                    thumbnailLookup[key] = thumbPath;
+                }
+            }
+
+            // Phase 1: Match files to videos without paths
+            int totalToProcess = videosNeedingFiles.Count + videosNeedingThumbnails.Count;
+            int matchedCount = 0;
+            int thumbnailsMatched = 0;
+            int processedCount = 0;
+
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.MatchingFiles,
-                Message = $"Matching {allVideoFiles.Count} files to {videosNeedingFiles.Count} videos...",
-                ProgressPercent = 20,
-                TotalItems = videosNeedingFiles.Count
+                Message = $"Matching files and thumbnails to {totalToProcess} videos...",
+                ProgressPercent = 15,
+                TotalItems = totalToProcess
             });
-
-            // Match files to videos
-            int matchedCount = 0;
-            int processedCount = 0;
 
             foreach (var video in videosNeedingFiles)
             {
@@ -165,14 +228,12 @@ public class FileScannerService
 
                 try
                 {
-                    // Skip videos without title
                     if (string.IsNullOrWhiteSpace(video.Title))
                     {
                         matchLog = $"⚠ SKIPPED: Video {video.Id} has no title";
                         continue;
                     }
 
-                    // Try to find a matching file by video title
                     var matchingFile = FindMatchingFile(video.Title, allVideoFiles);
 
                     if (matchingFile != null)
@@ -183,20 +244,24 @@ public class FileScannerService
 
                         var fileInfo = new FileInfo(matchingFile);
 
-                        // Look for thumbnail file with same base name
-                        var thumbnailPath = FindThumbnailFile(matchingFile);
-                        if (thumbnailPath != null)
+                        // Look for thumbnail using our pre-built lookup
+                        var dir = Path.GetDirectoryName(matchingFile) ?? "";
+                        var baseName = Path.GetFileNameWithoutExtension(matchingFile);
+                        var lookupKey = Path.Combine(dir, baseName);
+
+                        if (thumbnailLookup.TryGetValue(lookupKey, out var thumbnailPath))
                         {
                             video.ThumbnailFilePath = thumbnailPath;
+                            thumbnailsMatched++;
                         }
 
-                        var thumbInfo = thumbnailPath != null ? " 🖼️" : "";
+                        var thumbInfo = !string.IsNullOrEmpty(video.ThumbnailFilePath) ? " 🖼️" : "";
                         var shortTitle = video.Title.Length > 40 ? video.Title.Substring(0, 40) + "..." : video.Title;
                         matchLog = $"✓ MATCHED{thumbInfo}: \"{shortTitle}\" → {Path.GetFileName(matchingFile)} ({fileInfo.Length / 1024 / 1024}MB)";
 
                         _logger?.LogInformation(
-                            "File matched | VideoId={VideoId} | Title=\"{Title}\" | FilePath=\"{Path}\" | ThumbnailPath=\"{ThumbnailPath}\"",
-                            video.Id, video.Title, matchingFile, thumbnailPath ?? "(none)");
+                            "File matched | VideoId={VideoId} | Title=\"{Title}\" | FilePath=\"{Path}\" | Thumbnail=\"{Thumb}\"",
+                            video.Id, video.Title, matchingFile, video.ThumbnailFilePath ?? "(none)");
                     }
                     else
                     {
@@ -210,24 +275,80 @@ public class FileScannerService
                     _logger?.LogError(ex, "Error processing video {VideoId}", video.Id);
                 }
 
-                // Report progress for EVERY match or every 5 videos for detailed feedback
                 if (processedCount % 5 == 0 || matchLog?.StartsWith("✓") == true)
                 {
-                    var percent = 20 + (int)((processedCount / (double)videosNeedingFiles.Count) * 70);
+                    var percent = 15 + (int)((processedCount / (double)totalToProcess) * 75);
                     progress?.Report(new FileScanProgress
                     {
                         Stage = ScanStage.MatchingFiles,
-                        Message = $"Matching... {processedCount}/{videosNeedingFiles.Count} ({matchedCount} matched)",
+                        Message = $"Matching... {processedCount}/{totalToProcess} ({matchedCount} files, {thumbnailsMatched} thumbnails)",
                         ProgressPercent = percent,
                         ProcessedItems = processedCount,
-                        TotalItems = videosNeedingFiles.Count,
+                        TotalItems = totalToProcess,
                         MatchedCount = matchedCount,
+                        ThumbnailsFound = thumbnailsMatched,
+                        LastMatchLog = matchLog
+                    });
+                }
+            }
+
+            // Phase 2: Find thumbnails for videos that already have paths but missing thumbnails
+            foreach (var video in videosNeedingThumbnails)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "Cancelled by user";
+                    return result;
+                }
+
+                processedCount++;
+                string? matchLog = null;
+
+                try
+                {
+                    var dir = Path.GetDirectoryName(video.FilePath) ?? "";
+                    var baseName = Path.GetFileNameWithoutExtension(video.FilePath);
+                    var lookupKey = Path.Combine(dir, baseName);
+
+                    if (thumbnailLookup.TryGetValue(lookupKey, out var thumbnailPath))
+                    {
+                        video.ThumbnailFilePath = thumbnailPath;
+                        thumbnailsMatched++;
+
+                        var shortTitle = (video.Title?.Length > 40 ? video.Title.Substring(0, 40) + "..." : video.Title) ?? "Unknown";
+                        matchLog = $"🖼️ THUMBNAIL: \"{shortTitle}\" → {Path.GetFileName(thumbnailPath)}";
+
+                        _logger?.LogInformation(
+                            "Thumbnail matched | VideoId={VideoId} | Title=\"{Title}\" | Thumbnail=\"{Path}\"",
+                            video.Id, video.Title, thumbnailPath);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    matchLog = $"⚠ ERROR: Video {video.Id} - {ex.Message}";
+                    _logger?.LogError(ex, "Error finding thumbnail for video {VideoId}", video.Id);
+                }
+
+                if (processedCount % 10 == 0 || matchLog?.StartsWith("🖼️") == true)
+                {
+                    var percent = 15 + (int)((processedCount / (double)totalToProcess) * 75);
+                    progress?.Report(new FileScanProgress
+                    {
+                        Stage = ScanStage.MatchingFiles,
+                        Message = $"Matching thumbnails... {processedCount}/{totalToProcess} ({thumbnailsMatched} thumbnails)",
+                        ProgressPercent = percent,
+                        ProcessedItems = processedCount,
+                        TotalItems = totalToProcess,
+                        MatchedCount = matchedCount,
+                        ThumbnailsFound = thumbnailsMatched,
                         LastMatchLog = matchLog
                     });
                 }
             }
 
             result.MatchedVideos = matchedCount;
+            result.ThumbnailsMatched = thumbnailsMatched;
 
             if (cancellationToken.IsCancellationRequested)
             {
@@ -236,19 +357,19 @@ public class FileScannerService
                 return result;
             }
 
-            // Report progress
+            // Save changes to database
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.SavingChanges,
-                Message = $"Saving {matchedCount} matched videos to database...",
-                ProgressPercent = 90
+                Message = $"Saving {matchedCount} files and {thumbnailsMatched} thumbnails to database...",
+                ProgressPercent = 92
             });
 
-            // Save changes to database
-            if (matchedCount > 0)
+            if (matchedCount > 0 || thumbnailsMatched > 0)
             {
                 await _context.SaveChangesAsync(cancellationToken);
-                _logger?.LogInformation("Successfully matched and saved {Count} videos", matchedCount);
+                _logger?.LogInformation("Successfully saved {FileCount} file matches and {ThumbCount} thumbnail matches",
+                    matchedCount, thumbnailsMatched);
             }
 
             result.Success = true;
@@ -258,8 +379,10 @@ public class FileScannerService
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.Complete,
-                Message = $"Scan complete! Matched {matchedCount} videos.",
-                ProgressPercent = 100
+                Message = $"Scan complete! Matched {matchedCount} files and {thumbnailsMatched} thumbnails.",
+                ProgressPercent = 100,
+                MatchedCount = matchedCount,
+                ThumbnailsFound = thumbnailsMatched
             });
 
             return result;
@@ -443,6 +566,11 @@ public class FileScanResult
     public int MatchedVideos { get; set; }
     public DateTime StartTime { get; set; }
     public DateTime EndTime { get; set; }
+
+    // Thumbnail scan results (combined)
+    public int TotalThumbnailsFound { get; set; }
+    public int ThumbnailsMatched { get; set; }
+    public int VideosWithMissingThumbnails { get; set; }
 
     public TimeSpan Duration => EndTime - StartTime;
 }

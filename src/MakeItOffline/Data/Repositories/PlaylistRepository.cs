@@ -104,22 +104,7 @@ public class PlaylistRepository : IPlaylistRepository
     public async Task<Playlist> UpdateAsync(Playlist playlist)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
-
-        // Check if entity is already tracked
-        var existingEntry = context.ChangeTracker.Entries<Playlist>()
-            .FirstOrDefault(e => e.Entity.Id == playlist.Id);
-
-        if (existingEntry != null)
-        {
-            // Update tracked entity's values
-            existingEntry.CurrentValues.SetValues(playlist);
-        }
-        else
-        {
-            // Attach and mark as modified
-            context.Entry(playlist).State = EntityState.Modified;
-        }
-
+        context.Entry(playlist).State = EntityState.Modified;
         await context.SaveChangesAsync();
         return playlist;
     }

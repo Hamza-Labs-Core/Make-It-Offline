@@ -102,11 +102,10 @@ public class BackgroundPollingService : IDisposable
             _logger.LogInformation("Background polling: Checking all subscriptions for new videos...");
 
             var newVideos = await _subscriptionService.CheckAllSubscriptionsForNewVideosAsync();
-            var count = 0;
-            foreach (var video in newVideos)
-            {
-                count++;
-            }
+
+            // Convert IEnumerable to list to get count and reuse
+            var newVideosList = new System.Collections.Generic.List<Models.Data.Video>(newVideos);
+            var count = newVideosList.Count;
 
             // Trigger auto-download for new videos from subscriptions with AutoDownload=true
             var queuedCount = 0;
@@ -114,7 +113,8 @@ public class BackgroundPollingService : IDisposable
             {
                 try
                 {
-                    queuedCount = await _autoDownloadService.CheckAndQueueNewVideosAsync();
+                    // Pass already-fetched videos to avoid duplicate subscription check
+                    queuedCount = await _autoDownloadService.QueueVideosForAutoDownloadAsync(newVideosList);
                     _logger.LogInformation("Auto-download: Queued {QueuedCount} videos for download", queuedCount);
                 }
                 catch (Exception autoDownloadEx)

@@ -20,7 +20,6 @@ namespace MakeItOffline.Avalonia.ViewModels;
 public partial class FileScannerViewModel : ObservableObject
 {
     private readonly FileScannerService _scannerService;
-    private readonly ThumbnailScannerService _thumbnailScannerService;
     private readonly ILogger<FileScannerViewModel>? _logger;
     private CancellationTokenSource? _cancellationTokenSource;
 
@@ -109,16 +108,11 @@ public partial class FileScannerViewModel : ObservableObject
     {
         var context = new MakeItOfflineDbContext();
 
-        // Create loggers for services
-        // FileScannerService uses Microsoft.Extensions.Logging.ILogger
+        // Create logger for FileScannerService (uses Microsoft.Extensions.Logging.ILogger)
         var loggerFactory = new SerilogLoggerFactory(Serilog.Log.Logger, dispose: false);
         var scannerLogger = loggerFactory.CreateLogger<FileScannerService>();
 
-        // ThumbnailScannerService uses Serilog.ILogger directly
-        var thumbnailLogger = Serilog.Log.ForContext<ThumbnailScannerService>();
-
         _scannerService = new FileScannerService(context, scannerLogger);
-        _thumbnailScannerService = new ThumbnailScannerService(context, thumbnailLogger);
         _logger = logger;
 
         // Set default path
@@ -128,7 +122,7 @@ public partial class FileScannerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanStartScan))]
     private async Task StartScan()
     {
-        _logger?.LogInformation("Starting comprehensive scan (files + thumbnails). Path: {Path}", DownloadsPath);
+        _logger?.LogInformation("Starting combined file + thumbnail scan. Path: {Path}", DownloadsPath);
 
         IsScanning = true;
         ScanComplete = false;
@@ -142,21 +136,22 @@ public partial class FileScannerViewModel : ObservableObject
         MatchedVideos = 0;
         UnmatchedVideos = 0;
         MatchPercentage = 0;
+        TotalThumbnailsFound = 0;
+        VideosWithThumbnailsUpdated = 0;
         RecentMatches.Clear();
 
         _cancellationTokenSource = new CancellationTokenSource();
 
         try
         {
-            // STEP 1: Scan for video files
-            StatusMessage = "Step 1/2: Scanning for video files...";
+            StatusMessage = "Scanning for video files and thumbnails...";
 
             var progress = new Progress<FileScanProgress>(p =>
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    StatusMessage = $"Step 1/2: {p.Message}";
-                    ProgressPercent = p.ProgressPercent / 2; // First half of progress
+                    StatusMessage = p.Message;
+                    ProgressPercent = p.ProgressPercent;
                     ProcessedItems = p.ProcessedItems;
                     TotalItems = p.TotalItems;
 
@@ -187,20 +182,24 @@ public partial class FileScannerViewModel : ObservableObject
                         }
                     }
 
-                    // Update match count in real-time
+                    // Update match counts in real-time
                     if (p.MatchedCount > 0)
                     {
                         MatchedVideos = p.MatchedCount;
                     }
+                    if (p.ThumbnailsFound > 0)
+                    {
+                        VideosWithThumbnailsUpdated = p.ThumbnailsFound;
+                    }
                 });
             });
 
-            RecentMatches.Add("🔍 Starting file scan...");
+            RecentMatches.Add("🔍 Starting combined file + thumbnail scan...");
 
-            FileScanResult fileResult;
+            FileScanResult result;
             try
             {
-                fileResult = await Task.Run(async () =>
+                result = await Task.Run(async () =>
                     await _scannerService.ScanAndMatchFilesAsync(
                         DownloadsPath,
                         progress,
@@ -208,86 +207,51 @@ public partial class FileScannerViewModel : ObservableObject
             }
             catch (Exception ex)
             {
-                RecentMatches.Add($"❌ File scan error: {ex.Message}");
-                _logger?.LogError(ex, "File scan threw exception");
+                RecentMatches.Add($"❌ Scan error: {ex.Message}");
+                _logger?.LogError(ex, "Scan threw exception");
                 throw;
             }
 
-            RecentMatches.Add($"✅ File scan complete: {fileResult.MatchedVideos} matched");
+            RecentMatches.Add($"✅ Scan complete: {result.MatchedVideos} files, {result.ThumbnailsMatched} thumbnails");
 
-            // Update UI with file scan results
-            ScanSuccessful = fileResult.Success;
-            TotalVideosWithoutPaths = fileResult.TotalVideosWithoutPaths;
-            TotalFilesFound = fileResult.TotalFilesFound;
-            MatchedVideos = fileResult.MatchedVideos;
-            UnmatchedVideos = fileResult.TotalVideosWithoutPaths - fileResult.MatchedVideos;
-            Duration = fileResult.Duration.TotalSeconds < 1 ? "< 1s" : fileResult.Duration.ToString(@"mm\:ss");
+            // Update UI with results
+            ScanSuccessful = result.Success;
+            ThumbnailScanSuccessful = result.Success;
+            TotalVideosWithoutPaths = result.TotalVideosWithoutPaths;
+            TotalFilesFound = result.TotalFilesFound;
+            MatchedVideos = result.MatchedVideos;
+            UnmatchedVideos = result.TotalVideosWithoutPaths - result.MatchedVideos;
+            Duration = result.Duration.TotalSeconds < 1 ? "< 1s" : result.Duration.ToString(@"mm\:ss");
+
+            // Thumbnail results
+            TotalThumbnailsFound = result.TotalThumbnailsFound;
+            VideosWithThumbnailsUpdated = result.ThumbnailsMatched;
+            VideosWithoutThumbnails = result.VideosWithMissingThumbnails - result.ThumbnailsMatched;
+            if (VideosWithoutThumbnails < 0) VideosWithoutThumbnails = 0;
 
             // Calculate match percentage
-            if (fileResult.TotalVideosWithoutPaths > 0)
+            if (result.TotalVideosWithoutPaths > 0)
             {
-                MatchPercentage = (double)fileResult.MatchedVideos / fileResult.TotalVideosWithoutPaths * 100;
+                MatchPercentage = (double)result.MatchedVideos / result.TotalVideosWithoutPaths * 100;
             }
 
-            if (!fileResult.Success)
+            if (!result.Success)
             {
-                ErrorMessage = fileResult.ErrorMessage;
-                StatusMessage = "File scan failed";
-                _logger?.LogError("File scan failed: {Error}", fileResult.ErrorMessage);
+                ErrorMessage = result.ErrorMessage;
+                StatusMessage = "Scan failed";
+                _logger?.LogError("Scan failed: {Error}", result.ErrorMessage);
                 return;
             }
 
             _logger?.LogInformation(
-                "File scan completed successfully. Matched: {Matched}/{Total} ({Percentage:F1}%), Duration: {Duration}",
-                fileResult.MatchedVideos, fileResult.TotalVideosWithoutPaths, MatchPercentage, fileResult.Duration);
+                "Scan completed. Files: {Matched}/{Total} ({Percentage:F1}%), Thumbnails: {Thumbs}, Duration: {Duration}",
+                result.MatchedVideos, result.TotalVideosWithoutPaths, MatchPercentage, result.ThumbnailsMatched, result.Duration);
 
-            // STEP 2: Scan for thumbnails
-            StatusMessage = "Step 2/2: Scanning for thumbnails...";
-            ProgressPercent = 50; // Halfway through
-            RecentMatches.Add("🖼️ Starting thumbnail scan...");
-
-            ThumbnailScanResult thumbnailResult;
-            try
-            {
-                thumbnailResult = await Task.Run(async () =>
-                    await _thumbnailScannerService.ScanAsync(
-                        DownloadsPath,
-                        _cancellationTokenSource.Token));
-            }
-            catch (Exception ex)
-            {
-                RecentMatches.Add($"❌ Thumbnail scan error: {ex.Message}");
-                _logger?.LogError(ex, "Thumbnail scan threw exception");
-                throw;
-            }
-
-            RecentMatches.Add($"✅ Thumbnail scan complete: {thumbnailResult.VideosUpdated} updated");
-
-            // Update UI with thumbnail scan results
-            ThumbnailScanSuccessful = thumbnailResult.Success;
-            TotalThumbnailsFound = thumbnailResult.TotalThumbnailsFound;
-            VideosWithThumbnailsUpdated = thumbnailResult.VideosUpdated;
-            VideosWithoutThumbnails = thumbnailResult.VideosNotFound;
-            ThumbnailDuration = thumbnailResult.Duration.TotalSeconds < 1 ? "< 1s" : thumbnailResult.Duration.ToString(@"mm\:ss");
-
-            if (!thumbnailResult.Success)
-            {
-                ErrorMessage = thumbnailResult.ErrorMessage;
-                StatusMessage = "Thumbnail scan failed";
-                _logger?.LogError("Thumbnail scan failed: {Error}", thumbnailResult.ErrorMessage);
-                return;
-            }
-
-            _logger?.LogInformation(
-                "Thumbnail scan completed successfully. Found: {Found}, Updated: {Updated}, Duration: {Duration}",
-                thumbnailResult.TotalThumbnailsFound, thumbnailResult.VideosUpdated, thumbnailResult.Duration);
-
-            // Both scans complete
             ProgressPercent = 100;
-            StatusMessage = $"Scan complete! Matched {MatchedVideos} videos and {VideosWithThumbnailsUpdated} thumbnails.";
+            StatusMessage = $"Scan complete! Matched {MatchedVideos} files and {VideosWithThumbnailsUpdated} thumbnails.";
 
             // Raise event to notify parent window that scan completed successfully
-            if (fileResult.MatchedVideos > 0 || thumbnailResult.VideosUpdated > 0)
+            if (result.MatchedVideos > 0 || result.ThumbnailsMatched > 0)
             {
                 ScanCompletedSuccessfully?.Invoke(this, EventArgs.Empty);
             }

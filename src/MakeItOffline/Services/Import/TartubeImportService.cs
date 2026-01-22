@@ -262,6 +262,19 @@ public class TartubeImportService : ITartubeImportService
             // Offload CPU-intensive tree collection to background thread to avoid blocking UI
             await Task.Run(() => CollectMediaObjects(data.Export.DbDict, allChannels, allPlaylists, allVideos, null)).ConfigureAwait(false);
 
+            // Deduplicate by URL to avoid tracking conflicts (same channel can appear multiple times in hierarchy)
+            allChannels = allChannels
+                .Where(c => !string.IsNullOrWhiteSpace(c.Source))
+                .GroupBy(c => c.Source)
+                .Select(g => g.First())
+                .ToList();
+
+            allPlaylists = allPlaylists
+                .Where(p => !string.IsNullOrWhiteSpace(p.Source))
+                .GroupBy(p => p.Source)
+                .Select(g => g.First())
+                .ToList();
+
             stats.TotalChannels = allChannels.Count;
             stats.TotalPlaylists = options.ImportPlaylists ? allPlaylists.Count : 0;
             stats.TotalVideos = options.ImportVideos ? allVideos.Count : 0;
@@ -816,6 +829,19 @@ public class TartubeImportService : ITartubeImportService
                         allPlaylists,
                         allVideos,
                         null)).ConfigureAwait(false);
+
+                    // Deduplicate by URL to avoid tracking conflicts
+                    allChannels = allChannels
+                        .Where(c => !string.IsNullOrWhiteSpace(c.Source))
+                        .GroupBy(c => c.Source)
+                        .Select(g => g.First())
+                        .ToList();
+
+                    allPlaylists = allPlaylists
+                        .Where(p => !string.IsNullOrWhiteSpace(p.Source))
+                        .GroupBy(p => p.Source)
+                        .Select(g => g.First())
+                        .ToList();
 
                     // Update totals
                     stats.TotalChannels += allChannels.Count;

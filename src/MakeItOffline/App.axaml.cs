@@ -44,6 +44,9 @@ public partial class App : Application
             // Show splash screen and initialize app
             ShowSplashAndInitializeAsync(desktop);
 
+            // Register shutdown handler for graceful cleanup
+            desktop.ShutdownRequested += OnShutdownRequested;
+
             // Log application start
             Log.Information("Application initialized successfully. Showing splash screen.");
         }
@@ -227,85 +230,46 @@ public partial class App : Application
         return services.BuildServiceProvider();
     }
 
-    private async System.Threading.Tasks.Task StartBackgroundServicesAsync()
+    /// <summary>
+    /// Handle application shutdown - cleanup resources and stop background services
+    /// </summary>
+    private async void OnShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
     {
-        if (ServiceProvider == null) return;
-
         try
         {
-            Log.Information("Starting background services...");
+            Log.Information("Application shutdown requested, cleaning up resources...");
 
-            // Initialize terminal pool based on MaxConcurrentDownloads setting
-            var appSettings = ServiceProvider.GetService<Models.AppSettings>();
-            if (appSettings != null)
-            {
-                Services.TerminalService.Instance.InitializePool(appSettings.MaxConcurrentDownloads);
-                Log.Information("Terminal pool initialized with {SlotCount} slots", appSettings.MaxConcurrentDownloads);
-            }
-            else
-            {
-                // Fallback to default of 3 if settings not available
-                Services.TerminalService.Instance.InitializePool(3);
-                Log.Warning("AppSettings not available, terminal pool initialized with default 3 slots");
-            }
-
-            // Start the background polling service (checks subscriptions periodically)
-            var pollingService = ServiceProvider.GetService<BackgroundPollingService>();
+            // Stop background services gracefully
+            var pollingService = ServiceProvider?.GetService<BackgroundPollingService>();
             if (pollingService != null)
             {
-                pollingService.Start();
-                Log.Information("BackgroundPollingService started successfully");
+                pollingService.Stop();
+                Log.Information("BackgroundPollingService stopped");
             }
 
-            // Start the scheduler service (processes scheduled downloads)
-            var schedulerService = ServiceProvider.GetService<SchedulerService>();
+            var schedulerService = ServiceProvider?.GetService<SchedulerService>();
             if (schedulerService != null)
             {
-                await schedulerService.StartAsync();
-                Log.Information("SchedulerService started successfully");
+                await schedulerService.StopAsync();
+                Log.Information("SchedulerService stopped");
             }
 
-            // Start the clipboard monitoring service
-            var clipboardService = ServiceProvider.GetService<IClipboardMonitorService>();
+            var clipboardService = ServiceProvider?.GetService<IClipboardMonitorService>();
             if (clipboardService != null)
             {
-                await clipboardService.StartMonitoringAsync();
-                Log.Information("ClipboardMonitorService started successfully");
+                clipboardService.StopMonitoring();
+                Log.Information("ClipboardMonitorService stopped");
             }
 
-            Log.Information("Background services started");
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Failed to start background services");
-        }
-    }
+            // Dispose service provider
+            ServiceProvider?.Dispose();
+            ServiceProvider = null;
 
-    private async System.Threading.Tasks.Task InitializeDatabaseAsync()
-    {
-        try
-        {
-            Log.Information("Initializing database...");
-            var dbService = new DatabaseService();
-            await dbService.InitializeAsync().ConfigureAwait(false);
-            Log.Information("Database initialized successfully at: {DatabasePath}", dbService.GetDatabasePath());
+            Log.Information("Application shutdown completed successfully");
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Failed to initialize database");
-            
-            // Show error dialog to user
-            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                var viewModel = new ViewModels.ErrorDialogViewModel(
-                    "Database Initialization Failed",
-                    "The application database could not be initialized. Some features may not work correctly.",
-                    "• Try deleting the database file and restarting\n• Check if the app has write permissions\n• Database location: " + MakeItOfflineDbContext.DatabasePath,
-                    $"{ex.GetType().Name}: {ex.Message}\n\n{ex.StackTrace}");
-                
-                var dialog = new Views.ErrorDialog(viewModel);
-                dialog.Show();
-            });
+            Log.Error(ex, "Error during application shutdown");
         }
     }
 

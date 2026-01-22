@@ -124,4 +124,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string _theme = "ClassicDark";
+
+    /// <summary>
+    /// Download-specific settings including authentication and format selection
+    /// </summary>
+    [ObservableProperty]
+    private DownloadSettings _download = new DownloadSettings();
 }
