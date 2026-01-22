@@ -281,6 +281,7 @@ public class DownloadService
                 _logger.LogInformation("Video entity created: VideoId={VideoId}, Title={Title}",
                     videoEntity.Id, videoEntity.Title);
             }
+
             else
             {
                 // Check if there's a partial file we can resume from
@@ -322,6 +323,20 @@ public class DownloadService
                     videoEntity.DownloadProfileId = profile.Id;
                 }
                 videoEntity = await _videoRepository.UpdateAsync(videoEntity);
+            }
+
+            // Resolve download profile: use passed profile, or video's profile, or channel's profile
+            if (profile == null)
+            {
+                profile = videoEntity.DownloadProfile
+                    ?? videoEntity.Channel?.DownloadProfile;
+
+                if (profile != null)
+                {
+                    _logger.LogInformation("Using profile from {Source}: ProfileId={ProfileId}, ProfileName={ProfileName}",
+                        videoEntity.DownloadProfile != null ? "video" : "channel",
+                        profile.Id, profile.Name);
+                }
             }
 
             item.Status = Models.DownloadStatus.Downloading;

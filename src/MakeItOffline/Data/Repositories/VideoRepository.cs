@@ -54,7 +54,9 @@ public class VideoRepository : IVideoRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Videos
             .AsNoTracking()
+            .Include(v => v.DownloadProfile)
             .Include(v => v.Channel)
+                .ThenInclude(c => c!.DownloadProfile)
             .Include(v => v.Tags)
             .Include(v => v.SubtitleFiles)
             .FirstOrDefaultAsync(v => v.Url == url);

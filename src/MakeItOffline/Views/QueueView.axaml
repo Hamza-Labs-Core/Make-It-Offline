@@ -460,7 +460,7 @@
                                                       VerticalScrollBarVisibility="Auto"
                                                       behaviors:AutoScrollBehavior.AutoScroll="True">
                                             <SelectableTextBlock Text="{Binding Output}"
-                                                       FontFamily="Consolas, Courier New, monospace"
+                                                       FontFamily="Cascadia Mono, Consolas, Segoe UI, Noto Sans, DejaVu Sans Mono, monospace"
                                                        FontSize="11"
                                                        Foreground="{DynamicResource TerminalTextBrush}"
                                                        Background="{DynamicResource TerminalBackgroundBrush}"
