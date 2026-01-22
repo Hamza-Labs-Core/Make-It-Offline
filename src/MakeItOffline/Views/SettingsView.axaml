@@ -83,6 +83,37 @@
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 
+        <!-- Browser Cookies (YouTube Auth) -->
+        <StackPanel Spacing="8">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Browser Cookies" Classes="SectionHeader"/>
+                <TextBlock Text="Bypass YouTube bot detection using browser cookies" Classes="SectionDesc"/>
+            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                <ComboBox Grid.Column="0"
+                         SelectedItem="{Binding Settings.Download.CookiesFromBrowser}"
+                         Width="150"
+                         Height="28">
+                    <x:String>none</x:String>
+                    <x:String>chrome</x:String>
+                    <x:String>firefox</x:String>
+                    <x:String>edge</x:String>
+                    <x:String>brave</x:String>
+                    <x:String>opera</x:String>
+                    <x:String>vivaldi</x:String>
+                </ComboBox>
+                <TextBox Grid.Column="1"
+                        Text="{Binding Settings.Download.BrowserProfile}"
+                        Width="120"
+                        Height="28"
+                        Margin="8,0,0,0"
+                        Watermark="Profile (optional)"
+                        FontSize="11"/>
+            </Grid>
+        </StackPanel>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
         <!-- Preferred Quality -->
         <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Spacing="2">
