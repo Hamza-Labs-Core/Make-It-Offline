@@ -366,6 +366,26 @@ public class DownloadService
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
             var options = BuildOptionsFromProfile(profile, item.Url);
 
+            // If video belongs to a channel, organize downloads into channel subfolder
+            if (videoEntity.Channel != null && !string.IsNullOrEmpty(videoEntity.Channel.Name))
+            {
+                // Use channel name as subfolder (sanitize for filesystem)
+                var channelFolder = SanitizeFolderName(videoEntity.Channel.Name);
+                var currentOutput = options.Output ?? Path.Combine(_downloadFolder, "%(title)s.%(ext)s");
+
+                // Only add channel folder if not already in a channel-organized path
+                if (!currentOutput.Contains("%(channel)s") && !currentOutput.Contains("%(uploader)s"))
+                {
+                    // Insert channel folder after base download folder
+                    var baseFolder = Path.GetDirectoryName(currentOutput) ?? _downloadFolder;
+                    var fileName = Path.GetFileName(currentOutput);
+                    options.Output = Path.Combine(baseFolder, channelFolder, fileName);
+
+                    _logger.LogInformation("Organizing download by channel: Channel={ChannelName}, OutputPath={OutputPath}",
+                        videoEntity.Channel.Name, options.Output);
+                }
+            }
+
             // Enable resume capability with yt-dlp's --continue option
             if (isResuming)
             {
@@ -1257,5 +1277,43 @@ public class DownloadService
                 _ytdl.YoutubeDLPath, stopwatch.ElapsedMilliseconds, ex.GetType().Name, ex.Message);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Sanitizes a string to be used as a valid folder name.
+    /// Removes or replaces characters that are invalid for file system paths.
+    /// </summary>
+    /// <param name="name">The string to sanitize</param>
+    /// <returns>A sanitized string safe for use as a folder name</returns>
+    private static string SanitizeFolderName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "Unknown";
+
+        // Get invalid characters for file/folder names
+        var invalidChars = Path.GetInvalidFileNameChars();
+        
+        // Replace invalid characters with underscore
+        var sanitized = new System.Text.StringBuilder(name.Length);
+        foreach (var c in name)
+        {
+            if (Array.IndexOf(invalidChars, c) >= 0)
+                sanitized.Append('_');
+            else
+                sanitized.Append(c);
+        }
+
+        // Trim leading/trailing whitespace and dots (Windows doesn't like trailing dots)
+        var result = sanitized.ToString().Trim().TrimEnd('.');
+        
+        // Ensure we don't return empty string
+        if (string.IsNullOrWhiteSpace(result))
+            return "Unknown";
+
+        // Limit length to reasonable folder name size (255 is typical max)
+        if (result.Length > 200)
+            result = result.Substring(0, 200);
+
+        return result;
     }
 }
