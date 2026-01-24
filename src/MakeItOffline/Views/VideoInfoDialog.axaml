@@ -165,7 +165,8 @@
                             <TextBox Grid.Column="0"
                                      Text="{Binding FilePath}"
                                      IsReadOnly="True"
-                                     FontSize="11"
+                                     FontSize="12"
+                                     FontFamily="Segoe UI, Arial, sans-serif"
                                      TextWrapping="Wrap"
                                      AcceptsReturn="False"
                                      MaxHeight="60"/>
@@ -196,7 +197,8 @@
                             <TextBox Grid.Column="0"
                                      Text="{Binding Url}"
                                      IsReadOnly="True"
-                                     FontSize="11"
+                                     FontSize="12"
+                                     FontFamily="Segoe UI, Arial, sans-serif"
                                      TextWrapping="Wrap"
                                      AcceptsReturn="False"
                                      MaxHeight="60"/>

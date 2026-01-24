@@ -235,6 +235,29 @@
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 
+        <!-- Updates -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Updates" Classes="SectionHeader"/>
+            <CheckBox Content="Check for yt-dlp updates on startup"
+                     IsChecked="{Binding Settings.Update.CheckForUpdatesOnStartup}"
+                     FontSize="12"/>
+            <CheckBox Content="Auto-update yt-dlp"
+                     IsChecked="{Binding Settings.Update.AutoUpdateYtDlp}"
+                     FontSize="12"
+                     IsEnabled="{Binding Settings.Update.CheckForUpdatesOnStartup}"
+                     Margin="20,0,0,0"/>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                <TextBlock Text="yt-dlp version:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Settings.Update.InstalledYtDlpVersion, FallbackValue='Unknown'}"
+                          FontSize="11"
+                          FontWeight="SemiBold"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
+                          VerticalAlignment="Center"/>
+            </StackPanel>
+        </StackPanel>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
         <!-- Data Management -->
         <StackPanel Spacing="8">
             <TextBlock Text="Data Management" Classes="SectionHeader"/>

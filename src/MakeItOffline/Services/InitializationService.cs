@@ -191,11 +191,88 @@ public class InitializationService
 
     private async Task CheckYtDlpUpdatesAsync()
     {
-        // Check for yt-dlp updates (non-blocking)
-        await Task.Run(() =>
+        try
         {
-            Log.Debug("yt-dlp update check queued for background execution");
-        });
+            var settings = _serviceProvider.GetService<Models.AppSettings>();
+            if (settings == null || !settings.Update.CheckForUpdatesOnStartup)
+            {
+                Log.Debug("yt-dlp update check skipped (disabled in settings)");
+                return;
+            }
+
+            var updateService = _serviceProvider.GetService<IUpdateService>();
+            var notificationService = _serviceProvider.GetService<INotificationService>();
+
+            if (updateService == null)
+            {
+                Log.Warning("UpdateService not available for yt-dlp update check");
+                return;
+            }
+
+            Log.Information("Checking for yt-dlp updates...");
+
+            var result = await updateService.CheckYtDlpUpdateAsync();
+
+            if (!result.Success)
+            {
+                Log.Warning("yt-dlp update check failed: {Error}", result.ErrorMessage);
+                return;
+            }
+
+            if (result.UpdateAvailable)
+            {
+                Log.Information("yt-dlp update available: {CurrentVersion} -> {LatestVersion}",
+                    result.CurrentVersion, result.LatestVersion);
+
+                if (settings.Update.AutoUpdateYtDlp)
+                {
+                    Log.Information("Auto-updating yt-dlp to {LatestVersion}...", result.LatestVersion);
+                    notificationService?.ShowInfo("Updating yt-dlp", $"Updating to version {result.LatestVersion}...");
+
+                    var updateSuccess = await updateService.UpdateYtDlpAsync();
+                    if (updateSuccess)
+                    {
+                        Log.Information("yt-dlp auto-update completed successfully");
+                        notificationService?.ShowSuccess("yt-dlp Updated", $"Updated to version {result.LatestVersion}");
+                    }
+                    else
+                    {
+                        Log.Warning("yt-dlp auto-update failed");
+                        notificationService?.ShowWarning("Update Failed", "Failed to auto-update yt-dlp. You can try updating manually in Settings.");
+                    }
+                }
+                else
+                {
+                    // Show notification with action button
+                    notificationService?.ShowUpdate(
+                        "yt-dlp Update Available",
+                        $"Version {result.LatestVersion} is available (you have {result.CurrentVersion})",
+                        async () =>
+                        {
+                            Log.Information("User initiated yt-dlp update from notification");
+                            var success = await updateService.UpdateYtDlpAsync();
+                            if (success)
+                            {
+                                notificationService?.ShowSuccess("yt-dlp Updated", "Update completed successfully!");
+                            }
+                            else
+                            {
+                                notificationService?.ShowError("Update Failed", "Failed to update yt-dlp. Check logs for details.");
+                            }
+                        },
+                        "Update Now"
+                    );
+                }
+            }
+            else
+            {
+                Log.Debug("yt-dlp is up to date: {Version}", result.CurrentVersion);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Error during yt-dlp update check");
+        }
     }
 
     private async Task VerifyFFmpegAsync()

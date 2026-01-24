@@ -1,0 +1,275 @@
+using System;
+using System.Diagnostics;
+using System.Net.Http;
+using System.Reflection;
+using System.Text.Json;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
+using Serilog;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Service for checking and applying updates to yt-dlp and the application
+/// </summary>
+public class UpdateService : IUpdateService
+{
+    private readonly AppSettings _settings;
+    private readonly HttpClient _httpClient;
+    private const string YtDlpReleasesApiUrl = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
+
+    public UpdateService(AppSettings settings)
+    {
+        _settings = settings;
+        _httpClient = new HttpClient();
+        _httpClient.DefaultRequestHeaders.Add("User-Agent", $"Make-It-Offline/{GetAppVersion()}");
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetInstalledYtDlpVersionAsync()
+    {
+        try
+        {
+            var ytDlpPath = _settings.YtDlpPath;
+            if (string.IsNullOrWhiteSpace(ytDlpPath))
+            {
+                ytDlpPath = "yt-dlp";
+            }
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = ytDlpPath,
+                Arguments = "--version",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using var process = Process.Start(startInfo);
+            if (process == null)
+            {
+                Log.Warning("Failed to start yt-dlp process for version check");
+                return null;
+            }
+
+            var version = await process.StandardOutput.ReadToEndAsync();
+            await process.WaitForExitAsync();
+
+            if (process.ExitCode != 0)
+            {
+                var error = await process.StandardError.ReadToEndAsync();
+                Log.Warning("yt-dlp version check failed with exit code {ExitCode}: {Error}", process.ExitCode, error);
+                return null;
+            }
+
+            var trimmedVersion = version.Trim();
+            Log.Debug("Detected installed yt-dlp version: {Version}", trimmedVersion);
+            return trimmedVersion;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Error getting yt-dlp version");
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<UpdateCheckResult> CheckYtDlpUpdateAsync()
+    {
+        try
+        {
+            // Get installed version
+            var installedVersion = await GetInstalledYtDlpVersionAsync();
+            if (string.IsNullOrEmpty(installedVersion))
+            {
+                return UpdateCheckResult.Failed("Could not determine installed yt-dlp version");
+            }
+
+            // Update stored version
+            _settings.Update.InstalledYtDlpVersion = installedVersion;
+
+            // Get latest version from GitHub
+            var response = await _httpClient.GetAsync(YtDlpReleasesApiUrl);
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Warning("GitHub API returned status {StatusCode}", response.StatusCode);
+                return UpdateCheckResult.Failed($"Failed to check for updates: HTTP {response.StatusCode}");
+            }
+
+            var json = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            var tagName = root.GetProperty("tag_name").GetString();
+            var htmlUrl = root.GetProperty("html_url").GetString();
+            var body = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() : null;
+            var publishedAt = root.TryGetProperty("published_at", out var publishedProp)
+                ? DateTime.Parse(publishedProp.GetString()!)
+                : (DateTime?)null;
+
+            // Store the latest version
+            _settings.Update.LatestYtDlpVersion = tagName;
+            _settings.Update.LastYtDlpUpdateCheck = DateTime.Now;
+
+            // Compare versions
+            var latestVersion = NormalizeVersion(tagName);
+            var currentVersion = NormalizeVersion(installedVersion);
+
+            var updateAvailable = CompareVersions(currentVersion, latestVersion) < 0;
+
+            Log.Information("yt-dlp update check: Installed={InstalledVersion}, Latest={LatestVersion}, UpdateAvailable={UpdateAvailable}",
+                installedVersion, tagName, updateAvailable);
+
+            if (updateAvailable)
+            {
+                return UpdateCheckResult.Available(
+                    installedVersion,
+                    tagName!,
+                    htmlUrl,
+                    body,
+                    publishedAt);
+            }
+            else
+            {
+                return UpdateCheckResult.NoUpdateAvailable(installedVersion);
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            Log.Warning(ex, "Network error checking for yt-dlp updates");
+            return UpdateCheckResult.Failed("Network error: Could not connect to GitHub");
+        }
+        catch (JsonException ex)
+        {
+            Log.Warning(ex, "Error parsing GitHub API response");
+            return UpdateCheckResult.Failed("Error parsing update information");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Unexpected error checking for yt-dlp updates");
+            return UpdateCheckResult.Failed($"Error checking for updates: {ex.Message}");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> UpdateYtDlpAsync(IProgress<double>? progress = null)
+    {
+        try
+        {
+            Log.Information("Starting yt-dlp update");
+            progress?.Report(0);
+
+            var ytDlpPath = _settings.YtDlpPath;
+            if (string.IsNullOrWhiteSpace(ytDlpPath))
+            {
+                ytDlpPath = "yt-dlp";
+            }
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = ytDlpPath,
+                Arguments = "-U",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using var process = Process.Start(startInfo);
+            if (process == null)
+            {
+                Log.Error("Failed to start yt-dlp update process");
+                return false;
+            }
+
+            progress?.Report(25);
+
+            // Read output for progress indication
+            var output = await process.StandardOutput.ReadToEndAsync();
+            var error = await process.StandardError.ReadToEndAsync();
+
+            progress?.Report(75);
+
+            await process.WaitForExitAsync();
+
+            progress?.Report(100);
+
+            if (process.ExitCode != 0)
+            {
+                Log.Error("yt-dlp update failed with exit code {ExitCode}: {Error}", process.ExitCode, error);
+                return false;
+            }
+
+            // Check for "up to date" message or successful update
+            var combinedOutput = output + error;
+            if (combinedOutput.Contains("is up to date", StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Information("yt-dlp is already up to date");
+                return true;
+            }
+
+            if (combinedOutput.Contains("Updated", StringComparison.OrdinalIgnoreCase) ||
+                combinedOutput.Contains("Updating to", StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Information("yt-dlp update completed successfully");
+
+                // Update stored version
+                var newVersion = await GetInstalledYtDlpVersionAsync();
+                if (!string.IsNullOrEmpty(newVersion))
+                {
+                    _settings.Update.InstalledYtDlpVersion = newVersion;
+                    _settings.Update.LatestYtDlpVersion = newVersion;
+                }
+
+                return true;
+            }
+
+            // If we can't determine the result, assume success if exit code was 0
+            Log.Information("yt-dlp update completed (exit code 0). Output: {Output}", combinedOutput);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Error updating yt-dlp");
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public string GetAppVersion()
+    {
+        try
+        {
+            var version = Assembly.GetExecutingAssembly().GetName().Version;
+            return version?.ToString() ?? "0.1.0";
+        }
+        catch
+        {
+            return "0.1.0";
+        }
+    }
+
+    /// <summary>
+    /// Normalizes a version string by removing common prefixes
+    /// </summary>
+    private static string NormalizeVersion(string? version)
+    {
+        if (string.IsNullOrEmpty(version))
+            return "0";
+
+        // Remove common prefixes like 'v', 'V', etc.
+        return version.TrimStart('v', 'V').Trim();
+    }
+
+    /// <summary>
+    /// Compares two version strings
+    /// </summary>
+    /// <returns>Negative if v1 &lt; v2, positive if v1 &gt; v2, zero if equal</returns>
+    private static int CompareVersions(string v1, string v2)
+    {
+        // yt-dlp uses date-based versions like 2024.01.15 or 2024.01.15.1
+        // Simple string comparison works for date-based versions
+        return string.Compare(v1, v2, StringComparison.OrdinalIgnoreCase);
+    }
+}

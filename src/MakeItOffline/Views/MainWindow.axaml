@@ -248,6 +248,16 @@
                                              IsVisible="{Binding $parent[Window].DataContext.IsClipboardNotificationVisible, FallbackValue=False}"/>
         </Grid>
 
+        <!-- App Notifications Host (Bottom-Right, above status bar) -->
+        <Grid Grid.RowSpan="3"
+              IsHitTestVisible="{Binding NotificationHostViewModel.HasNotifications, FallbackValue=False}"
+              VerticalAlignment="Bottom"
+              HorizontalAlignment="Right"
+              Margin="0,0,20,80"
+              ZIndex="99">
+            <views:NotificationHostView DataContext="{Binding NotificationHostViewModel}"/>
+        </Grid>
+
         <!-- Bottom Status Bar -->
         <views:StatusBarView Grid.Row="2"
                             DataContext="{Binding StatusBarViewModel}"/>

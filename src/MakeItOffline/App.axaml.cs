@@ -78,6 +78,13 @@ public partial class App : Application
             if (themeService != null && mainWindow.DataContext is ViewModels.MainWindowViewModel mainViewModel)
             {
                 mainViewModel.InitializeThemeService(themeService);
+
+                // Initialize notification host
+                var notificationHostViewModel = ServiceProvider.GetService<NotificationHostViewModel>();
+                if (notificationHostViewModel != null)
+                {
+                    mainViewModel.NotificationHostViewModel = notificationHostViewModel;
+                }
             }
 
             // Transition from splash to main window
@@ -218,6 +225,11 @@ public partial class App : Application
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<BackgroundJobService>();
+
+        // Register notification and update services
+        services.AddSingleton<INotificationService, NotificationService>();
+        services.AddSingleton<IUpdateService, UpdateService>();
+        services.AddSingleton<NotificationHostViewModel>();
 
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();

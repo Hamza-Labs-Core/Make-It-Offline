@@ -175,6 +175,12 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool _isClipboardNotificationVisible = false;
 
     /// <summary>
+    /// ViewModel for hosting app-wide notifications
+    /// </summary>
+    [ObservableProperty]
+    private NotificationHostViewModel? _notificationHostViewModel;
+
+    /// <summary>
     /// Constructor for DI - uses injected services
     /// </summary>
     public MainWindowViewModel(

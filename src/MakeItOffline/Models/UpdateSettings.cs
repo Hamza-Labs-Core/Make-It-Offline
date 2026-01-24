@@ -1,0 +1,42 @@
+using System;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace MakeItOffline.Avalonia.Models;
+
+/// <summary>
+/// Settings related to application and yt-dlp updates
+/// </summary>
+public partial class UpdateSettings : ObservableObject
+{
+    /// <summary>
+    /// Whether to automatically check for yt-dlp updates on startup
+    /// Default: true
+    /// </summary>
+    [ObservableProperty]
+    private bool _checkForUpdatesOnStartup = true;
+
+    /// <summary>
+    /// Whether to automatically update yt-dlp when an update is available
+    /// Default: false (show notification instead)
+    /// </summary>
+    [ObservableProperty]
+    private bool _autoUpdateYtDlp = false;
+
+    /// <summary>
+    /// Last time yt-dlp update check was performed
+    /// </summary>
+    [ObservableProperty]
+    private DateTime? _lastYtDlpUpdateCheck;
+
+    /// <summary>
+    /// Currently installed yt-dlp version
+    /// </summary>
+    [ObservableProperty]
+    private string? _installedYtDlpVersion;
+
+    /// <summary>
+    /// Latest known available yt-dlp version
+    /// </summary>
+    [ObservableProperty]
+    private string? _latestYtDlpVersion;
+}

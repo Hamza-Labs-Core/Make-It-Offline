@@ -1,0 +1,171 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+             mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="500"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.UpdateSettingsPanel"
+             x:DataType="vm:UpdateSettingsViewModel">
+
+    <Design.DataContext>
+        <vm:UpdateSettingsViewModel/>
+    </Design.DataContext>
+
+    <StackPanel Spacing="20">
+
+        <!-- yt-dlp Version Section -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                CornerRadius="6"
+                Padding="15">
+            <StackPanel Spacing="15">
+                <TextBlock Text="yt-dlp Version"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                <!-- Version Info -->
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" Margin="0,8,0,0">
+                    <TextBlock Grid.Row="0" Grid.Column="0"
+                               Text="Installed:"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,12,8"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1"
+                               Text="{Binding InstalledYtDlpVersion}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               Margin="0,0,0,8"/>
+
+                    <TextBlock Grid.Row="1" Grid.Column="0"
+                               Text="Latest:"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,12,8"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1"
+                               Text="{Binding LatestYtDlpVersion}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               Margin="0,0,0,8"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0"
+                               Text="Last check:"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,12,0"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1"
+                               Text="{Binding LastUpdateCheckText}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextTertiaryBrush}"/>
+                </Grid>
+
+                <!-- Status Message -->
+                <TextBlock Text="{Binding VersionStatusText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource AccentBrush}"
+                           IsVisible="{Binding YtDlpUpdateAvailable}"
+                           FontWeight="SemiBold"
+                           Margin="0,4,0,0"/>
+
+                <!-- Progress Bar (during update) -->
+                <ProgressBar Minimum="0"
+                             Maximum="100"
+                             Value="{Binding UpdateProgress}"
+                             IsVisible="{Binding IsUpdatingYtDlp}"
+                             Height="4"
+                             Margin="0,8,0,0"/>
+
+                <!-- Status Message -->
+                <TextBlock Text="{Binding StatusMessage}"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
+
+                <!-- Action Buttons -->
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+                    <Button Content="Check for Updates"
+                            Command="{Binding CheckForUpdatesCommand}"
+                            IsEnabled="{Binding IsNotBusy}"
+                            Classes="SecondaryButton"
+                            Padding="12,6"/>
+
+                    <Button Content="{Binding UpdateButtonText}"
+                            Command="{Binding UpdateYtDlpCommand}"
+                            IsEnabled="{Binding YtDlpUpdateAvailable}"
+                            IsVisible="{Binding YtDlpUpdateAvailable}"
+                            Classes="PrimaryButton"
+                            Padding="12,6"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Update Preferences Section -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                CornerRadius="6"
+                Padding="15">
+            <StackPanel Spacing="12">
+                <TextBlock Text="Update Preferences"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                <CheckBox Content="Check for yt-dlp updates on startup"
+                          IsChecked="{Binding CheckForUpdatesOnStartup}"
+                          FontSize="12"
+                          ToolTip.Tip="Automatically check for yt-dlp updates when the application starts"/>
+
+                <CheckBox Content="Automatically update yt-dlp"
+                          IsChecked="{Binding AutoUpdateYtDlp}"
+                          FontSize="12"
+                          ToolTip.Tip="Automatically download and install yt-dlp updates (no notification will be shown)"
+                          IsEnabled="{Binding CheckForUpdatesOnStartup}"/>
+
+                <TextBlock Text="When auto-update is enabled, yt-dlp will be updated silently on startup without any notifications."
+                           FontSize="11"
+                           Foreground="{DynamicResource TextTertiaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="20,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Application Info Section -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                CornerRadius="6"
+                Padding="15">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Application"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                <Grid ColumnDefinitions="Auto,*" Margin="0,8,0,0">
+                    <TextBlock Grid.Column="0"
+                               Text="Make-It-Offline version:"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,12,0"/>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding AppVersion}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </Grid>
+
+                <TextBlock Text="Application updates are not yet available. Check GitHub for new releases."
+                           FontSize="11"
+                           Foreground="{DynamicResource TextTertiaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Save Button -->
+        <Button Content="Save Preferences"
+                Command="{Binding SaveSettingsCommand}"
+                Classes="PrimaryButton"
+                HorizontalAlignment="Right"
+                Padding="16,8"/>
+    </StackPanel>
+</UserControl>

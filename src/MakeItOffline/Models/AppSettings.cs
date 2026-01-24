@@ -130,4 +130,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private DownloadSettings _download = new DownloadSettings();
+
+    /// <summary>
+    /// Update-related settings including yt-dlp update checks
+    /// </summary>
+    [ObservableProperty]
+    private UpdateSettings _update = new UpdateSettings();
 }
