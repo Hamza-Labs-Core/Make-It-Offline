@@ -59,10 +59,28 @@ public partial class VideoInfoDialogViewModel : ObservableObject
         ? Video.LikeCount.Value.ToString("N0")
         : "Unknown";
 
-    public bool HasFilePath => !string.IsNullOrEmpty(Video.FilePath) && File.Exists(Video.FilePath);
+    public bool HasFilePath => !string.IsNullOrEmpty(Video.FilePath);
+    public bool FileExists => !string.IsNullOrEmpty(Video.FilePath) && SafeFileExists(Video.FilePath);
     public bool HasUrl => !string.IsNullOrEmpty(Video.Url);
     public bool HasThumbnail => !string.IsNullOrEmpty(Video.ThumbnailFilePath) || !string.IsNullOrEmpty(Video.ThumbnailUrl);
     public bool IsFavorite => Video.IsFavorite;
+
+    /// <summary>
+    /// Safely check if file exists, handling Unicode paths and exceptions
+    /// </summary>
+    private static bool SafeFileExists(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        try
+        {
+            return File.Exists(path);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     [RelayCommand]
     private void OpenUrl()
@@ -84,32 +102,73 @@ public partial class VideoInfoDialogViewModel : ObservableObject
     [RelayCommand]
     private void OpenFolder()
     {
-        if (!string.IsNullOrEmpty(Video.FilePath) && File.Exists(Video.FilePath))
+        if (string.IsNullOrEmpty(Video.FilePath))
+            return;
+
+        try
         {
-            try
+            var folder = Path.GetDirectoryName(Video.FilePath);
+            if (string.IsNullOrEmpty(folder))
+                return;
+
+            // Check if file exists - if so, select it; otherwise just open the folder
+            var fileExists = SafeFileExists(Video.FilePath);
+            var folderExists = SafeDirectoryExists(folder);
+
+            if (OperatingSystem.IsWindows())
             {
-                var folder = Path.GetDirectoryName(Video.FilePath);
-                if (!string.IsNullOrEmpty(folder))
+                if (fileExists)
                 {
-                    if (OperatingSystem.IsWindows())
-                    {
-                        Process.Start("explorer.exe", $"/select,\"{Video.FilePath}\"");
-                    }
-                    else if (OperatingSystem.IsMacOS())
-                    {
-                        Process.Start("open", $"-R \"{Video.FilePath}\"");
-                    }
-                    else
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = folder,
-                            UseShellExecute = true
-                        });
-                    }
+                    // Select the file in explorer
+                    Process.Start("explorer.exe", $"/select,\"{Video.FilePath}\"");
+                }
+                else if (folderExists)
+                {
+                    // Just open the folder
+                    Process.Start("explorer.exe", $"\"{folder}\"");
                 }
             }
-            catch { }
+            else if (OperatingSystem.IsMacOS())
+            {
+                if (fileExists)
+                {
+                    Process.Start("open", $"-R \"{Video.FilePath}\"");
+                }
+                else if (folderExists)
+                {
+                    Process.Start("open", $"\"{folder}\"");
+                }
+            }
+            else
+            {
+                // Linux - just open folder
+                if (folderExists)
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = folder,
+                        UseShellExecute = true
+                    });
+                }
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Safely check if directory exists, handling Unicode paths and exceptions
+    /// </summary>
+    private static bool SafeDirectoryExists(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        try
+        {
+            return Directory.Exists(path);
+        }
+        catch
+        {
+            return false;
         }
     }
 

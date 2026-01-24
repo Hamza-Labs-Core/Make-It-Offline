@@ -669,10 +669,11 @@ public class DownloadService
         var usingCookies = ApplyCookieAuthenticationFromSettings(options);
 
         // Set YouTube player client strategy based on cookie usage:
-        // - With cookies: use web client only (android doesn't support cookies)
+        // - With cookies: use mweb (mobile web) first then web (both support cookies)
+        //   mweb may bypass SABR streaming issues that affect web client
         // - Without cookies: use android first (bypasses n-parameter JS), then web as fallback
         options.ExtractorArgs = usingCookies
-            ? "youtube:player_client=web"
+            ? "youtube:player_client=mweb,web"
             : "youtube:player_client=android,web";
 
         return options;
@@ -712,10 +713,11 @@ public class DownloadService
         var usingCookies = ApplyCookieAuthenticationFromSettings(options);
 
         // Set YouTube player client strategy based on cookie usage:
-        // - With cookies: use web client only (android doesn't support cookies)
+        // - With cookies: use mweb (mobile web) first then web (both support cookies)
+        //   mweb may bypass SABR streaming issues that affect web client
         // - Without cookies: use android first (bypasses n-parameter JS), then web as fallback
         options.ExtractorArgs = usingCookies
-            ? "youtube:player_client=web"
+            ? "youtube:player_client=mweb,web"
             : "youtube:player_client=android,web";
 
         // Apply authentication credentials if available

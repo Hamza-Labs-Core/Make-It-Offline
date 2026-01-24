@@ -7,7 +7,8 @@
         mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
         x:Class="MakeItOffline.Avalonia.Views.SettingsWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="Settings - Make-It-Offline"
+        Title="Settings - Make It Offline"
+        Icon="/Assets/avalonia-logo.ico"
         Width="800"
         Height="600"
         Background="{DynamicResource SecondaryBackgroundBrush}">

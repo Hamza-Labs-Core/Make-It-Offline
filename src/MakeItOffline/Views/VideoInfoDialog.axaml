@@ -6,7 +6,8 @@
         mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="700"
         x:Class="MakeItOffline.Avalonia.Views.VideoInfoDialog"
         x:DataType="vm:VideoInfoDialogViewModel"
-        Title="Video Information"
+        Title="Video Information - Make It Offline"
+        Icon="/Assets/avalonia-logo.ico"
         Width="600" Height="700"
         MinWidth="500" MinHeight="500"
         WindowStartupLocation="CenterOwner"
@@ -165,7 +166,9 @@
                                      Text="{Binding FilePath}"
                                      IsReadOnly="True"
                                      FontSize="11"
-                                     FontFamily="Consolas,monospace"/>
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="False"
+                                     MaxHeight="60"/>
                             <Button Grid.Column="1"
                                     Content="Open Folder"
                                     Command="{Binding OpenFolderCommand}"
@@ -173,6 +176,7 @@
                                     Classes="SecondaryButton"
                                     Margin="8,0,0,0"
                                     Height="28"
+                                    VerticalAlignment="Top"
                                     Padding="12,4"/>
                         </Grid>
                     </StackPanel>
@@ -193,7 +197,9 @@
                                      Text="{Binding Url}"
                                      IsReadOnly="True"
                                      FontSize="11"
-                                     FontFamily="Consolas,monospace"/>
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="False"
+                                     MaxHeight="60"/>
                             <Button Grid.Column="1"
                                     Content="Copy"
                                     Command="{Binding CopyUrlCommand}"
@@ -201,6 +207,7 @@
                                     Classes="SecondaryButton"
                                     Margin="8,0,0,0"
                                     Height="28"
+                                    VerticalAlignment="Top"
                                     Padding="12,4"/>
                             <Button Grid.Column="2"
                                     Content="Open"
@@ -209,6 +216,7 @@
                                     Classes="SecondaryButton"
                                     Margin="8,0,0,0"
                                     Height="28"
+                                    VerticalAlignment="Top"
                                     Padding="12,4"/>
                         </Grid>
                     </StackPanel>
