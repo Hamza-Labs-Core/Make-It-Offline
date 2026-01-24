@@ -1,0 +1,233 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="700"
+        x:Class="MakeItOffline.Avalonia.Views.VideoInfoDialog"
+        x:DataType="vm:VideoInfoDialogViewModel"
+        Title="Video Information"
+        Width="600" Height="700"
+        MinWidth="500" MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SecondaryBackgroundBrush}">
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header with thumbnail and title -->
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="180" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Thumbnail -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SurfaceBrush}"
+                    CornerRadius="8"
+                    ClipToBounds="True"
+                    Height="100">
+                <Grid>
+                    <Image Source="{Binding ThumbnailPath}"
+                           Stretch="UniformToFill"
+                           IsVisible="{Binding HasThumbnail}"/>
+                    <PathIcon Data="M21,3H3C1.9,3 1,3.9 1,5V17C1,18.1 1.9,19 3,19H8V21H16V19H21C22.1,19 23,18.1 23,17V5C23,3.9 22.1,3 21,3M21,17H3V5H21M16,11L9,15V7"
+                              Width="40" Height="40"
+                              Foreground="{DynamicResource TextTertiaryBrush}"
+                              IsVisible="{Binding !HasThumbnail}"/>
+                </Grid>
+            </Border>
+
+            <!-- Title and basic info -->
+            <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Title}"
+                           FontSize="18"
+                           FontWeight="Bold"
+                           TextWrapping="Wrap"
+                           MaxLines="2"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="{Binding ChannelName}"
+                           FontSize="13"
+                           Margin="0,4,0,0"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Spacing="12">
+                    <!-- Status badge -->
+                    <Border Background="{DynamicResource SurfaceBrush}"
+                            CornerRadius="4"
+                            Padding="8,4">
+                        <TextBlock Text="{Binding Status}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource AccentBrush}"/>
+                    </Border>
+                    <!-- Favorite indicator -->
+                    <PathIcon Data="M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z"
+                              Width="14" Height="14"
+                              Foreground="{DynamicResource ErrorBrush}"
+                              IsVisible="{Binding IsFavorite}"/>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- Scrollable content -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16">
+                <!-- Description -->
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        CornerRadius="8"
+                        Padding="16">
+                    <StackPanel>
+                        <TextBlock Text="Description"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,0,8"/>
+                        <TextBlock Text="{Binding Description}"
+                                   TextWrapping="Wrap"
+                                   MaxLines="8"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Video Details -->
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        CornerRadius="8"
+                        Padding="16">
+                    <StackPanel>
+                        <TextBlock Text="Video Details"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,0,12"/>
+
+                        <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                              Margin="0,0,0,0">
+                            <!-- Row 1 -->
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Duration:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,8"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Duration}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,24,8"/>
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Format:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,8"/>
+                            <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding Format}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+
+                            <!-- Row 2 -->
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Quality:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,8"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Quality}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,24,8"/>
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="File Size:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,8"/>
+                            <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding FileSize}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+
+                            <!-- Row 3 -->
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Upload Date:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,8"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding UploadDate}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,24,8"/>
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="Downloaded:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,8"/>
+                            <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding DownloadedAt}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+
+                            <!-- Row 4 -->
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Views:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ViewCount}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,24,0"/>
+                            <TextBlock Grid.Row="3" Grid.Column="2" Text="Likes:"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Row="3" Grid.Column="3" Text="{Binding LikeCount}"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,0"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- File Location -->
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        CornerRadius="8"
+                        Padding="16">
+                    <StackPanel>
+                        <TextBlock Text="File Location"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,0,8"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding FilePath}"
+                                     IsReadOnly="True"
+                                     FontSize="11"
+                                     FontFamily="Consolas,monospace"/>
+                            <Button Grid.Column="1"
+                                    Content="Open Folder"
+                                    Command="{Binding OpenFolderCommand}"
+                                    IsEnabled="{Binding HasFilePath}"
+                                    Classes="SecondaryButton"
+                                    Margin="8,0,0,0"
+                                    Height="28"
+                                    Padding="12,4"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- URL -->
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        CornerRadius="8"
+                        Padding="16">
+                    <StackPanel>
+                        <TextBlock Text="Source URL"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,0,8"/>
+                        <Grid ColumnDefinitions="*,Auto,Auto">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding Url}"
+                                     IsReadOnly="True"
+                                     FontSize="11"
+                                     FontFamily="Consolas,monospace"/>
+                            <Button Grid.Column="1"
+                                    Content="Copy"
+                                    Command="{Binding CopyUrlCommand}"
+                                    IsEnabled="{Binding HasUrl}"
+                                    Classes="SecondaryButton"
+                                    Margin="8,0,0,0"
+                                    Height="28"
+                                    Padding="12,4"/>
+                            <Button Grid.Column="2"
+                                    Content="Open"
+                                    Command="{Binding OpenUrlCommand}"
+                                    IsEnabled="{Binding HasUrl}"
+                                    Classes="SecondaryButton"
+                                    Margin="8,0,0,0"
+                                    Height="28"
+                                    Padding="12,4"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer buttons -->
+        <StackPanel Grid.Row="2"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,16,0,0"
+                    Spacing="8">
+            <Button Content="Close"
+                    Command="{Binding CloseCommand}"
+                    Classes="PrimaryButton"
+                    IsDefault="True"
+                    Height="32"
+                    Padding="24,4"/>
+        </StackPanel>
+    </Grid>
+</Window>

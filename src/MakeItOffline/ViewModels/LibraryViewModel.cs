@@ -16,6 +16,9 @@ using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.Views;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -787,15 +790,28 @@ public partial class LibraryViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void ShowVideoDetails(Video? video)
+    private async Task ShowVideoDetailsAsync(Video? video)
     {
         video ??= SelectedVideo;
         if (video == null)
             return;
 
-        // Select the video to show in detail panel
-        SelectedVideo = video;
-        _logger.LogDebug("Showing details for video: {Title}", video.Title);
+        try
+        {
+            var viewModel = new VideoInfoDialogViewModel(video);
+            var dialog = new VideoInfoDialog(viewModel);
+
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                await dialog.ShowDialog(desktop.MainWindow!);
+            }
+
+            _logger.LogDebug("Showed details dialog for video: {Title}", video.Title);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error showing video details: {VideoId}", video.Id);
+        }
     }
 
     [RelayCommand]

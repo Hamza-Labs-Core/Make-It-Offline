@@ -22,10 +22,12 @@
   </Design.DataContext>
 
   <!-- Main layout with sidebar toggle -->
-  <Grid ColumnDefinitions="Auto,*">
-    <!-- Left Sidebar (Channels) -->
+  <Grid ColumnDefinitions="Auto,Auto,*">
+    <!-- Left Sidebar (Channels) - Resizable -->
     <Border Grid.Column="0"
             Width="220"
+            MinWidth="150"
+            MaxWidth="400"
             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="0,0,1,0"
@@ -121,8 +123,15 @@
       </Grid>
     </Border>
 
+    <!-- Resizable Splitter -->
+    <GridSplitter Grid.Column="1"
+                  Width="4"
+                  Background="Transparent"
+                  ResizeBehavior="PreviousAndNext"
+                  IsVisible="{Binding IsSidebarVisible}"/>
+
     <!-- Main Content Area -->
-    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto">
+    <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto">
     <!-- Header with Search and Filters -->
     <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="20,20,20,10">
       <!-- Sidebar Toggle Button -->
@@ -542,6 +551,21 @@
                       <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
                                 Width="16" Height="16"
                                 Foreground="{DynamicResource WarningBrush}" />
+                    </Button>
+
+                    <!-- Video Info -->
+                    <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ShowVideoDetailsCommand}"
+                            CommandParameter="{Binding}"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderThickness="1"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            CornerRadius="4"
+                            Padding="8"
+                            Cursor="Hand"
+                            ToolTip.Tip="Video info">
+                      <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
+                                Width="16" Height="16"
+                                Foreground="{DynamicResource AccentBrush}" />
                     </Button>
 
                     <!-- Delete -->
