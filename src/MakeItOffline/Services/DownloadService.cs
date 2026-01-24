@@ -663,15 +663,17 @@ public class DownloadService
     /// </summary>
     private OptionSet BuildFetchOptions()
     {
-        var options = new OptionSet
-        {
-            // Use Android player client to bypass YouTube's n-parameter JavaScript challenge
-            // This avoids the "n challenge solving failed" error that requires a JS runtime
-            ExtractorArgs = "youtube:player_client=android,web"
-        };
+        var options = new OptionSet();
 
-        // Apply cookie authentication from settings
-        ApplyCookieAuthenticationFromSettings(options);
+        // Apply cookie authentication from settings (must be first to determine player client)
+        var usingCookies = ApplyCookieAuthenticationFromSettings(options);
+
+        // Set YouTube player client strategy based on cookie usage:
+        // - With cookies: use web client only (android doesn't support cookies)
+        // - Without cookies: use android first (bypasses n-parameter JS), then web as fallback
+        options.ExtractorArgs = usingCookies
+            ? "youtube:player_client=web"
+            : "youtube:player_client=android,web";
 
         return options;
     }
@@ -691,10 +693,7 @@ public class DownloadService
     {
         var options = new OptionSet
         {
-            Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s"),
-            // Use Android player client to bypass YouTube's n-parameter JavaScript challenge
-            // Falls back to web client if Android fails
-            ExtractorArgs = "youtube:player_client=android,web"
+            Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s")
         };
 
         if (profile == null)
@@ -709,7 +708,15 @@ public class DownloadService
         }
 
         // Apply cookie authentication from settings (for YouTube bot detection bypass)
-        ApplyCookieAuthenticationFromSettings(options);
+        // Must be called before setting ExtractorArgs since player client choice depends on cookies
+        var usingCookies = ApplyCookieAuthenticationFromSettings(options);
+
+        // Set YouTube player client strategy based on cookie usage:
+        // - With cookies: use web client only (android doesn't support cookies)
+        // - Without cookies: use android first (bypasses n-parameter JS), then web as fallback
+        options.ExtractorArgs = usingCookies
+            ? "youtube:player_client=web"
+            : "youtube:player_client=android,web";
 
         // Apply authentication credentials if available
         if (!string.IsNullOrEmpty(url) && _credentialService != null)
@@ -723,19 +730,20 @@ public class DownloadService
     /// <summary>
     /// Apply cookie authentication from app settings to OptionSet
     /// </summary>
-    private void ApplyCookieAuthenticationFromSettings(OptionSet options)
+    /// <returns>True if cookies are being used, false otherwise</returns>
+    private bool ApplyCookieAuthenticationFromSettings(OptionSet options)
     {
         if (_settings.Download == null ||
             string.IsNullOrEmpty(_settings.Download.CookiesFromBrowser) ||
             _settings.Download.CookiesFromBrowser == "none")
         {
-            return;
+            return false;
         }
 
         if (!_settings.Download.Validate())
         {
             _logger.LogWarning("Invalid cookie browser setting: {Browser}", _settings.Download.CookiesFromBrowser);
-            return;
+            return false;
         }
 
         // Build the cookies-from-browser value: "browser" or "browser:profile"
@@ -747,6 +755,7 @@ public class DownloadService
 
         options.CookiesFromBrowser = cookiesBrowser;
         _logger.LogInformation("Cookie authentication enabled: {CookiesBrowser}", cookiesBrowser);
+        return true;
     }
 
     /// <summary>

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
@@ -22,6 +24,8 @@ public class SubscriptionService : ISubscriptionService
     private readonly IVideoRepository _videoRepository;
     private readonly YoutubeDL _ytdl;
     private readonly ILoggerService _logger;
+    private readonly HttpClient _httpClient;
+    private readonly string _downloadFolder;
 
     /// <summary>
     /// Maximum number of videos to fetch when checking a channel for new videos
@@ -38,6 +42,8 @@ public class SubscriptionService : ISubscriptionService
         _channelRepository = channelRepository;
         _playlistRepository = playlistRepository;
         _videoRepository = videoRepository;
+        _downloadFolder = settings.DownloadFolder;
+        _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
         _ytdl = new YoutubeDL();
         _ytdl.YoutubeDLPath = settings.YtDlpPath;
@@ -551,6 +557,9 @@ public class SubscriptionService : ISubscriptionService
                     continue;
                 }
 
+                // Download thumbnail first
+                var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, channel.Name);
+
                 // New video detected - add to database
                 var newVideo = new Video
                 {
@@ -558,6 +567,7 @@ public class SubscriptionService : ISubscriptionService
                     Title = entry.Title ?? "Untitled",
                     Description = entry.Description,
                     ThumbnailUrl = entry.Thumbnail,
+                    ThumbnailFilePath = thumbnailPath,
                     Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
                     UploadDate = entry.UploadDate,
                     Uploader = entry.Uploader ?? channel.Name,
@@ -570,7 +580,8 @@ public class SubscriptionService : ISubscriptionService
 
                 newVideo = await _videoRepository.AddAsync(newVideo);
                 result.NewVideos.Add(newVideo);
-                result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                var thumbStatus = thumbnailPath != null ? "📷" : "";
+                result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
 
             // Update last checked time
@@ -695,12 +706,16 @@ public class SubscriptionService : ISubscriptionService
                     continue;
                 }
 
+                // Download thumbnail first
+                var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, channel.Name);
+
                 var newVideo = new Video
                 {
                     Url = videoUrl,
                     Title = entry.Title ?? "Untitled",
                     Description = entry.Description,
                     ThumbnailUrl = entry.Thumbnail,
+                    ThumbnailFilePath = thumbnailPath,
                     Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
                     UploadDate = entry.UploadDate,
                     Uploader = entry.Uploader ?? channel.Name,
@@ -713,7 +728,8 @@ public class SubscriptionService : ISubscriptionService
 
                 newVideo = await _videoRepository.AddAsync(newVideo);
                 result.NewVideos.Add(newVideo);
-                Log($"  [{processed}/{totalToProcess}] NEW: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                var thumbStatus = thumbnailPath != null ? "📷" : "";
+                Log($"  [{processed}/{totalToProcess}] NEW{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
 
             channel.LastChecked = DateTime.UtcNow;
@@ -952,12 +968,16 @@ public class SubscriptionService : ISubscriptionService
 
                 if (existingVideo == null)
                 {
+                    // Download thumbnail first
+                    var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, entry.Uploader ?? playlist.Name);
+
                     video = new Video
                     {
                         Url = videoUrl,
                         Title = entry.Title ?? "Untitled",
                         Description = entry.Description,
                         ThumbnailUrl = entry.Thumbnail,
+                        ThumbnailFilePath = thumbnailPath,
                         Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
                         UploadDate = entry.UploadDate,
                         Uploader = entry.Uploader,
@@ -969,7 +989,8 @@ public class SubscriptionService : ISubscriptionService
                     };
 
                     video = await _videoRepository.AddAsync(video);
-                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    var thumbStatus = thumbnailPath != null ? "📷" : "";
+                    result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW{thumbStatus} (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
                 else if (isDownloaded)
                 {
@@ -1131,12 +1152,16 @@ public class SubscriptionService : ISubscriptionService
 
                 if (existingVideo == null)
                 {
+                    // Download thumbnail first
+                    var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, entry.Uploader ?? playlist.Name);
+
                     video = new Video
                     {
                         Url = videoUrl,
                         Title = entry.Title ?? "Untitled",
                         Description = entry.Description,
                         ThumbnailUrl = entry.Thumbnail,
+                        ThumbnailFilePath = thumbnailPath,
                         Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
                         UploadDate = entry.UploadDate,
                         Uploader = entry.Uploader,
@@ -1148,7 +1173,8 @@ public class SubscriptionService : ISubscriptionService
                     };
 
                     video = await _videoRepository.AddAsync(video);
-                    Log($"  [{processed}/{totalToProcess}] NEW (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    var thumbStatus = thumbnailPath != null ? "📷" : "";
+                    Log($"  [{processed}/{totalToProcess}] NEW{thumbStatus} (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
                 else if (isDownloaded)
                 {
@@ -1288,6 +1314,100 @@ public class SubscriptionService : ISubscriptionService
         stats.NewVideosThisWeek = allVideos.Count(v => v.CreatedAt >= weekAgo);
 
         return stats;
+    }
+
+    #endregion
+
+    #region Thumbnail Download
+
+    /// <summary>
+    /// Downloads a thumbnail from URL and saves it locally.
+    /// Returns the local file path or null if download failed.
+    /// </summary>
+    private async Task<string?> DownloadThumbnailAsync(string? thumbnailUrl, string videoId, string? channelName)
+    {
+        if (string.IsNullOrEmpty(thumbnailUrl))
+            return null;
+
+        try
+        {
+            // Create .thumbs folder in download directory
+            var thumbsFolder = Path.Combine(_downloadFolder, ".thumbs");
+            if (!string.IsNullOrEmpty(channelName))
+            {
+                // Organize thumbnails by channel
+                var sanitizedChannel = SanitizeFolderName(channelName);
+                thumbsFolder = Path.Combine(thumbsFolder, sanitizedChannel);
+            }
+            Directory.CreateDirectory(thumbsFolder);
+
+            // Determine file extension from URL or default to .webp
+            var extension = ".webp";
+            if (thumbnailUrl.Contains(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                thumbnailUrl.Contains(".jpeg", StringComparison.OrdinalIgnoreCase))
+                extension = ".jpg";
+            else if (thumbnailUrl.Contains(".png", StringComparison.OrdinalIgnoreCase))
+                extension = ".png";
+
+            var fileName = $"{videoId}{extension}";
+            var filePath = Path.Combine(thumbsFolder, fileName);
+
+            // Skip if already exists
+            if (File.Exists(filePath))
+            {
+                _logger.LogDebug("Thumbnail already exists: {Path}", filePath);
+                return filePath;
+            }
+
+            // Download thumbnail
+            var response = await _httpClient.GetAsync(thumbnailUrl);
+            if (response.IsSuccessStatusCode)
+            {
+                var bytes = await response.Content.ReadAsByteArrayAsync();
+                await File.WriteAllBytesAsync(filePath, bytes);
+                _logger.LogDebug("Downloaded thumbnail: {Path} ({Size} bytes)", filePath, bytes.Length);
+                return filePath;
+            }
+            else
+            {
+                _logger.LogWarning("Failed to download thumbnail: {Url}, Status={Status}",
+                    thumbnailUrl, response.StatusCode);
+                return null;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Error downloading thumbnail: {Url}, Error={Error}", thumbnailUrl, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Sanitizes a string to be used as a valid folder name.
+    /// </summary>
+    private static string SanitizeFolderName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "Unknown";
+
+        var invalidChars = Path.GetInvalidFileNameChars();
+        var sanitized = new System.Text.StringBuilder(name.Length);
+        foreach (var c in name)
+        {
+            if (Array.IndexOf(invalidChars, c) >= 0)
+                sanitized.Append('_');
+            else
+                sanitized.Append(c);
+        }
+
+        var result = sanitized.ToString().Trim().TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(result))
+            return "Unknown";
+
+        if (result.Length > 200)
+            result = result.Substring(0, 200);
+
+        return result;
     }
 
     #endregion
