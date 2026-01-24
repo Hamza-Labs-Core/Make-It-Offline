@@ -668,13 +668,10 @@ public class DownloadService
         // Apply cookie authentication from settings (must be first to determine player client)
         var usingCookies = ApplyCookieAuthenticationFromSettings(options);
 
-        // Set YouTube player client strategy based on cookie usage:
-        // - With cookies: use mweb (mobile web) first then web (both support cookies)
-        //   mweb may bypass SABR streaming issues that affect web client
-        // - Without cookies: use android first (bypasses n-parameter JS), then web as fallback
-        options.ExtractorArgs = usingCookies
-            ? "youtube:player_client=mweb,web"
-            : "youtube:player_client=android,web";
+        // Always use android client first - it bypasses n-parameter JS challenge
+        // Fall back to web client if android fails
+        // Note: android client works with cookies in modern yt-dlp versions
+        options.ExtractorArgs = "youtube:player_client=android,web";
 
         return options;
     }
@@ -712,13 +709,10 @@ public class DownloadService
         // Must be called before setting ExtractorArgs since player client choice depends on cookies
         var usingCookies = ApplyCookieAuthenticationFromSettings(options);
 
-        // Set YouTube player client strategy based on cookie usage:
-        // - With cookies: use mweb (mobile web) first then web (both support cookies)
-        //   mweb may bypass SABR streaming issues that affect web client
-        // - Without cookies: use android first (bypasses n-parameter JS), then web as fallback
-        options.ExtractorArgs = usingCookies
-            ? "youtube:player_client=mweb,web"
-            : "youtube:player_client=android,web";
+        // Always use android client first - it bypasses n-parameter JS challenge
+        // Fall back to web client if android fails
+        // Note: android client works with cookies in modern yt-dlp versions
+        options.ExtractorArgs = "youtube:player_client=android,web";
 
         // Apply authentication credentials if available
         if (!string.IsNullOrEmpty(url) && _credentialService != null)
