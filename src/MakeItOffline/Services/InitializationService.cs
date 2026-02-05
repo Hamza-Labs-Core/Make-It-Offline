@@ -219,6 +219,15 @@ public class InitializationService
                 return;
             }
 
+            // Save updated version info to settings
+            var settingsService = _serviceProvider.GetService<SettingsService>();
+            if (settingsService != null)
+            {
+                await settingsService.SaveSettingsAsync(settings);
+                Log.Debug("Saved yt-dlp version info: Installed={Installed}, Latest={Latest}",
+                    settings.Update.InstalledYtDlpVersion, settings.Update.LatestYtDlpVersion);
+            }
+
             if (result.UpdateAvailable)
             {
                 Log.Information("yt-dlp update available: {CurrentVersion} -> {LatestVersion}",
@@ -234,6 +243,11 @@ public class InitializationService
                     {
                         Log.Information("yt-dlp auto-update completed successfully");
                         notificationService?.ShowSuccess("yt-dlp Updated", $"Updated to version {result.LatestVersion}");
+                        // Save updated version after update
+                        if (settingsService != null)
+                        {
+                            await settingsService.SaveSettingsAsync(settings);
+                        }
                     }
                     else
                     {

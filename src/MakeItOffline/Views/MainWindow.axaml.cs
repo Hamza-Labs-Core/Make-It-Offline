@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.ViewModels;
 using MakeItOffline.Avalonia.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,8 +67,14 @@ public partial class MainWindow : Window
         Close();
     }
 
-    private void About_Click(object? sender, RoutedEventArgs e)
+    private async void About_Click(object? sender, RoutedEventArgs e)
     {
-        // About dialog placeholder
+        var updateService = App.ServiceProvider?.GetService<IUpdateService>();
+        var settings = App.ServiceProvider?.GetService<Models.AppSettings>();
+
+        var aboutViewModel = new AboutDialogViewModel(updateService, settings);
+        var aboutDialog = new AboutDialog(aboutViewModel);
+
+        await aboutDialog.ShowDialog(this);
     }
 }
