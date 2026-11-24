@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels;
+using Moq;
+using Xunit;
+
+namespace MakeItOffline.Tests.ViewModels;
+
+public class QueueViewModelTests
+{
+    private readonly Mock<IDownloadQueueManager> _mockQueueManager;
+    private readonly Mock<ILoggerService> _mockLogger;
+    private readonly Mock<IBatchImportService> _mockBatchImportService;
+    private readonly ObservableCollection<DownloadItem> _items;
+    private readonly QueueViewModel _viewModel;
+
+    public QueueViewModelTests()
+    {
+        _items = new ObservableCollection<DownloadItem>();
+        _mockQueueManager = new Mock<IDownloadQueueManager>();
+        _mockQueueManager.SetupGet(q => q.QueueItems).Returns(_items);
+        _mockQueueManager.SetupProperty(q => q.MaxConcurrentDownloads, 3);
+        _mockQueueManager.Setup(q => q.GetStatisticsAsync()).ReturnsAsync(new DownloadQueueStatistics
+        {
+            TotalItems = 2,
+            QueuedItems = 1,
+            ActiveItems = 1,
+            CompletedItems = 1,
+            FailedItems = 1,
+            PausedItems = 1,
+            AverageSpeed = 1024
+        });
+
+        _mockLogger = new Mock<ILoggerService>();
+        _mockBatchImportService = new Mock<IBatchImportService>();
+
+        _viewModel = new QueueViewModel(
+            _mockQueueManager.Object,
+            _mockLogger.Object,
+            _mockBatchImportService.Object);
+    }
+
+    [Fact]
+    public void Constructor_ShouldBindQueueItemsAndMaxConcurrentDownloads()
+    {
+        _viewModel.QueueItems.Should().BeSameAs(_items);
+        _viewModel.MaxConcurrentDownloads.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task StartQueueCommand_ShouldDelegateToQueueManager()
+    {
+        await _viewModel.StartQueueCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.StartQueueAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task StopQueueCommand_ShouldDelegateToQueueManager()
+    {
+        await _viewModel.StopQueueCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.StopQueueAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task PauseAllCommand_ShouldDelegateToQueueManager()
+    {
+        await _viewModel.PauseAllCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.PauseAllAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task ResumeAllCommand_ShouldDelegateToQueueManager()
+    {
+        await _viewModel.ResumeAllCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.ResumeAllAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClearCompletedCommand_ShouldDelegateToQueueManager()
+    {
+        await _viewModel.ClearCompletedCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.ClearCompletedAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClearAllCommand_ShouldDelegateToQueueManager()
+    {
+        await _viewModel.ClearAllCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.ClearAllAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task RetryAllFailedCommand_ShouldDelegateToQueueManager()
+    {
+        await _viewModel.RetryAllFailedCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.RetryAllFailedAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task RemoveCommand_ShouldRemoveSpecificItemByQueueId()
+    {
+        var id = Guid.NewGuid();
+        await _viewModel.RemoveCommand.ExecuteAsync(id);
+        _mockQueueManager.Verify(q => q.RemoveFromQueueAsync(id), Times.Once);
+    }
+
+    [Fact]
+    public async Task ItemControlCommands_ShouldDelegateWithQueueId()
+    {
+        var id = Guid.NewGuid();
+
+        await _viewModel.PauseCommand.ExecuteAsync(id);
+        await _viewModel.ResumeCommand.ExecuteAsync(id);
+        await _viewModel.CancelCommand.ExecuteAsync(id);
+        await _viewModel.RetryCommand.ExecuteAsync(id);
+        await _viewModel.MoveUpCommand.ExecuteAsync(id);
+        await _viewModel.MoveDownCommand.ExecuteAsync(id);
+
+        _mockQueueManager.Verify(q => q.PauseDownloadAsync(id), Times.Once);
+        _mockQueueManager.Verify(q => q.ResumeDownloadAsync(id), Times.Once);
+        _mockQueueManager.Verify(q => q.CancelDownloadAsync(id), Times.Once);
+        _mockQueueManager.Verify(q => q.RetryDownloadAsync(id), Times.Once);
+        _mockQueueManager.Verify(q => q.MoveUpAsync(id), Times.Once);
+        _mockQueueManager.Verify(q => q.MoveDownAsync(id), Times.Once);
+    }
+
+    [Fact]
+    public async Task MoveToTopAndBottom_WithSelectedItem_ShouldDelegate()
+    {
+        var item = new DownloadItem { Url = "https://example.com/1" };
+        _viewModel.SelectedItem = item;
+
+        await _viewModel.MoveToTopCommand.ExecuteAsync(null);
+        await _viewModel.MoveToBottomCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(q => q.MoveToTopAsync(item.QueueId), Times.Once);
+        _mockQueueManager.Verify(q => q.MoveToBottomAsync(item.QueueId), Times.Once);
+    }
+
+    [Fact]
+    public async Task MoveToTopAndBottom_WithoutSelectedItem_ShouldNoOp()
+    {
+        _viewModel.SelectedItem = null;
+
+        await _viewModel.MoveToTopCommand.ExecuteAsync(null);
+        await _viewModel.MoveToBottomCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(q => q.MoveToTopAsync(It.IsAny<Guid>()), Times.Never);
+        _mockQueueManager.Verify(q => q.MoveToBottomAsync(It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PriorityCommands_WithSelectedItem_ShouldSetPriorities()
+    {
+        var item = new DownloadItem { Url = "https://example.com/1" };
+        _viewModel.SelectedItem = item;
+
+        await _viewModel.SetPriorityHighCommand.ExecuteAsync(null);
+        await _viewModel.SetPriorityNormalCommand.ExecuteAsync(null);
+        await _viewModel.SetPriorityLowCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(q => q.SetPriorityAsync(item.QueueId, DownloadPriority.High), Times.Once);
+        _mockQueueManager.Verify(q => q.SetPriorityAsync(item.QueueId, DownloadPriority.Normal), Times.Once);
+        _mockQueueManager.Verify(q => q.SetPriorityAsync(item.QueueId, DownloadPriority.Low), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddUrlFlow_ShowAddAndClose_ShouldAddUrlAndCloseDialog()
+    {
+        _viewModel.ShowAddUrlDialogCommand.Execute(null);
+        _viewModel.IsAddUrlDialogOpen.Should().BeTrue();
+
+        _viewModel.NewUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        await _viewModel.AddUrlCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=dQw4w9WgXcQ", DownloadPriority.Normal), Times.Once);
+        _viewModel.IsAddUrlDialogOpen.Should().BeFalse();
+        _viewModel.NewUrl.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AddUrlCommand_WhenEmpty_ShouldNotCallQueueManager()
+    {
+        _viewModel.NewUrl = "   ";
+        await _viewModel.AddUrlCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.AddToQueueAsync(It.IsAny<string>(), It.IsAny<DownloadPriority>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AddMultipleUrlsFlow_ShouldParseLinesAndCallBatchAdd()
+    {
+        _viewModel.ShowAddMultipleDialogCommand.Execute(null);
+        _viewModel.IsAddMultipleDialogOpen.Should().BeTrue();
+
+        _viewModel.MultipleUrls = "https://example.com/a\n\nhttps://example.com/b\r\n  https://example.com/c  ";
+        await _viewModel.AddMultipleCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(q => q.AddBatchToQueueAsync(
+            It.Is<IEnumerable<string>>(urls => new List<string>(urls).Count == 3),
+            DownloadPriority.Normal), Times.Once);
+        _viewModel.IsAddMultipleDialogOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ClearAllCommand_WhenQueueManagerThrows_ShouldLogErrorAndNotThrow()
+    {
+        _mockQueueManager.Setup(q => q.ClearAllAsync()).ThrowsAsync(new InvalidOperationException("boom"));
+
+        var act = async () => await _viewModel.ClearAllCommand.ExecuteAsync(null);
+
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public void ShowClearAllConfirmDialogCommand_WhenQueueEmpty_ShouldStayClosed()
+    {
+        _items.Clear();
+
+        _viewModel.ShowClearAllConfirmDialogCommand.Execute(null);
+
+        _viewModel.IsClearAllConfirmDialogOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ClearAllConfirmFlow_ShowCancelAndConfirm_ShouldToggleDialogAndClear()
+    {
+        _items.Add(new DownloadItem { Url = "https://example.com/1" });
+
+        _viewModel.ShowClearAllConfirmDialogCommand.Execute(null);
+        _viewModel.IsClearAllConfirmDialogOpen.Should().BeTrue();
+
+        _viewModel.CloseClearAllConfirmDialogCommand.Execute(null);
+        _viewModel.IsClearAllConfirmDialogOpen.Should().BeFalse();
+
+        _viewModel.ShowClearAllConfirmDialogCommand.Execute(null);
+        _viewModel.IsClearAllConfirmDialogOpen.Should().BeTrue();
+
+        await _viewModel.ClearAllCommand.ExecuteAsync(null);
+        _viewModel.IsClearAllConfirmDialogOpen.Should().BeFalse();
+        _mockQueueManager.Verify(q => q.ClearAllAsync(), Times.Once);
+    }
+}

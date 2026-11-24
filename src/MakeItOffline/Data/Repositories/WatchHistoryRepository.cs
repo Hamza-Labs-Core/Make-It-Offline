@@ -24,7 +24,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
 
     public async Task<WatchHistory?> GetByVideoIdAsync(int videoId)
     {
-        _logger.LogDebug("Getting watch history for video ID: {VideoId}", videoId);
+        _logger?.LogDebug("Getting watch history for video ID: {VideoId}", videoId);
 
         return await _context.WatchHistories
             .Include(wh => wh.Video)
@@ -33,7 +33,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
 
     public async Task<List<WatchHistory>> GetContinueWatchingAsync(bool includeWatched = false, int limit = 20)
     {
-        _logger.LogDebug("Getting continue watching list (includeWatched: {IncludeWatched}, limit: {Limit})",
+        _logger?.LogDebug("Getting continue watching list (includeWatched: {IncludeWatched}, limit: {Limit})",
             includeWatched, limit);
 
         var query = _context.WatchHistories
@@ -50,14 +50,14 @@ public class WatchHistoryRepository : IWatchHistoryRepository
             .Take(limit)
             .ToListAsync();
 
-        _logger.LogDebug("Found {Count} videos for continue watching", results.Count);
+        _logger?.LogDebug("Found {Count} videos for continue watching", results.Count);
         return results;
     }
 
     public async Task<List<WatchHistory>> GetRecentlyWatchedAsync(int days = 7, int limit = 50)
     {
         var cutoffDate = DateTime.UtcNow.AddDays(-days);
-        _logger.LogDebug("Getting recently watched videos (last {Days} days, limit: {Limit})", days, limit);
+        _logger?.LogDebug("Getting recently watched videos (last {Days} days, limit: {Limit})", days, limit);
 
         var results = await _context.WatchHistories
             .Include(wh => wh.Video)
@@ -66,13 +66,13 @@ public class WatchHistoryRepository : IWatchHistoryRepository
             .Take(limit)
             .ToListAsync();
 
-        _logger.LogDebug("Found {Count} recently watched videos", results.Count);
+        _logger?.LogDebug("Found {Count} recently watched videos", results.Count);
         return results;
     }
 
     public async Task<WatchHistory> UpsertAsync(WatchHistory watchHistory)
     {
-        _logger.LogDebug("Upserting watch history for video ID: {VideoId}", watchHistory.VideoId);
+        _logger?.LogDebug("Upserting watch history for video ID: {VideoId}", watchHistory.VideoId);
 
         var existing = await _context.WatchHistories
             .FirstOrDefaultAsync(wh => wh.VideoId == watchHistory.VideoId);
@@ -87,13 +87,13 @@ public class WatchHistoryRepository : IWatchHistoryRepository
             existing.TotalWatchTimeSeconds = watchHistory.TotalWatchTimeSeconds;
             existing.PlayCount = watchHistory.PlayCount;
 
-            _logger.LogDebug("Updated existing watch history for video ID: {VideoId}", watchHistory.VideoId);
+            _logger?.LogDebug("Updated existing watch history for video ID: {VideoId}", watchHistory.VideoId);
         }
         else
         {
             watchHistory.CreatedAt = DateTime.UtcNow;
             _context.WatchHistories.Add(watchHistory);
-            _logger.LogDebug("Created new watch history for video ID: {VideoId}", watchHistory.VideoId);
+            _logger?.LogDebug("Created new watch history for video ID: {VideoId}", watchHistory.VideoId);
         }
 
         await _context.SaveChangesAsync();
@@ -102,7 +102,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
 
     public async Task UpdatePositionAsync(int videoId, double positionSeconds, double durationSeconds, double playbackSpeed = 1.0)
     {
-        _logger.LogDebug("Updating position for video ID: {VideoId} to {Position:F2}s / {Duration:F2}s",
+        _logger?.LogDebug("Updating position for video ID: {VideoId} to {Position:F2}s / {Duration:F2}s",
             videoId, positionSeconds, durationSeconds);
 
         var watchHistory = await _context.WatchHistories
@@ -121,7 +121,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
             if (isWatched && !watchHistory.IsWatched)
             {
                 watchHistory.IsWatched = true;
-                _logger.LogInformation("Video {VideoId} marked as watched (reached {Percent:F1}%)",
+                _logger?.LogInformation("Video {VideoId} marked as watched (reached {Percent:F1}%)",
                     videoId, percentComplete);
             }
         }
@@ -140,7 +140,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
                 PlayCount = 1
             };
             _context.WatchHistories.Add(watchHistory);
-            _logger.LogDebug("Created new watch history for video ID: {VideoId}", videoId);
+            _logger?.LogDebug("Created new watch history for video ID: {VideoId}", videoId);
         }
 
         await _context.SaveChangesAsync();
@@ -148,7 +148,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
 
     public async Task SetWatchedAsync(int videoId, bool isWatched)
     {
-        _logger.LogInformation("Setting video {VideoId} watched status to {IsWatched}", videoId, isWatched);
+        _logger?.LogInformation("Setting video {VideoId} watched status to {IsWatched}", videoId, isWatched);
 
         var watchHistory = await _context.WatchHistories
             .FirstOrDefaultAsync(wh => wh.VideoId == videoId);
@@ -185,7 +185,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
 
     public async Task DeleteAsync(int videoId)
     {
-        _logger.LogInformation("Deleting watch history for video ID: {VideoId}", videoId);
+        _logger?.LogInformation("Deleting watch history for video ID: {VideoId}", videoId);
 
         var watchHistory = await _context.WatchHistories
             .FirstOrDefaultAsync(wh => wh.VideoId == videoId);
@@ -194,13 +194,13 @@ public class WatchHistoryRepository : IWatchHistoryRepository
         {
             _context.WatchHistories.Remove(watchHistory);
             await _context.SaveChangesAsync();
-            _logger.LogDebug("Watch history deleted for video ID: {VideoId}", videoId);
+            _logger?.LogDebug("Watch history deleted for video ID: {VideoId}", videoId);
         }
     }
 
     public async Task<WatchStatistics> GetStatisticsAsync()
     {
-        _logger.LogDebug("Calculating watch statistics");
+        _logger?.LogDebug("Calculating watch statistics");
 
         var now = DateTime.UtcNow;
         var weekAgo = now.AddDays(-7);
@@ -230,7 +230,7 @@ public class WatchHistoryRepository : IWatchHistoryRepository
             VideosWatchedThisMonth = watchedThisMonth
         };
 
-        _logger.LogInformation("Watch statistics: {WatchedCount} watched, {InProgressCount} in progress, {WatchTime:F1}h total",
+        _logger?.LogInformation("Watch statistics: {WatchedCount} watched, {InProgressCount} in progress, {WatchTime:F1}h total",
             statistics.TotalVideosWatched, statistics.TotalVideosInProgress, statistics.TotalWatchTimeHours);
 
         return statistics;

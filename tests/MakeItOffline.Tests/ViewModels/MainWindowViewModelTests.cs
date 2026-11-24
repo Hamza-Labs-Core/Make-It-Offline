@@ -1,44 +1,122 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
+using MakeItOffline.Tests.Helpers;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Moq;
 using Xunit;
+using YoutubeDLSharp;
+using YoutubeDLSharp.Metadata;
 
 namespace MakeItOffline.Tests.ViewModels;
 
-public class MainWindowViewModelTests
+public class MainWindowViewModelTests : IDisposable
 {
+    private readonly string _tempDir;
+    private readonly string _dbPath;
+    private readonly string _settingsPath;
+    private readonly string _downloadDir;
+    private readonly TestSqliteDbContextFactory _contextFactory;
+    private readonly VideoRepository _videoRepository;
+    private readonly ChannelRepository _channelRepository;
+    private readonly PlaylistRepository _playlistRepository;
+    private readonly SettingsService _settingsService;
+    private readonly Mock<IDownloadQueueManager> _mockQueueManager;
+    private readonly BackgroundJobService _backgroundJobService;
+    private readonly FakeYtDlpRunner _fakeRunner;
+
+    public MainWindowViewModelTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", "MainWindowVM", Guid.NewGuid().ToString("N"));
+        _downloadDir = Path.Combine(_tempDir, "downloads");
+        Directory.CreateDirectory(_downloadDir);
+
+        _dbPath = Path.Combine(_tempDir, "test.db");
+        _settingsPath = Path.Combine(_tempDir, "settings.json");
+
+        _contextFactory = new TestSqliteDbContextFactory(_dbPath);
+        using (var db = _contextFactory.CreateDbContext())
+        {
+            db.Database.EnsureCreated();
+        }
+
+        _videoRepository = new VideoRepository(_contextFactory);
+        _channelRepository = new ChannelRepository(_contextFactory);
+        _playlistRepository = new PlaylistRepository(_contextFactory);
+
+        _settingsService = new SettingsService(_settingsPath);
+        _settingsService.Settings.DownloadFolder = _downloadDir;
+
+        _mockQueueManager = new Mock<IDownloadQueueManager>();
+        _mockQueueManager.SetupGet(m => m.QueueItems).Returns(new ObservableCollection<DownloadItem>());
+        _mockQueueManager.Setup(m => m.GetStatisticsAsync()).ReturnsAsync(new DownloadQueueStatistics());
+
+        _backgroundJobService = new BackgroundJobService();
+        _fakeRunner = new FakeYtDlpRunner();
+    }
+
+    private MainWindowViewModel CreateViewModel(FakeYtDlpRunner? runner = null)
+    {
+        return new MainWindowViewModel(
+            _contextFactory,
+            _videoRepository,
+            _settingsService,
+            _channelRepository,
+            _playlistRepository,
+            _mockQueueManager.Object,
+            _backgroundJobService,
+            runner ?? _fakeRunner);
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_tempDir))
+        {
+            try
+            {
+                Directory.Delete(_tempDir, true);
+            }
+            catch
+            {
+                // Ignore best-effort cleanup issues on locked temp handles
+            }
+        }
+    }
+
     [Fact]
     public void Constructor_ShouldInitializeWithDefaultValues()
     {
         // Act
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
 
         // Assert
         viewModel.Title.Should().Be("Make-It-Offline");
-        viewModel.CurrentView.Should().Be("Downloads");
+        viewModel.CurrentView.Should().Be("Library");
+        viewModel.IsLibraryActive.Should().BeTrue();
+        viewModel.IsQueueActive.Should().BeFalse();
+        viewModel.IsSubscriptionsActive.Should().BeFalse();
         viewModel.IsAddDownloadDialogOpen.Should().BeFalse();
         viewModel.DownloadItems.Should().NotBeNull();
+        viewModel.DownloadItems.Should().BeEmpty();
         viewModel.Settings.Should().NotBeNull();
-    }
-
-    [Fact]
-    public void Constructor_ShouldAddSampleDownloads()
-    {
-        // Act
-        var viewModel = new MainWindowViewModel();
-
-        // Assert
-        viewModel.DownloadItems.Count.Should().BeGreaterThan(0);
     }
 
     [Fact]
     public void ShowAddDownloadDialogCommand_ShouldOpenDialog()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
 
         // Act
         viewModel.ShowAddDownloadDialogCommand.Execute(null);
@@ -52,7 +130,7 @@ public class MainWindowViewModelTests
     public void CloseAddDownloadDialogCommand_ShouldCloseDialog()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
         viewModel.ShowAddDownloadDialogCommand.Execute(null);
 
         // Act
@@ -66,53 +144,64 @@ public class MainWindowViewModelTests
     public void AddDownloadCommand_WithEmptyUrl_ShouldNotAddItem()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
-        var initialCount = viewModel.DownloadItems.Count;
+        var viewModel = CreateViewModel();
         viewModel.NewDownloadUrl = "";
 
         // Act
         viewModel.AddDownloadCommand.Execute(null);
 
         // Assert
-        viewModel.DownloadItems.Count.Should().Be(initialCount);
+        viewModel.DownloadItems.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task AddDownloadCommand_WithValidUrl_ShouldAddItemAndCloseDialog()
+    public async Task AddDownloadCommand_WithValidUrl_ShouldAddItemAndRunBackgroundDownload()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
-        // Wait for async initialization to complete
-        await Task.Delay(300);
+        var downloadCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outputFile = Path.Combine(_downloadDir, "Test Video.mp4");
+        await File.WriteAllTextAsync(outputFile, "fake video bytes");
 
-        // Clear sample downloads
-        viewModel.DownloadItems.Clear();
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (url, _, _) => Task.FromResult(new RunResult<VideoData>(
+                true,
+                Array.Empty<string>(),
+                new VideoData { Title = "Test Video", Extension = "mp4", Duration = 42 })),
+            DownloadHandler = (url, _, _, _, _) =>
+            {
+                downloadCompleted.TrySetResult(true);
+                return Task.FromResult(new RunResult<string>(true, Array.Empty<string>(), outputFile));
+            }
+        };
 
-        // Open dialog first (which clears the URL)
+        var viewModel = CreateViewModel(runner);
         viewModel.ShowAddDownloadDialogCommand.Execute(null);
-
-        // Then set the URL
         viewModel.NewDownloadUrl = "https://www.youtube.com/watch?v=test123";
 
         // Act
         viewModel.AddDownloadCommand.Execute(null);
 
-        // Assert
-        // The item is added synchronously before the background task starts
-        viewModel.DownloadItems.Count.Should().Be(1, "one item should have been added");
+        // Assert synchronous updates immediately
+        viewModel.DownloadItems.Should().ContainSingle();
         viewModel.IsAddDownloadDialogOpen.Should().BeFalse();
         viewModel.NewDownloadUrl.Should().BeEmpty();
 
         var addedItem = viewModel.DownloadItems.First();
         addedItem.Url.Should().Be("https://www.youtube.com/watch?v=test123");
-        addedItem.Status.Should().BeOneOf(DownloadStatus.Queued, DownloadStatus.Downloading, DownloadStatus.Failed);
+
+        // Wait deterministically for background task to invoke the fake runner
+        var completed = await Task.WhenAny(downloadCompleted.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        completed.Should().Be(downloadCompleted.Task);
+        runner.FetchCalls.Should().NotBeEmpty();
+        runner.DownloadCalls.Should().ContainSingle(c => c.Url == "https://www.youtube.com/watch?v=test123");
     }
 
     [Fact]
     public void CancelDownloadCommand_ShouldUpdateItemStatus()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
         var item = new DownloadItem
         {
             Url = "https://example.com/video",
@@ -132,7 +221,7 @@ public class MainWindowViewModelTests
     public void CancelDownloadCommand_WithNullItem_ShouldNotThrow()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
 
         // Act
         Action act = () => viewModel.CancelDownloadCommand.Execute(null);
@@ -142,10 +231,20 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
-    public async Task RetryDownloadCommand_ShouldResetItemStatus()
+    public async Task RetryDownloadCommand_ShouldResetItemStatusAndInvokeDownload()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var downloadStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (url, _, _, _, _) =>
+            {
+                downloadStarted.TrySetResult(true);
+                return Task.FromResult(new RunResult<string>(false, new[] { "ERROR: failed" }, null!));
+            }
+        };
+
+        var viewModel = CreateViewModel(runner);
         var item = new DownloadItem
         {
             Url = "https://example.com/video",
@@ -158,19 +257,18 @@ public class MainWindowViewModelTests
         // Act
         viewModel.RetryDownloadCommand.Execute(item);
 
-        // Give background task a moment to start
-        await Task.Delay(100);
-
         // Assert
-        item.Status.Should().BeOneOf(DownloadStatus.Queued, DownloadStatus.Downloading, DownloadStatus.Failed);
         item.Progress.Should().Be(0);
+        var signaled = await Task.WhenAny(downloadStarted.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        signaled.Should().Be(downloadStarted.Task);
+        runner.DownloadCalls.Should().ContainSingle(c => c.Url == "https://example.com/video");
     }
 
     [Fact]
     public void RetryDownloadCommand_WithNullItem_ShouldNotThrow()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
 
         // Act
         Action act = () => viewModel.RetryDownloadCommand.Execute(null);
@@ -183,27 +281,22 @@ public class MainWindowViewModelTests
     public void RemoveDownloadCommand_ShouldRemoveItem()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/video"
-        };
+        var viewModel = CreateViewModel();
+        var item = new DownloadItem { Url = "https://example.com/video" };
         viewModel.DownloadItems.Add(item);
-        var initialCount = viewModel.DownloadItems.Count;
 
         // Act
         viewModel.RemoveDownloadCommand.Execute(item);
 
         // Assert
-        viewModel.DownloadItems.Count.Should().Be(initialCount - 1);
-        viewModel.DownloadItems.Should().NotContain(item);
+        viewModel.DownloadItems.Should().BeEmpty();
     }
 
     [Fact]
     public void RemoveDownloadCommand_WithNullItem_ShouldNotThrow()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
 
         // Act
         Action act = () => viewModel.RemoveDownloadCommand.Execute(null);
@@ -213,76 +306,66 @@ public class MainWindowViewModelTests
     }
 
     [Fact]
-    public void NavigateToDownloadsCommand_ShouldSetCurrentView()
+    public void NavigationCommands_ShouldUpdateCurrentViewAndActiveFlags()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
-        viewModel.CurrentView = "Settings";
+        var viewModel = CreateViewModel();
 
-        // Act
+        // Act & Assert
         viewModel.NavigateToDownloadsCommand.Execute(null);
-
-        // Assert
         viewModel.CurrentView.Should().Be("Downloads");
-    }
 
-    [Fact]
-    public void NavigateToPlaylistsCommand_ShouldSetCurrentView()
-    {
-        // Arrange
-        var viewModel = new MainWindowViewModel();
+        viewModel.NavigateToQueueCommand.Execute(null);
+        viewModel.CurrentView.Should().Be("Queue");
+        viewModel.IsQueueActive.Should().BeTrue();
 
-        // Act
+        viewModel.NavigateToSubscriptionsCommand.Execute(null);
+        viewModel.CurrentView.Should().Be("Subscriptions");
+        viewModel.IsSubscriptionsActive.Should().BeTrue();
+
         viewModel.NavigateToPlaylistsCommand.Execute(null);
-
-        // Assert
         viewModel.CurrentView.Should().Be("Playlists");
-    }
 
-    [Fact]
-    public void NavigateToChannelsCommand_ShouldSetCurrentView()
-    {
-        // Arrange
-        var viewModel = new MainWindowViewModel();
-
-        // Act
         viewModel.NavigateToChannelsCommand.Execute(null);
-
-        // Assert
         viewModel.CurrentView.Should().Be("Channels");
+
+        viewModel.NavigateToLibraryCommand.Execute(null);
+        viewModel.CurrentView.Should().Be("Library");
+        viewModel.IsLibraryActive.Should().BeTrue();
+
+        viewModel.NavigateToSettingsCommand.Execute(null);
+        viewModel.IsSettingsOverlayVisible.Should().BeTrue();
+
+        viewModel.CloseSettingsOverlayCommand.Execute(null);
+        viewModel.IsSettingsOverlayVisible.Should().BeFalse();
     }
 
     [Fact]
-    public async Task SaveSettingsCommand_ShouldPersistSettings()
+    public async Task SaveSettingsCommand_ShouldPersistSettingsToIsolatedFile()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
-
-        // Wait for initialization to complete
-        await Task.Delay(200);
-
+        var viewModel = CreateViewModel();
         viewModel.Settings.MaxConcurrentDownloads = 5;
         viewModel.Settings.PreferredQuality = "1080p";
+        viewModel.Settings.DownloadFolder = _downloadDir;
 
         // Act
         await viewModel.SaveSettingsCommand.ExecuteAsync(null);
 
-        // Wait for save to complete
-        await Task.Delay(100);
-
-        // Assert - settings should be persisted (verified by not throwing)
-        // The actual persistence is tested in SettingsServiceTests
-        viewModel.Settings.MaxConcurrentDownloads.Should().Be(5);
-        viewModel.Settings.PreferredQuality.Should().Be("1080p");
+        // Assert
+        File.Exists(_settingsPath).Should().BeTrue();
+        var verifier = new SettingsService(_settingsPath);
+        var loaded = await verifier.LoadSettingsAsync();
+        loaded.MaxConcurrentDownloads.Should().Be(5);
+        loaded.PreferredQuality.Should().Be("1080p");
+        viewModel.SettingsSaveMessage.Should().Contain("saved");
     }
 
     [Fact]
-    public async Task ResetSettingsCommand_ShouldResetToDefaults()
+    public async Task ResetSettingsCommand_ShouldResetToDefaultsInIsolatedFile()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
-
-        // Modify settings
+        var viewModel = CreateViewModel();
         viewModel.Settings.MaxConcurrentDownloads = 10;
         viewModel.Settings.DarkMode = false;
         await viewModel.SaveSettingsCommand.ExecuteAsync(null);
@@ -291,32 +374,57 @@ public class MainWindowViewModelTests
         await viewModel.ResetSettingsCommand.ExecuteAsync(null);
 
         // Assert
-        viewModel.Settings.MaxConcurrentDownloads.Should().Be(3); // Default value
-        viewModel.Settings.DarkMode.Should().BeTrue(); // Default value
+        viewModel.Settings.MaxConcurrentDownloads.Should().Be(3);
+        viewModel.Settings.DarkMode.Should().BeTrue();
     }
 
     [Fact]
-    public void Settings_ShouldBeObservable()
+    public void Settings_ShouldBeObservableAndUpdateDisplayProperties()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
-        var newSettings = new AppSettings
-        {
-            MaxConcurrentDownloads = 7
-        };
+        var viewModel = CreateViewModel();
 
         // Act
-        viewModel.Settings = newSettings;
+        viewModel.Settings = new AppSettings
+        {
+            MaxConcurrentDownloads = 7,
+            Bandwidth = new BandwidthSettings { LimitEnabled = true, LimitKbps = 2048 },
+            Subtitle = new SubtitleSettings { AutoDownload = true, DownloadAllLanguages = true }
+        };
 
         // Assert
         viewModel.Settings.MaxConcurrentDownloads.Should().Be(7);
+        viewModel.BandwidthDisplay.Should().Be("2.0 MB/s");
+        viewModel.SubtitleLanguagesDisplay.Should().Be("All available languages");
+    }
+
+    [Fact]
+    public void InitializeThemeService_ShouldPopulateThemesAndApplySelection()
+    {
+        // Arrange
+        var viewModel = CreateViewModel();
+        var mockTheme = new Mock<IThemeService>();
+        var themes = new List<ThemeInfo>
+        {
+            new("ClassicDark", "Classic Dark", "Default dark theme"),
+            new("Midnight", "Midnight", "Midnight theme")
+        };
+        mockTheme.SetupGet(t => t.AvailableThemes).Returns(themes);
+
+        // Act
+        viewModel.InitializeThemeService(mockTheme.Object);
+        viewModel.SelectedTheme = themes[1];
+
+        // Assert
+        viewModel.AvailableThemes.Should().HaveCount(2);
+        mockTheme.Verify(t => t.SetTheme("Midnight"), Times.AtLeastOnce);
     }
 
     [Fact]
     public void DownloadItems_ShouldBeObservableCollection()
     {
         // Arrange
-        var viewModel = new MainWindowViewModel();
+        var viewModel = CreateViewModel();
 
         // Act
         var item = new DownloadItem { Url = "https://test.com" };
@@ -324,5 +432,19 @@ public class MainWindowViewModelTests
 
         // Assert
         viewModel.DownloadItems.Should().Contain(item);
+    }
+
+    private sealed class TestSqliteDbContextFactory : IDbContextFactory<MakeItOfflineDbContext>
+    {
+        private readonly DbContextOptions<MakeItOfflineDbContext> _options;
+
+        public TestSqliteDbContextFactory(string dbPath)
+        {
+            _options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+                .UseSqlite($"Data Source={dbPath}")
+                .Options;
+        }
+
+        public MakeItOfflineDbContext CreateDbContext() => new(_options);
     }
 }

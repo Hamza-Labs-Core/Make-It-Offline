@@ -19,10 +19,18 @@ public class UpdateService : IUpdateService
     private const string YtDlpReleasesApiUrl = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
 
     public UpdateService(AppSettings settings)
+        : this(settings, null)
     {
-        _settings = settings;
-        _httpClient = new HttpClient();
-        _httpClient.DefaultRequestHeaders.Add("User-Agent", $"Make-It-Offline/{GetAppVersion()}");
+    }
+
+    internal UpdateService(AppSettings settings, HttpClient? httpClient)
+    {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _httpClient = httpClient ?? new HttpClient();
+        if (!_httpClient.DefaultRequestHeaders.Contains("User-Agent"))
+        {
+            _httpClient.DefaultRequestHeaders.Add("User-Agent", $"Make-It-Offline/{GetAppVersion()}");
+        }
     }
 
     /// <inheritdoc />

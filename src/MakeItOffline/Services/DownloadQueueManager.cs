@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Threading;
 using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Data.Repositories;
@@ -32,6 +33,21 @@ public class DownloadQueueManager : IDownloadQueueManager
     public ObservableCollection<DownloadItem> QueueItems { get; } = new();
     public int MaxConcurrentDownloads { get; set; }
     public int ActiveDownloadCount => _activeDownloads.Count;
+
+    /// <summary>
+    /// Runs an action on the Avalonia UI thread when an Application is active,
+    /// or inline when running in headless/unit-test environments without a dispatcher loop.
+    /// </summary>
+    private static Task RunOnUIThreadAsync(Action action)
+    {
+        if (Application.Current == null || Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        return Dispatcher.UIThread.InvokeAsync(action).GetTask();
+    }
 
     public DownloadQueueManager(
         IDownloadQueueRepository queueRepository,
@@ -90,7 +106,7 @@ public class DownloadQueueManager : IDownloadQueueManager
 
                 var queueItem = MapToDownloadItem(dbItem);
 
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await RunOnUIThreadAsync(() =>
                 {
                     QueueItems.Add(queueItem);
                 });
@@ -161,7 +177,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             _logger.LogDebug("Queue item persisted to database: QueueId={QueueId}, DatabaseId={DatabaseId}",
                 queueItem.QueueId, dbItem.Id);
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await RunOnUIThreadAsync(() =>
             {
                 QueueItems.Add(queueItem);
             });
@@ -220,7 +236,7 @@ public class DownloadQueueManager : IDownloadQueueManager
                 await CancelDownloadAsync(queueId);
             }
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await RunOnUIThreadAsync(() =>
             {
                 QueueItems.Remove(item);
             });
@@ -259,7 +275,7 @@ public class DownloadQueueManager : IDownloadQueueManager
 
             foreach (var item in completedItems)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await RunOnUIThreadAsync(() =>
                 {
                     QueueItems.Remove(item);
                 });
@@ -286,7 +302,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         await _queueLock.WaitAsync();
         try
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await RunOnUIThreadAsync(() =>
             {
                 QueueItems.Clear();
             });
@@ -505,7 +521,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var index = QueueItems.IndexOf(item);
             if (index > 0)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await RunOnUIThreadAsync(() =>
                 {
                     QueueItems.Move(index, 0);
                 });
@@ -529,7 +545,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var index = QueueItems.IndexOf(item);
             if (index < QueueItems.Count - 1)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await RunOnUIThreadAsync(() =>
                 {
                     QueueItems.Move(index, QueueItems.Count - 1);
                 });
@@ -553,7 +569,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var index = QueueItems.IndexOf(item);
             if (index > 0)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await RunOnUIThreadAsync(() =>
                 {
                     QueueItems.Move(index, index - 1);
                 });
@@ -577,7 +593,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var index = QueueItems.IndexOf(item);
             if (index < QueueItems.Count - 1)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await RunOnUIThreadAsync(() =>
                 {
                     QueueItems.Move(index, index + 1);
                 });
@@ -601,7 +617,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var currentIndex = QueueItems.IndexOf(item);
             if (currentIndex != newPosition && newPosition >= 0 && newPosition < QueueItems.Count)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await RunOnUIThreadAsync(() =>
                 {
                     QueueItems.Move(currentIndex, newPosition);
                 });

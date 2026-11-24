@@ -113,6 +113,23 @@ public class VideoRepository : IVideoRepository
     public async Task<Video> AddAsync(Video video)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+
+        if (video.Channel != null && video.Channel.Id > 0)
+        {
+            context.Entry(video.Channel).State = EntityState.Unchanged;
+        }
+
+        if (video.Tags != null && video.Tags.Count > 0)
+        {
+            foreach (var tag in video.Tags)
+            {
+                if (tag.Id > 0)
+                {
+                    context.Entry(tag).State = EntityState.Unchanged;
+                }
+            }
+        }
+
         context.Videos.Add(video);
         await context.SaveChangesAsync();
 
@@ -132,6 +149,28 @@ public class VideoRepository : IVideoRepository
         if (videoList.Count == 0) return 0;
 
         await using var context = await _contextFactory.CreateDbContextAsync();
+
+        var attachedChannels = new HashSet<int>();
+        var attachedTags = new HashSet<int>();
+        foreach (var video in videoList)
+        {
+            if (video.Channel != null && video.Channel.Id > 0 && attachedChannels.Add(video.Channel.Id))
+            {
+                context.Entry(video.Channel).State = EntityState.Unchanged;
+            }
+
+            if (video.Tags != null && video.Tags.Count > 0)
+            {
+                foreach (var tag in video.Tags)
+                {
+                    if (tag.Id > 0 && attachedTags.Add(tag.Id))
+                    {
+                        context.Entry(tag).State = EntityState.Unchanged;
+                    }
+                }
+            }
+        }
+
         context.Videos.AddRange(videoList);
         var count = await context.SaveChangesAsync();
 
@@ -183,6 +222,18 @@ public class VideoRepository : IVideoRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
         context.Entry(video).State = EntityState.Modified;
+
+        if (video.SubtitleFiles != null && video.SubtitleFiles.Count > 0)
+        {
+            foreach (var subtitle in video.SubtitleFiles)
+            {
+                subtitle.VideoId = video.Id;
+                context.Entry(subtitle).State = subtitle.Id == 0
+                    ? EntityState.Added
+                    : EntityState.Modified;
+            }
+        }
+
         await context.SaveChangesAsync();
 
         // Invalidate cache after updating video
@@ -377,6 +428,8 @@ public class VideoRepository : IVideoRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Videos
             .AsNoTracking()
+            .Include(v => v.Channel)
+            .Include(v => v.Tags)
             .Where(v => idList.Contains(v.Id))
             .ToListAsync();
     }

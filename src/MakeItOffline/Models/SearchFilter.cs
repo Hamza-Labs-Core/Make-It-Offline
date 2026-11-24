@@ -87,6 +87,7 @@ public class SearchFilter
     /// Checks if any advanced filters are active
     /// </summary>
     public bool HasActiveFilters =>
+        !string.IsNullOrWhiteSpace(Query) ||
         Status.HasValue ||
         ChannelId.HasValue ||
         !string.IsNullOrWhiteSpace(Uploader) ||

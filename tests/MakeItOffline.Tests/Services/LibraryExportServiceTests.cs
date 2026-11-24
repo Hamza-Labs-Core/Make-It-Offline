@@ -146,8 +146,8 @@ public class LibraryExportServiceTests : IDisposable
     {
         // Arrange
         var testChannels = CreateTestChannels(3);
-        _mockChannelRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testChannels);
         SetupOtherEmptyRepositories();
+        _mockChannelRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testChannels);
         _mockVideoRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(new List<Video>());
 
         var exportPath = Path.Combine(_testExportFolder, "channels_export.json");
@@ -171,9 +171,9 @@ public class LibraryExportServiceTests : IDisposable
         var testVideos = CreateTestVideos(3);
         var testPlaylists = CreateTestPlaylistsWithVideos(2, testVideos);
 
+        SetupOtherEmptyRepositories();
         _mockVideoRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testVideos);
         _mockPlaylistRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testPlaylists);
-        SetupOtherEmptyRepositories();
         _mockChannelRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(new List<Channel>());
 
         var exportPath = Path.Combine(_testExportFolder, "playlists_export.json");
@@ -194,8 +194,8 @@ public class LibraryExportServiceTests : IDisposable
     {
         // Arrange
         var testTags = CreateTestTags(4);
-        _mockTagRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testTags);
         SetupOtherEmptyRepositories();
+        _mockTagRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testTags);
         _mockVideoRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(new List<Video>());
 
         var exportPath = Path.Combine(_testExportFolder, "tags_export.json");
@@ -218,9 +218,9 @@ public class LibraryExportServiceTests : IDisposable
         var testVideos = CreateTestVideos(5);
         var testCollections = CreateTestCollectionsWithVideos(2, testVideos);
 
+        SetupOtherEmptyRepositories();
         _mockVideoRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testVideos);
         _mockCollectionRepository.Setup(x => x.GetAllAsync()).ReturnsAsync(testCollections);
-        SetupOtherEmptyRepositories();
 
         var exportPath = Path.Combine(_testExportFolder, "collections_export.json");
 

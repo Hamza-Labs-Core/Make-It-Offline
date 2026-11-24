@@ -1,3 +1,4 @@
+using System.IO;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
@@ -11,11 +12,29 @@ namespace MakeItOffline.Avalonia.Services;
 public class DatabaseService
 {
     private readonly MakeItOfflineDbContext _context;
+    private readonly string _databasePath;
     private static bool _isOptimized = false;
 
     public DatabaseService()
+        : this(null)
     {
-        _context = new MakeItOfflineDbContext();
+    }
+
+    public DatabaseService(string? customDatabasePath)
+    {
+        if (string.IsNullOrWhiteSpace(customDatabasePath))
+        {
+            _databasePath = MakeItOfflineDbContext.DatabasePath;
+            _context = new MakeItOfflineDbContext();
+        }
+        else
+        {
+            _databasePath = customDatabasePath;
+            var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+                .UseSqlite($"Data Source={_databasePath}")
+                .Options;
+            _context = new MakeItOfflineDbContext(options);
+        }
     }
 
     /// <summary>
@@ -118,14 +137,14 @@ public class DatabaseService
     /// </summary>
     public string GetDatabasePath()
     {
-        return MakeItOfflineDbContext.DatabasePath;
+        return _databasePath;
     }
 
     /// <summary>
     /// Check if database exists
     /// </summary>
-    public async Task<bool> DatabaseExistsAsync()
+    public Task<bool> DatabaseExistsAsync()
     {
-        return await _context.Database.CanConnectAsync();
+        return Task.FromResult(File.Exists(_databasePath));
     }
 }

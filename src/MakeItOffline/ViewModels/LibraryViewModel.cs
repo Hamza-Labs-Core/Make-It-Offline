@@ -875,8 +875,18 @@ public partial class LibraryViewModel : ViewModelBase
         _logger.LogInformation("Opening tag manager");
     }
 
+    partial void OnAllTagsChanged(ObservableCollection<TagViewModel> value)
+    {
+        FilterTags();
+    }
+
     partial void OnTagSearchQueryChanged(string value)
     {
+        if (value == null)
+        {
+            TagSearchQuery = string.Empty;
+            return;
+        }
         FilterTags();
     }
 
@@ -888,8 +898,9 @@ public partial class LibraryViewModel : ViewModelBase
         }
         else
         {
+            var query = TagSearchQuery.Trim();
             var filtered = AllTags.Where(t =>
-                t.Name.Contains(TagSearchQuery, StringComparison.OrdinalIgnoreCase));
+                t.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
             FilteredTags = new ObservableCollection<TagViewModel>(filtered);
         }
     }

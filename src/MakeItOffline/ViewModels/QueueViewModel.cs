@@ -53,6 +53,9 @@ public partial class QueueViewModel : ViewModelBase
     private bool _isAddMultipleDialogOpen = false;
 
     [ObservableProperty]
+    private bool _isClearAllConfirmDialogOpen = false;
+
+    [ObservableProperty]
     private bool _isPlaylistMode = false;
 
     [ObservableProperty]
@@ -561,11 +564,28 @@ public partial class QueueViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private void ShowClearAllConfirmDialog()
+    {
+        if (QueueItems.Count == 0)
+        {
+            return;
+        }
+
+        IsClearAllConfirmDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseClearAllConfirmDialog()
+    {
+        IsClearAllConfirmDialogOpen = false;
+    }
+
+    [RelayCommand]
     private async Task ClearAllAsync()
     {
+        IsClearAllConfirmDialogOpen = false;
         try
         {
-            // TODO: Show confirmation dialog
             await _queueManager.ClearAllAsync();
             _logger.LogInformation("Cleared all queue items");
         }

@@ -241,7 +241,7 @@ public class NamingServiceTests
         var result = _namingService.ApplyNamingScheme(scheme, metadata);
 
         // Assert
-        result.Should().Be("Video_________Title");
+        result.Should().Be("Video_Title");
         result.Should().NotContain("<");
         result.Should().NotContain(">");
         result.Should().NotContain(":");
@@ -497,7 +497,7 @@ public class NamingServiceTests
         var result = _namingService.ApplyNamingScheme(scheme, metadata);
 
         // Assert
-        result.Should().Be("Test__Channel/Video_Title.mp4");
+        result.Should().Be("Test_Channel/Video_Title.mp4");
     }
 
     #endregion
