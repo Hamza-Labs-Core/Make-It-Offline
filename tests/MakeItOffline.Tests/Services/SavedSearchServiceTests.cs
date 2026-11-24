@@ -146,7 +146,7 @@ public class SavedSearchServiceTests : IDisposable
     }
 
     [Fact]
-    public void Exists_ShouldReturnTrueForExistingName()
+    public async Task Exists_ShouldReturnTrueForExistingName()
     {
         // Arrange
         var search = new SavedSearch
@@ -154,7 +154,7 @@ public class SavedSearchServiceTests : IDisposable
             Name = "Unique Search",
             Query = "test"
         };
-        _service.AddAsync(search).Wait();
+        await _service.AddAsync(search);
 
         // Act
         var exists = _service.Exists("Unique Search");
@@ -166,7 +166,7 @@ public class SavedSearchServiceTests : IDisposable
     }
 
     [Fact]
-    public void Exists_ShouldBeCaseInsensitive()
+    public async Task Exists_ShouldBeCaseInsensitive()
     {
         // Arrange
         var search = new SavedSearch
@@ -174,7 +174,7 @@ public class SavedSearchServiceTests : IDisposable
             Name = "Test Search",
             Query = "test"
         };
-        _service.AddAsync(search).Wait();
+        await _service.AddAsync(search);
 
         // Act
         var exists = _service.Exists("test search");

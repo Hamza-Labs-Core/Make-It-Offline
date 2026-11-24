@@ -1308,7 +1308,7 @@ public class DownloadService
 
         // Get invalid characters for file/folder names
         var invalidChars = Path.GetInvalidFileNameChars();
-        
+
         // Replace invalid characters with underscore
         var sanitized = new System.Text.StringBuilder(name.Length);
         foreach (var c in name)
@@ -1321,7 +1321,7 @@ public class DownloadService
 
         // Trim leading/trailing whitespace and dots (Windows doesn't like trailing dots)
         var result = sanitized.ToString().Trim().TrimEnd('.');
-        
+
         // Ensure we don't return empty string
         if (string.IsNullOrWhiteSpace(result))
             return "Unknown";

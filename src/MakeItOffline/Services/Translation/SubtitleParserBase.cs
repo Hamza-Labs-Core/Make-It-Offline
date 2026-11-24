@@ -56,7 +56,7 @@ public abstract class SubtitleParserBase : ISubtitleParser
             // Check for BOM
             using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read);
             var bom = new byte[4];
-            await stream.ReadAsync(bom, 0, 4);
+            await stream.ReadAtLeastAsync(bom, bom.Length, throwOnEndOfStream: false);
 
             // UTF-8 BOM
             if (bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF)
