@@ -1306,14 +1306,15 @@ public class DownloadService
         if (string.IsNullOrWhiteSpace(name))
             return "Unknown";
 
-        // Get invalid characters for file/folder names
+        // Get invalid characters for file/folder names across Windows, Linux, and macOS
         var invalidChars = Path.GetInvalidFileNameChars();
+        ReadOnlySpan<char> crossPlatformInvalid = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
         // Replace invalid characters with underscore
         var sanitized = new System.Text.StringBuilder(name.Length);
         foreach (var c in name)
         {
-            if (Array.IndexOf(invalidChars, c) >= 0)
+            if (Array.IndexOf(invalidChars, c) >= 0 || crossPlatformInvalid.IndexOf(c) >= 0)
                 sanitized.Append('_');
             else
                 sanitized.Append(c);
