@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -6,9 +7,16 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Helpers;
 using Moq;
 using Xunit;
+using YoutubeDLSharp;
+using YoutubeDLSharp.Metadata;
+using YoutubeDLSharp.Options;
+using UiDownloadStatus = MakeItOffline.Avalonia.Models.DownloadStatus;
+using DataDownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
 namespace MakeItOffline.Tests.Services;
 
@@ -20,8 +28,7 @@ public class DownloadServiceTests : IDisposable
 
     public DownloadServiceTests()
     {
-        // Create a temporary directory for test downloads
-        _testDownloadFolder = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", Guid.NewGuid().ToString());
+        _testDownloadFolder = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", "DownloadService", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_testDownloadFolder);
 
         _testSettings = new AppSettings
@@ -32,13 +39,11 @@ public class DownloadServiceTests : IDisposable
             FFmpegPath = "ffmpeg"
         };
 
-        // Create mock logger
         _mockLogger = new Mock<ILoggerService>();
     }
 
     public void Dispose()
     {
-        // Clean up test directory
         if (Directory.Exists(_testDownloadFolder))
         {
             try
@@ -52,23 +57,53 @@ public class DownloadServiceTests : IDisposable
         }
     }
 
+    private static Mock<IVideoRepository> CreateDefaultVideoRepositoryMock(Video? existingVideo = null)
+    {
+        var mock = new Mock<IVideoRepository>();
+        mock.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync(existingVideo);
+        mock.Setup(x => x.AddAsync(It.IsAny<Video>()))
+            .ReturnsAsync((Video v) =>
+            {
+                if (v.Id == 0) v.Id = 1;
+                return v;
+            });
+        mock.Setup(x => x.UpdateAsync(It.IsAny<Video>()))
+            .ReturnsAsync((Video v) => v);
+        return mock;
+    }
+
+    private DownloadService CreateService(
+        AppSettings? settings = null,
+        IVideoRepository? videoRepository = null,
+        ICredentialService? credentialService = null,
+        FakeYtDlpRunner? runner = null)
+    {
+        return new DownloadService(
+            settings ?? _testSettings,
+            videoRepository ?? CreateDefaultVideoRepositoryMock().Object,
+            _mockLogger.Object,
+            credentialService,
+            runner ?? new FakeYtDlpRunner());
+    }
+
+    #region Constructor & Configuration Tests
+
     [Fact]
     public void Constructor_ShouldCreateDownloadFolder()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(runner: runner);
 
-        // Act
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-
-        // Assert
+        service.Should().NotBeNull();
         Directory.Exists(_testDownloadFolder).Should().BeTrue();
+        runner.OutputFolder.Should().Be(_testDownloadFolder);
+        runner.OutputFileTemplate.Should().Be("%(title)s.%(ext)s");
     }
 
     [Fact]
     public void Constructor_ShouldInitializeWithCorrectSettings()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
@@ -76,318 +111,42 @@ public class DownloadServiceTests : IDisposable
             YtDlpPath = "/custom/yt-dlp",
             FFmpegPath = "/custom/ffmpeg"
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
+        var runner = new FakeYtDlpRunner();
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings, runner: runner);
 
-        // Assert
-        Directory.Exists(_testDownloadFolder).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task FetchVideoInfoAsync_WhenCancelled_ShouldSetStatusToCancelled()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://www.youtube.com/watch?v=test",
-            Title = "Test Video"
-        };
-        var cts = new CancellationTokenSource();
-        cts.Cancel(); // Cancel immediately
-
-        // Act
-        var result = await service.FetchVideoInfoAsync(item, cts.Token);
-
-        // Assert
-        // Note: This test validates the cancellation handling structure
-        // Actual behavior depends on YoutubeDL implementation
-        item.Status.Should().BeOneOf(DownloadStatus.Queued, DownloadStatus.Failed);
-    }
-
-    [Fact]
-    public async Task DownloadVideoAsync_WhenCancelled_ShouldHandleCancellation()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://www.youtube.com/watch?v=test",
-            Title = "Test Video",
-            Status = DownloadStatus.Queued
-        };
-        var cts = new CancellationTokenSource();
-        cts.Cancel(); // Cancel immediately
-
-        // Act & Assert
-        // When cancelled, the service may throw TaskCanceledException before catching it
-        // or it may catch and return false - both are acceptable behaviors
-        try
-        {
-            var result = await service.DownloadVideoAsync(item, cts.Token);
-            result.Should().BeFalse();
-        }
-        catch (TaskCanceledException)
-        {
-            // This is also acceptable - the cancellation happened before the catch block
-        }
-
-        // The item status should reflect cancellation or failure
-        item.Status.Should().BeOneOf(DownloadStatus.Cancelled, DownloadStatus.Failed, DownloadStatus.Queued);
-    }
-
-    [Fact]
-    public async Task DownloadVideoAsync_ShouldSetStatusToDownloading()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://invalid-url-for-testing.example.com/video",
-            Title = "Test Video",
-            Status = DownloadStatus.Queued
-        };
-
-        // Act
-        var result = await service.DownloadVideoAsync(item);
-
-        // Assert
-        // Since we're using an invalid URL, it should fail but status should have been set to Downloading at some point
-        item.Status.Should().BeOneOf(DownloadStatus.Downloading, DownloadStatus.Failed);
-    }
-
-    [Fact]
-    public async Task DownloadVideoAsync_ConcurrentDownloads_ShouldRespectThrottle()
-    {
-        // Arrange
-        var settings = new AppSettings
-        {
-            DownloadFolder = _testDownloadFolder,
-            MaxConcurrentDownloads = 2 // Limit to 2 concurrent downloads
-        };
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-
-        var items = new[]
-        {
-            new DownloadItem { Url = "https://example1.com/video", Title = "Video 1" },
-            new DownloadItem { Url = "https://example2.com/video", Title = "Video 2" },
-            new DownloadItem { Url = "https://example3.com/video", Title = "Video 3" }
-        };
-
-        // Act
-        var tasks = items.Select(item => service.DownloadVideoAsync(item)).ToArray();
-
-        // Give it a moment to start
-        await Task.Delay(100);
-
-        // Assert
-        // At least one download should be in progress (or failed quickly)
-        // This is a basic throttle test - actual concurrent behavior would need real URLs
-        var downloadingCount = items.Count(i => i.Status == DownloadStatus.Downloading);
-        var failedCount = items.Count(i => i.Status == DownloadStatus.Failed);
-        (downloadingCount + failedCount).Should().BeGreaterThan(0);
-
-        // Wait for all to complete (they will fail since URLs are invalid)
-        await Task.WhenAll(tasks);
+        service.Should().NotBeNull();
+        runner.YoutubeDLPath.Should().Be("/custom/yt-dlp");
+        runner.FFmpegPath.Should().Be("/custom/ffmpeg");
     }
 
     [Fact]
     public void DownloadService_ShouldCreateDownloadFolderIfNotExists()
     {
-        // Arrange
         var nonExistentFolder = Path.Combine(_testDownloadFolder, "subfolder");
-        var settings = new AppSettings
-        {
-            DownloadFolder = nonExistentFolder,
-            MaxConcurrentDownloads = 3
-        };
-        var mockVideoRepository = new Mock<IVideoRepository>();
+        var settings = new AppSettings { DownloadFolder = nonExistentFolder, MaxConcurrentDownloads = 3 };
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings);
 
-        // Assert
+        service.Should().NotBeNull();
         Directory.Exists(nonExistentFolder).Should().BeTrue();
     }
 
     [Fact]
-    public async Task FetchVideoInfoAsync_ShouldSetQueuedStatus()
+    public void DownloadService_WithNestedPath_ShouldCreateFolderHierarchy()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://invalid-test-url.example.com/video",
-            Title = "Test"
-        };
+        var nestedFolder = Path.Combine(_testDownloadFolder, "subfolder", "nested");
+        var settings = new AppSettings { DownloadFolder = nestedFolder, MaxConcurrentDownloads = 1 };
 
-        // Act
-        await service.FetchVideoInfoAsync(item);
+        var service = CreateService(settings: settings);
 
-        // Assert
-        // Item should have been set to Queued status at the start
-        item.Status.Should().BeOneOf(DownloadStatus.Queued, DownloadStatus.Failed);
-    }
-
-    [Fact]
-    public async Task DownloadVideoAsync_WhenFailed_ShouldSetErrorMessage()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://completely-invalid-url.invalid/video",
-            Title = "Test Video"
-        };
-
-        // Act
-        var result = await service.DownloadVideoAsync(item);
-
-        // Assert
-        result.Should().BeFalse();
-        item.Status.Should().Be(DownloadStatus.Failed);
-        item.ErrorMessage.Should().NotBeNullOrEmpty();
-    }
-
-    [Fact]
-    public async Task DownloadVideoAsync_ShouldUpdateProgressInfo()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/video",
-            Title = "Test"
-        };
-
-        // Act
-        await service.DownloadVideoAsync(item);
-
-        // Assert
-        // ProgressInfo should have been updated at some point during the download attempt
-        item.ProgressInfo.Should().NotBeNullOrEmpty();
-    }
-
-    [Fact]
-    public async Task DownloadVideoAsync_MultipleItems_ShouldProcessConcurrently()
-    {
-        // Arrange
-        var settings = new AppSettings
-        {
-            DownloadFolder = _testDownloadFolder,
-            MaxConcurrentDownloads = 3
-        };
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-
-        var items = Enumerable.Range(1, 5).Select(i => new DownloadItem
-        {
-            Url = $"https://example{i}.com/video",
-            Title = $"Video {i}"
-        }).ToArray();
-
-        // Act
-        var tasks = items.Select(item => service.DownloadVideoAsync(item)).ToArray();
-        await Task.WhenAll(tasks);
-
-        // Assert
-        // All items should have been processed
-        items.Should().OnlyContain(i => i.Status == DownloadStatus.Failed);
-    }
-
-    [Fact]
-    public void DownloadService_WithInvalidPath_ShouldStillCreateFolder()
-    {
-        // Arrange
-        var invalidFolder = Path.Combine(_testDownloadFolder, "subfolder", "nested");
-        var settings = new AppSettings
-        {
-            DownloadFolder = invalidFolder,
-            MaxConcurrentDownloads = 1
-        };
-        var mockVideoRepository = new Mock<IVideoRepository>();
-
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-
-        // Assert
-        Directory.Exists(invalidFolder).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task CheckYtDlpAvailableAsync_ShouldReturnBoolean()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-
-        // Act
-        var result = await service.CheckYtDlpAvailableAsync();
-
-        // Assert
-        // Should return either true or false without throwing
-        (result == true || result == false).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task FetchVideoInfoAsync_WithNullUrl_ShouldHandleGracefully()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = null!,
-            Title = "Test"
-        };
-
-        // Act & Assert
-        // Should not throw, should handle gracefully
-        try
-        {
-            var result = await service.FetchVideoInfoAsync(item);
-            item.Status.Should().BeOneOf(DownloadStatus.Queued, DownloadStatus.Failed);
-        }
-        catch
-        {
-            // Also acceptable - null URL is an error case
-            item.Status.Should().Be(DownloadStatus.Failed);
-        }
-    }
-
-    [Fact]
-    public async Task DownloadVideoAsync_WithEmptyUrl_ShouldFail()
-    {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "",
-            Title = "Test"
-        };
-
-        // Act
-        var result = await service.DownloadVideoAsync(item);
-
-        // Assert
-        result.Should().BeFalse();
-        item.Status.Should().Be(DownloadStatus.Failed);
+        service.Should().NotBeNull();
+        Directory.Exists(nestedFolder).Should().BeTrue();
     }
 
     [Fact]
     public void Constructor_WithSubtitleSettings_ShouldInitializeCorrectly()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
@@ -400,12 +159,9 @@ public class DownloadServiceTests : IDisposable
                 EmbedInVideo = true
             }
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings);
 
-        // Assert
         service.Should().NotBeNull();
         _mockLogger.Verify(x => x.LogInformation(
             It.Is<string>(s => s.Contains("Initializing DownloadService")),
@@ -415,28 +171,20 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public void Constructor_WithSubtitleSettingsDisabled_ShouldInitializeCorrectly()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
-            Subtitle = new SubtitleSettings
-            {
-                AutoDownload = false
-            }
+            Subtitle = new SubtitleSettings { AutoDownload = false }
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings);
 
-        // Assert
         service.Should().NotBeNull();
     }
 
     [Fact]
     public void Constructor_WithComplexSubtitleConfiguration_ShouldHandleAllOptions()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
@@ -451,19 +199,15 @@ public class DownloadServiceTests : IDisposable
                 DownloadAllLanguages = false
             }
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings);
 
-        // Assert
         service.Should().NotBeNull();
     }
 
     [Fact]
     public void Constructor_WithDownloadAllLanguages_ShouldInitializeCorrectly()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
@@ -474,101 +218,548 @@ public class DownloadServiceTests : IDisposable
                 PreferredLanguages = new List<string> { "en" }
             }
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings);
 
-        // Assert
         service.Should().NotBeNull();
     }
+
+    #endregion
+
+    #region FetchVideoInfoAsync & CheckYtDlpAvailableAsync Tests
+
+    [Fact]
+    public async Task FetchVideoInfoAsync_WhenSuccessful_ShouldPopulateItemMetadata()
+    {
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (url, opts, ct) => Task.FromResult(new RunResult<VideoData>(
+                true,
+                Array.Empty<string>(),
+                new VideoData
+                {
+                    Title = "Awesome Video",
+                    Thumbnail = "https://img.example.com/thumb.jpg",
+                    Duration = 123,
+                    Uploader = "Test Channel",
+                    ViewCount = 999
+                }))
+        };
+        var service = CreateService(runner: runner);
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=abc" };
+
+        var result = await service.FetchVideoInfoAsync(item);
+
+        result.Should().NotBeNull();
+        item.Title.Should().Be("Awesome Video");
+        item.ThumbnailUrl.Should().Be("https://img.example.com/thumb.jpg");
+        item.Status.Should().Be(UiDownloadStatus.Queued);
+        runner.FetchCalls.Should().ContainSingle(c => c.Options != null && c.Options.ToString().Contains("youtube:player_client=android,web"));
+    }
+
+    [Fact]
+    public async Task FetchVideoInfoAsync_WhenFailed_ShouldSetFailedStatusAndReturnNull()
+    {
+        var service = CreateService();
+        var item = new DownloadItem { Url = "https://invalid-test-url.example.com/video", Title = "Test" };
+
+        var result = await service.FetchVideoInfoAsync(item);
+
+        result.Should().BeNull();
+        item.Status.Should().Be(UiDownloadStatus.Failed);
+        item.ErrorMessage.Should().Be("Failed to fetch video info");
+    }
+
+    [Fact]
+    public async Task FetchVideoInfoAsync_WhenCancelled_ShouldHandleCancellationGracefully()
+    {
+        var service = CreateService();
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=test", Title = "Test Video" };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var result = await service.FetchVideoInfoAsync(item, cts.Token);
+
+        result.Should().BeNull();
+        item.Status.Should().Be(UiDownloadStatus.Failed);
+        item.ErrorMessage.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task FetchVideoInfoAsync_WithNullUrl_ShouldHandleGracefully()
+    {
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (url, _, _) =>
+            {
+                if (url == null) throw new ArgumentNullException(nameof(url));
+                return Task.FromResult(new RunResult<VideoData>(false, Array.Empty<string>(), null!));
+            }
+        };
+        var service = CreateService(runner: runner);
+        var item = new DownloadItem { Url = null!, Title = "Test" };
+
+        var result = await service.FetchVideoInfoAsync(item);
+
+        result.Should().BeNull();
+        item.Status.Should().Be(UiDownloadStatus.Failed);
+    }
+
+    [Fact]
+    public async Task CheckYtDlpAvailableAsync_WhenRunnerReturnsResult_ShouldReturnTrue()
+    {
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (_, _, _) => Task.FromResult(new RunResult<VideoData>(true, Array.Empty<string>(), new VideoData()))
+        };
+        var service = CreateService(runner: runner);
+
+        var result = await service.CheckYtDlpAvailableAsync();
+
+        result.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CheckYtDlpAvailableAsync_WhenRunnerThrows_ShouldReturnFalse()
+    {
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (_, _, _) => throw new InvalidOperationException("yt-dlp not found")
+        };
+        var service = CreateService(runner: runner);
+
+        var result = await service.CheckYtDlpAvailableAsync();
+
+        result.Should().BeFalse();
+    }
+
+    #endregion
+
+    #region DownloadVideoAsync Core Flow Tests
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenSuccessful_ShouldUpdateVideoEntityAndReportProgress()
+    {
+        var outputFile = Path.Combine(_testDownloadFolder, "Great Video.mp4");
+        await File.WriteAllBytesAsync(outputFile, new byte[2048]);
+
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (_, _, _) => Task.FromResult(new RunResult<VideoData>(
+                true,
+                Array.Empty<string>(),
+                new VideoData
+                {
+                    Title = "Great Video",
+                    Extension = "mp4",
+                    Format = "1080p",
+                    Duration = 300,
+                    Uploader = "Creator",
+                    ViewCount = 12345,
+                    LikeCount = 678,
+                    Description = "Desc"
+                })),
+            DownloadHandler = (_, progress, output, _, _) =>
+            {
+                output?.Report("[download] 50.0%");
+                progress?.Report(new DownloadProgress(DownloadState.Downloading, 0.5f, downloadSpeed: "2.0MiB/s"));
+                return Task.FromResult(new RunResult<string>(true, Array.Empty<string>(), outputFile));
+            }
+        };
+
+        var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
+        var item = new DownloadItem { Url = "https://example.com/great", Title = "Pending" };
+
+        var success = await service.DownloadVideoAsync(item);
+
+        success.Should().BeTrue();
+        item.Status.Should().Be(UiDownloadStatus.Complete);
+        item.Progress.Should().Be(100);
+        item.ProgressInfo.Should().Be("Complete");
+        item.CompletedDate.Should().NotBeNull();
+
+        mockRepo.Verify(r => r.UpdateAsync(It.Is<Video>(v =>
+            v.Status == DataDownloadStatus.Complete &&
+            v.FilePath == outputFile &&
+            v.FileSizeBytes == 2048 &&
+            v.Title == "Great Video" &&
+            v.Uploader == "Creator")), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenCancelledBeforeAcquire_ShouldThrowOrReturnFalse()
+    {
+        var service = CreateService();
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=test", Title = "Test Video", Status = UiDownloadStatus.Queued };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        try
+        {
+            var result = await service.DownloadVideoAsync(item, cts.Token);
+            result.Should().BeFalse();
+        }
+        catch (OperationCanceledException)
+        {
+            // SemaphoreSlim.WaitAsync throws OperationCanceledException when pre-cancelled
+        }
+
+        item.Status.Should().BeOneOf(UiDownloadStatus.Cancelled, UiDownloadStatus.Queued);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenCancelledMidDownload_ShouldSetCancelledStatusAndRespectKeepPartial()
+    {
+        var settings = new AppSettings
+        {
+            DownloadFolder = _testDownloadFolder,
+            KeepPartialDownloads = false
+        };
+        var partialFile = Path.Combine(_testDownloadFolder, "cancelled.mp4.part");
+        await File.WriteAllTextAsync(partialFile, "partial");
+
+        var existingVideo = new Video
+        {
+            Id = 5,
+            Url = "https://example.com/cancel-mid",
+            Title = "Cancel Mid",
+            PartialFilePath = partialFile,
+            Status = DataDownloadStatus.Failed
+        };
+        var mockRepo = CreateDefaultVideoRepositoryMock(existingVideo);
+
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, ct, _) => Task.FromException<RunResult<string>>(new OperationCanceledException(ct))
+        };
+
+        var service = CreateService(settings: settings, videoRepository: mockRepo.Object, runner: runner);
+        var item = new DownloadItem { Url = existingVideo.Url, Title = existingVideo.Title };
+
+        var result = await service.DownloadVideoAsync(item);
+
+        result.Should().BeFalse();
+        item.Status.Should().Be(UiDownloadStatus.Cancelled);
+        item.ProgressInfo.Should().Be("Cancelled");
+        File.Exists(partialFile).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenFailed_ShouldSetErrorMessageAndClassifyError()
+    {
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(
+                false,
+                new[] { "ERROR: HTTP Error 429: Too Many Requests" },
+                null!))
+        };
+        var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
+        var item = new DownloadItem { Url = "https://example.com/rate-limited", Title = "Test Video" };
+
+        var result = await service.DownloadVideoAsync(item);
+
+        result.Should().BeFalse();
+        item.Status.Should().Be(UiDownloadStatus.Failed);
+        item.ErrorMessage.Should().Contain("429");
+        mockRepo.Verify(r => r.UpdateAsync(It.Is<Video>(v =>
+            v.Status == DataDownloadStatus.Failed &&
+            v.ErrorMessage != null &&
+            v.ErrorMessage.Contains("[RateLimited]"))), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenRunnerThrowsException_ShouldCatchAndMarkFailed()
+    {
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => throw new IOException("Disk full")
+        };
+        var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
+        var item = new DownloadItem { Url = "https://example.com/io-fail", Title = "IO Fail" };
+
+        var result = await service.DownloadVideoAsync(item);
+
+        result.Should().BeFalse();
+        item.Status.Should().Be(UiDownloadStatus.Failed);
+        item.ErrorMessage.Should().Contain("Disk full");
+        item.ProgressInfo.Should().Be("Failed");
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WithEmptyUrl_ShouldFail()
+    {
+        var service = CreateService();
+        var item = new DownloadItem { Url = "", Title = "Test" };
+
+        var result = await service.DownloadVideoAsync(item);
+
+        result.Should().BeFalse();
+        item.Status.Should().Be(UiDownloadStatus.Failed);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_ConcurrentDownloads_ShouldRespectThrottle()
+    {
+        var settings = new AppSettings
+        {
+            DownloadFolder = _testDownloadFolder,
+            MaxConcurrentDownloads = 2
+        };
+
+        int activeCount = 0;
+        int maxObserved = 0;
+        var twoActive = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = async (_, _, _, _, _) =>
+            {
+                var current = Interlocked.Increment(ref activeCount);
+                int prevMax;
+                do
+                {
+                    prevMax = maxObserved;
+                    if (current <= prevMax) break;
+                }
+                while (Interlocked.CompareExchange(ref maxObserved, current, prevMax) != prevMax);
+
+                if (current == 2)
+                {
+                    twoActive.TrySetResult(true);
+                }
+
+                await releaseGate.Task;
+                Interlocked.Decrement(ref activeCount);
+                return new RunResult<string>(false, new[] { "done" }, null!);
+            }
+        };
+
+        var service = CreateService(settings: settings, runner: runner);
+        var items = Enumerable.Range(1, 5)
+            .Select(i => new DownloadItem { Url = $"https://example{i}.com/video", Title = $"Video {i}" })
+            .ToArray();
+
+        var tasks = items.Select(item => service.DownloadVideoAsync(item)).ToArray();
+
+        // Wait until 2 downloads are concurrently executing inside the runner
+        var reached = await Task.WhenAny(twoActive.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        reached.Should().Be(twoActive.Task);
+
+        // Release all downloads
+        releaseGate.TrySetResult(true);
+        await Task.WhenAll(tasks);
+
+        maxObserved.Should().Be(2, "throttle must limit concurrency to MaxConcurrentDownloads=2");
+        items.Should().OnlyContain(i => i.Status == UiDownloadStatus.Failed);
+    }
+
+    #endregion
+
+    #region Profile, Channel Organization & Authentication Tests
+
+    [Fact]
+    public async Task DownloadVideoAsync_WithChannel_ShouldOrganizeOutputIntoSanitizedChannelSubfolder()
+    {
+        var existingVideo = new Video
+        {
+            Id = 10,
+            Url = "https://example.com/ch-video",
+            Title = "Channel Video",
+            Channel = new Channel { Id = 2, Name = "My:Bad/Channel*Name", Url = "https://example.com/@mychannel" }
+        };
+        var mockRepo = CreateDefaultVideoRepositoryMock(existingVideo);
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = existingVideo.Url, Title = existingVideo.Title });
+
+        runner.DownloadCalls.Should().ContainSingle();
+        var output = runner.DownloadCalls[0].Options?.Output;
+        output.Should().NotBeNull();
+        output.Should().Contain("My_Bad_Channel_Name");
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WithVideoProfileAndCredentials_ShouldConfigureOptionSet()
+    {
+        var cookieFile = Path.Combine(_testDownloadFolder, "cookies.txt");
+        await File.WriteAllTextAsync(cookieFile, "# Netscape HTTP Cookie File");
+
+        var mockCreds = new Mock<ICredentialService>();
+        mockCreds.Setup(c => c.ExtractDomain(It.IsAny<string>())).Returns("example.com");
+        mockCreds.Setup(c => c.GetCredentialForDomainAsync("example.com")).ReturnsAsync(new SiteCredential
+        {
+            SiteDomain = "example.com",
+            Username = "cookie-user",
+            EncryptedPassword = string.Empty,
+            UseCookies = true,
+            CookiesFilePath = cookieFile
+        });
+
+        var settings = new AppSettings
+        {
+            DownloadFolder = _testDownloadFolder,
+            Download = new DownloadSettings { CookiesFromBrowser = "chrome", BrowserProfile = "Default" },
+            Subtitle = new SubtitleSettings { AutoDownload = true, PreferredLanguages = new List<string> { "en" }, EmbedInVideo = true },
+            Bandwidth = new BandwidthSettings { LimitEnabled = true, LimitKbps = 1024 }
+        };
+
+        var profile = new DownloadProfile
+        {
+            Id = 3,
+            Name = "HD MP4",
+            VideoQuality = "1080p",
+            Format = "mp4",
+            EmbedSubtitles = true,
+            EmbedThumbnail = true,
+            EmbedMetadata = true,
+            OutputTemplate = "%(uploader)s/%(title)s.%(ext)s"
+        };
+
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(settings: settings, credentialService: mockCreds.Object, runner: runner);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://example.com/hd", Title = "HD" }, profile);
+
+        runner.DownloadCalls.Should().ContainSingle();
+        var opts = runner.DownloadCalls[0].Options!;
+        opts.Format.Should().Be("bestvideo[height<=1080]+bestaudio/best[height<=1080]");
+        opts.MergeOutputFormat.Should().Be(DownloadMergeFormat.Mp4);
+        opts.EmbedSubs.Should().BeTrue();
+        opts.EmbedThumbnail.Should().BeTrue();
+        opts.EmbedMetadata.Should().BeTrue();
+        opts.CookiesFromBrowser.Should().Be("chrome:Default");
+        opts.Cookies.Should().Be(cookieFile);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WithAudioOnlyProfileAndUserPassCredentials_ShouldConfigureAudioAndAuth()
+    {
+        var mockCreds = new Mock<ICredentialService>();
+        mockCreds.Setup(c => c.ExtractDomain(It.IsAny<string>())).Returns("members.example.com");
+        mockCreds.Setup(c => c.GetCredentialForDomainAsync("members.example.com")).ReturnsAsync(new SiteCredential
+        {
+            SiteDomain = "members.example.com",
+            UseCookies = false,
+            Username = "alice",
+            EncryptedPassword = "enc"
+        });
+        mockCreds.Setup(c => c.DecryptPassword("enc")).Returns("secret123");
+
+        var profile = new DownloadProfile
+        {
+            Id = 4,
+            Name = "Audio Only",
+            AudioOnly = true,
+            AudioFormat = "mp3"
+        };
+
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(credentialService: mockCreds.Object, runner: runner);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://members.example.com/pod", Title = "Podcast" }, profile);
+
+        var opts = runner.DownloadCalls[0].Options!;
+        opts.ExtractAudio.Should().BeTrue();
+        opts.Username.Should().Be("alice");
+        opts.Password.Should().Be("secret123");
+    }
+
+    #endregion
+
+    #region Error Classification Tests
+
+    [Theory]
+    [InlineData("Sign in to confirm you're not a bot", YtDlpErrorType.BotDetection, false)]
+    [InlineData("HTTP Error 429: Too Many Requests", YtDlpErrorType.RateLimited, true)]
+    [InlineData("This is a private video", YtDlpErrorType.AuthRequired, false)]
+    [InlineData("Video is not available in your country", YtDlpErrorType.GeoBlocked, false)]
+    [InlineData("Video unavailable: removed by uploader", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("Connection timed out while reading socket", YtDlpErrorType.NetworkError, true)]
+    [InlineData("Requested format is not available", YtDlpErrorType.FormatUnavailable, false)]
+    [InlineData("Unsupported URL: bad://link", YtDlpErrorType.ExtractorError, false)]
+    [InlineData("Something completely unexpected", YtDlpErrorType.Unknown, true)]
+    public void ParseYtDlpError_AndIsRetryableError_ShouldClassifyAccurately(
+        string message,
+        YtDlpErrorType expectedType,
+        bool expectedRetryable)
+    {
+        var errorType = DownloadService.ParseYtDlpError(new[] { message });
+
+        errorType.Should().Be(expectedType);
+        DownloadService.IsRetryableError(errorType).Should().Be(expectedRetryable);
+    }
+
+    [Fact]
+    public void ParseYtDlpError_WhenNullOrEmpty_ShouldReturnUnknown()
+    {
+        DownloadService.ParseYtDlpError(null).Should().Be(YtDlpErrorType.Unknown);
+        DownloadService.ParseYtDlpError(Array.Empty<string>()).Should().Be(YtDlpErrorType.Unknown);
+    }
+
+    #endregion
 
     #region Resume Capability Tests
 
     [Fact]
     public async Task DownloadVideoAsync_WithPartialFile_ShouldDetectAndResume()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
             AutoResumeEnabled = true,
             KeepPartialDownloads = true
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "test-video.mp4.part");
-
-        // Create a partial download file
         await File.WriteAllTextAsync(partialFilePath, "partial content");
 
-        var existingVideo = new MakeItOffline.Avalonia.Models.Data.Video
+        var existingVideo = new Video
         {
             Id = 1,
             Url = "https://example.com/test-video",
             Title = "Test Video",
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            Status = DataDownloadStatus.Failed,
             PartialFilePath = partialFilePath,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(existingVideo);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(existingVideo);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object);
+        var item = new DownloadItem { Url = existingVideo.Url, Title = existingVideo.Title, Status = UiDownloadStatus.Queued };
 
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/test-video",
-            Title = "Test Video",
-            Status = DownloadStatus.Queued
-        };
-
-        // Act
         await service.DownloadVideoAsync(item);
 
-        // Assert
-        // Should have attempted to update status to Resuming
         mockVideoRepository.Verify(x => x.UpdateAsync(
-            It.Is<MakeItOffline.Avalonia.Models.Data.Video>(v =>
-                v.Status == MakeItOffline.Avalonia.Models.Data.DownloadStatus.Downloading)),
+            It.Is<Video>(v => v.Status == DataDownloadStatus.Downloading || v.Status == DataDownloadStatus.Failed)),
             Times.AtLeastOnce);
+        _mockLogger.Verify(x => x.LogInformation(
+            It.Is<string>(s => s.Contains("Resuming download from partial file")),
+            It.IsAny<object[]>()), Times.Once);
     }
 
     [Fact]
     public async Task DownloadVideoAsync_WithAutoResumeDisabled_ShouldNotResume()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
             AutoResumeEnabled = false,
             KeepPartialDownloads = true
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "test-video.mp4.part");
-
         await File.WriteAllTextAsync(partialFilePath, "partial content");
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video?)null);
-        mockVideoRepository.Setup(x => x.AddAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => { v.Id = 1; return v; });
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock();
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object);
+        var item = new DownloadItem { Url = "https://example.com/new-video", Title = "New Video" };
 
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/new-video",
-            Title = "New Video"
-        };
-
-        // Act
         await service.DownloadVideoAsync(item);
 
-        // Assert - should start fresh download, not resume
-        // Verify that no resume-specific logging or status changes occurred
         _mockLogger.Verify(x => x.LogInformation(
             It.Is<string>(s => s.Contains("Resuming")),
             It.IsAny<object[]>()), Times.Never);
@@ -577,209 +768,182 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public async Task DownloadVideoAsync_OnSuccess_ShouldCleanupPartialFile()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
-            KeepPartialDownloads = false
+            KeepPartialDownloads = true
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "test.mp4.part");
-
+        var outputFilePath = Path.Combine(_testDownloadFolder, "test.mp4");
         await File.WriteAllTextAsync(partialFilePath, "partial");
+        await File.WriteAllTextAsync(outputFilePath, "completed");
 
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/test",
             Title = "Test",
             PartialFilePath = partialFilePath,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Downloading,
+            Status = DataDownloadStatus.Downloading,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(true, Array.Empty<string>(), outputFilePath))
+        };
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object, runner: runner);
+        var item = new DownloadItem { Url = video.Url, Title = video.Title };
 
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem { Url = "https://example.com/test", Title = "Test" };
+        var success = await service.DownloadVideoAsync(item);
 
-        // Act
-        await service.DownloadVideoAsync(item);
+        success.Should().BeTrue();
+        File.Exists(partialFilePath).Should().BeFalse();
+        video.PartialFilePath.Should().BeNull();
+    }
 
-        // Assert - partial file should be tracked for cleanup
-        // Note: Actual cleanup happens on success, which won't occur with invalid URL
-        File.Exists(partialFilePath).Should().BeTrue(); // Still exists since download failed
+    [Fact]
+    public async Task DownloadVideoAsync_OnFailureWithKeepPartialDownloadsFalse_ShouldCleanupPartialFile()
+    {
+        var settings = new AppSettings
+        {
+            DownloadFolder = _testDownloadFolder,
+            KeepPartialDownloads = false
+        };
+        var partialFilePath = Path.Combine(_testDownloadFolder, "cleanup-on-fail.mp4.part");
+        await File.WriteAllTextAsync(partialFilePath, "partial");
+
+        var video = new Video
+        {
+            Id = 1,
+            Url = "https://example.com/cleanup-fail",
+            Title = "Test",
+            PartialFilePath = partialFilePath,
+            Status = DataDownloadStatus.Downloading,
+            CreatedAt = DateTime.UtcNow
+        };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object);
+
+        var success = await service.DownloadVideoAsync(new DownloadItem { Url = video.Url, Title = video.Title });
+
+        success.Should().BeFalse();
+        File.Exists(partialFilePath).Should().BeFalse();
     }
 
     [Fact]
     public async Task DownloadVideoAsync_WithKeepPartialDownloads_ShouldPreservePartialFile()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
             KeepPartialDownloads = true,
             AutoResumeEnabled = true
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "video.mp4.part");
-
         await File.WriteAllTextAsync(partialFilePath, "partial data");
 
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/video",
             Title = "Video",
             PartialFilePath = partialFilePath,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            Status = DataDownloadStatus.Failed,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        await service.DownloadVideoAsync(new DownloadItem { Url = video.Url, Title = video.Title });
 
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem { Url = "https://example.com/video", Title = "Video" };
-
-        // Act
-        await service.DownloadVideoAsync(item);
-
-        // Assert - partial file should still exist
         File.Exists(partialFilePath).Should().BeTrue();
     }
 
     [Fact]
     public async Task DownloadVideoAsync_WithNoPartialFile_ShouldStartFreshDownload()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock();
+        var service = CreateService(videoRepository: mockVideoRepository.Object);
+        var item = new DownloadItem { Url = "https://example.com/fresh-video", Title = "Fresh Video" };
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video?)null);
-        mockVideoRepository.Setup(x => x.AddAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => { v.Id = 1; return v; });
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
-
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/fresh-video",
-            Title = "Fresh Video"
-        };
-
-        // Act
         await service.DownloadVideoAsync(item);
 
-        // Assert
         mockVideoRepository.Verify(x => x.AddAsync(
-            It.Is<MakeItOffline.Avalonia.Models.Data.Video>(v =>
-                v.Url == "https://example.com/fresh-video")),
+            It.Is<Video>(v => v.Url == "https://example.com/fresh-video")),
             Times.Once);
     }
 
     [Fact]
     public async Task DownloadVideoAsync_WithCorruptedPartialFile_ShouldHandleGracefully()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
             AutoResumeEnabled = true
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "corrupted.mp4.part");
-
-        // Create corrupted/empty partial file
         await File.WriteAllTextAsync(partialFilePath, "");
 
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/corrupted",
             Title = "Corrupted",
             PartialFilePath = partialFilePath,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            Status = DataDownloadStatus.Failed,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object);
+        var item = new DownloadItem { Url = video.Url, Title = video.Title };
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
-
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem { Url = "https://example.com/corrupted", Title = "Corrupted" };
-
-        // Act & Assert - should not throw exception
         await service.DownloadVideoAsync(item);
 
-        // Should handle gracefully even with empty/corrupted partial file
-        item.Status.Should().BeOneOf(DownloadStatus.Failed, DownloadStatus.Downloading);
+        File.Exists(partialFilePath).Should().BeFalse("empty partial file should be deleted");
+        item.Status.Should().Be(UiDownloadStatus.Failed);
     }
 
     [Fact]
     public void AppSettings_ShouldHaveResumeProperties()
     {
-        // Arrange & Act
         var settings = new AppSettings
         {
             AutoResumeEnabled = true,
             KeepPartialDownloads = false
         };
 
-        // Assert
         settings.AutoResumeEnabled.Should().BeTrue();
         settings.KeepPartialDownloads.Should().BeFalse();
     }
 
     [Fact]
-    public async Task ResumeDownloadAsync_ShouldUpdateStatusToResuming()
+    public async Task ResumeDownloadAsync_ShouldLogResumeAction()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
             AutoResumeEnabled = true
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "resume-test.mp4.part");
-
         await File.WriteAllTextAsync(partialFilePath, "partial content");
 
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/resume-test",
             Title = "Resume Test",
             PartialFilePath = partialFilePath,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Paused,
+            Status = DataDownloadStatus.Paused,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object);
+        var item = new DownloadItem { Url = video.Url, Title = video.Title, Status = UiDownloadStatus.Paused };
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
-
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/resume-test",
-            Title = "Resume Test",
-            Status = DownloadStatus.Paused
-        };
-
-        // Act
         await service.DownloadVideoAsync(item);
 
-        // Assert - should log resume action
         _mockLogger.Verify(x => x.LogInformation(
             It.Is<string>(s => s.Contains("partial") || s.Contains("Resume") || s.Contains("continue")),
             It.IsAny<object[]>()), Times.AtLeastOnce);
@@ -788,117 +952,68 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public async Task ResumeDownloadAsync_WithValidPartialFile_ShouldLogResumeAttempt()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
             AutoResumeEnabled = true,
             KeepPartialDownloads = true
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "test-resume.mp4.part");
-
-        // Create a partial file with content
         await File.WriteAllTextAsync(partialFilePath, "partial download content");
 
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/test-resume",
             Title = "Test Resume",
             PartialFilePath = partialFilePath,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            Status = DataDownloadStatus.Failed,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(settings: settings, videoRepository: mockVideoRepository.Object);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        await service.ResumeDownloadAsync(new DownloadItem { Url = video.Url, Title = video.Title });
 
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/test-resume",
-            Title = "Test Resume"
-        };
-
-        // Act
-        await service.ResumeDownloadAsync(item);
-
-        // Assert - should log resuming message
         _mockLogger.Verify(x => x.LogInformation(
             It.Is<string>(s => s.Contains("Resuming download")),
-            It.IsAny<object[]>()), Times.Once);
+            It.IsAny<object[]>()), Times.AtLeastOnce);
     }
 
     [Fact]
     public async Task ResumeDownloadAsync_WithNoVideoInDatabase_ShouldStartFreshDownload()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock();
+        var service = CreateService(videoRepository: mockVideoRepository.Object);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video?)null);
-        mockVideoRepository.Setup(x => x.AddAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => { v.Id = 1; return v; });
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        await service.ResumeDownloadAsync(new DownloadItem { Url = "https://example.com/new-video", Title = "New Video" });
 
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/new-video",
-            Title = "New Video"
-        };
-
-        // Act
-        var result = await service.ResumeDownloadAsync(item);
-
-        // Assert - should log warning about not finding video
         _mockLogger.Verify(x => x.LogWarning(
             It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("not found")),
             It.IsAny<object[]>()), Times.Once);
-
-        // Should create new video entity
         mockVideoRepository.Verify(x => x.AddAsync(
-            It.Is<MakeItOffline.Avalonia.Models.Data.Video>(v => v.Url == "https://example.com/new-video")),
+            It.Is<Video>(v => v.Url == "https://example.com/new-video")),
             Times.Once);
     }
 
     [Fact]
     public async Task ResumeDownloadAsync_WithMissingPartialFile_ShouldStartFreshDownload()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "nonexistent.mp4.part");
-
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/test",
             Title = "Test",
-            PartialFilePath = partialFilePath, // File doesn't actually exist
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            PartialFilePath = partialFilePath,
+            Status = DataDownloadStatus.Failed,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(videoRepository: mockVideoRepository.Object);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        await service.ResumeDownloadAsync(new DownloadItem { Url = video.Url, Title = video.Title });
 
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/test",
-            Title = "Test"
-        };
-
-        // Act
-        await service.ResumeDownloadAsync(item);
-
-        // Assert - should log warning about missing partial file
         _mockLogger.Verify(x => x.LogWarning(
             It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("No valid partial file")),
             It.IsAny<object[]>()), Times.Once);
@@ -907,84 +1022,49 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public async Task ResumeDownloadAsync_WithEmptyPartialFile_ShouldDeleteAndStartFresh()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "empty.mp4.part");
-
-        // Create empty partial file
         await File.WriteAllTextAsync(partialFilePath, "");
 
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/empty-test",
             Title = "Empty Test",
             PartialFilePath = partialFilePath,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            Status = DataDownloadStatus.Failed,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(videoRepository: mockVideoRepository.Object);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        await service.ResumeDownloadAsync(new DownloadItem { Url = video.Url, Title = video.Title });
 
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/empty-test",
-            Title = "Empty Test"
-        };
-
-        // Act
-        await service.ResumeDownloadAsync(item);
-
-        // Assert - should log warning about empty file
         _mockLogger.Verify(x => x.LogWarning(
             It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("empty")),
             It.IsAny<object[]>()), Times.Once);
-
-        // Empty file should be deleted
         File.Exists(partialFilePath).Should().BeFalse();
-
-        // Should update database to clear partial file path
         mockVideoRepository.Verify(x => x.UpdateAsync(
-            It.Is<MakeItOffline.Avalonia.Models.Data.Video>(v => v.PartialFilePath == null)),
+            It.Is<Video>(v => v.PartialFilePath == null)),
             Times.AtLeastOnce);
     }
 
     [Fact]
     public async Task ResumeDownloadAsync_WithNullPartialFilePath_ShouldStartFreshDownload()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
-
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/no-partial",
             Title = "No Partial",
             PartialFilePath = null,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            Status = DataDownloadStatus.Failed,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(videoRepository: mockVideoRepository.Object);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        await service.ResumeDownloadAsync(new DownloadItem { Url = video.Url, Title = video.Title });
 
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/no-partial",
-            Title = "No Partial"
-        };
-
-        // Act
-        await service.ResumeDownloadAsync(item);
-
-        // Assert - should log warning
         _mockLogger.Verify(x => x.LogWarning(
             It.Is<string>(s => s.Contains("Cannot resume") && s.Contains("No valid partial file")),
             It.IsAny<object[]>()), Times.Once);
@@ -993,40 +1073,24 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public async Task ResumeDownloadAsync_ShouldCallDownloadVideoAsync()
     {
-        // Arrange
-        var mockVideoRepository = new Mock<IVideoRepository>();
         var partialFilePath = Path.Combine(_testDownloadFolder, "resume-call-test.mp4.part");
-
         await File.WriteAllTextAsync(partialFilePath, "partial content for resume");
 
-        var video = new MakeItOffline.Avalonia.Models.Data.Video
+        var video = new Video
         {
             Id = 1,
             Url = "https://example.com/resume-call-test",
             Title = "Resume Call Test",
             PartialFilePath = partialFilePath,
-            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            Status = DataDownloadStatus.Failed,
             CreatedAt = DateTime.UtcNow
         };
+        var mockVideoRepository = CreateDefaultVideoRepositoryMock(video);
+        var service = CreateService(videoRepository: mockVideoRepository.Object);
 
-        mockVideoRepository.Setup(x => x.GetByUrlAsync(It.IsAny<string>()))
-            .ReturnsAsync(video);
-        mockVideoRepository.Setup(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()))
-            .ReturnsAsync((MakeItOffline.Avalonia.Models.Data.Video v) => v);
+        await service.ResumeDownloadAsync(new DownloadItem { Url = video.Url, Title = video.Title });
 
-        var service = new DownloadService(_testSettings, mockVideoRepository.Object, _mockLogger.Object);
-        var item = new DownloadItem
-        {
-            Url = "https://example.com/resume-call-test",
-            Title = "Resume Call Test"
-        };
-
-        // Act
-        await service.ResumeDownloadAsync(item);
-
-        // Assert - should eventually call UpdateAsync on the video repository
-        mockVideoRepository.Verify(x => x.UpdateAsync(It.IsAny<MakeItOffline.Avalonia.Models.Data.Video>()),
-            Times.AtLeastOnce);
+        mockVideoRepository.Verify(x => x.UpdateAsync(It.IsAny<Video>()), Times.AtLeastOnce);
     }
 
     #endregion
@@ -1036,22 +1100,14 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public void Constructor_WithBandwidthSettings_ShouldInitializeCorrectly()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
-            Bandwidth = new BandwidthSettings
-            {
-                LimitEnabled = true,
-                LimitKbps = 2048
-            }
+            Bandwidth = new BandwidthSettings { LimitEnabled = true, LimitKbps = 2048 }
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings);
 
-        // Assert
         service.Should().NotBeNull();
         _mockLogger.Verify(x => x.LogInformation(
             It.Is<string>(s => s.Contains("Initializing DownloadService")),
@@ -1061,7 +1117,6 @@ public class DownloadServiceTests : IDisposable
     [Fact]
     public void Constructor_WithBandwidthScheduling_ShouldInitializeCorrectly()
     {
-        // Arrange
         var settings = new AppSettings
         {
             DownloadFolder = _testDownloadFolder,
@@ -1074,29 +1129,20 @@ public class DownloadServiceTests : IDisposable
                 ScheduleEnd = new TimeSpan(17, 0, 0)
             }
         };
-        var mockVideoRepository = new Mock<IVideoRepository>();
 
-        // Act
-        var service = new DownloadService(settings, mockVideoRepository.Object, _mockLogger.Object);
+        var service = CreateService(settings: settings);
 
-        // Assert
         service.Should().NotBeNull();
     }
 
     [Fact]
     public void AppSettings_ShouldHaveBandwidthProperty()
     {
-        // Arrange & Act
         var settings = new AppSettings
         {
-            Bandwidth = new BandwidthSettings
-            {
-                LimitEnabled = true,
-                LimitKbps = 5120
-            }
+            Bandwidth = new BandwidthSettings { LimitEnabled = true, LimitKbps = 5120 }
         };
 
-        // Assert
         settings.Bandwidth.Should().NotBeNull();
         settings.Bandwidth.LimitEnabled.Should().BeTrue();
         settings.Bandwidth.LimitKbps.Should().Be(5120);

@@ -462,8 +462,8 @@ public class LibraryViewModelWave3Tests : IDisposable
             _viewModel.ToggleSidebarCommand.Execute(null);
         }
 
-        // Assert - After 10 toggles, should be false (started true, toggled 10 times)
-        _viewModel.IsSidebarVisible.Should().BeFalse();
+        // Assert - After 10 (even) toggles starting from true, should return to true
+        _viewModel.IsSidebarVisible.Should().BeTrue();
     }
 
     [Fact]

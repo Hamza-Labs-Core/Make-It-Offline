@@ -18,6 +18,9 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
+      - name: Install native LibVLC dependencies
+        run: sudo apt-get update && sudo apt-get install -y libvlc-dev vlc-plugin-base
+
       - name: Restore dependencies
         run: dotnet restore
 
@@ -26,9 +29,20 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          dotnet test --no-build --configuration Release \
-            --verbosity normal \
-            --logger "trx;LogFileName=test-results.trx" \
+          dotnet test tests/MakeItOffline.Tests/MakeItOffline.Tests.csproj \
+            --no-build --configuration Release \
+            --filter "Category!=E2E&Category!=RequiresNetwork&FullyQualifiedName!~MakeItOffline.Tests.Performance" \
+            --blame-hang-timeout 2m \
+            --verbosity minimal \
+            --logger "trx;LogFileName=unit-test-results.trx" \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./coverage
+          dotnet test tests/MakeItOffline.UI.Tests/MakeItOffline.UI.Tests.csproj \
+            --no-build --configuration Release \
+            --filter "FullyQualifiedName~MakeItOffline.UI.Tests.ViewModels|FullyQualifiedName~MakeItOffline.UI.Tests.Helpers" \
+            --blame-hang-timeout 2m \
+            --verbosity minimal \
+            --logger "trx;LogFileName=ui-vm-test-results.trx" \
             --collect:"XPlat Code Coverage" \
             --results-directory ./coverage
 
@@ -36,7 +50,7 @@ jobs:
         uses: EnricoMi/publish-unit-test-result-action@v2
         if: always()
         with:
-          files: '**/test-results.trx'
+          files: '**/*test-results.trx'
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4

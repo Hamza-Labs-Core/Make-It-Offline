@@ -43,7 +43,7 @@ public enum YtDlpErrorType
 /// </summary>
 public class DownloadService
 {
-    private readonly YoutubeDL _ytdl;
+    private readonly IYtDlpRunner _ytdl;
     private readonly SemaphoreSlim _throttle;
     private readonly string _downloadFolder;
     private readonly IVideoRepository _videoRepository;
@@ -56,13 +56,23 @@ public class DownloadService
         IVideoRepository videoRepository,
         ILoggerService logger,
         ICredentialService? credentialService = null)
+        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null)
+    {
+    }
+
+    internal DownloadService(
+        AppSettings settings,
+        IVideoRepository videoRepository,
+        ILoggerService logger,
+        ICredentialService? credentialService,
+        IYtDlpRunner? ytDlpRunner)
     {
         _settings = settings;
         _downloadFolder = settings.DownloadFolder;
         _videoRepository = videoRepository;
         _logger = logger;
         _credentialService = credentialService;
-        _ytdl = new YoutubeDL();
+        _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
 
         _logger.LogInformation("Initializing DownloadService with settings: DownloadFolder={DownloadFolder}, MaxConcurrentDownloads={MaxConcurrent}, YtDlpPath={YtDlpPath}",
             _downloadFolder, settings.MaxConcurrentDownloads, settings.YtDlpPath);
@@ -108,7 +118,7 @@ public class DownloadService
             _logger.LogInformation("Fetching video metadata: URL={Url}", item.Url);
 
             var fetchOptions = BuildFetchOptions();
-            var result = await _ytdl.RunVideoDataFetch(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
+            var result = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
 
             if (result.Success && result.Data != null)
             {
@@ -403,7 +413,7 @@ public class DownloadService
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
             var fetchOptions = BuildFetchOptions();
-            var metadataResult = await _ytdl.RunVideoDataFetch(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
+            var metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
 
             if (videoData != null)
@@ -438,7 +448,7 @@ public class DownloadService
                 terminal.AppendLine(output);
             });
 
-            var result = await _ytdl.RunVideoDownload(
+            var result = await _ytdl.RunVideoDownloadAsync(
                 item.Url,
                 progress: progressReporter,
                 output: outputReporter,
@@ -1258,7 +1268,7 @@ public class DownloadService
         try
         {
             // Just try to fetch version, don't update
-            var result = await _ytdl.RunVideoDataFetch("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+            var result = await _ytdl.RunVideoDataFetchAsync("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
 
             stopwatch.Stop();
             var isAvailable = result != null;
@@ -1296,14 +1306,15 @@ public class DownloadService
         if (string.IsNullOrWhiteSpace(name))
             return "Unknown";
 
-        // Get invalid characters for file/folder names
+        // Get invalid characters for file/folder names across Windows, Linux, and macOS
         var invalidChars = Path.GetInvalidFileNameChars();
-        
+        ReadOnlySpan<char> crossPlatformInvalid = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+
         // Replace invalid characters with underscore
         var sanitized = new System.Text.StringBuilder(name.Length);
         foreach (var c in name)
         {
-            if (Array.IndexOf(invalidChars, c) >= 0)
+            if (Array.IndexOf(invalidChars, c) >= 0 || crossPlatformInvalid.IndexOf(c) >= 0)
                 sanitized.Append('_');
             else
                 sanitized.Append(c);
@@ -1311,7 +1322,7 @@ public class DownloadService
 
         // Trim leading/trailing whitespace and dots (Windows doesn't like trailing dots)
         var result = sanitized.ToString().Trim().TrimEnd('.');
-        
+
         // Ensure we don't return empty string
         if (string.IsNullOrWhiteSpace(result))
             return "Unknown";

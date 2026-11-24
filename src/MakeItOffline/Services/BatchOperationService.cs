@@ -138,6 +138,7 @@ public class BatchOperationService : IBatchOperationService
                     // Check if video is already in collection
                     if (!collection.Videos.Any(v => v.Id == videoId))
                     {
+                        await _collectionRepository.AddVideoToCollectionAsync(collectionId, videoId);
                         collection.Videos.Add(video);
                         addedCount++;
                         _logger.LogDebug("Added video {VideoId}: {Title} to collection {CollectionId}", videoId, video.Title, collectionId);
@@ -152,12 +153,6 @@ public class BatchOperationService : IBatchOperationService
             {
                 _logger.LogError(ex, "Error adding video {VideoId} to collection {CollectionId}", videoId, collectionId);
             }
-        }
-
-        if (addedCount > 0)
-        {
-            collection.UpdatedAt = DateTime.UtcNow;
-            await _collectionRepository.UpdateAsync(collection);
         }
 
         progress?.Report(new BatchOperationProgress
@@ -210,6 +205,7 @@ public class BatchOperationService : IBatchOperationService
                         Status = $"Removing from collection '{collection.Name}'..."
                     });
 
+                    await _collectionRepository.RemoveVideoFromCollectionAsync(collectionId, videoId);
                     collection.Videos.Remove(video);
                     removedCount++;
                     _logger.LogDebug("Removed video {VideoId}: {Title} from collection {CollectionId}", videoId, video.Title, collectionId);
@@ -219,12 +215,6 @@ public class BatchOperationService : IBatchOperationService
             {
                 _logger.LogError(ex, "Error removing video {VideoId} from collection {CollectionId}", videoId, collectionId);
             }
-        }
-
-        if (removedCount > 0)
-        {
-            collection.UpdatedAt = DateTime.UtcNow;
-            await _collectionRepository.UpdateAsync(collection);
         }
 
         progress?.Report(new BatchOperationProgress
@@ -295,18 +285,18 @@ public class BatchOperationService : IBatchOperationService
                     });
 
                     var addedAny = false;
+                    var updatedTagIds = video.Tags.Select(t => t.Id).ToHashSet();
                     foreach (var tag in tags)
                     {
-                        if (!video.Tags.Any(t => t.Id == tag.Id))
+                        if (updatedTagIds.Add(tag.Id))
                         {
-                            video.Tags.Add(tag);
                             addedAny = true;
                         }
                     }
 
                     if (addedAny)
                     {
-                        await _videoRepository.UpdateAsync(video);
+                        await _videoRepository.UpdateTagsAsync(videoId, updatedTagIds);
                         taggedCount++;
                         _logger.LogDebug("Added {TagCount} tags to video {VideoId}: {Title}", tags.Count, videoId, video.Title);
                     }
@@ -365,19 +355,18 @@ public class BatchOperationService : IBatchOperationService
                     });
 
                     var removedAny = false;
+                    var remainingTagIds = video.Tags.Select(t => t.Id).ToHashSet();
                     foreach (var tagId in tagIdList)
                     {
-                        var tag = video.Tags.FirstOrDefault(t => t.Id == tagId);
-                        if (tag != null)
+                        if (remainingTagIds.Remove(tagId))
                         {
-                            video.Tags.Remove(tag);
                             removedAny = true;
                         }
                     }
 
                     if (removedAny)
                     {
-                        await _videoRepository.UpdateAsync(video);
+                        await _videoRepository.UpdateTagsAsync(videoId, remainingTagIds);
                         untaggedCount++;
                         _logger.LogDebug("Removed tags from video {VideoId}: {Title}", videoId, video.Title);
                     }

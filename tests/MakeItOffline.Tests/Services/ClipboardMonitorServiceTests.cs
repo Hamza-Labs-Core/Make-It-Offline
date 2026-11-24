@@ -208,13 +208,13 @@ public class ClipboardMonitorServiceTests : IDisposable
     [InlineData("not a url at all")]
     [InlineData("")]
     [InlineData(null)]
-    public void ParseUrl_WithUnsupportedUrls_ShouldReturnInvalid(string url)
+    public void ParseUrl_WithUnsupportedUrls_ShouldReturnInvalid(string? url)
     {
         // Arrange
         var service = new ClipboardMonitorService(_logger, _defaultSettings);
 
         // Act
-        var result = service.ParseUrl(url);
+        var result = service.ParseUrl(url!);
 
         // Assert
         result.Should().NotBeNull();

@@ -26,6 +26,7 @@ public class PlaylistRepository : IPlaylistRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Playlists
             .AsNoTracking()
+            .Include(p => p.Channel)
             .Include(p => p.PlaylistVideos)
             .ThenInclude(pv => pv.Video)
             .FirstOrDefaultAsync(p => p.Id == id);

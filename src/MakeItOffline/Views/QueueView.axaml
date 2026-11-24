@@ -50,71 +50,79 @@
                 <!-- Left: Add Actions -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
                     <Button x:Name="AddUrlButton"
+                           Classes="SmallIconButton"
                            Command="{Binding ShowAddUrlDialogCommand}"
-                           Padding="8,4"
-                           FontSize="12">
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                            <TextBlock Text="+" FontWeight="Bold"/>
-                            <TextBlock Text="Add URL"/>
-                        </StackPanel>
+                           ToolTip.Tip="Add URL">
+                        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
+                                  Width="14" Height="14"/>
                     </Button>
-                    <Button Command="{Binding ShowAddMultipleDialogCommand}"
-                           Padding="8,4"
-                           FontSize="12"
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding ShowAddMultipleDialogCommand}"
                            ToolTip.Tip="Add multiple URLs">
-                        <TextBlock Text="+ Multi"/>
+                        <PathIcon Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+                                  Width="14" Height="14"/>
                     </Button>
-                    <Button Command="{Binding ImportUrlsFromFileCommand}"
-                           Padding="8,4"
-                           FontSize="12"
-                           ToolTip.Tip="Import from file">
-                        <TextBlock Text="📁"/>
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding ImportUrlsFromFileCommand}"
+                           ToolTip.Tip="Import URLs from file">
+                        <PathIcon Data="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+                                  Width="14" Height="14"/>
                     </Button>
                 </StackPanel>
 
                 <!-- Center: Queue Controls -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
                     <Button x:Name="StartQueueButton"
+                           Classes="SmallIconButton"
                            Command="{Binding StartQueueCommand}"
-                           Padding="8,4"
-                           FontSize="12"
                            ToolTip.Tip="Start queue">
-                        <TextBlock Text="▶ Start"/>
+                        <PathIcon Data="M8 5v14l11-7z"
+                                  Width="14" Height="14"/>
                     </Button>
-                    <Button Command="{Binding StopQueueCommand}"
-                           Padding="8,4"
-                           FontSize="12"
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding StopQueueCommand}"
                            ToolTip.Tip="Stop queue">
-                        <TextBlock Text="⏹ Stop"/>
+                        <PathIcon Data="M6 6h12v12H6z"
+                                  Width="14" Height="14"/>
                     </Button>
                     <Rectangle Width="1" Fill="{DynamicResource BorderBrush}" Margin="4,2"/>
-                    <Button Command="{Binding PauseAllCommand}"
-                           Padding="6,4"
-                           FontSize="12"
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding PauseAllCommand}"
                            ToolTip.Tip="Pause all">
-                        <TextBlock Text="⏸"/>
+                        <PathIcon Data="M6 19h4V5H6v14zm8-14v14h4V5h-4z"
+                                  Width="14" Height="14"/>
                     </Button>
-                    <Button Command="{Binding ResumeAllCommand}"
-                           Padding="6,4"
-                           FontSize="12"
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding ResumeAllCommand}"
                            ToolTip.Tip="Resume all">
-                        <TextBlock Text="▶"/>
+                        <PathIcon Data="M8 5v14l11-7z"
+                                  Width="14" Height="14"
+                                  Foreground="Green"/>
                     </Button>
                 </StackPanel>
 
                 <!-- Right: Cleanup -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
-                    <Button Command="{Binding ClearCompletedCommand}"
-                           Padding="8,4"
-                           FontSize="12"
-                           ToolTip.Tip="Clear completed downloads">
-                        <TextBlock Text="Clear Done"/>
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding ClearCompletedCommand}"
+                           ToolTip.Tip="Clear completed">
+                        <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
+                                  Width="14" Height="14"
+                                  Foreground="Green"/>
                     </Button>
-                    <Button Command="{Binding RetryAllFailedCommand}"
-                           Padding="8,4"
-                           FontSize="12"
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding ShowClearAllConfirmDialogCommand}"
+                           ToolTip.Tip="Clear entire queue">
+                        <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                                  Width="14" Height="14"
+                                  Foreground="{DynamicResource ErrorBrush}"/>
+                    </Button>
+                    <Button Classes="SmallIconButton"
+                           Command="{Binding RetryAllFailedCommand}"
                            ToolTip.Tip="Retry all failed">
-                        <TextBlock Text="Retry"/>
+                        <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
+                                  Width="14" Height="14"
+                                  Foreground="Orange"/>
                     </Button>
                 </StackPanel>
             </Grid>
@@ -255,6 +263,15 @@
                                                            Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).MoveDownCommand}"
                                                            CommandParameter="{Binding QueueId}"
                                                            ToolTip.Tip="Move Down"/>
+                                                    <!-- Remove from queue -->
+                                                    <Button Content="🗑"
+                                                           Width="26" Height="26"
+                                                           Padding="0"
+                                                           FontSize="12"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).RemoveCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Remove from queue"
+                                                           Foreground="{DynamicResource ErrorBrush}"/>
                                                 </StackPanel>
                                             </Grid>
 
@@ -668,6 +685,47 @@
                                FontSize="12"/>
                     </StackPanel>
                 </Grid>
+            </Border>
+        </Border>
+
+        <!-- Clear All Queue Confirmation Dialog (Overlay) -->
+        <Border Grid.Row="0"
+               x:Name="ClearAllConfirmDialog"
+               Grid.RowSpan="4"
+               Background="{DynamicResource OverlayBackgroundBrush}"
+               IsVisible="{Binding IsClearAllConfirmDialogOpen}">
+            <Border Background="{DynamicResource SurfaceBrush}"
+                   CornerRadius="8"
+                   Width="420"
+                   VerticalAlignment="Center"
+                   HorizontalAlignment="Center"
+                   BorderBrush="{DynamicResource BorderBrush}"
+                   BorderThickness="1"
+                   Padding="20">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Clear Entire Queue?"
+                              FontSize="17"
+                              FontWeight="Bold"
+                              Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="This will stop active downloads and remove all items from the download queue. This cannot be undone."
+                              FontSize="12"
+                              TextWrapping="Wrap"
+                              Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <StackPanel Orientation="Horizontal"
+                               HorizontalAlignment="Right"
+                               Spacing="8"
+                               Margin="0,6,0,0">
+                        <Button Content="Cancel"
+                               Command="{Binding CloseClearAllConfirmDialogCommand}"
+                               Padding="12,6"
+                               FontSize="12"/>
+                        <Button Content="Clear Queue"
+                               Command="{Binding ClearAllCommand}"
+                               Foreground="{DynamicResource ErrorBrush}"
+                               Padding="12,6"
+                               FontSize="12"/>
+                    </StackPanel>
+                </StackPanel>
             </Border>
         </Border>
     </Grid>

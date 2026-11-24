@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Threading;
 using MakeItOffline.Avalonia.Models;
 using Serilog;
@@ -88,8 +89,8 @@ public class NotificationService : INotificationService
     {
         Log.Debug("Showing notification: {Title} ({Type})", notification.Title, notification.Type);
 
-        // Ensure we're on the UI thread
-        if (Dispatcher.UIThread.CheckAccess())
+        // Ensure we're on the UI thread (or invoke directly when running headless without Avalonia Application)
+        if (Application.Current == null || Dispatcher.UIThread.CheckAccess())
         {
             RaiseNotificationReceived(notification);
         }
@@ -117,8 +118,8 @@ public class NotificationService : INotificationService
             cts.Dispose();
         }
 
-        // Ensure we're on the UI thread
-        if (Dispatcher.UIThread.CheckAccess())
+        // Ensure we're on the UI thread (or invoke directly when running headless without Avalonia Application)
+        if (Application.Current == null || Dispatcher.UIThread.CheckAccess())
         {
             NotificationDismissed?.Invoke(this, notificationId);
         }

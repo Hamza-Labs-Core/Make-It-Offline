@@ -139,12 +139,18 @@ public class NamingService : INamingService
             return placeholder;
         });
 
-        // Replace tokens
+        // Replace tokens (sanitize slashes inside token values so they don't create unintended folders)
         var tokenPattern = new Regex(@"\{([^}]+)\}");
         result = tokenPattern.Replace(result, match =>
         {
             var tokenName = match.Groups[1].Value;
-            return GetTokenValue(tokenName, metadata);
+            if (!_availableTokens.Any(t => t.Name == tokenName))
+            {
+                _logger.LogWarning("Unknown token {{{TokenName}}}, leaving intact", tokenName);
+                return match.Value;
+            }
+            var value = GetTokenValue(tokenName, metadata);
+            return value.Replace('/', '_').Replace('\\', '_');
         });
 
         // Restore escaped braces

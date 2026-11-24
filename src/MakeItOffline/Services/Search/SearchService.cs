@@ -71,6 +71,17 @@ public class SearchService : ISearchService
             videosQuery = ApplyFilters(videosQuery, filters);
 
             var videos = await videosQuery.ToListAsync();
+
+            // Apply TimeSpan duration filters in memory (EF Core SQLite cannot translate TimeSpan comparisons)
+            if (filters?.MinDuration.HasValue == true)
+            {
+                videos = videos.Where(v => v.Duration.HasValue && v.Duration.Value >= filters.MinDuration.Value).ToList();
+            }
+            if (filters?.MaxDuration.HasValue == true)
+            {
+                videos = videos.Where(v => v.Duration.HasValue && v.Duration.Value <= filters.MaxDuration.Value).ToList();
+            }
+
             _logger.LogDebug("Retrieved {Count} videos after filtering", videos.Count);
 
             var results = videos.Select(v => new SearchResult
@@ -135,7 +146,57 @@ public class SearchService : ISearchService
     /// </summary>
     private async Task<List<int>> FallbackLikeSearchAsync(string query)
     {
-        var searchTerm = $"%{query}%";
+        var trimmed = query.Trim();
+
+        // Handle field-specific syntax (e.g., "uploader:TechGuru", "channel:TechGuru", "title:Python")
+        var colonIndex = trimmed.IndexOf(':');
+        if (colonIndex > 0 && !trimmed.StartsWith("\""))
+        {
+            var field = trimmed[..colonIndex].Trim().ToLowerInvariant();
+            var value = trimmed[(colonIndex + 1)..].Trim().Trim('"');
+            var fieldPattern = $"%{value}%";
+
+            if (field is "channel" or "uploader")
+            {
+                return await _context.Videos
+                    .Where(v => EF.Functions.Like(v.Uploader ?? "", fieldPattern))
+                    .Select(v => v.Id)
+                    .Take(1000)
+                    .ToListAsync();
+            }
+            if (field == "title")
+            {
+                return await _context.Videos
+                    .Where(v => EF.Functions.Like(v.Title, fieldPattern))
+                    .Select(v => v.Id)
+                    .Take(1000)
+                    .ToListAsync();
+            }
+            if (field == "description")
+            {
+                return await _context.Videos
+                    .Where(v => EF.Functions.Like(v.Description ?? "", fieldPattern))
+                    .Select(v => v.Id)
+                    .Take(1000)
+                    .ToListAsync();
+            }
+            if (field is "tag" or "tags")
+            {
+                return await _context.Videos
+                    .Where(v => v.Tags.Any(t => EF.Functions.Like(t.Name, fieldPattern)))
+                    .Select(v => v.Id)
+                    .Take(1000)
+                    .ToListAsync();
+            }
+        }
+
+        // Strip outer quotes for phrase searches (e.g., "\"C# programming\"")
+        if (trimmed.Length >= 2 && trimmed.StartsWith("\"") && trimmed.EndsWith("\""))
+        {
+            trimmed = trimmed[1..^1];
+        }
+
+        var searchTerm = $"%{trimmed}%";
         return await _context.Videos
             .Where(v => EF.Functions.Like(v.Title, searchTerm) ||
                        EF.Functions.Like(v.Description ?? "", searchTerm) ||
@@ -322,15 +383,8 @@ public class SearchService : ISearchService
                                      v.CreatedAt <= filters.EndDate.Value);
         }
 
-        if (filters.MinDuration.HasValue)
-        {
-            query = query.Where(v => v.Duration >= filters.MinDuration.Value);
-        }
-
-        if (filters.MaxDuration.HasValue)
-        {
-            query = query.Where(v => v.Duration <= filters.MaxDuration.Value);
-        }
+        // Note: MinDuration and MaxDuration are applied in memory after ToListAsync()
+        // because EF Core SQLite cannot translate TimeSpan >= / <= comparisons to SQL.
 
         if (filters.MinFileSize.HasValue)
         {
@@ -458,6 +512,13 @@ public class SearchService : ISearchService
                 .Take(maxSuggestions)
                 .ToListAsync();
 
+            var tagSuggestions = await _context.Tags
+                .Where(t => EF.Functions.Like(t.Name, searchTerm))
+                .Select(t => t.Name)
+                .Distinct()
+                .Take(maxSuggestions)
+                .ToListAsync();
+
             var historySuggestions = await _context.SearchHistories
                 .Where(h => EF.Functions.Like(h.Query, searchTerm))
                 .OrderByDescending(h => h.SearchedAt)
@@ -466,8 +527,10 @@ public class SearchService : ISearchService
                 .Take(maxSuggestions / 2)
                 .ToListAsync();
 
-            var combined = historySuggestions.Concat(titleSuggestions)
-                .Distinct()
+            var combined = historySuggestions
+                .Concat(tagSuggestions)
+                .Concat(titleSuggestions)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(maxSuggestions)
                 .ToList();
 

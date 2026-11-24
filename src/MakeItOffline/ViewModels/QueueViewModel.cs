@@ -53,6 +53,9 @@ public partial class QueueViewModel : ViewModelBase
     private bool _isAddMultipleDialogOpen = false;
 
     [ObservableProperty]
+    private bool _isClearAllConfirmDialogOpen = false;
+
+    [ObservableProperty]
     private bool _isPlaylistMode = false;
 
     [ObservableProperty]
@@ -457,7 +460,7 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task StartQueueAsync()
     {
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "StartQueue", QueuedCount = Statistics.QueuedItems });
         try
         {
@@ -474,7 +477,7 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task StopQueueAsync()
     {
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "StopQueue" });
         try
         {
@@ -492,7 +495,7 @@ public partial class QueueViewModel : ViewModelBase
     private async Task PauseAllAsync()
     {
         var activeCount = Statistics.ActiveItems;
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "PauseAll", ActiveCount = activeCount });
         try
         {
@@ -510,7 +513,7 @@ public partial class QueueViewModel : ViewModelBase
     private async Task ResumeAllAsync()
     {
         var pausedCount = Statistics.PausedItems;
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "ResumeAll", PausedCount = pausedCount });
         try
         {
@@ -528,7 +531,7 @@ public partial class QueueViewModel : ViewModelBase
     private async Task ClearCompletedAsync()
     {
         var completedCount = Statistics.CompletedItems;
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "ClearCompleted", CompletedCount = completedCount });
         try
         {
@@ -546,7 +549,7 @@ public partial class QueueViewModel : ViewModelBase
     private async Task RetryAllFailedAsync()
     {
         var failedCount = Statistics.FailedItems;
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "RetryAllFailed", FailedCount = failedCount });
         try
         {
@@ -561,11 +564,28 @@ public partial class QueueViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private void ShowClearAllConfirmDialog()
+    {
+        if (QueueItems.Count == 0)
+        {
+            return;
+        }
+
+        IsClearAllConfirmDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseClearAllConfirmDialog()
+    {
+        IsClearAllConfirmDialogOpen = false;
+    }
+
+    [RelayCommand]
     private async Task ClearAllAsync()
     {
+        IsClearAllConfirmDialogOpen = false;
         try
         {
-            // TODO: Show confirmation dialog
             await _queueManager.ClearAllAsync();
             _logger.LogInformation("Cleared all queue items");
         }
@@ -854,7 +874,7 @@ public partial class QueueViewModel : ViewModelBase
             return;
 
         var videoCount = entry.FoundVideos.Count;
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "DownloadFoundVideos", VideoCount = videoCount, Operation = entry.OperationType });
 
         try
@@ -880,7 +900,7 @@ public partial class QueueViewModel : ViewModelBase
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning("Event: {Event}, Data: {@Data}", LogEvents.DownloadFailed, 
+                    _logger.LogWarning("Event: {Event}, Data: {@Data}", LogEvents.DownloadFailed,
                         new { Url = url, Error = ex.Message });
                 }
             }

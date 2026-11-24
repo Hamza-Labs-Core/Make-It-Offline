@@ -400,7 +400,7 @@ public class ClipboardMonitorService : IClipboardMonitorService
     public void UpdateSettings(ClipboardMonitorSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        
+
         _logger.LogInformation("Updating clipboard monitor settings");
 
         var wasMonitoring = IsMonitoring;

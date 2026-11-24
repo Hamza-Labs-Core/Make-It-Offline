@@ -81,7 +81,5 @@
     <PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.0.21" />
   </ItemGroup>
 
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
-    <PackageReference Include="VideoLAN.LibVLC.Linux" Version="3.0.21" />
-  </ItemGroup>
+  <!-- On Linux, LibVLCSharp uses the system libvlc package (there is no VideoLAN.LibVLC.Linux NuGet package) -->
 </Project>

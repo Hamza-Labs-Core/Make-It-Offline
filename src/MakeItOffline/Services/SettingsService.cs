@@ -21,13 +21,29 @@ public class SettingsService
     public AppSettings Settings { get; private set; }
 
     public SettingsService()
+        : this(null)
+    {
+    }
+
+    public SettingsService(string? customSettingsPath)
     {
         _logger = LoggerService.ForContext<SettingsService>();
-        var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var appFolder = Path.Combine(appDataPath, "Make-It-Offline");
-        Directory.CreateDirectory(appFolder);
-
-        _settingsPath = Path.Combine(appFolder, "settings.json");
+        if (string.IsNullOrWhiteSpace(customSettingsPath))
+        {
+            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var appFolder = Path.Combine(appDataPath, "Make-It-Offline");
+            Directory.CreateDirectory(appFolder);
+            _settingsPath = Path.Combine(appFolder, "settings.json");
+        }
+        else
+        {
+            var directory = Path.GetDirectoryName(customSettingsPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+            _settingsPath = customSettingsPath;
+        }
 
         _jsonOptions = new JsonSerializerOptions
         {

@@ -253,8 +253,8 @@ public class SearchServiceTests : IDisposable
         // Act
         var results = await _searchService.SearchAsync("", filters);
 
-        // Assert
-        Assert.Equal(2, results.Count());
+        // Assert (SeedTestData has 3 videos in Jan-Jun 2024: Feb 28, Mar 15, May 20)
+        Assert.Equal(3, results.Count());
         Assert.All(results, r =>
         {
             Assert.NotNull(r.Video.UploadDate);
@@ -276,8 +276,8 @@ public class SearchServiceTests : IDisposable
         // Act
         var results = await _searchService.SearchAsync("", filters);
 
-        // Assert
-        Assert.Equal(3, results.Count());
+        // Assert (SeedTestData has 4 videos between 10 and 30 min: 15m, 25m, 20m, 30m)
+        Assert.Equal(4, results.Count());
         Assert.All(results, r =>
         {
             Assert.NotNull(r.Video.Duration);
@@ -299,8 +299,8 @@ public class SearchServiceTests : IDisposable
         // Act
         var results = await _searchService.SearchAsync("", filters);
 
-        // Assert
-        Assert.Equal(2, results.Count());
+        // Assert (SeedTestData has 4 videos in 50-150 MB: 80MB, 100MB, 120MB, 150MB)
+        Assert.Equal(4, results.Count());
         Assert.All(results, r =>
         {
             Assert.NotNull(r.Video.FileSizeBytes);

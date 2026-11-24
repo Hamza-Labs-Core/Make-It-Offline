@@ -18,6 +18,7 @@ namespace MakeItOffline.Avalonia.ViewModels;
 public partial class MainWindowViewModel : ViewModelBase
 {
     private DownloadService _downloadService;
+    private readonly IYtDlpRunner? _ytDlpRunner;
     private readonly SettingsService _settingsService;
     private readonly IVideoRepository _videoRepository;
     private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
@@ -191,18 +192,40 @@ public partial class MainWindowViewModel : ViewModelBase
         IPlaylistRepository playlistRepository,
         IDownloadQueueManager downloadQueueManager,
         BackgroundJobService backgroundJobService)
+        : this(
+            contextFactory,
+            videoRepository,
+            settingsService,
+            channelRepository,
+            playlistRepository,
+            downloadQueueManager,
+            backgroundJobService,
+            ytDlpRunner: null)
+    {
+    }
+
+    internal MainWindowViewModel(
+        IDbContextFactory<MakeItOfflineDbContext> contextFactory,
+        IVideoRepository videoRepository,
+        SettingsService settingsService,
+        IChannelRepository channelRepository,
+        IPlaylistRepository playlistRepository,
+        IDownloadQueueManager downloadQueueManager,
+        BackgroundJobService backgroundJobService,
+        IYtDlpRunner? ytDlpRunner)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _settingsService = settingsService;
         _contextFactory = contextFactory;
         _videoRepository = videoRepository;
         _downloadQueueManager = downloadQueueManager;
+        _ytDlpRunner = ytDlpRunner;
 
         // Load settings
         Settings = _settingsService.Settings;
 
         // Initialize download service
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
@@ -218,7 +241,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize queue view model
         var batchImportService = new Services.BatchImportService(_logger);
-        _queueViewModel = new QueueViewModel((DownloadQueueManager)downloadQueueManager, _logger, batchImportService);
+        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService);
 
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();
@@ -436,7 +459,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private void RecreateDownloadService()
     {
         // Recreate download service with updated settings
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner);
     }
 
     /// <summary>

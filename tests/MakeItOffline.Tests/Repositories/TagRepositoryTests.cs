@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using MakeItOffline.Avalonia.Data;
@@ -16,18 +17,21 @@ namespace MakeItOffline.Tests.Repositories;
 /// </summary>
 public class TagRepositoryTests : IDisposable
 {
+    private readonly SqliteConnection _connection;
     private readonly MakeItOfflineDbContext _context;
     private readonly TestDbContextFactory _contextFactory;
     private readonly TagRepository _repository;
 
     public TagRepositoryTests()
     {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
         var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
-            .UseSqlite("DataSource=:memory:")
+            .UseSqlite(_connection)
             .Options;
 
         _context = new MakeItOfflineDbContext(options);
-        _context.Database.OpenConnection();
         _context.Database.EnsureCreated();
         _contextFactory = new TestDbContextFactory(options);
 
@@ -36,8 +40,9 @@ public class TagRepositoryTests : IDisposable
 
     public void Dispose()
     {
-        _context.Database.CloseConnection();
         _context.Dispose();
+        _connection.Close();
+        _connection.Dispose();
     }
 
     #region CRUD Operations Tests

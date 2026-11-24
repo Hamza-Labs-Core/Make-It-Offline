@@ -58,15 +58,9 @@ public class DatabaseServiceTests
     [Fact]
     public async Task DatabaseExistsAsync_WhenDatabaseNotCreated_ShouldReturnFalse()
     {
-        // Arrange
-        var service = new DatabaseService();
-        var dbPath = service.GetDatabasePath();
-
-        // Ensure database doesn't exist
-        if (File.Exists(dbPath))
-        {
-            try { File.Delete(dbPath); } catch { }
-        }
+        // Arrange - use an isolated temp path so we never touch the user's real database
+        var tempDbPath = Path.Combine(Path.GetTempPath(), $"makeitoffline-test-{Guid.NewGuid()}.db");
+        var service = new DatabaseService(tempDbPath);
 
         // Act
         var exists = await service.DatabaseExistsAsync();

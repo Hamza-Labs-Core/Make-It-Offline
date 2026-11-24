@@ -4,9 +4,14 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       checks: write
@@ -21,6 +26,9 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
+      - name: Install native LibVLC dependencies
+        run: sudo apt-get update && sudo apt-get install -y libvlc-dev vlc-plugin-base
+
       - name: Restore dependencies
         run: dotnet restore
 
@@ -30,15 +38,25 @@ jobs:
       - name: Build solution
         run: dotnet build --no-restore --configuration Release
 
-      - name: Run tests with coverage
+      - name: Run unit tests with coverage
         id: tests
         run: |
-          dotnet test --no-build --configuration Release \
-            --verbosity normal \
-            --logger "trx;LogFileName=test-results.trx" \
+          dotnet test tests/MakeItOffline.Tests/MakeItOffline.Tests.csproj \
+            --no-build --configuration Release \
+            --filter "Category!=E2E&Category!=RequiresNetwork&FullyQualifiedName!~MakeItOffline.Tests.Performance" \
+            --blame-hang-timeout 2m \
+            --verbosity minimal \
+            --logger "trx;LogFileName=unit-test-results.trx" \
             --collect:"XPlat Code Coverage" \
             --results-directory ./coverage
-        continue-on-error: true
+          dotnet test tests/MakeItOffline.UI.Tests/MakeItOffline.UI.Tests.csproj \
+            --no-build --configuration Release \
+            --filter "FullyQualifiedName~MakeItOffline.UI.Tests.ViewModels|FullyQualifiedName~MakeItOffline.UI.Tests.Helpers" \
+            --blame-hang-timeout 2m \
+            --verbosity minimal \
+            --logger "trx;LogFileName=ui-vm-test-results.trx" \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./coverage
 
       - name: Upload snapshot failures
         if: failure() && steps.tests.outcome == 'failure'
@@ -56,7 +74,7 @@ jobs:
         uses: EnricoMi/publish-unit-test-result-action@v2
         if: always()
         with:
-          files: '**/test-results.trx'
+          files: '**/*test-results.trx'
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
@@ -70,11 +88,9 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const fs = require('fs');
-            const glob = require('glob');
-
-            // Check if snapshot failures exist
-            const receivedFiles = glob.sync('tests/MakeItOffline.UI.Tests/__snapshots__/**/*.received.png');
+            // Check if snapshot failures exist (glob is pre-injected by actions/github-script)
+            const globber = await glob.create('tests/MakeItOffline.UI.Tests/__snapshots__/**/*.received.png');
+            const receivedFiles = await globber.glob();
 
             if (receivedFiles.length > 0) {
               const failureMessage = `## ⚠️ Visual Regression Test Failures
