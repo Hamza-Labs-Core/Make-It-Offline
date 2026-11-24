@@ -4,9 +4,14 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       checks: write
@@ -30,16 +35,25 @@ jobs:
       - name: Build solution
         run: dotnet build --no-restore --configuration Release
 
-      - name: Run tests with coverage
+      - name: Run unit tests with coverage
         id: tests
         run: |
-          dotnet test --no-build --configuration Release \
-            --filter "Category!=E2E&Category!=RequiresNetwork" \
+          dotnet test tests/MakeItOffline.Tests/MakeItOffline.Tests.csproj \
+            --no-build --configuration Release \
+            --filter "Category!=E2E&Category!=RequiresNetwork&FullyQualifiedName!~MakeItOffline.Tests.Performance" \
+            --blame-hang-timeout 2m \
             --verbosity normal \
-            --logger "trx;LogFileName=test-results.trx" \
+            --logger "trx;LogFileName=unit-test-results.trx" \
             --collect:"XPlat Code Coverage" \
             --results-directory ./coverage
-        continue-on-error: true
+          dotnet test tests/MakeItOffline.UI.Tests/MakeItOffline.UI.Tests.csproj \
+            --no-build --configuration Release \
+            --filter "FullyQualifiedName~MakeItOffline.UI.Tests.ViewModels|FullyQualifiedName~MakeItOffline.UI.Tests.Helpers" \
+            --blame-hang-timeout 2m \
+            --verbosity normal \
+            --logger "trx;LogFileName=ui-vm-test-results.trx" \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./coverage
 
       - name: Upload snapshot failures
         if: failure() && steps.tests.outcome == 'failure'
@@ -57,7 +71,7 @@ jobs:
         uses: EnricoMi/publish-unit-test-result-action@v2
         if: always()
         with:
-          files: '**/test-results.trx'
+          files: '**/*test-results.trx'
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
