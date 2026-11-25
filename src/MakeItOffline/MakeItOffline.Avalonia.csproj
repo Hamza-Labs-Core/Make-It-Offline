@@ -6,6 +6,8 @@
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- The command line moves a mouse of its own. Avalonia is pinned to an exact version below. -->
+    <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
 
     <!-- Version Information -->
     <Version>0.2.0-beta</Version>
@@ -26,6 +28,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MakeItOffline.Tests" />
     <InternalsVisibleTo Include="MakeItOffline.UI.Tests" />
+    <InternalsVisibleTo Include="MakeItOffline.Cli.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -45,6 +48,7 @@
     <PackageReference Include="Avalonia" Version="11.3.7" />
     <PackageReference Include="Avalonia.Controls.TreeDataGrid" Version="11.1.1" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.7" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.7" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.7" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.7" />
     <!--Condition below is needed to remove Avalonia.Diagnostics package from build output in Release configuration.-->

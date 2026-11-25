@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `mio`, a command line program that controls every window, form and button of the application (see CLI.md), and
+  `--headless` to run the application without visible windows
+- Confirmation before a video is removed from the library
+- Video quality is used for downloads, with 1440p and 2160p as new choices
+
+### Changed
+- Reworked the look of the whole app: lighter layered surfaces, raised cards with edges and shadows, larger text, clear
+  hover and selected states, and vector icons instead of emoji in the Queue and Subscriptions views
+- Rebuilt all seven themes; the dark themes share one lightness scale so that layers stay distinguishable
+- Removed the header search box, which was not connected to anything
+
+### Fixed
+- Cards, rows and details text that were invisible because the views used undefined theme resources
+- Library sort dropdown was blank and did nothing
+- Number boxes were too narrow to show their value
+- Operations tab showed all status icons on top of each other
+- Light Modern theme showed white text in built-in controls
+- New installations did not work: the database lacked columns and tables
+- The window froze, also at startup, while thumbnails were read from a slow or sleeping network drive
+- Removing a video was only possible after selecting its row
+- Channels and playlists always showed 0 videos; playlists never stored which videos belong to them
+- "View videos" of channels and playlists showed the whole library
+- New and removed subscriptions only appeared or disappeared after a restart; the auto-download button did not change
+- Add Download in the header downloaded outside the queue, without showing progress
+- Queue: priority, move to top and bottom did nothing; playlists were not recognized; titles stayed "Loading..."
+- Downloads never started again after three manual channel or playlist checks, until a restart
+- Clearing the queue did not stop running downloads, and pausing or cancelling could freeze the window for 30 seconds
+- The channels panel could not be resized; "New Subfolder" failed; Splunk options stayed hidden
+- The status bar kept showing finished jobs as active
+- Sorting by duration showed nothing; filter changes during loading were lost
+- Settings: saved changes only applied after a restart, saving brought the previous theme back, and options that depend
+  on a checkbox stayed disabled
+- Video player crashed when opened; new folders and tags did not appear; the translation API key was shown in plain text
+
 ## [0.2.0-beta] - 2025-10-15
 
 **Phase 1 Completion Release** - First beta release with comprehensive download management, advanced search, and subscription features.

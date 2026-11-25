@@ -1,0 +1,486 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
+
+namespace MakeItOffline.Avalonia.Automation;
+
+/// <summary>
+/// Does to a control what a person would do, and refuses what a person could not do.
+/// </summary>
+public static class ElementActions
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Scroll the control into view and make sure that it can be used. Gives the screen a moment to catch up.
+    /// </summary>
+    public static async Task EnsureUsableAsync(Control control, bool force = false)
+    {
+        var deadline = DateTime.UtcNow + Patience;
+        while (true)
+        {
+            try
+            {
+                EnsureUsable(control, force);
+                return;
+            }
+            catch (AutomationException) when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50);
+            }
+        }
+    }
+
+    private static void EnsureUsable(Control control, bool force)
+    {
+        control.BringIntoView();
+        (control.GetVisualRoot() as Control)?.UpdateLayout();
+
+        if (force)
+        {
+            return;
+        }
+
+        if (control.GetVisualRoot() is Window { OwnedWindows: { Count: > 0 } dialogs } && dialogs.FirstOrDefault(w => w.IsVisible) is { } dialog)
+        {
+            throw new AutomationException($"The window \"{dialog.Title}\" must be closed first");
+        }
+
+        if (!control.IsEffectivelyVisible)
+        {
+            throw new AutomationException($"{ElementFinder.Describe(control)} is not visible");
+        }
+
+        if (!control.IsEffectivelyEnabled)
+        {
+            throw new AutomationException($"{ElementFinder.Describe(control)} cannot be used now");
+        }
+
+        var cover = GetCoverOrDismissLayer(control);
+        if (cover is LightDismissOverlayLayer)
+        {
+            // A click next to an open list or menu first closes it
+            PointerInput.Click(control);
+            (control.GetVisualRoot() as Control)?.UpdateLayout();
+            cover = GetCoverOrDismissLayer(control);
+        }
+
+        if (cover != null)
+        {
+            throw new AutomationException(
+                $"{ElementFinder.Describe(control)} is covered by {ElementFinder.Describe(cover)}. Close that first, or add --force.");
+        }
+    }
+
+    public static void Click(Control control)
+    {
+        control.Focus();
+
+        if (control is TabItem or ListBoxItem or TreeViewItem or ComboBoxItem)
+        {
+            Select(control);
+            return;
+        }
+
+        if (control is Expander expander)
+        {
+            expander.IsExpanded = !expander.IsExpanded;
+            return;
+        }
+
+        if (control is MenuItem menuItem)
+        {
+            if (menuItem.Items.Count > 0)
+            {
+                menuItem.Open();
+                return;
+            }
+
+            ClickMenuItem(menuItem);
+            CloseMenuOf(menuItem);
+            return;
+        }
+
+        if (control is ComboBox combo)
+        {
+            combo.IsDropDownOpen = !combo.IsDropDownOpen;
+            return;
+        }
+
+        switch (ControlAutomationPeer.CreatePeerForElement(control))
+        {
+            case IInvokeProvider invoke:
+                invoke.Invoke();
+                break;
+            case IToggleProvider toggle:
+                toggle.Toggle();
+                break;
+            default:
+                PointerInput.Click(control);
+                break;
+        }
+    }
+
+    private static void CloseMenuOf(MenuItem item)
+    {
+        switch (item.GetLogicalAncestors().OfType<MenuBase>().LastOrDefault())
+        {
+            case ContextMenu menu:
+                menu.Close();
+                break;
+            case MenuFlyoutPresenter presenter:
+                presenter.Close();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Put text in a field, replacing what is there.
+    /// </summary>
+    public static void Type(Control control, string text)
+    {
+        switch (control)
+        {
+            case TextBox { IsReadOnly: true }:
+                throw new AutomationException($"{ElementFinder.Describe(control)} is read-only");
+            case TextBox box:
+                box.Focus();
+                box.SelectAll();
+                box.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Source = box, Text = text });
+                if (box.Text != text)
+                {
+                    // Multiple lines, and clearing, are not text input
+                    box.Text = text;
+                }
+
+                break;
+            case NumericUpDown or Slider or ComboBox or DatePicker or TimePicker:
+                SetValue(control, text);
+                break;
+            default:
+                throw new AutomationException($"Cannot type into {ElementFinder.Describe(control)}");
+        }
+    }
+
+    /// <summary>
+    /// Give any kind of field a value.
+    /// </summary>
+    public static void SetValue(Control control, string value)
+    {
+        control.Focus();
+
+        switch (control)
+        {
+            case ComboBox combo:
+                combo.SelectedIndex = FindItem(combo, value);
+                break;
+            case NumericUpDown number:
+                var amount = ParseNumber(value);
+                if (amount < number.Minimum || amount > number.Maximum)
+                {
+                    throw new AutomationException($"{value} is outside {number.Minimum} to {number.Maximum}");
+                }
+
+                number.Value = amount;
+                break;
+            case RangeBase range:
+                var position = (double)ParseNumber(value);
+                if (position < range.Minimum || position > range.Maximum)
+                {
+                    throw new AutomationException($"{value} is outside {range.Minimum} to {range.Maximum}");
+                }
+
+                range.Value = position;
+                break;
+            case RadioButton radio:
+                if (ParseSwitch(value) && radio.IsChecked != true)
+                {
+                    Click(radio);
+                }
+
+                break;
+            case ToggleButton toggle:
+                if (toggle.IsChecked != ParseSwitch(value))
+                {
+                    Click(toggle);
+                }
+
+                break;
+            case DatePicker date:
+                date.SelectedDate = DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var day)
+                    ? day
+                    : throw new AutomationException($"'{value}' is not a date (use 2026-01-31)");
+                break;
+            case TimePicker time:
+                time.SelectedTime = TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var hour)
+                    ? hour
+                    : throw new AutomationException($"'{value}' is not a time (use 18:30)");
+                break;
+            case Expander expander:
+                expander.IsExpanded = ParseSwitch(value);
+                break;
+            case ListBox or TreeView or TabControl:
+                var items = (SelectingItemsControl)control;
+                items.SelectedIndex = FindItem(items, value);
+                break;
+            case TextBox:
+                Type(control, value);
+                break;
+            default:
+                throw new AutomationException($"{ElementFinder.Describe(control)} has no value to set");
+        }
+    }
+
+    /// <summary>
+    /// The choices a field offers.
+    /// </summary>
+    public static IReadOnlyList<string> GetOptions(Control control)
+    {
+        return control is ItemsControl items
+            ? items.Items.Select(ElementFinder.GetItemText).ToList()
+            : throw new AutomationException($"{ElementFinder.Describe(control)} offers no choices");
+    }
+
+    public static void PressKey(Control target, string gesture)
+    {
+        var parsed = ParseGesture(gesture);
+        var down = new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent,
+            Source = target,
+            Key = parsed.Key,
+            KeyModifiers = parsed.KeyModifiers
+        };
+        target.RaiseEvent(down);
+
+        target.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyUpEvent,
+            Source = target,
+            Key = parsed.Key,
+            KeyModifiers = parsed.KeyModifiers
+        });
+    }
+
+    /// <summary>
+    /// Choose an entry of the menu that belongs to a control: the menu of a menu button, or a right-click menu.
+    /// </summary>
+    public static MenuItem FindMenuItem(Control owner, IReadOnlyList<string> path)
+    {
+        IEnumerable<MenuItem> level = GetMenuItems(owner);
+        MenuItem? current = null;
+
+        foreach (var name in path)
+        {
+            var entries = level.ToList();
+            current = entries.FirstOrDefault(i => string.Equals(ElementFinder.GetItemText(i.Header ?? i), name, StringComparison.OrdinalIgnoreCase))
+                ?? throw new AutomationException(
+                    $"The menu has no '{name}'. It has: {string.Join(", ", entries.Select(i => ElementFinder.GetItemText(i.Header ?? i)))}");
+            level = current.Items.OfType<MenuItem>();
+        }
+
+        return current ?? throw new AutomationException("Which menu entry?");
+    }
+
+    public static IEnumerable<MenuItem> GetMenuItems(Control owner)
+    {
+        if (owner is Button { Flyout: MenuFlyout flyout })
+        {
+            return flyout.Items.OfType<MenuItem>();
+        }
+
+        var menu = FindContextMenu(owner)
+            ?? throw new AutomationException($"{ElementFinder.Describe(owner)} has no menu");
+        return menu.Items.OfType<MenuItem>();
+    }
+
+    /// <summary>
+    /// Open the menu of a control, so that its entries know what they belong to.
+    /// </summary>
+    public static Action OpenMenu(Control owner)
+    {
+        if (owner is Button { Flyout: MenuFlyout flyout } button)
+        {
+            flyout.ShowAt(button);
+            return flyout.Hide;
+        }
+
+        var menu = FindContextMenu(owner);
+        if (menu == null)
+        {
+            throw new AutomationException($"{ElementFinder.Describe(owner)} has no menu");
+        }
+
+        menu.Open(FindContextMenuOwner(owner));
+        return menu.Close;
+    }
+
+    public static void ClickMenuItem(MenuItem item)
+    {
+        if (!item.IsEffectivelyEnabled || item.Command?.CanExecute(item.CommandParameter) == false)
+        {
+            throw new AutomationException($"{ElementFinder.GetItemText(item.Header)} cannot be used now");
+        }
+
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+    }
+
+    public static void Scroll(Control control, double lines)
+    {
+        var viewer = control as ScrollViewer
+            ?? control.FindAncestorOfType<ScrollViewer>()
+            ?? control.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(v => v.IsEffectivelyVisible && v.Extent.Height > v.Viewport.Height)
+            ?? throw new AutomationException("Nothing to scroll here");
+
+        var target = Math.Clamp(viewer.Offset.Y + (lines * 40), 0, Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height));
+        viewer.Offset = new Vector(viewer.Offset.X, target);
+    }
+
+    /// <summary>
+    /// The command a control runs, if it runs one.
+    /// </summary>
+    public static ICommand? GetCommand(Control control) => (control as ICommandSource)?.Command ?? (control as Button)?.Command;
+
+    private static void Select(Control item)
+    {
+        var owner = ItemsControl.ItemsControlFromItemContainer(item) as SelectingItemsControl;
+        if (owner == null)
+        {
+            if (item is TreeViewItem tree)
+            {
+                tree.IsSelected = true;
+                return;
+            }
+
+            throw new AutomationException($"{ElementFinder.Describe(item)} cannot be selected");
+        }
+
+        owner.SelectedIndex = owner.IndexFromContainer(item);
+        if (owner is ComboBox combo)
+        {
+            combo.IsDropDownOpen = false;
+        }
+    }
+
+    /// <summary>
+    /// The control that lies on top of the middle of this one, if it is not part of it.
+    /// </summary>
+    public static Control? GetCover(Control control)
+    {
+        // What lies next to an open list or menu is one click further away, but it can be used
+        return GetCoverOrDismissLayer(control) is { } cover and not LightDismissOverlayLayer ? cover : null;
+    }
+
+    private static Control? GetCoverOrDismissLayer(Control control)
+    {
+        if (control.GetVisualRoot() is not (Visual root and IInputElement input))
+        {
+            return null;
+        }
+
+        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), root);
+        if (center == null)
+        {
+            return null;
+        }
+
+        if (IsScrolledAway(control, root, center.Value))
+        {
+            // It can be scrolled to, unless the list itself is covered
+            return control.FindAncestorOfType<ScrollViewer>() is { } list ? GetCoverOrDismissLayer(list) : null;
+        }
+
+        if (input.InputHitTest(center.Value) is not Visual hit)
+        {
+            return null;
+        }
+
+        // A tooltip disappears when the mouse moves on
+        if (hit.FindAncestorOfType<ToolTip>(includeSelf: true) != null)
+        {
+            return null;
+        }
+
+        // Scrolled partly out of view still counts as reachable: the hit is then a container of the control
+        var related = hit == control || control.IsVisualAncestorOf(hit) || hit.IsVisualAncestorOf(control);
+        if (related)
+        {
+            return null;
+        }
+
+        var common = hit.GetSelfAndVisualAncestors().OfType<Control>().TakeWhile(a => !a.IsVisualAncestorOf(control)).LastOrDefault();
+        return common;
+    }
+
+    private static bool IsScrolledAway(Control control, Visual root, Point center)
+    {
+        return control.GetVisualAncestors()
+            .Where(a => a.ClipToBounds || a == root)
+            .Any(a => root.TranslatePoint(center, a) is { } point && !new Rect(a.Bounds.Size).Contains(point));
+    }
+
+    private static int FindItem(ItemsControl control, string value)
+    {
+        var options = GetOptions(control);
+        var exact = options.ToList().FindIndex(o => string.Equals(o, value, StringComparison.OrdinalIgnoreCase));
+        if (exact >= 0)
+        {
+            return exact;
+        }
+
+        var partial = options.ToList().FindIndex(o => o.Contains(value, StringComparison.OrdinalIgnoreCase));
+        return partial >= 0
+            ? partial
+            : throw new AutomationException($"There is no choice '{value}'. Choices: {string.Join(", ", options)}");
+    }
+
+    private static ContextMenu? FindContextMenu(Control control) => (FindContextMenuOwner(control))?.ContextMenu;
+
+    private static Control? FindContextMenuOwner(Control control)
+    {
+        return control.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => c.ContextMenu != null)
+            ?? control.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.ContextMenu != null);
+    }
+
+    private static decimal ParseNumber(string value)
+    {
+        return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
+            ? number
+            : throw new AutomationException($"'{value}' is not a number");
+    }
+
+    private static bool ParseSwitch(string value)
+    {
+        return value.ToLowerInvariant() switch
+        {
+            "on" or "true" or "yes" or "1" or "checked" or "expanded" => true,
+            "off" or "false" or "no" or "0" or "unchecked" or "collapsed" => false,
+            _ => throw new AutomationException($"'{value}' is not on or off")
+        };
+    }
+
+    private static KeyGesture ParseGesture(string gesture)
+    {
+        try
+        {
+            return KeyGesture.Parse(gesture);
+        }
+        catch (ArgumentException)
+        {
+            throw new AutomationException($"'{gesture}' is not a key (use Enter, Escape, Tab, Ctrl+A, ...)");
+        }
+    }
+}

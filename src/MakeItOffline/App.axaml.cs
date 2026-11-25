@@ -5,6 +5,7 @@ using Avalonia.Data.Core.Plugins;
 using System;
 using System.Linq;
 using Avalonia.Markup.Xaml;
+using MakeItOffline.Avalonia.Automation;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Services;
@@ -22,6 +23,8 @@ namespace MakeItOffline.Avalonia;
 public partial class App : Application
 {
     public static ServiceProvider? ServiceProvider { get; private set; }
+
+    private AutomationServer? _automationServer;
 
     public override void Initialize()
     {
@@ -90,6 +93,11 @@ public partial class App : Application
 
             // Transition from splash to main window
             await splashWindow.TransitionToMainWindowAsync(mainWindow);
+
+            // From now on the command line can control the windows
+            var driver = new UiDriver(desktop, ServiceProvider!);
+            _automationServer = new AutomationServer(AutomationChannel.GetName(AppPaths.LocalRoot), driver.ExecuteAsync);
+            _automationServer.Start();
 
             // Check if we should show welcome screen (first run)
             await CheckAndShowWelcomeScreenAsync();
@@ -255,6 +263,9 @@ public partial class App : Application
         try
         {
             Log.Information("Application shutdown requested, cleaning up resources...");
+
+            _automationServer?.Dispose();
+            _automationServer = null;
 
             // Stop background services gracefully
             var pollingService = ServiceProvider?.GetService<BackgroundPollingService>();

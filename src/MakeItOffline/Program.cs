@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Headless;
 using MakeItOffline.Avalonia.Models;
 using Serilog;
 using Serilog.Events;
@@ -36,8 +38,9 @@ class Program
                 return;
             }
 
-            Log.Information("Starting Make-It-Offline application");
-            BuildAvaloniaApp()
+            var isHeadless = args.Contains("--headless");
+            Log.Information("Starting Make-It-Offline application. Headless: {Headless}", isHeadless);
+            (isHeadless ? BuildHeadlessApp() : BuildAvaloniaApp())
                 .StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
@@ -128,6 +131,20 @@ class Program
         }
 
         return builder
+            .WithInterFont()
+            .LogToTrace();
+    }
+
+    /// <summary>
+    /// The complete application without visible windows, to be controlled by the command line.
+    /// </summary>
+    private static AppBuilder BuildHeadlessApp()
+    {
+        Services.SystemShell.IsSuppressed = true;
+
+        return AppBuilder.Configure<App>()
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .WithInterFont()
             .LogToTrace();
     }
