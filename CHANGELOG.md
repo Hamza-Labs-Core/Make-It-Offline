@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The video player on Macs with Apple Silicon. Its package contained VLC for Intel only
+
 ## [0.3.0-beta] - 2026-11-25
 
 ### Added

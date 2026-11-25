@@ -1,10 +1,13 @@
 """Plays the clips next to this file in the built application and fails when one of them does not play.
 
+The clips are colored bars. Without --headless, they have to be on the screen too.
+
 Usage: check_playback.py <application> <mio.dll> <data folder> [--headless]
 """
 import os
 import re
 import sqlite3
+import struct
 import subprocess
 import sys
 import time
@@ -19,16 +22,41 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
 [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-$picture.Save('{0}')
+$picture.Save('{0}', [System.Drawing.Imaging.ImageFormat]::Bmp)
 """
 
 
 def take_picture(path: Path) -> None:
-    """The picture is for people to look at: VLC draws outside of what mio can see."""
+    """Of the whole screen, because VLC draws outside of what mio can see."""
     if sys.platform == "darwin":
-        subprocess.run(["screencapture", "-x", str(path)], check=False)
+        subprocess.run(["screencapture", "-x", "-t", "bmp", str(path)], check=False)
     else:
         subprocess.run(["powershell", "-NoProfile", "-Command", WINDOWS_PICTURE.replace("{0}", str(path))], check=False)
+
+
+def shows_clip(path: Path) -> bool:
+    """Looks for large areas of the yellow and the magenta of the clips."""
+    content = path.read_bytes()
+    offset, _, width, height, _, bits = struct.unpack_from("<IIiiHH", content, 10)
+    size = bits // 8
+    row = (width * size + 3) // 4 * 4
+    yellow = magenta = count = 0
+    for y in range(0, abs(height), 4):
+        for x in range(0, width, 4):
+            blue, green, red = content[offset + y * row + x * size:offset + y * row + x * size + 3]
+            count += 1
+            yellow += red > 190 and green > 190 and blue < 90
+            magenta += red > 190 and blue > 190 and green < 90
+    print(f"{path.name}: {100 * yellow // count}% yellow, {100 * magenta // count}% magenta")
+    return yellow > count * 0.03 and magenta > count * 0.03
+
+
+def build_software_opengl(folder: Path) -> str:
+    library = folder / "software_opengl.dylib"
+    source = Path(__file__).resolve().parent / "software_opengl.m"
+    subprocess.run(["clang", "-dynamiclib", "-arch", "arm64", "-arch", "x86_64", "-Wno-deprecated-declarations",
+                    "-framework", "Cocoa", "-framework", "OpenGL", str(source), "-o", str(library)], check=True)
+    return str(library)
 
 
 def main() -> int:
@@ -48,6 +76,9 @@ def main() -> int:
         return times[0] if times else -1
 
     environment = dict(os.environ, MAKEITOFFLINE_DATA_ROOT=str(data), MAKEITOFFLINE_NO_EXTERNAL="1")
+    if sys.platform == "darwin":
+        environment["DYLD_INSERT_LIBRARIES"] = build_software_opengl(data)
+
     with open(data / "output.log", "w") as output:
         process = subprocess.Popen([str(application), *sys.argv[4:]], env=environment, stdout=output, stderr=output)
 
@@ -77,7 +108,9 @@ def main() -> int:
             time.sleep(3)
             first = position()
             if "--headless" not in sys.argv:
-                take_picture(data / f"{clip.stem}.png")
+                take_picture(data / f"{clip.stem}.bmp")
+                if not shows_clip(data / f"{clip.stem}.bmp"):
+                    failed.append(f"picture of {clip.name}")
             time.sleep(4)
             second = position()
             print(f"{clip.name}: {first} s, then {second} s")
