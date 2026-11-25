@@ -22,7 +22,7 @@ public class SubscriptionService : ISubscriptionService
     private readonly IChannelRepository _channelRepository;
     private readonly IPlaylistRepository _playlistRepository;
     private readonly IVideoRepository _videoRepository;
-    private readonly YoutubeDL _ytdl;
+    private readonly IYtDlpRunner _ytdl;
     private readonly ILoggerService _logger;
     private readonly HttpClient _httpClient;
     private readonly string _downloadFolder;
@@ -37,6 +37,16 @@ public class SubscriptionService : ISubscriptionService
         IPlaylistRepository playlistRepository,
         IVideoRepository videoRepository,
         AppSettings settings)
+        : this(channelRepository, playlistRepository, videoRepository, settings, ytDlpRunner: null)
+    {
+    }
+
+    internal SubscriptionService(
+        IChannelRepository channelRepository,
+        IPlaylistRepository playlistRepository,
+        IVideoRepository videoRepository,
+        AppSettings settings,
+        IYtDlpRunner? ytDlpRunner)
     {
         _logger = LoggerService.ForContext<SubscriptionService>();
         _channelRepository = channelRepository;
@@ -45,7 +55,7 @@ public class SubscriptionService : ISubscriptionService
         _downloadFolder = settings.DownloadFolder;
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
-        _ytdl = new YoutubeDL();
+        _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
         _ytdl.YoutubeDLPath = settings.YtDlpPath;
         _ytdl.FFmpegPath = settings.FFmpegPath;
 
@@ -280,7 +290,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch channel/playlist metadata (yt-dlp treats channels as playlists)
-            var result = await _ytdl.RunVideoDataFetch(channel.Url);
+            var result = await _ytdl.RunVideoDataFetchAsync(channel.Url);
 
             if (result.Success && result.Data != null)
             {
@@ -320,7 +330,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch playlist metadata
-            var result = await _ytdl.RunVideoDataFetch(playlist.Url);
+            var result = await _ytdl.RunVideoDataFetchAsync(playlist.Url);
 
             if (result.Success && result.Data != null)
             {
@@ -373,13 +383,14 @@ public class SubscriptionService : ISubscriptionService
             channel.Name, channelId, channel.Url);
 
         var newVideos = new List<Video>();
+        var addedCount = 0;
 
         try
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
             var options = CreateFetchOptions();
-            var result = await _ytdl.RunVideoDataFetch(channel.Url, overrideOptions: options);
+            var result = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
             _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
                 channelId, result.Success);
 
@@ -400,31 +411,21 @@ public class SubscriptionService : ISubscriptionService
                         if (string.IsNullOrEmpty(entry.ID))
                             continue;
 
-                        // Check if video is already downloaded (not just in database)
-                        var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+                        // Videos that are known but not downloaded yet are still reported as found
                         var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
 
                         if (!isDownloaded)
                         {
-                            // New video detected - add to database
-                            var newVideo = new Video
+                            var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: false);
+                            if (isNew)
                             {
-                                Url = videoUrl,
-                                Title = entry.Title ?? "Untitled",
-                                Description = entry.Description,
-                                ThumbnailUrl = entry.Thumbnail,
-                                Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
-                                UploadDate = entry.UploadDate,
-                                Uploader = entry.Uploader ?? channel.Name,
-                                ViewCount = entry.ViewCount,
-                                LikeCount = entry.LikeCount,
-                                ChannelId = channel.Id,
-                                Status = Models.Data.DownloadStatus.Queued,
-                                CreatedAt = DateTime.UtcNow
-                            };
+                                addedCount++;
+                            }
 
-                            newVideo = await _videoRepository.AddAsync(newVideo);
-                            newVideos.Add(newVideo);
+                            if (newVideos.All(v => v.Id != video.Id))
+                            {
+                                newVideos.Add(video);
+                            }
                         }
                     }
                 }
@@ -441,11 +442,12 @@ public class SubscriptionService : ISubscriptionService
                 ChannelId = channelId,
                 ChannelName = channel.Name,
                 NewVideosFound = newVideos.Count,
+                VideosAdded = addedCount,
                 TotalEntriesProcessed = result.Data?.Entries?.Count() ?? 0
             });
 
-            _logger.LogInformation("Checked channel {ChannelName} - found {Count} new videos in {Duration}s",
-                channel.Name, newVideos.Count, stopwatch.Elapsed.TotalSeconds);
+            _logger.LogInformation("Checked channel {ChannelName} - found {Count} videos to download ({AddedCount} added to library) in {Duration}s",
+                channel.Name, newVideos.Count, addedCount, stopwatch.Elapsed.TotalSeconds);
         }
         catch (Exception ex)
         {
@@ -484,7 +486,7 @@ public class SubscriptionService : ISubscriptionService
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
             var options = CreateFetchOptions();
-            var fetchResult = await _ytdl.RunVideoDataFetch(channel.Url, overrideOptions: options);
+            var fetchResult = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
 
             // Log yt-dlp output
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -547,7 +549,6 @@ public class SubscriptionService : ISubscriptionService
                 }
 
                 // Check if video is already DOWNLOADED (not just in database)
-                var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
                 var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
 
                 if (isDownloaded)
@@ -557,31 +558,15 @@ public class SubscriptionService : ISubscriptionService
                     continue;
                 }
 
-                // Download thumbnail first
-                var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, channel.Name);
-
-                // New video detected - add to database
-                var newVideo = new Video
+                var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: true);
+                if (result.NewVideos.All(v => v.Id != video.Id))
                 {
-                    Url = videoUrl,
-                    Title = entry.Title ?? "Untitled",
-                    Description = entry.Description,
-                    ThumbnailUrl = entry.Thumbnail,
-                    ThumbnailFilePath = thumbnailPath,
-                    Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
-                    UploadDate = entry.UploadDate,
-                    Uploader = entry.Uploader ?? channel.Name,
-                    ViewCount = entry.ViewCount,
-                    LikeCount = entry.LikeCount,
-                    ChannelId = channel.Id,
-                    Status = Models.Data.DownloadStatus.Queued,
-                    CreatedAt = DateTime.UtcNow
-                };
+                    result.NewVideos.Add(video);
+                }
 
-                newVideo = await _videoRepository.AddAsync(newVideo);
-                result.NewVideos.Add(newVideo);
-                var thumbStatus = thumbnailPath != null ? "📷" : "";
-                result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                var label = isNew ? "NEW" : "KNOWN";
+                var thumbStatus = video.ThumbnailFilePath != null ? "📷" : "";
+                result.ToolOutput.Add($"  [{processed}/{totalToProcess}] {label}{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
 
             // Update last checked time
@@ -639,7 +624,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             var options = CreateFetchOptions();
-            var fetchResult = await _ytdl.RunVideoDataFetch(channel.Url, overrideOptions: options);
+            var fetchResult = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -696,7 +681,6 @@ public class SubscriptionService : ISubscriptionService
                     continue;
                 }
 
-                var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
                 var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
 
                 if (isDownloaded)
@@ -706,30 +690,15 @@ public class SubscriptionService : ISubscriptionService
                     continue;
                 }
 
-                // Download thumbnail first
-                var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, channel.Name);
-
-                var newVideo = new Video
+                var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: true);
+                if (result.NewVideos.All(v => v.Id != video.Id))
                 {
-                    Url = videoUrl,
-                    Title = entry.Title ?? "Untitled",
-                    Description = entry.Description,
-                    ThumbnailUrl = entry.Thumbnail,
-                    ThumbnailFilePath = thumbnailPath,
-                    Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
-                    UploadDate = entry.UploadDate,
-                    Uploader = entry.Uploader ?? channel.Name,
-                    ViewCount = entry.ViewCount,
-                    LikeCount = entry.LikeCount,
-                    ChannelId = channel.Id,
-                    Status = Models.Data.DownloadStatus.Queued,
-                    CreatedAt = DateTime.UtcNow
-                };
+                    result.NewVideos.Add(video);
+                }
 
-                newVideo = await _videoRepository.AddAsync(newVideo);
-                result.NewVideos.Add(newVideo);
-                var thumbStatus = thumbnailPath != null ? "📷" : "";
-                Log($"  [{processed}/{totalToProcess}] NEW{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                var label = isNew ? "NEW" : "KNOWN";
+                var thumbStatus = video.ThumbnailFilePath != null ? "📷" : "";
+                Log($"  [{processed}/{totalToProcess}] {label}{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
 
             channel.LastChecked = DateTime.UtcNow;
@@ -771,7 +740,7 @@ public class SubscriptionService : ISubscriptionService
             // Fetch latest videos from playlist using yt-dlp data fetch
             // Use options to fetch more than the first page
             var options = CreateFetchOptions();
-            var result = await _ytdl.RunVideoDataFetch(playlist.Url, overrideOptions: options);
+            var result = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
 
             if (result.Success && result.Data != null)
             {
@@ -900,7 +869,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Use options to fetch more than the first page
             var options = CreateFetchOptions();
-            var fetchResult = await _ytdl.RunVideoDataFetch(playlist.Url, overrideOptions: options);
+            var fetchResult = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
 
             // Log yt-dlp output
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -1086,7 +1055,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             var options = CreateFetchOptions();
-            var fetchResult = await _ytdl.RunVideoDataFetch(playlist.Url, overrideOptions: options);
+            var fetchResult = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -1319,6 +1288,59 @@ public class SubscriptionService : ISubscriptionService
     #endregion
 
     #region Thumbnail Download
+
+    /// <summary>
+    /// Returns the library entry for a channel video, adding it only when its URL is not in the library yet.
+    /// Channel checks run repeatedly, so adding unconditionally would create a duplicate on every check.
+    /// </summary>
+    private async Task<(Video Video, bool IsNew)> GetOrAddChannelVideoAsync(
+        VideoData entry,
+        Channel channel,
+        bool downloadThumbnail)
+    {
+        var videoUrl = $"https://www.youtube.com/watch?v={entry.ID}";
+        var existing = await _videoRepository.GetByUrlAsync(videoUrl);
+
+        if (existing != null)
+        {
+            _logger.LogDebug("Video already in library: VideoId={VideoId}, Url={Url}", existing.Id, videoUrl);
+
+            if (downloadThumbnail && string.IsNullOrEmpty(existing.ThumbnailFilePath))
+            {
+                var existingThumbnail = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, channel.Name);
+                if (existingThumbnail != null)
+                {
+                    existing.ThumbnailFilePath = existingThumbnail;
+                    await _videoRepository.UpdateAsync(existing);
+                }
+            }
+
+            return (existing, false);
+        }
+
+        var thumbnailPath = downloadThumbnail
+            ? await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, channel.Name)
+            : null;
+
+        var added = await _videoRepository.AddAsync(new Video
+        {
+            Url = videoUrl,
+            Title = entry.Title ?? "Untitled",
+            Description = entry.Description,
+            ThumbnailUrl = entry.Thumbnail,
+            ThumbnailFilePath = thumbnailPath,
+            Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
+            UploadDate = entry.UploadDate,
+            Uploader = entry.Uploader ?? channel.Name,
+            ViewCount = entry.ViewCount,
+            LikeCount = entry.LikeCount,
+            ChannelId = channel.Id,
+            Status = Models.Data.DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        return (added, true);
+    }
 
     /// <summary>
     /// Downloads a thumbnail from URL and saves it locally.
