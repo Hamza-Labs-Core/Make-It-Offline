@@ -504,7 +504,7 @@ public class VideoRepository : IVideoRepository
         _cacheService?.InvalidateGroup("counts");
     }
 
-    private IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
+    internal static IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
     {
         return sortBy switch
         {
@@ -525,8 +525,8 @@ public class VideoRepository : IVideoRepository
                 : query.OrderBy(v => v.FileSizeBytes.HasValue).ThenBy(v => v.FileSizeBytes),
 
             VideoSortBy.Duration => descending
-                ? query.OrderByDescending(v => v.Duration.HasValue).ThenByDescending(v => v.Duration)
-                : query.OrderBy(v => v.Duration.HasValue).ThenBy(v => v.Duration),
+                ? query.OrderByDescending(v => v.Duration.HasValue).ThenByDescending(v => (string)(object)v.Duration!)
+                : query.OrderBy(v => v.Duration.HasValue).ThenBy(v => (string)(object)v.Duration!),
 
             VideoSortBy.Uploader => descending
                 ? query.OrderByDescending(v => v.Uploader != null).ThenByDescending(v => v.Uploader)

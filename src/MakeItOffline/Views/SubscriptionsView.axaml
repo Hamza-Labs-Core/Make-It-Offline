@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:MakeItOffline.Avalonia.ViewModels"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
+             xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
              x:Class="MakeItOffline.Avalonia.Views.SubscriptionsView"
@@ -12,7 +13,6 @@
     <UserControl.Resources>
         <converters:IsHttpUrlConverter x:Key="IsHttpUrlConverter"/>
         <converters:IsLocalFileConverter x:Key="IsLocalFileConverter"/>
-        <converters:FilePathToBitmapConverter x:Key="FilePathToBitmapConverter"/>
     </UserControl.Resources>
 
     <Design.DataContext>
@@ -21,21 +21,21 @@
 
     <Grid RowDefinitions="Auto,Auto,Auto,*">
         <!-- Header - Compact -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="12,12,12,8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,14,12,10">
             <StackPanel Grid.Column="0">
-                <TextBlock Text="Subscriptions" FontSize="20" FontWeight="Bold" />
+                <TextBlock Text="Subscriptions" Classes="PageTitle" />
                 <!-- Stats - Inline -->
                 <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0"
                            IsVisible="{Binding Stats, Converter={x:Static ObjectConverters.IsNotNull}}">
-                    <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}">
+                    <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
                         <Run Text="Channels:" />
                         <Run Text="{Binding Stats.SubscribedChannels}" FontWeight="SemiBold" />
                     </TextBlock>
-                    <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}">
+                    <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
                         <Run Text="Playlists:" />
                         <Run Text="{Binding Stats.SubscribedPlaylists}" FontWeight="SemiBold" />
                     </TextBlock>
-                    <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}">
+                    <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
                         <Run Text="New today:" />
                         <Run Text="{Binding Stats.NewVideosToday}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" />
                     </TextBlock>
@@ -43,7 +43,7 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
                 <!-- View Mode Toggle -->
-                <ToggleButton IsChecked="{Binding IsGridView}"
+                <ToggleButton Classes="TwoState" IsChecked="{Binding IsGridView}"
                               Padding="6,4"
                               ToolTip.Tip="Toggle List/Grid view">
                     <Panel>
@@ -58,16 +58,14 @@
                     </Panel>
                 </ToggleButton>
                 <Button Content="Check All" Command="{Binding CheckAllNowCommand}"
-                        Padding="8,4" FontSize="12"
                         IsEnabled="{Binding !IsCheckingSubscriptions}" />
                 <Button Content="+ Add" Command="{Binding ShowAddSubscriptionDialogCommand}"
-                        Padding="8,4" FontSize="12" />
+                        Classes="PrimaryButton" />
             </StackPanel>
         </Grid>
 
         <!-- Check Progress Bar -->
-        <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" Padding="12,8" Margin="12,0,12,8"
-                CornerRadius="4"
+        <Border Grid.Row="1" Classes="Card" Padding="12,8" Margin="12,0,12,8"
                 IsVisible="{Binding IsCheckingInProgress}">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="4">
@@ -78,7 +76,7 @@
                                  Height="6" />
                 </StackPanel>
                 <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0"
-                           FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}">
+                           FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
                     <Run Text="{Binding CheckProgressCurrent}"/>
                     <Run Text="/"/>
                     <Run Text="{Binding CheckProgressTotal}"/>
@@ -108,41 +106,37 @@
 
                     <!-- List View -->
                     <ScrollViewer IsVisible="{Binding !IsGridView}">
-                        <ItemsControl ItemsSource="{Binding FilteredChannels}"
+                        <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding FilteredChannels}"
                                       IsVisible="{Binding FilteredChannels.Count}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8" Margin="0,0,0,4">
+                                    <Border Classes="Card" Margin="0,0,14,8">
                                         <Grid ColumnDefinitions="Auto,*,Auto">
                                             <!-- Thumbnail - 50x50 circle with blue border -->
                                             <Grid Grid.Column="0" Width="58" Height="58">
                                                 <!-- Accent border (30% opacity) -->
                                                 <Ellipse Width="58" Height="58" Fill="Transparent"
-                                                        Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Opacity="0.3" />
+                                                        Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Opacity="0.75" />
 
                                                 <!-- Circular thumbnail -->
-                                                <Ellipse Width="50" Height="50" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Ellipse.Fill>
-                                                        <VisualBrush Stretch="UniformToFill">
-                                                            <VisualBrush.Visual>
-                                                                <Grid Width="50" Height="50" Background="{DynamicResource SecondaryBackgroundBrush}">
+                                                <Border Width="50" Height="50" CornerRadius="25" ClipToBounds="True"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        Background="{DynamicResource InputBrush}">
+                                                    <Panel>
                                                                     <!-- HTTP URL thumbnail -->
                                                                     <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
                                                                            Stretch="UniformToFill"
                                                                            IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
                                                                     <!-- Local file thumbnail -->
-                                                                    <Image Source="{Binding ThumbnailFilePath, Converter={StaticResource FilePathToBitmapConverter}}"
+                                                                    <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}"
                                                                            Stretch="UniformToFill"
                                                                            IsVisible="{Binding ThumbnailFilePath, Converter={StaticResource IsLocalFileConverter}}" />
                                                                     <!-- Fallback -->
-                                                                    <TextBlock Text="📺" FontSize="20"
+                                                                    <PathIcon Data="{StaticResource IconChannel}" Width="20" Height="20" Foreground="{DynamicResource TextSecondaryBrush}"
                                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                                IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
-                                                                </Grid>
-                                                            </VisualBrush.Visual>
-                                                        </VisualBrush>
-                                                    </Ellipse.Fill>
-                                                </Ellipse>
+                                                    </Panel>
+                                                </Border>
 
                                                 <!-- TV Icon Badge (bottom-right corner) -->
                                                 <Border Width="18" Height="18" CornerRadius="9"
@@ -150,7 +144,7 @@
                                                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                                         BorderBrush="{DynamicResource SecondaryBackgroundBrush}" BorderThickness="1.5">
                                                     <Viewbox Width="10" Height="10">
-                                                        <Path Fill="{DynamicResource TextPrimaryBrush}" Data="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" />
+                                                        <Path Fill="{DynamicResource OnAccentBrush}" Data="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" />
                                                     </Viewbox>
                                                 </Border>
                                             </Grid>
@@ -158,46 +152,42 @@
                                             <!-- Info -->
                                             <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="4,1">
-                                                        <TextBlock Text="Channel" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                    <Border Classes="Chip">
+                                                        <TextBlock Text="Channel" />
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding Url}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                <TextBlock Text="{Binding Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                                    <TextBlock FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}">
-                                                        <Run Text="{Binding Videos.Count}"/>
+                                                    <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
+                                                        <Run Text="{Binding VideoCount}"/>
                                                         <Run Text="videos"/>
                                                     </TextBlock>
                                                     <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
-                                                               FontSize="10" Foreground="{DynamicResource SuccessBrush}" />
+                                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
                                             </StackPanel>
 
                                             <!-- Actions -->
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.ShowChannelDetailsCommand}"
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ShowChannelDetailsCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="6,4"
-                                                        ToolTip.Tip="View channel details"
-                                                        Content="ℹ️"
-                                                        FontSize="12" />
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.CheckChannelForVideosCommand}"
+                                                        ToolTip.Tip="View channel details">
+                                                        <PathIcon Data="{StaticResource IconInfo}" Width="16" Height="16"/>
+                                                      </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckChannelForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="6,4"
-                                                        ToolTip.Tip="Check for new videos"
-                                                        Content="🔄"
-                                                        FontSize="12" />
+                                                        ToolTip.Tip="Check for new videos">
+                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
+                                                      </Button>
                                                 <Button Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
                                                         Command="{Binding $parent[ItemsControl].DataContext.ToggleChannelAutoDownloadCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="8,4" FontSize="11" />
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
+                                                        Padding="12,4" VerticalAlignment="Center" />
+                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="6,4" FontSize="11"
                                                         ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                                                              Width="12" Height="12" Foreground="{DynamicResource ErrorBrush}" />
+                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
                                                 </Button>
                                             </StackPanel>
                                         </Grid>
@@ -209,7 +199,7 @@
 
                     <!-- Grid View -->
                     <ScrollViewer IsVisible="{Binding IsGridView}">
-                        <ItemsControl ItemsSource="{Binding FilteredChannels}"
+                        <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding FilteredChannels}"
                                       IsVisible="{Binding FilteredChannels.Count}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -218,57 +208,53 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="6" Width="160" Margin="4"
-                                            Padding="8">
+                                    <Border Classes="Card" Width="168" Margin="0,0,12,12">
                                         <StackPanel Spacing="6">
                                             <!-- Circular Thumbnail -->
                                             <Grid Width="80" Height="80" HorizontalAlignment="Center">
                                                 <Ellipse Width="80" Height="80" Fill="Transparent"
-                                                         Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Opacity="0.3" />
-                                                <Ellipse Width="72" Height="72" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Ellipse.Fill>
-                                                        <VisualBrush Stretch="UniformToFill">
-                                                            <VisualBrush.Visual>
-                                                                <Grid Width="72" Height="72" Background="{DynamicResource SecondaryBackgroundBrush}">
+                                                         Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Opacity="0.75" />
+                                                <Border Width="72" Height="72" CornerRadius="36" ClipToBounds="True"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        Background="{DynamicResource InputBrush}">
+                                                    <Panel>
                                                                     <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
                                                                            Stretch="UniformToFill"
                                                                            IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
-                                                                    <Image Source="{Binding ThumbnailFilePath, Converter={StaticResource FilePathToBitmapConverter}}"
+                                                                    <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}"
                                                                            Stretch="UniformToFill"
                                                                            IsVisible="{Binding ThumbnailFilePath, Converter={StaticResource IsLocalFileConverter}}" />
-                                                                    <TextBlock Text="📺" FontSize="28"
+                                                                    <PathIcon Data="{StaticResource IconChannel}" Width="28" Height="28" Foreground="{DynamicResource TextSecondaryBrush}"
                                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                                IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
-                                                                </Grid>
-                                                            </VisualBrush.Visual>
-                                                        </VisualBrush>
-                                                    </Ellipse.Fill>
-                                                </Ellipse>
+                                                    </Panel>
+                                                </Border>
                                             </Grid>
                                             <!-- Name -->
                                             <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
                                                        TextTrimming="CharacterEllipsis" TextAlignment="Center"
                                                        MaxLines="2" TextWrapping="Wrap" />
                                             <!-- Stats -->
-                                            <TextBlock FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}" TextAlignment="Center">
-                                                <Run Text="{Binding Videos.Count}"/>
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextAlignment="Center">
+                                                <Run Text="{Binding VideoCount}"/>
                                                 <Run Text="videos"/>
                                             </TextBlock>
                                             <!-- Actions -->
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.CheckChannelForVideosCommand}"
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckChannelForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="4" FontSize="10" ToolTip.Tip="Check for new videos"
-                                                        Content="🔄" />
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.ViewChannelVideosCommand}"
+                                                        ToolTip.Tip="Check for new videos">
+                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
+                                                      </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ViewChannelVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="4" FontSize="10" ToolTip.Tip="View videos"
-                                                        Content="📺" />
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
+                                                        ToolTip.Tip="View videos">
+                                                        <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
+                                                      </Button>
+                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="4" FontSize="10" ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                                                              Width="10" Height="10" Foreground="{DynamicResource ErrorBrush}" />
+                                                        ToolTip.Tip="Unsubscribe">
+                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
                                                 </Button>
                                             </StackPanel>
                                         </StackPanel>
@@ -292,18 +278,18 @@
 
                     <!-- List View -->
                     <ScrollViewer IsVisible="{Binding !IsGridView}">
-                        <ItemsControl ItemsSource="{Binding FilteredPlaylists}"
+                        <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding FilteredPlaylists}"
                                       IsVisible="{Binding FilteredPlaylists.Count}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8" Margin="0,0,0,4">
+                                    <Border Classes="Card" Margin="0,0,14,8">
                                         <Grid ColumnDefinitions="Auto,*,Auto">
                                             <!-- Thumbnail - 80x45 rectangle with green border and rounded corners -->
                                             <Grid Grid.Column="0" Width="86" Height="51">
                                                 <!-- Success border (30% opacity) -->
                                                 <Border Width="86" Height="51" CornerRadius="6"
                                                         BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2"
-                                                        Background="Transparent" Opacity="0.3" />
+                                                        Background="Transparent" Opacity="0.75" />
 
                                                 <!-- Rectangular thumbnail with rounded corners -->
                                                 <Border Width="80" Height="45" CornerRadius="4"
@@ -315,7 +301,7 @@
                                                                Stretch="UniformToFill"
                                                                IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
                                                         <!-- Fallback (no local file path for playlists) -->
-                                                        <TextBlock Text="📋" FontSize="18"
+                                                        <PathIcon Data="{StaticResource IconPlaylist}" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}"
                                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                    IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
                                                     </Grid>
@@ -328,7 +314,7 @@
                                                         BorderBrush="{DynamicResource SecondaryBackgroundBrush}" BorderThickness="1.5"
                                                         Margin="0,0,0,0">
                                                     <Viewbox Width="10" Height="10">
-                                                        <Path Fill="{DynamicResource TextPrimaryBrush}" Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z" />
+                                                        <Path Fill="{DynamicResource OnAccentBrush}" Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z" />
                                                     </Viewbox>
                                                 </Border>
                                             </Grid>
@@ -336,47 +322,43 @@
                                             <!-- Info -->
                                             <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <Border Background="{DynamicResource SuccessBrush}" CornerRadius="3" Padding="4,1">
-                                                        <TextBlock Text="Playlist" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                    <Border Classes="Chip">
+                                                        <TextBlock Text="Playlist" />
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding Url}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                <TextBlock Text="{Binding Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                                    <TextBlock FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}">
-                                                        <Run Text="{Binding PlaylistVideos.Count}"/>
+                                                    <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
+                                                        <Run Text="{Binding VideoCount}"/>
                                                         <Run Text="videos"/>
                                                     </TextBlock>
                                                     <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
-                                                               FontSize="10" Foreground="{DynamicResource SuccessBrush}" />
+                                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
                                             </StackPanel>
 
                                             <!-- Actions -->
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.ViewPlaylistVideosCommand}"
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ViewPlaylistVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="6,4" FontSize="11"
                                                         ToolTip.Tip="View videos">
                                                     <PathIcon Data="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"
                                                               Width="14" Height="14" />
                                                 </Button>
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.CheckPlaylistForVideosCommand}"
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckPlaylistForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="6,4"
-                                                        ToolTip.Tip="Check for new videos"
-                                                        Content="🔄"
-                                                        FontSize="12" />
+                                                        ToolTip.Tip="Check for new videos">
+                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
+                                                      </Button>
                                                 <Button Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
                                                         Command="{Binding $parent[ItemsControl].DataContext.TogglePlaylistAutoDownloadCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="8,4" FontSize="11" />
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.UnsubscribePlaylistCommand}"
+                                                        Padding="12,4" VerticalAlignment="Center" />
+                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribePlaylistCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="6,4" FontSize="11"
                                                         ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                                                              Width="12" Height="12" Foreground="{DynamicResource ErrorBrush}" />
+                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
                                                 </Button>
                                             </StackPanel>
                                         </Grid>
@@ -388,7 +370,7 @@
 
                     <!-- Grid View -->
                     <ScrollViewer IsVisible="{Binding IsGridView}">
-                        <ItemsControl ItemsSource="{Binding FilteredPlaylists}"
+                        <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding FilteredPlaylists}"
                                       IsVisible="{Binding FilteredPlaylists.Count}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -397,19 +379,18 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="6" Width="180" Margin="4"
-                                            Padding="8">
+                                    <Border Classes="Card" Width="188" Margin="0,0,12,12">
                                         <StackPanel Spacing="6">
                                             <!-- Thumbnail -->
                                             <Border Width="160" Height="90" CornerRadius="4"
                                                     HorizontalAlignment="Center"
                                                     Background="{DynamicResource SecondaryBackgroundBrush}" ClipToBounds="True"
-                                                    BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2" Opacity="0.8">
+                                                    BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2">
                                                 <Grid>
                                                     <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
                                                            Stretch="UniformToFill"
                                                            IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
-                                                    <TextBlock Text="📋" FontSize="32"
+                                                    <PathIcon Data="{StaticResource IconPlaylist}" Width="32" Height="32" Foreground="{DynamicResource TextSecondaryBrush}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
                                                 </Grid>
@@ -419,25 +400,26 @@
                                                        TextTrimming="CharacterEllipsis" TextAlignment="Center"
                                                        MaxLines="2" TextWrapping="Wrap" />
                                             <!-- Stats -->
-                                            <TextBlock FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}" TextAlignment="Center">
-                                                <Run Text="{Binding PlaylistVideos.Count}"/>
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextAlignment="Center">
+                                                <Run Text="{Binding VideoCount}"/>
                                                 <Run Text="videos"/>
                                             </TextBlock>
                                             <!-- Actions -->
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.CheckPlaylistForVideosCommand}"
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckPlaylistForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="4" FontSize="10" ToolTip.Tip="Check for new videos"
-                                                        Content="🔄" />
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.ViewPlaylistVideosCommand}"
+                                                        ToolTip.Tip="Check for new videos">
+                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
+                                                      </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ViewPlaylistVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="4" FontSize="10" ToolTip.Tip="View videos"
-                                                        Content="📋" />
-                                                <Button Command="{Binding $parent[ItemsControl].DataContext.UnsubscribePlaylistCommand}"
+                                                        ToolTip.Tip="View videos">
+                                                        <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
+                                                      </Button>
+                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribePlaylistCommand}"
                                                         CommandParameter="{Binding}"
-                                                        Padding="4" FontSize="10" ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                                                              Width="10" Height="10" Foreground="{DynamicResource ErrorBrush}" />
+                                                        ToolTip.Tip="Unsubscribe">
+                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
                                                 </Button>
                                             </StackPanel>
                                         </StackPanel>
@@ -460,7 +442,7 @@
                 CornerRadius="4"
                 IsVisible="{Binding IsCheckStatusVisible}">
             <TextBlock Text="{Binding CheckStatusMessage}"
-                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Foreground="{DynamicResource OnAccentBrush}"
                        FontSize="12"
                        FontWeight="SemiBold" />
         </Border>
@@ -468,19 +450,18 @@
         <!-- Add Subscription Dialog -->
         <Panel Grid.RowSpan="3" IsVisible="{Binding IsAddSubscriptionDialogOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
-            <Border Width="500" Height="250" Background="{DynamicResource SecondaryBackgroundBrush}"
-                    CornerRadius="8" Padding="20" BoxShadow="0 4 20 2 #40000000">
+            <Border Classes="Dialog" Width="500" Height="250">
                 <StackPanel Spacing="15">
                     <TextBlock Text="Add Subscription" FontSize="20" FontWeight="Bold" />
 
-                    <TextBox Text="{Binding NewSubscriptionUrl}" Watermark="Enter channel or playlist URL"
+                    <TextBox AutomationProperties.Name="URL" Text="{Binding NewSubscriptionUrl}" Watermark="Enter channel or playlist URL"
                              AcceptsReturn="False" />
 
                     <CheckBox Content="Auto-download new videos" IsChecked="{Binding NewSubscriptionAutoDownload}" />
 
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
                         <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" />
-                        <Button Content="Add Subscription" Command="{Binding AddSubscriptionCommand}" />
+                        <Button Content="Add Subscription" Classes="PrimaryButton" Command="{Binding AddSubscriptionCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -489,20 +470,19 @@
         <!-- Channel Details Dialog -->
         <Panel Grid.RowSpan="3" IsVisible="{Binding IsChannelDetailsOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
-            <Border Width="700" Height="500" Background="{DynamicResource SecondaryBackgroundBrush}"
-                    CornerRadius="8" Padding="20" BoxShadow="0 4 20 2 #40000000">
+            <Border Classes="Dialog" Width="700" Height="500">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
                     <!-- Header -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
                         <Border Width="60" Height="60" CornerRadius="30" Background="{DynamicResource SecondaryBackgroundBrush}">
-                            <TextBlock Text="📺" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <PathIcon Data="{StaticResource IconChannel}" Width="24" Height="24" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="{Binding DetailsChannel.Name}" FontSize="18" FontWeight="Bold" />
-                            <TextBlock Text="{Binding DetailsChannel.Url}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding DetailsChannel.Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                                <TextBlock FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}">
-                                    <Run Text="{Binding ChannelVideos.Count}" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
+                                    <Run Text="{Binding DetailsChannel.VideoCount}" />
                                     <Run Text="videos in library" />
                                 </TextBlock>
                             </StackPanel>
@@ -517,7 +497,7 @@
                         <ItemsControl ItemsSource="{Binding ChannelVideos}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="4" Padding="8" Margin="0,0,0,4">
+                                    <Border Classes="Card" Margin="0,0,14,8">
                                         <Grid ColumnDefinitions="80,*">
                                             <!-- Thumbnail -->
                                             <Border Grid.Column="0" Width="80" Height="45" CornerRadius="4" Background="{DynamicResource SecondaryBackgroundBrush}" ClipToBounds="True">
@@ -527,8 +507,8 @@
                                             <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                                    <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}" />
-                                                    <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{DynamicResource SuccessBrush}" />
+                                                    <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" />
+                                                    <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource SuccessBrush}" />
                                                 </StackPanel>
                                             </StackPanel>
                                         </Grid>
@@ -540,7 +520,7 @@
 
                     <!-- Footer Actions -->
                     <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,16,0,0">
-                        <Button Content="Check for Videos" Command="{Binding CheckChannelForVideosCommand}" CommandParameter="{Binding DetailsChannel}" />
+                        <Button Content="Check for Videos" Classes="PrimaryButton" Command="{Binding CheckChannelForVideosCommand}" CommandParameter="{Binding DetailsChannel}" />
                         <Button Content="View in Library" Command="{Binding ViewChannelVideosCommand}" CommandParameter="{Binding DetailsChannel}" />
                         <Button Content="Close" Command="{Binding CloseChannelDetailsCommand}" />
                     </StackPanel>

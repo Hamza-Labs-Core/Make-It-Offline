@@ -522,4 +522,97 @@ public class SubscriptionServiceTests : IDisposable
     }
 
     #endregion
+
+    #region Video Count Tests
+
+    private async Task<Video> AddVideoAsync(string id, int? channelId)
+    {
+        return await _videoRepository.AddAsync(new Video
+        {
+            Url = $"https://www.youtube.com/watch?v={id}",
+            Title = id,
+            ChannelId = channelId,
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
+
+    private async Task<Playlist> AddPlaylistAsync()
+    {
+        return await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://youtube.com/playlist?list=counts",
+            Name = "Counts",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
+
+    private static async Task<Video[]> RunPlaylistCheckAsync(SubscriptionService service, ChannelCheck check, int playlistId)
+    {
+        return check switch
+        {
+            ChannelCheck.Background => (await service.CheckPlaylistForNewVideosAsync(playlistId)).ToArray(),
+            ChannelCheck.Details => (await service.CheckPlaylistForNewVideosWithDetailsAsync(playlistId)).NewVideos.ToArray(),
+            _ => (await service.CheckPlaylistForNewVideosStreamingAsync(playlistId, _ => { })).NewVideos.ToArray()
+        };
+    }
+
+    [Fact]
+    public async Task GetAllChannelSubscriptionsAsync_ShouldIncludeVideoCounts()
+    {
+        var channel = await AddChannelAsync();
+        await AddVideoAsync("aaaaaaaaaaa", channel.Id);
+        await AddVideoAsync("bbbbbbbbbbb", channel.Id);
+        await AddVideoAsync("ccccccccccc", null);
+
+        var result = (await _service.GetAllChannelSubscriptionsAsync()).Single();
+
+        result.VideoCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetChannelVideosAsync_ShouldReturnNewestVideosUpToTheLimit()
+    {
+        var channel = await AddChannelAsync();
+        await AddVideoAsync("aaaaaaaaaaa", channel.Id);
+        await AddVideoAsync("bbbbbbbbbbb", channel.Id);
+        await AddVideoAsync("ccccccccccc", null);
+
+        (await _service.GetChannelVideosAsync(channel.Id, 10)).Should().HaveCount(2);
+        (await _service.GetChannelVideosAsync(channel.Id, 1)).Should().HaveCount(1);
+    }
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckPlaylist_ShouldStoreWhichVideosBelongToIt(ChannelCheck check)
+    {
+        var playlist = await AddPlaylistAsync();
+        var service = CreateServiceReturning("aaaaaaaaaaa", "bbbbbbbbbbb", "bbbbbbbbbbb");
+
+        await RunPlaylistCheckAsync(service, check, playlist.Id);
+        await RunPlaylistCheckAsync(service, check, playlist.Id);
+
+        (await _service.GetAllPlaylistSubscriptionsAsync()).Single().VideoCount.Should().Be(2);
+        (await _playlistRepository.GetByIdAsync(playlist.Id))!.PlaylistVideos.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckPlaylist_WhenVideoIsKnownButNotDownloaded_ShouldStillReportIt(ChannelCheck check)
+    {
+        var playlist = await AddPlaylistAsync();
+        var service = CreateServiceReturning("aaaaaaaaaaa");
+
+        await RunPlaylistCheckAsync(service, check, playlist.Id);
+        var second = await RunPlaylistCheckAsync(service, check, playlist.Id);
+
+        second.Should().ContainSingle();
+    }
+
+    #endregion
 }

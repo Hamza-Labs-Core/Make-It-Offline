@@ -30,6 +30,8 @@
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBox Grid.Column="0"
                                      Text="{Binding ApiKey}"
+                                     PasswordChar="•"
+                                     RevealPassword="{Binding ShowApiKey}"
                                      Watermark="Enter your DeepL API key" />
                             <Button Grid.Column="1"
                                     Content="{Binding ShowApiKeyText}"

@@ -1,0 +1,277 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
+
+namespace MakeItOffline.Cli.Tests;
+
+/// <summary>
+/// The real application, without visible windows and with its own data, controlled by the real command line program.
+/// </summary>
+public sealed class AppFixture : IAsyncLifetime
+{
+    public const int SeededVideos = 40;
+    public const int SeededDownloads = 10;
+
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(150);
+
+    public AppFixture()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", $"cli-{Guid.NewGuid():N}");
+        Downloads = Path.Combine(Root, "downloads");
+        YtDlpLog = Path.Combine(Root, "yt-dlp.log");
+        Directory.CreateDirectory(Downloads);
+    }
+
+    public string Root { get; }
+
+    public string Downloads { get; }
+
+    public string YtDlpLog { get; }
+
+    public string SettingsPath => Path.Combine(Root, "Roaming", "Make-It-Offline", "settings.json");
+
+    public async Task InitializeAsync()
+    {
+        // The test process only prepares the data. It uses the same folder as the application.
+        Environment.SetEnvironmentVariable(AppPaths.DataRootVariable, Root);
+        Environment.SetEnvironmentVariable("FAKE_YTDLP_LOG", YtDlpLog);
+
+        Environment.SetEnvironmentVariable(SystemShell.SuppressVariable, "1");
+
+        await SeedAsync();
+        await StartAsync();
+    }
+
+    /// <summary>
+    /// Set MIO_TEST_VISIBLE=1 to watch the tests in a visible window.
+    /// </summary>
+    public static bool IsVisible => Environment.GetEnvironmentVariable("MIO_TEST_VISIBLE") == "1";
+
+    public async Task StartAsync()
+    {
+        string[] start = IsVisible ? ["start"] : ["start", "--headless"];
+        (await RunAsync(start)).Should().Contain("Started");
+    }
+
+    public async Task DisposeAsync()
+    {
+        await TryRunAsync("stop");
+
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The application is still closing its files
+                await Task.Delay(250);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Another application with new data of its own.
+    /// </summary>
+    public async Task<OtherApp> StartOtherAsync(Action<AppSettings>? configure = null)
+    {
+        var root = Path.Combine(Root, $"other-{Guid.NewGuid():N}");
+        var settings = ReadSettings();
+        configure?.Invoke(settings);
+
+        var file = Path.Combine(root, "Roaming", "Make-It-Offline", "settings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(settings));
+
+        var other = new OtherApp(this, root);
+        string[] start = IsVisible ? ["start"] : ["start", "--headless"];
+        (await other.RunAsync(start)).Should().Contain("Started");
+        return other;
+    }
+
+    public sealed class OtherApp(AppFixture app, string root) : IAsyncDisposable
+    {
+        public Task<string> RunAsync(params string[] args) => app.RunAsync(["--data", root, .. args]);
+
+        public Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args) => app.TryRunAsync(["--data", root, .. args]);
+
+        public async ValueTask DisposeAsync() => await TryRunAsync("stop");
+    }
+
+    /// <summary>
+    /// Run a command that must succeed, and return what it says.
+    /// </summary>
+    public async Task<string> RunAsync(params string[] args)
+    {
+        var (code, output, error) = await TryRunAsync(args);
+        code.Should().Be(0, $"'mio {string.Join(' ', args)}' said: {error}");
+        return output;
+    }
+
+    /// <summary>
+    /// Run a command that must be refused, and return why.
+    /// </summary>
+    public async Task<string> FailAsync(params string[] args)
+    {
+        var (code, output, error) = await TryRunAsync(args);
+        code.Should().Be(1, $"'mio {string.Join(' ', args)}' should be refused, but said: {output}");
+        return error;
+    }
+
+    public async Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args)
+    {
+        var executable = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mio.exe" : "mio");
+        var startInfo = new ProcessStartInfo(executable)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = Root
+        };
+        foreach (var arg in args)
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
+
+        using var process = Process.Start(startInfo)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+
+        using var timeout = new CancellationTokenSource(CommandTimeout);
+        await process.WaitForExitAsync(timeout.Token);
+        return (process.ExitCode, (await output).Trim(), (await error).Trim());
+    }
+
+    /// <summary>
+    /// The rows of a list, one line each.
+    /// </summary>
+    public async Task<string[]> RowsAsync(string selector)
+    {
+        var output = await RunAsync("rows", selector);
+        return output == "(no rows)"
+            ? []
+            : output.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && char.IsDigit(l[0])).ToArray();
+    }
+
+    /// <summary>
+    /// Try until it is true, because the application works in the background.
+    /// </summary>
+    public static async Task EventuallyAsync(Func<Task<bool>> condition, string what, int seconds = 30, Func<Task<string>>? explain = null)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(seconds))
+        {
+            if (await condition())
+            {
+                return;
+            }
+
+            await Task.Delay(250);
+        }
+
+        Assert.Fail($"It never happened: {what}\n{(explain == null ? string.Empty : await explain())}");
+    }
+
+    /// <summary>
+    /// What the application logged about something, newest last.
+    /// </summary>
+    public string ReadLog(string text)
+    {
+        var file = Directory.GetFiles(Path.Combine(Root, "Local", "Make-It-Offline", "logs")).Order().Last();
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return string.Join('\n', reader.ReadToEnd().Split('\n').Where(l => l.Contains(text) || l.Contains("slot")).TakeLast(25));
+    }
+
+    /// <summary>
+    /// How often yt-dlp was asked for something.
+    /// </summary>
+    public async Task<int> CountYtDlpRunsAsync(string text) => (await ReadYtDlpLogAsync()).Count(l => l.Contains(text));
+
+    public async Task<string[]> ReadYtDlpLogAsync()
+    {
+        await using var stream = new FileStream(YtDlpLog, FileMode.OpenOrCreate, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return (await reader.ReadToEndAsync()).Split('\n');
+    }
+
+    public MakeItOfflineDbContext OpenDatabase() => new();
+
+    public AppSettings ReadSettings() => JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath))!;
+
+    private async Task SeedAsync()
+    {
+        var ytDlp = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp");
+        Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+        var settings = new AppSettings
+        {
+            DownloadFolder = Downloads,
+            YtDlpPath = ytDlp,
+            FFmpegPath = ytDlp,
+            HasShownWelcomeScreen = true,
+            DelayBetweenDownloadsMs = 100,
+            SubscriptionPollingIntervalMinutes = 1440
+        };
+
+        // The only thing that would need the network
+        settings.Update.CheckForUpdatesOnStartup = false;
+        await File.WriteAllTextAsync(SettingsPath, JsonSerializer.Serialize(settings));
+
+        await new DatabaseService().InitializeAsync();
+        await using var context = OpenDatabase();
+
+        // Checked just now, so that the application does not check it in the background
+        var channel = new Channel
+        {
+            Url = "https://www.youtube.com/@seeded",
+            Name = "Seeded channel",
+            IsSubscribed = true,
+            LastChecked = DateTime.UtcNow,
+            CreatedAt = DateTime.UtcNow
+        };
+        context.Channels.Add(channel);
+        await context.SaveChangesAsync();
+
+        for (var i = 1; i <= SeededVideos; i++)
+        {
+            var isDownloaded = i <= SeededDownloads;
+            var file = Path.Combine(Downloads, $"A seeded video {i:00}.mp4");
+            if (isDownloaded)
+            {
+                await File.WriteAllBytesAsync(file, new byte[i * 1000]);
+            }
+
+            context.Videos.Add(new Video
+            {
+                Url = $"https://www.youtube.com/watch?v=seed{i:0000000}",
+                Title = $"A seeded video {i:00}",
+                Uploader = i % 2 == 0 ? "Even uploader" : "Odd uploader",
+                ChannelId = i > 20 ? channel.Id : null,
+                Duration = TimeSpan.FromMinutes(i),
+                FileSizeBytes = isDownloaded ? i * 1000 : null,
+                FilePath = isDownloaded ? file : null,
+                Status = isDownloaded ? DownloadStatus.Complete : i == 40 ? DownloadStatus.Failed : DownloadStatus.Queued,
+                IsFavorite = i == 5,
+                DownloadedAt = isDownloaded ? DateTime.UtcNow.AddDays(-i) : null,
+                CreatedAt = DateTime.UtcNow.AddMinutes(-i)
+            });
+        }
+
+        await context.SaveChangesAsync();
+    }
+}
+
+[CollectionDefinition(Name)]
+public sealed class AppCollection : ICollectionFixture<AppFixture>
+{
+    public const string Name = "Application";
+}

@@ -62,7 +62,7 @@
                             CornerRadius="4"
                             Padding="8,4">
                         <TextBlock Text="{Binding Status}"
-                                   FontSize="11"
+                                   FontSize="12"
                                    Foreground="{DynamicResource AccentBrush}"/>
                     </Border>
                     <!-- Favorite indicator -->

@@ -1,5 +1,6 @@
 using System.IO;
 using FluentAssertions;
+using MakeItOffline.Tests.Helpers;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
@@ -205,7 +206,7 @@ public class ConversionServiceTests : IDisposable
         var outputPath = Path.Combine(_testDirectory, "output.mp4");
         var preset = ConversionPreset.MP4_H264;
         var progressReports = new List<double>();
-        var progress = new Progress<double>(p => progressReports.Add(p));
+        var progress = new SynchronousProgress<double>(p => progressReports.Add(p));
 
         // Act
         try

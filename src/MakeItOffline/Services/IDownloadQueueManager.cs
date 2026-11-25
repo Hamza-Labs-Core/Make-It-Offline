@@ -23,6 +23,11 @@ public interface IDownloadQueueManager
     Task ClearAllAsync();
 
     Task StartQueueAsync();
+
+    /// <summary>
+    /// Stop everything because the application closes. What was downloading continues at the next start.
+    /// </summary>
+    Task ShutdownAsync();
     Task StopQueueAsync();
     Task PauseDownloadAsync(Guid queueId);
     Task ResumeDownloadAsync(Guid queueId);

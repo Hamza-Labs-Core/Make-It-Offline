@@ -5,6 +5,7 @@ using Avalonia.Data.Core.Plugins;
 using System;
 using System.Linq;
 using Avalonia.Markup.Xaml;
+using MakeItOffline.Avalonia.Automation;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Services;
@@ -22,6 +23,9 @@ namespace MakeItOffline.Avalonia;
 public partial class App : Application
 {
     public static ServiceProvider? ServiceProvider { get; private set; }
+
+    private AutomationServer? _automationServer;
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -65,6 +69,9 @@ public partial class App : Application
             // Show splash window
             splashWindow.Show();
 
+            // Notifications that are sent while starting are shown once the main window is open
+            var notificationHostViewModel = ServiceProvider!.GetService<NotificationHostViewModel>();
+
             // Create initialization service and run initialization
             var initService = new InitializationService(splashViewModel, ServiceProvider!);
             await initService.InitializeAsync();
@@ -80,7 +87,6 @@ public partial class App : Application
                 mainViewModel.InitializeThemeService(themeService);
 
                 // Initialize notification host
-                var notificationHostViewModel = ServiceProvider.GetService<NotificationHostViewModel>();
                 if (notificationHostViewModel != null)
                 {
                     mainViewModel.NotificationHostViewModel = notificationHostViewModel;
@@ -89,6 +95,11 @@ public partial class App : Application
 
             // Transition from splash to main window
             await splashWindow.TransitionToMainWindowAsync(mainWindow);
+
+            // From now on the command line can control the windows
+            var driver = new UiDriver(desktop, ServiceProvider!);
+            _automationServer = new AutomationServer(AutomationChannel.GetName(AppPaths.LocalRoot), driver.ExecuteAsync);
+            _automationServer.Start();
 
             // Check if we should show welcome screen (first run)
             await CheckAndShowWelcomeScreenAsync();
@@ -168,9 +179,11 @@ public partial class App : Application
         });
 
         // Load and register AppSettings (synchronous to avoid deadlock on startup)
+        // The service and its settings object are shared, so that saved changes reach every service right away
         var settingsService = new SettingsService();
-        var appSettings = settingsService.LoadSettings();
-        services.AddSingleton(appSettings);
+        services.AddSingleton(settingsService);
+        services.AddSingleton<ISettingsService>(settingsService);
+        services.AddSingleton(settingsService.Settings);
 
         // Register DbContext Factory for thread-safe database access
         // Each repository creates its own short-lived DbContext per operation
@@ -189,6 +202,7 @@ public partial class App : Application
         services.AddSingleton<IProfileRepository, ProfileRepository>();
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();
         services.AddSingleton<ICollectionRepository, CollectionRepository>();
+        services.AddSingleton<IWatchHistoryRepository, WatchHistoryRepository>();
 
         // Register Import Services
         services.AddTransient<TartubeDataMapper>();
@@ -199,7 +213,6 @@ public partial class App : Application
         services.AddSingleton<ILoggerService, LoggerService>();
         services.AddSingleton<DatabaseService>();
         services.AddSingleton<DownloadService>();
-        services.AddSingleton<SettingsService>();
         services.AddSingleton<IThemeService, ThemeService>();
         services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();
         services.AddSingleton<IBatchImportService, BatchImportService>();
@@ -229,6 +242,8 @@ public partial class App : Application
         // Register notification and update services
         services.AddSingleton<INotificationService, NotificationService>();
         services.AddSingleton<IUpdateService, UpdateService>();
+        services.AddSingleton<IProxyTestService, ProxyTestService>();
+        services.AddSingleton<IVideoPlayerService, VideoPlayerService>();
         services.AddSingleton<NotificationHostViewModel>();
 
         // Register ViewModels
@@ -250,6 +265,17 @@ public partial class App : Application
         try
         {
             Log.Information("Application shutdown requested, cleaning up resources...");
+
+            _automationServer?.Dispose();
+            _automationServer = null;
+
+            // yt-dlp is a program of its own and would go on. This waits, because nothing runs after the windows are closed.
+            var queueManager = ServiceProvider?.GetService<IDownloadQueueManager>();
+            if (queueManager != null)
+            {
+                System.Threading.Tasks.Task.Run(queueManager.ShutdownAsync).Wait(TimeSpan.FromSeconds(5));
+                Log.Information("Downloads stopped");
+            }
 
             // Stop background services gracefully
             var pollingService = ServiceProvider?.GetService<BackgroundPollingService>();

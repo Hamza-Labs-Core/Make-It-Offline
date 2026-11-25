@@ -94,7 +94,7 @@ public partial class WelcomeViewModel : ViewModelBase
     {
         try
         {
-            var settings = _settingsService.LoadSettings();
+            var settings = _settingsService.Settings;
 
             // Mark that welcome screen has been shown
             settings.HasShownWelcomeScreen = true;

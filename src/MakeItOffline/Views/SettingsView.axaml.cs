@@ -29,27 +29,14 @@ public partial class SettingsView : UserControl
             AllowMultiple = false
         };
 
-        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(folderPickerOptions);
+        var folder = await FilePickers.PickFolderAsync(topLevel, folderPickerOptions);
 
-        if (folders.Count > 0 && DataContext is MainWindowViewModel viewModel)
+        if (folder != null && DataContext is MainWindowViewModel viewModel)
         {
-            var folder = folders[0];
-            var folderPath = folder.TryGetLocalPath();
+            viewModel.Settings.DownloadFolder = folder;
 
-            if (string.IsNullOrEmpty(folderPath))
-            {
-                var uri = folder.Path;
-                if (uri.IsAbsoluteUri)
-                {
-                    folderPath = uri.LocalPath;
-                }
-            }
-
-            if (!string.IsNullOrEmpty(folderPath))
-            {
-                viewModel.Settings.DownloadFolder = folderPath;
-                await viewModel.SaveSettingsCommand.ExecuteAsync(null);
-            }
+            // Auto-save settings after browsing
+            await viewModel.SaveSettingsCommand.ExecuteAsync(null);
         }
     }
 
@@ -72,10 +59,9 @@ public partial class SettingsView : UserControl
                 }
             };
 
-            var file = await topLevel.StorageProvider.SaveFilePickerAsync(saveOptions);
-            if (file != null)
+            var filePath = await FilePickers.PickSaveFileAsync(topLevel, saveOptions);
+            if (filePath != null)
             {
-                var filePath = file.TryGetLocalPath();
                 if (!string.IsNullOrEmpty(filePath))
                 {
                     var exportService = new ExportService();
@@ -107,15 +93,15 @@ public partial class SettingsView : UserControl
             {
                 if (OperatingSystem.IsWindows())
                 {
-                    Process.Start("explorer.exe", dataFolder);
+                    SystemShell.Start("explorer.exe", dataFolder);
                 }
                 else if (OperatingSystem.IsMacOS())
                 {
-                    Process.Start("open", dataFolder);
+                    SystemShell.Start("open", dataFolder);
                 }
                 else if (OperatingSystem.IsLinux())
                 {
-                    Process.Start("xdg-open", dataFolder);
+                    SystemShell.Start("xdg-open", dataFolder);
                 }
 
                 Log.Information("Opened data folder: {Path}", dataFolder);

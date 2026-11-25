@@ -13,8 +13,8 @@
     </Design.DataContext>
 
     <!-- Notification Popup Container -->
-    <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-            BorderBrush="{DynamicResource SystemControlForegroundAccentBrush}"
+    <Border Background="{DynamicResource SurfaceRaisedBrush}"
+            BorderBrush="{DynamicResource AccentBrush}"
             BorderThickness="2"
             CornerRadius="8"
             BoxShadow="0 4 16 2 #40000000"
@@ -29,7 +29,7 @@
 
                 <!-- Icon -->
                 <Border Grid.Column="0"
-                        Background="{DynamicResource SystemControlForegroundAccentBrush}"
+                        Background="{DynamicResource AccentBrush}"
                         CornerRadius="20"
                         Width="40"
                         Height="40"
@@ -50,13 +50,13 @@
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                         <TextBlock Text="{Binding Platform}"
                                    FontSize="12"
-                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                                   Foreground="{DynamicResource TextTertiaryBrush}"/>
                         <TextBlock Text="•"
                                    FontSize="12"
-                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                                   Foreground="{DynamicResource TextTertiaryBrush}"/>
                         <TextBlock Text="{Binding UrlTypeText}"
                                    FontSize="12"
-                                   Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                                   Foreground="{DynamicResource TextTertiaryBrush}"/>
                     </StackPanel>
                 </StackPanel>
 
@@ -81,7 +81,7 @@
                            Spacing="8">
                     <TextBlock Text="Loading preview..."
                                FontSize="14"
-                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                               Foreground="{DynamicResource TextTertiaryBrush}"
                                HorizontalAlignment="Center"/>
                 </StackPanel>
 
@@ -90,7 +90,7 @@
 
                     <!-- Thumbnail (if available) -->
                     <Border CornerRadius="4"
-                            Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
+                            Background="{DynamicResource SurfaceBrush}"
                             Height="120"
                             IsVisible="{Binding ThumbnailUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
@@ -103,7 +103,7 @@
                                TextWrapping="Wrap"
                                MaxLines="3"
                                TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+                               Foreground="{DynamicResource TextTertiaryBrush}"/>
                 </StackPanel>
             </Grid>
 

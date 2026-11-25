@@ -254,7 +254,129 @@ public class DownloadServiceTests : IDisposable
         item.Title.Should().Be("Awesome Video");
         item.ThumbnailUrl.Should().Be("https://img.example.com/thumb.jpg");
         item.Status.Should().Be(UiDownloadStatus.Queued);
-        runner.FetchCalls.Should().ContainSingle(c => c.Options != null && c.Options.ToString().Contains("youtube:player_client=android,web"));
+        runner.FetchCalls.Should().ContainSingle(c => c.Options != null && !c.Options.ToString().Contains("player_client"));
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenYouTubeRefuses_ShouldUseTheFallbackClient()
+    {
+        var runner = CreateRunnerThatIsRefused();
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=abc" };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeTrue();
+
+        runner.DownloadCalls.Should().HaveCount(2);
+        item.Status.Should().Be(UiDownloadStatus.Complete);
+        item.ProgressInfo.Should().Contain("low quality");
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenAnotherSiteRefuses_ShouldFail()
+    {
+        var runner = CreateRunnerThatIsRefused();
+        var item = new DownloadItem { Url = "https://notyoutube.com/watch?v=abc" };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeFalse();
+
+        runner.DownloadCalls.Should().ContainSingle();
+        item.ErrorMessage.Should().Be("ERROR: unable to download video data: HTTP Error 403: Forbidden");
+        item.ErrorType.Should().Be(YtDlpErrorType.NetworkError);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DownloadVideoAsync_WhenStopped_ShouldContinueTheUnfinishedFile(bool keepPartialDownloads)
+    {
+        _testSettings.KeepPartialDownloads = keepPartialDownloads;
+        var video = new Video { Id = 1, Url = "https://example.com/video", Title = "Video" };
+        var picture = Path.Combine(_testDownloadFolder, "Video.f401.mp4");
+        var sound = Path.Combine(_testDownloadFolder, "Video.f258.m4a");
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, output, _, _) =>
+            {
+                File.WriteAllText(picture, "finished");
+                File.WriteAllText(sound + ".part", "half");
+                output!.Report($"[download] Destination: {picture}");
+                output.Report($"[download] Destination: {sound}");
+                throw new OperationCanceledException();
+            }
+        };
+        var service = CreateService(runner: runner, videoRepository: CreateDefaultVideoRepositoryMock(video).Object);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = video.Url });
+
+        File.Exists(picture).Should().Be(keepPartialDownloads);
+        File.Exists(sound + ".part").Should().Be(keepPartialDownloads);
+        video.PartialFilePath.Should().Be(keepPartialDownloads ? sound + ".part" : null);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = video.Url });
+
+        var options = runner.DownloadCalls.Select(c => c.Options!.ToString()).ToList();
+        options[0].Should().Contain("--part").And.Contain("--progress").And.NotContain("--continue");
+        options[1].Contains("--continue").Should().Be(keepPartialDownloads);
+    }
+
+    private static FakeYtDlpRunner CreateRunnerThatIsRefused() => new()
+    {
+        DownloadHandler = (_, _, _, _, options) => Task.FromResult(options!.ToString().Contains("player_client=android")
+            ? new RunResult<string>(true, [], "video.mp4")
+            : new RunResult<string>(false, ["WARNING: old", "ERROR: unable to download video data: HTTP Error 403: Forbidden"], null!))
+    };
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("2025.10.22", false)]
+    [InlineData("2025.11.12", true)]
+    [InlineData("2026.11.23", true)]
+    public async Task DownloadVideoAsync_ShouldOfferNodeWhenYtDlpKnowsTheOption(string? version, bool expected)
+    {
+        var runner = new FakeYtDlpRunner();
+        _testSettings.Update.InstalledYtDlpVersion = version;
+
+        await CreateService(runner: runner).DownloadVideoAsync(new DownloadItem { Url = "https://www.youtube.com/watch?v=abc" });
+
+        runner.DownloadCalls.Single().Options!.ToString().Contains("--js-runtimes").Should().Be(expected);
+        runner.FetchCalls.Single().Options!.ToString().Contains("--js-runtimes").Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_ShouldShowSizeSpeedAndRemainingTime()
+    {
+        var item = new DownloadItem { Url = "https://example.com/video" };
+        var isShown = new TaskCompletionSource();
+        item.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DownloadItem.FormattedETA))
+            {
+                isShown.TrySetResult();
+            }
+        };
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = async (_, progress, _, _, _) =>
+            {
+                progress!.Report(new DownloadProgress(DownloadState.Downloading, 0.25f, "40.00MiB", "2.00MiB/s", "00:15"));
+                await isShown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                return new RunResult<string>(false, ["ERROR: stop"], null!);
+            }
+        };
+
+        await CreateService(runner: runner).DownloadVideoAsync(item);
+
+        item.Progress.Should().Be(25);
+        item.TotalBytes.Should().Be(40 * 1024 * 1024);
+        item.DownloadedBytes.Should().Be(10 * 1024 * 1024);
+        item.FormattedSpeed.Should().Be("2 MB/s");
+        item.FormattedETA.Should().Be("00:15");
+    }
+
+    [Fact]
+    public void ParseYtDlpError_ShouldIgnoreWarnings()
+    {
+        DownloadService.ParseYtDlpError(["WARNING: connection 404 429", "ERROR: [vimeo] 1: The web client only works when logged-in."])
+            .Should().Be(YtDlpErrorType.AuthRequired);
     }
 
     [Fact]
@@ -374,6 +496,7 @@ public class DownloadServiceTests : IDisposable
         var success = await service.DownloadVideoAsync(item);
 
         success.Should().BeTrue();
+        item.Title.Should().Be("Great Video");
         item.Status.Should().Be(UiDownloadStatus.Complete);
         item.Progress.Should().Be(100);
         item.ProgressInfo.Should().Be("Complete");
@@ -1146,6 +1269,43 @@ public class DownloadServiceTests : IDisposable
         settings.Bandwidth.Should().NotBeNull();
         settings.Bandwidth.LimitEnabled.Should().BeTrue();
         settings.Bandwidth.LimitKbps.Should().Be(5120);
+    }
+
+    #endregion
+
+    #region Preferred Quality Tests
+
+    private const string BestFormat = "bestvideo+bestaudio/best";
+
+    [Theory]
+    [InlineData("best", BestFormat)]
+    [InlineData("Best Available", BestFormat)]
+    [InlineData("", BestFormat)]
+    [InlineData(null, BestFormat)]
+    [InlineData("something else", BestFormat)]
+    [InlineData("1080p", "bestvideo[height<=1080]+bestaudio/best[height<=1080]")]
+    [InlineData("360p", "bestvideo[height<=360]+bestaudio/best[height<=360]")]
+    public async Task DownloadVideoAsync_WithoutProfile_ShouldUsePreferredQuality(string? quality, string expectedFormat)
+    {
+        _testSettings.PreferredQuality = quality!;
+        var runner = new FakeYtDlpRunner();
+
+        await CreateService(runner: runner).DownloadVideoAsync(new DownloadItem { Url = "https://example.com/q", Title = "Q" });
+
+        runner.DownloadCalls.Should().NotBeEmpty();
+        runner.DownloadCalls[0].Options!.Format.ToString().Should().Be(expectedFormat);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenQualityChangesLater_ShouldUseTheNewQuality()
+    {
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(runner: runner);
+
+        _testSettings.PreferredQuality = "480p";
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://example.com/later", Title = "Later" });
+
+        runner.DownloadCalls[0].Options!.Format.ToString().Should().Contain("height<=480");
     }
 
     #endregion

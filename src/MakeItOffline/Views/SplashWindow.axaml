@@ -61,7 +61,7 @@
                         <Canvas Width="24" Height="24">
                             <!-- Download Icon -->
                             <Path Data="M12,2 L12,14 M12,14 L8,10 M12,14 L16,10 M4,16 L4,18 C4,19.1046 4.89543,20 6,20 L18,20 C19.1046,20 20,19.1046 20,18 L20,16"
-                                  Stroke="{DynamicResource TextPrimaryBrush}"
+                                  Stroke="{DynamicResource OnAccentBrush}"
                                   StrokeThickness="2"
                                   StrokeLineCap="Round"/>
                         </Canvas>
@@ -78,14 +78,14 @@
 
                 <!-- App Tagline -->
                 <TextBlock Text="Video Downloading &amp; Management"
-                          FontSize="11"
+                          FontSize="12"
                           Foreground="{DynamicResource TextSecondaryBrush}"
                           HorizontalAlignment="Center"
                           TextAlignment="Center"/>
 
                 <!-- Version -->
                 <TextBlock Text="{Binding Version}"
-                          FontSize="10"
+                          FontSize="11"
                           Foreground="{DynamicResource TextTertiaryBrush}"
                           HorizontalAlignment="Center"
                           TextAlignment="Center"/>
@@ -125,7 +125,7 @@
                     <!-- Progress Percentage -->
                     <TextBlock Grid.Row="2"
                               Text="{Binding ProgressText}"
-                              FontSize="10"
+                              FontSize="11"
                               Foreground="{DynamicResource TextTertiaryBrush}"
                               VerticalAlignment="Center"
                               HorizontalAlignment="Center"/>
@@ -150,7 +150,7 @@
 
                 <!-- Copyright -->
                 <TextBlock Text="© 2024-2025 Make-It-Offline Contributors"
-                          FontSize="10"
+                          FontSize="11"
                           Foreground="{DynamicResource TextTertiaryBrush}"
                           HorizontalAlignment="Center"/>
             </StackPanel>

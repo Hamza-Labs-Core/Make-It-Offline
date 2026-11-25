@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.Collections.Generic;
 
@@ -6,23 +7,26 @@ namespace MakeItOffline.Avalonia.Models;
 /// <summary>
 /// Bandwidth limiting settings for downloads
 /// </summary>
-public class BandwidthSettings
+public partial class BandwidthSettings : ObservableObject
 {
     /// <summary>
     /// Enable bandwidth limiting
     /// </summary>
-    public bool LimitEnabled { get; set; } = false;
+    [ObservableProperty]
+    private bool _limitEnabled;
 
     /// <summary>
     /// Bandwidth limit in kilobytes per second (KB/s)
     /// Default: 1024 KB/s (1 MB/s)
     /// </summary>
-    public int LimitKbps { get; set; } = 1024;
+    [ObservableProperty]
+    private int _limitKbps = 1024;
 
     /// <summary>
     /// Enable time-based scheduling for bandwidth limits
     /// </summary>
-    public bool ScheduleEnabled { get; set; } = false;
+    [ObservableProperty]
+    private bool _scheduleEnabled;
 
     /// <summary>
     /// Start time for applying bandwidth limit (when schedule is enabled)

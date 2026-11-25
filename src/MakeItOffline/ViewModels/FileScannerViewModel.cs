@@ -292,13 +292,6 @@ public partial class FileScannerViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    private void ViewDetails()
-    {
-        // TODO: Open a detailed results dialog showing all matched/unmatched files
-        _logger?.LogInformation("View details requested");
-    }
-
     partial void OnDownloadsPathChanged(string value)
     {
         StartScanCommand.NotifyCanExecuteChanged();

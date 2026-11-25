@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Avalonia.Threading;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -241,7 +242,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize queue view model
         var batchImportService = new Services.BatchImportService(_logger);
-        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService);
+        var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger);
+        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService);
 
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();
@@ -252,6 +254,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize status bar
         _backgroundJobService = backgroundJobService;
+        _backgroundJobService.TrackDownloads(downloadQueueManager, action => Dispatcher.UIThread.Post(action));
         _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
 
         // Clipboard monitoring will be initialized later
@@ -517,10 +520,30 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void AddDownload()
+    private async Task AddDownloadAsync()
     {
         if (string.IsNullOrWhiteSpace(NewDownloadUrl))
             return;
+
+        // The queue shows the progress, and starts by itself
+        if (_downloadQueueManager != null)
+        {
+            var url = NewDownloadUrl.Trim();
+            IsAddDownloadDialogOpen = false;
+            NewDownloadUrl = string.Empty;
+
+            try
+            {
+                await _downloadQueueManager.AddToQueueAsync(url);
+                NavigateToQueue();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to add download: {Url}", url);
+            }
+
+            return;
+        }
 
         var downloadItem = new DownloadItem
         {
@@ -588,24 +611,24 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _logger.LogInformation("Navigating to library filtered by channel: {ChannelName} (ID: {ChannelId})", channelName, channelId);
 
-        // Switch to library view
+        // Set the filter first, because the view shows the filters that are set when it opens
+        var loading = _libraryViewModel.SetChannelFilterAsync(channelId);
+
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
-
-        // Set the channel filter
-        await _libraryViewModel.SetChannelFilterAsync(channelId);
+        await loading;
     }
 
     private async void OnNavigateToPlaylistVideos(int playlistId, string playlistName)
     {
         _logger.LogInformation("Navigating to library filtered by playlist: {PlaylistName} (ID: {PlaylistId})", playlistName, playlistId);
 
-        // Switch to library view
+        // Set the filter first, because the view shows the filters that are set when it opens
+        var loading = _libraryViewModel.SetPlaylistFilterAsync(playlistId);
+
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
-
-        // Set the playlist filter
-        await _libraryViewModel.SetPlaylistFilterAsync(playlistId);
+        await loading;
     }
 
     [RelayCommand]
@@ -687,7 +710,7 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             await _settingsService.ResetToDefaultsAsync();
-            Settings = await _settingsService.LoadSettingsAsync();
+            Settings = _settingsService.Settings;
 
             // Recreate download service with default settings
             RecreateDownloadService();
@@ -760,7 +783,7 @@ public partial class MainWindowViewModel : ViewModelBase
                     FileName = logPath,
                     UseShellExecute = true
                 };
-                System.Diagnostics.Process.Start(psi);
+                SystemShell.Start(psi);
                 _logger.LogInformation("Opened log directory: {LogPath}", logPath);
             }
             else

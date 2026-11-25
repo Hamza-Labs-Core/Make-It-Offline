@@ -10,8 +10,8 @@
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/avalonia-logo.ico"
         Title="{Binding Title}"
-        Width="1280"
-        Height="720"
+        Width="1360"
+        Height="820"
         Background="{DynamicResource AppBackgroundBrush}">
 
     <Design.DataContext>
@@ -20,71 +20,73 @@
 
     <!-- Main Grid Layout -->
     <Grid RowDefinitions="Auto,*,Auto">
-        <!-- Top Header Bar (Compact) -->
-        <Border Grid.Row="0" Background="{DynamicResource SecondaryBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,4">
+        <!-- Top Header Bar -->
+        <Border Grid.Row="0" Classes="HeaderBar" Padding="12,10">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                 <!-- Logo -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="8,0">
-                    <Border Width="28" Height="28" Background="{DynamicResource AccentBrush}" CornerRadius="6" VerticalAlignment="Center">
-                        <TextBlock Text="M" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"
+                    <Border Width="34" Height="34" Background="{DynamicResource AccentBrush}" CornerRadius="9" VerticalAlignment="Center" BoxShadow="{DynamicResource CardShadow}">
+                        <TextBlock Text="M" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource OnAccentBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="Make-It-Offline"
-                              FontSize="14"
-                              FontWeight="SemiBold"
+                              FontSize="16"
+                              FontWeight="Bold"
                               Foreground="{DynamicResource TextPrimaryBrush}"
                               VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <!-- Main Navigation Tabs -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="16,0">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="20,0">
                     <Button Classes="NavTabButton"
-                            Content="Library"
+                            AutomationProperties.Name="Library"
                             Command="{Binding NavigateToLibraryCommand}"
-                            IsEnabled="{Binding !IsLibraryActive}"/>
+                            IsEnabled="{Binding !IsLibraryActive}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <PathIcon Data="{StaticResource IconLibrary}" Width="16" Height="16"/>
+                            <TextBlock Text="Library" FontSize="14" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <Button Classes="NavTabButton"
-                            Content="Queue"
+                            AutomationProperties.Name="Queue"
                             Command="{Binding NavigateToQueueCommand}"
-                            IsEnabled="{Binding !IsQueueActive}"/>
+                            IsEnabled="{Binding !IsQueueActive}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <PathIcon Data="{StaticResource IconQueue}" Width="16" Height="16"/>
+                            <TextBlock Text="Queue" FontSize="14" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <Button Classes="NavTabButton"
-                            Content="Subscriptions"
+                            AutomationProperties.Name="Subscriptions"
                             Command="{Binding NavigateToSubscriptionsCommand}"
-                            IsEnabled="{Binding !IsSubscriptionsActive}"/>
+                            IsEnabled="{Binding !IsSubscriptionsActive}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <PathIcon Data="{StaticResource IconSubscriptions}" Width="16" Height="16"/>
+                            <TextBlock Text="Subscriptions" FontSize="14" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
-
-                <!-- Search Bar (Center) -->
-                <Grid Grid.Column="2" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,0">
-                    <TextBox Classes="SearchBox" Height="28" FontSize="12"
-                            Watermark="Search videos, channels, playlists..."/>
-                    <PathIcon Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
-                              Width="16" Height="16" Foreground="{DynamicResource TextTertiaryBrush}"
-                              HorizontalAlignment="Left" Margin="8,0,0,0"
-                              IsHitTestVisible="False"/>
-                </Grid>
 
                 <!-- Action Buttons -->
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" Margin="8,0">
                     <Button Classes="IconButton" ToolTip.Tip="Add Download"
-                            Width="28" Height="28"
                             Command="{Binding ShowAddDownloadDialogCommand}">
-                        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" Width="16" Height="16"/>
+                        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" Width="18" Height="18"/>
                     </Button>
 
                     <Button Classes="IconButton" ToolTip.Tip="Import from Tartube"
-                            Width="28" Height="28"
                             Click="ImportFromTartube_Click">
-                        <PathIcon Data="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z" Width="16" Height="16"/>
+                        <PathIcon Data="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z" Width="18" Height="18"/>
                     </Button>
 
                     <Button Classes="IconButton" ToolTip.Tip="Settings"
-                            Width="28" Height="28"
                             Command="{Binding NavigateToSettingsCommand}">
-                        <PathIcon Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" Width="16" Height="16"/>
+                        <PathIcon Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" Width="18" Height="18"/>
                     </Button>
 
                     <!-- Menu Dropdown -->
-                    <Button Classes="IconButton" ToolTip.Tip="More options" Width="28" Height="28">
-                        <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
+                    <Button Classes="IconButton" ToolTip.Tip="More options">
+                        <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="18" Height="18"/>
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
                                 <MenuItem Header="View Logs" Command="{Binding ViewLogsCommand}">
@@ -134,12 +136,9 @@
         <Border Grid.RowSpan="2"
                Background="{DynamicResource OverlayBackgroundBrush}"
                IsVisible="{Binding IsAddDownloadDialogOpen}">
-            <Border Background="{DynamicResource SecondaryBackgroundBrush}"
-                   CornerRadius="8"
-                   Width="480"
-                   BorderBrush="{DynamicResource BorderBrush}"
-                   BorderThickness="1"
-                   Padding="20">
+            <Border Classes="Dialog"
+                   Width="520"
+                   VerticalAlignment="Center">
                 <StackPanel Spacing="12">
                     <!-- Dialog Header -->
                     <TextBlock Text="Add Download" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -148,6 +147,7 @@
                     <!-- URL Input -->
                     <TextBlock Text="URL" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,4"/>
                     <TextBox Text="{Binding NewDownloadUrl}"
+                            AutomationProperties.Name="URL"
                             Watermark="https://www.youtube.com/watch?v=..."
                             Classes="DarkTextBox"
                             Height="32" FontSize="12"/>
@@ -190,6 +190,7 @@
                 <Button Grid.Column="0"
                         Background="Transparent"
                         BorderThickness="0"
+                        AutomationProperties.Name="Close settings"
                         Command="{Binding CloseSettingsOverlayCommand}"
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Stretch"

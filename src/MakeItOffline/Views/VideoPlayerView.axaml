@@ -164,37 +164,37 @@
 
             <Button Content="0.5x"
                     Command="{Binding SetSpeedCommand}"
-                    CommandParameter="0.5"
+                    CommandParameter="{x:Static vm:VideoPlayerViewModel.Speed0_5}"
                     Width="50" Height="28"
                     Classes.active="{Binding PlaybackSpeed, Converter={StaticResource EqualsConverter}, ConverterParameter=0.5}" />
 
             <Button Content="0.75x"
                     Command="{Binding SetSpeedCommand}"
-                    CommandParameter="0.75"
+                    CommandParameter="{x:Static vm:VideoPlayerViewModel.Speed0_75}"
                     Width="55" Height="28"
                     Classes.active="{Binding PlaybackSpeed, Converter={StaticResource EqualsConverter}, ConverterParameter=0.75}" />
 
             <Button Content="1x"
                     Command="{Binding SetSpeedCommand}"
-                    CommandParameter="1.0"
+                    CommandParameter="{x:Static vm:VideoPlayerViewModel.Speed1_0}"
                     Width="45" Height="28"
                     Classes.active="{Binding PlaybackSpeed, Converter={StaticResource EqualsConverter}, ConverterParameter=1.0}" />
 
             <Button Content="1.25x"
                     Command="{Binding SetSpeedCommand}"
-                    CommandParameter="1.25"
+                    CommandParameter="{x:Static vm:VideoPlayerViewModel.Speed1_25}"
                     Width="55" Height="28"
                     Classes.active="{Binding PlaybackSpeed, Converter={StaticResource EqualsConverter}, ConverterParameter=1.25}" />
 
             <Button Content="1.5x"
                     Command="{Binding SetSpeedCommand}"
-                    CommandParameter="1.5"
+                    CommandParameter="{x:Static vm:VideoPlayerViewModel.Speed1_5}"
                     Width="50" Height="28"
                     Classes.active="{Binding PlaybackSpeed, Converter={StaticResource EqualsConverter}, ConverterParameter=1.5}" />
 
             <Button Content="2x"
                     Command="{Binding SetSpeedCommand}"
-                    CommandParameter="2.0"
+                    CommandParameter="{x:Static vm:VideoPlayerViewModel.Speed2_0}"
                     Width="45" Height="28"
                     Classes.active="{Binding PlaybackSpeed, Converter={StaticResource EqualsConverter}, ConverterParameter=2.0}" />
           </StackPanel>

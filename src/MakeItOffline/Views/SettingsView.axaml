@@ -13,9 +13,9 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
                           Width="14" Height="14"
-                          Foreground="{DynamicResource TextPrimaryBrush}"/>
+                          Foreground="{DynamicResource OnAccentBrush}"/>
                 <TextBlock Text="{Binding SettingsSaveMessage}"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Foreground="{DynamicResource OnAccentBrush}"
                            FontSize="12"
                            FontWeight="SemiBold"
                            VerticalAlignment="Center"/>
@@ -31,8 +31,7 @@
             <ComboBox Grid.Column="1"
                      ItemsSource="{Binding AvailableThemes}"
                      SelectedItem="{Binding SelectedTheme}"
-                     Width="180"
-                     Height="28">
+                     Width="180">
                 <ComboBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -51,7 +50,6 @@
             <Grid ColumnDefinitions="*,Auto">
                 <TextBox Text="{Binding Settings.DownloadFolder}"
                         Classes="DarkTextBox"
-                        Height="28"
                         FontSize="12"
                         Grid.Column="0"
                         Watermark="e.g., /home/user/Videos"/>
@@ -59,7 +57,6 @@
                        Classes="SecondaryButton"
                        Grid.Column="1"
                        Margin="8,0,0,0"
-                       Height="28"
                        Padding="12,4"
                        Click="BrowseDownloadFolder_Click"/>
             </Grid>
@@ -77,8 +74,7 @@
                           Value="{Binding Settings.MaxConcurrentDownloads}"
                           Minimum="1"
                           Maximum="10"
-                          Width="80"
-                          Height="28"/>
+                          Width="130"/>
         </Grid>
 
         <Separator Background="{DynamicResource BorderBrush}"/>
@@ -92,8 +88,7 @@
             <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                 <ComboBox Grid.Column="0"
                          SelectedItem="{Binding Settings.Download.CookiesFromBrowser}"
-                         Width="150"
-                         Height="28">
+                         Width="150">
                     <x:String>none</x:String>
                     <x:String>chrome</x:String>
                     <x:String>firefox</x:String>
@@ -104,11 +99,11 @@
                 </ComboBox>
                 <TextBox Grid.Column="1"
                         Text="{Binding Settings.Download.BrowserProfile}"
-                        Width="120"
-                        Height="28"
+                        AutomationProperties.Name="Browser profile"
+                        Width="170"
                         Margin="8,0,0,0"
                         Watermark="Profile (optional)"
-                        FontSize="11"/>
+                        FontSize="12"/>
             </Grid>
         </StackPanel>
 
@@ -121,14 +116,16 @@
                 <TextBlock Text="Default quality for downloads" Classes="SectionDesc"/>
             </StackPanel>
             <ComboBox Grid.Column="1"
-                     SelectedItem="{Binding Settings.PreferredQuality}"
-                     Width="120"
-                     Height="28">
-                <ComboBoxItem Content="Best Available"/>
-                <ComboBoxItem Content="1080p"/>
-                <ComboBoxItem Content="720p"/>
-                <ComboBoxItem Content="480p"/>
-                <ComboBoxItem Content="360p"/>
+                     SelectedValue="{Binding Settings.PreferredQuality}"
+                     SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}"
+                     Width="170">
+                <ComboBoxItem Content="Best available" Tag="best"/>
+                <ComboBoxItem Content="2160p (4K)" Tag="2160p"/>
+                <ComboBoxItem Content="1440p" Tag="1440p"/>
+                <ComboBoxItem Content="1080p" Tag="1080p"/>
+                <ComboBoxItem Content="720p" Tag="720p"/>
+                <ComboBoxItem Content="480p" Tag="480p"/>
+                <ComboBoxItem Content="360p" Tag="360p"/>
             </ComboBox>
         </Grid>
 
@@ -149,7 +146,7 @@
                        IsSnapToTickEnabled="True"/>
                 <TextBlock Grid.Column="1"
                           Text="{Binding BandwidthDisplay}"
-                          FontSize="11"
+                          FontSize="12"
                           Foreground="{DynamicResource TextPrimaryBrush}"
                           VerticalAlignment="Center"
                           HorizontalAlignment="Right"/>
@@ -167,10 +164,10 @@
             <StackPanel Margin="20,0,0,0" Spacing="4" IsEnabled="{Binding Settings.Subtitle.AutoDownload}">
                 <CheckBox Content="Include auto-generated"
                          IsChecked="{Binding Settings.Subtitle.IncludeAutoGenerated}"
-                         FontSize="11"/>
+                         FontSize="12"/>
                 <CheckBox Content="Embed in video file"
                          IsChecked="{Binding Settings.Subtitle.EmbedInVideo}"
-                         FontSize="11"/>
+                         FontSize="12"/>
             </StackPanel>
         </StackPanel>
 
@@ -191,7 +188,7 @@
                               Value="{Binding Settings.PerDomainConcurrentLimit}"
                               Minimum="1"
                               Maximum="5"
-                              Width="80"
+                              Width="130"
                               Height="26"/>
             </Grid>
         </StackPanel>
@@ -208,8 +205,7 @@
                           Value="{Binding Settings.SubscriptionPollingIntervalMinutes}"
                           Minimum="5"
                           Maximum="1440"
-                          Width="80"
-                          Height="28"/>
+                          Width="130"/>
         </Grid>
 
         <Separator Background="{DynamicResource BorderBrush}"/>
@@ -218,18 +214,18 @@
         <StackPanel Spacing="8">
             <TextBlock Text="External Tools" Classes="SectionHeader"/>
             <StackPanel Spacing="4">
-                <TextBlock Text="yt-dlp Path" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Text="yt-dlp Path" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBox Text="{Binding Settings.YtDlpPath}"
                         Classes="DarkTextBox"
                         Height="26"
-                        FontSize="11"/>
+                        FontSize="12"/>
             </StackPanel>
             <StackPanel Spacing="4">
-                <TextBlock Text="FFmpeg Path" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Text="FFmpeg Path" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBox Text="{Binding Settings.FFmpegPath}"
                         Classes="DarkTextBox"
                         Height="26"
-                        FontSize="11"/>
+                        FontSize="12"/>
             </StackPanel>
         </StackPanel>
 
@@ -247,9 +243,9 @@
                      IsEnabled="{Binding Settings.Update.CheckForUpdatesOnStartup}"
                      Margin="20,0,0,0"/>
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                <TextBlock Text="yt-dlp version:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                <TextBlock Text="yt-dlp version:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Text="{Binding Settings.Update.InstalledYtDlpVersion, FallbackValue='Unknown'}"
-                          FontSize="11"
+                          FontSize="12"
                           FontWeight="SemiBold"
                           Foreground="{DynamicResource TextPrimaryBrush}"
                           VerticalAlignment="Center"/>
@@ -265,12 +261,10 @@
                 <Button Content="Export Data"
                        Click="ExportData_Click"
                        Classes="SecondaryButton"
-                       Height="28"
                        Padding="12,4"/>
                 <Button Content="Open Folder"
                        Click="OpenDataFolder_Click"
                        Classes="SecondaryButton"
-                       Height="28"
                        Padding="12,4"/>
             </StackPanel>
         </StackPanel>
@@ -281,7 +275,6 @@
         <Button Content="Reset to Defaults"
                Command="{Binding ResetSettingsCommand}"
                Classes="SecondaryButton"
-               Height="28"
                Padding="12,4"
                HorizontalAlignment="Left"/>
 

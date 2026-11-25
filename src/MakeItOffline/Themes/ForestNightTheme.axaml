@@ -1,55 +1,78 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- Forest Night Theme -->
-    <!-- Background Colors -->
-    <Color x:Key="PrimaryBackgroundColor">#0D1F0D</Color>
-    <Color x:Key="SecondaryBackgroundColor">#132513</Color>
-    <Color x:Key="SurfaceColor">#1A331A</Color>
-    <Color x:Key="OverlayBackgroundColor">#CC000000</Color>
+    <!-- Forest Night: green surfaces, leaf accent -->
 
-    <!-- Text Colors -->
-    <Color x:Key="TextPrimaryColor">#FFFFFF</Color>
-    <Color x:Key="TextSecondaryColor">#A5D6A7</Color>
-    <Color x:Key="TextTertiaryColor">#6B8E6B</Color>
+    <!-- Background layers, darkest (furthest back) to lightest (closest) -->
+    <Color x:Key="PrimaryBackgroundColor">#14251B</Color>
+    <Color x:Key="SecondaryBackgroundColor">#203126</Color>
+    <Color x:Key="SurfaceColor">#2C3E33</Color>
+    <Color x:Key="SurfaceRaisedColor">#34463B</Color>
+    <Color x:Key="OverlayBackgroundColor">#B3001507</Color>
 
-    <!-- Accent Colors -->
-    <Color x:Key="PrimaryAccentColor">#4CAF50</Color>
-    <Color x:Key="SecondaryAccentColor">#81C784</Color>
-    <Color x:Key="BorderColor">#2E7D32</Color>
+    <!-- Text -->
+    <Color x:Key="TextPrimaryColor">#F2F8F4</Color>
+    <Color x:Key="TextSecondaryColor">#CEDED3</Color>
+    <Color x:Key="TextTertiaryColor">#B0C3B6</Color>
 
-    <!-- Status Colors -->
-    <Color x:Key="SuccessColor">#66BB6A</Color>
-    <Color x:Key="ErrorColor">#EF5350</Color>
-    <Color x:Key="WarningColor">#FFA726</Color>
-    <Color x:Key="InfoColor">#42A5F5</Color>
+    <!-- Accent -->
+    <Color x:Key="PrimaryAccentColor">#61C87C</Color>
+    <Color x:Key="SecondaryAccentColor">#8BDB9C</Color>
+    <Color x:Key="AccentHoverColor">#7CD791</Color>
+    <Color x:Key="AccentPressedColor">#49B167</Color>
+    <Color x:Key="AccentSubtleColor">#3861C87C</Color>
+    <Color x:Key="OnAccentColor">#0C150E</Color>
 
-    <!-- Interaction States -->
-    <Color x:Key="HoverStateColor">#1F3A1F</Color>
-    <Color x:Key="ActiveStateColor">#2E7D32</Color>
+    <!-- Edges -->
+    <Color x:Key="BorderColor">#425448</Color>
+    <Color x:Key="BorderStrongColor">#5E7265</Color>
+    <Color x:Key="DividerColor">#425448</Color>
+    <Color x:Key="EdgeHighlightColor">#24FFFFFF</Color>
 
-    <!-- Status Indicator Colors -->
-    <Color x:Key="StatusQueuedColor">#6B8E6B</Color>
-    <Color x:Key="StatusDownloadingColor">#4CAF50</Color>
-    <Color x:Key="StatusCompleteColor">#66BB6A</Color>
-    <Color x:Key="StatusFailedColor">#EF5350</Color>
-    <Color x:Key="StatusPausedColor">#FFA726</Color>
+    <!-- Controls -->
+    <Color x:Key="ControlColor">#3B4D41</Color>
+    <Color x:Key="ControlHoverColor">#4B5E52</Color>
+    <Color x:Key="ControlPressedColor">#304236</Color>
+    <Color x:Key="InputColor">#0D1E14</Color>
 
-    <!-- Priority Colors -->
-    <Color x:Key="PriorityHighColor">#EF5350</Color>
-    <Color x:Key="PriorityNormalColor">#4CAF50</Color>
-    <Color x:Key="PriorityLowColor">#6B8E6B</Color>
+    <!-- Interaction states -->
+    <Color x:Key="HoverStateColor">#3A4C40</Color>
+    <Color x:Key="ActiveStateColor">#46594D</Color>
 
-    <!-- Network Status Colors -->
-    <Color x:Key="NetworkOnlineColor">#66BB6A</Color>
-    <Color x:Key="NetworkOfflineColor">#EF5350</Color>
+    <!-- Status -->
+    <Color x:Key="SuccessColor">#5BCE8E</Color>
+    <Color x:Key="ErrorColor">#FF847F</Color>
+    <Color x:Key="WarningColor">#FAB759</Color>
+    <Color x:Key="InfoColor">#60C3FA</Color>
 
-    <!-- Terminal/Code Colors -->
-    <Color x:Key="TerminalBackgroundColor">#081408</Color>
-    <Color x:Key="TerminalTextColor">#A5D6A7</Color>
+    <!-- Download status -->
+    <Color x:Key="StatusQueuedColor">#ABC1B2</Color>
+    <Color x:Key="StatusDownloadingColor">#61C87C</Color>
+    <Color x:Key="StatusCompleteColor">#5BCE8E</Color>
+    <Color x:Key="StatusFailedColor">#FF847F</Color>
+    <Color x:Key="StatusPausedColor">#FAB759</Color>
 
-    <!-- Divider and Badge Colors -->
-    <Color x:Key="DividerColor">#2E7D32</Color>
-    <Color x:Key="BadgeColor">#4CAF50</Color>
+    <!-- Priority -->
+    <Color x:Key="PriorityHighColor">#FF847F</Color>
+    <Color x:Key="PriorityNormalColor">#61C87C</Color>
+    <Color x:Key="PriorityLowColor">#ABC1B2</Color>
+
+    <!-- Network -->
+    <Color x:Key="NetworkOnlineColor">#5BCE8E</Color>
+    <Color x:Key="NetworkOfflineColor">#FF847F</Color>
+
+    <!-- Terminal and badges -->
+    <Color x:Key="TerminalBackgroundColor">#0D1E14</Color>
+    <Color x:Key="TerminalTextColor">#D7E2DB</Color>
+    <Color x:Key="BadgeColor">#61C87C</Color>
+
+    <!-- Fluent control accent ramp -->
+    <Color x:Key="SystemAccentColor">#61C87C</Color>
+    <Color x:Key="SystemAccentColorLight1">#6FD689</Color>
+    <Color x:Key="SystemAccentColorLight2">#7DE496</Color>
+    <Color x:Key="SystemAccentColorLight3">#8BF3A3</Color>
+    <Color x:Key="SystemAccentColorDark1">#4FB76C</Color>
+    <Color x:Key="SystemAccentColorDark2">#3DA75D</Color>
+    <Color x:Key="SystemAccentColorDark3">#29964F</Color>
 
 </ResourceDictionary>

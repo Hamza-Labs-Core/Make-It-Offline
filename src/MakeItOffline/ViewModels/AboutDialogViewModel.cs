@@ -113,7 +113,7 @@ public partial class AboutDialogViewModel : ViewModelBase
     {
         try
         {
-            Process.Start(new ProcessStartInfo
+            SystemShell.Start(new ProcessStartInfo
             {
                 FileName = GitHubUrl,
                 UseShellExecute = true

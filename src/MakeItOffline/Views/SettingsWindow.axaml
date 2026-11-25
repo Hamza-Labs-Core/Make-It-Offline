@@ -180,15 +180,18 @@
                               FontSize="12"
                               Foreground="{DynamicResource TextSecondaryBrush}"
                               Margin="0,0,0,12"/>
-                    <ComboBox SelectedItem="{Binding Settings.PreferredQuality}"
+                    <ComboBox SelectedValue="{Binding Settings.PreferredQuality}"
+                     SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}"
                              Width="200"
                              HorizontalAlignment="Left"
                              Height="40">
-                        <ComboBoxItem Content="Best Available"/>
-                        <ComboBoxItem Content="1080p"/>
-                        <ComboBoxItem Content="720p"/>
-                        <ComboBoxItem Content="480p"/>
-                        <ComboBoxItem Content="360p"/>
+                        <ComboBoxItem Content="Best available" Tag="best"/>
+                        <ComboBoxItem Content="2160p (4K)" Tag="2160p"/>
+                        <ComboBoxItem Content="1440p" Tag="1440p"/>
+                        <ComboBoxItem Content="1080p" Tag="1080p"/>
+                        <ComboBoxItem Content="720p" Tag="720p"/>
+                        <ComboBoxItem Content="480p" Tag="480p"/>
+                        <ComboBoxItem Content="360p" Tag="360p"/>
                     </ComboBox>
                 </StackPanel>
 
@@ -243,7 +246,7 @@
                                  Margin="0,8,0,0"/>
 
                         <TextBlock Text="Click 'Advanced Settings' for detailed bandwidth configuration"
-                                  FontSize="11"
+                                  FontSize="12"
                                   Foreground="{DynamicResource TextTertiaryBrush}"
                                   FontStyle="Italic"
                                   Margin="0,8,0,0"/>
@@ -290,7 +293,7 @@
                                       Foreground="{DynamicResource TextPrimaryBrush}"
                                       TextWrapping="Wrap"/>
                             <TextBlock Text="Click 'Advanced Settings' to configure languages and format"
-                                      FontSize="11"
+                                      FontSize="12"
                                       Foreground="{DynamicResource TextTertiaryBrush}"
                                       FontStyle="Italic"/>
                         </StackPanel>
@@ -485,7 +488,7 @@
                                   Foreground="{DynamicResource TextPrimaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBlock Text="Example: https://splunk.example.com:8088"
-                                  FontSize="11"
+                                  FontSize="12"
                                   Foreground="{DynamicResource TextTertiaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBox Text="{Binding Settings.Splunk.Host}"
@@ -498,7 +501,7 @@
                                   Foreground="{DynamicResource TextPrimaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBlock Text="Your Splunk HTTP Event Collector authentication token"
-                                  FontSize="11"
+                                  FontSize="12"
                                   Foreground="{DynamicResource TextTertiaryBrush}"
                                   Margin="0,0,0,8"/>
                         <TextBox Text="{Binding Settings.Splunk.Token}"
@@ -575,9 +578,9 @@
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
                                       Width="18" Height="18"
-                                      Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                      Foreground="{DynamicResource OnAccentBrush}"/>
                             <TextBlock Text="{Binding SettingsSaveMessage}"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       Foreground="{DynamicResource OnAccentBrush}"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center"/>
                         </StackPanel>

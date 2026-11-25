@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.Models;
 
@@ -51,6 +52,12 @@ public partial class DownloadItem : ObservableObject
     [ObservableProperty]
     private string _errorMessage = string.Empty;
 
+    /// <summary>
+    /// What went wrong in the last attempt, which decides whether to try again
+    /// </summary>
+    [ObservableProperty]
+    private YtDlpErrorType _errorType = YtDlpErrorType.Unknown;
+
     [ObservableProperty]
     private DateTime _addedDate = DateTime.Now;
 
@@ -73,9 +80,11 @@ public partial class DownloadItem : ObservableObject
     private long _fileSizeBytes = 0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormattedSpeed))]
     private double _downloadSpeedBytesPerSecond = 0.0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormattedETA))]
     private TimeSpan? _estimatedTimeRemaining;
 
     [ObservableProperty]

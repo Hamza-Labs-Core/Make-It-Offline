@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Models.Import;
 using Microsoft.Extensions.Logging;
 
@@ -79,7 +80,7 @@ public partial class BackgroundImportService : ObservableObject
             _logger?.LogInformation("Starting background import for: {FilePath}", filePath);
 
             // Create composite progress reporter (both UI and internal state)
-            var progress = new Progress<ImportProgress>(p =>
+            using var progress = new OperationProgress<ImportProgress>(p =>
             {
                 ProgressPercent = p.PercentComplete;
                 ProgressMessage = p.Message ?? GetPhaseMessage(p.Phase);

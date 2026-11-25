@@ -122,3 +122,28 @@ jobs:
                 body: failureMessage
               });
             }
+
+  mio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install -y libvlc-dev vlc-plugin-base
+
+      - name: Control the application by commands
+        run: >
+          dotnet test tests/MakeItOffline.Cli.Tests/MakeItOffline.Cli.Tests.csproj
+          --configuration Release
+          --blame-hang-timeout 10m
+          --logger "console;verbosity=normal"

@@ -290,8 +290,7 @@ public class ComprehensiveIntegrationTests : AvaloniaTestBase
         // Step 1: Add download
         RunOnUIThread(() =>
         {
-            viewModel.NewDownloadUrl = "https://youtube.com/watch?v=testWorkflow";
-            viewModel.AddDownloadCommand.Execute(null);
+            viewModel.DownloadItems.Add(new DownloadItem { Url = "https://youtube.com/watch?v=testWorkflow", Title = "Test", Status = DownloadStatus.Queued });
         });
         WaitForIdle();
 
@@ -335,8 +334,7 @@ public class ComprehensiveIntegrationTests : AvaloniaTestBase
         // Step 1: Add download
         RunOnUIThread(() =>
         {
-            viewModel.NewDownloadUrl = "https://youtube.com/watch?v=cancelTest";
-            viewModel.AddDownloadCommand.Execute(null);
+            viewModel.DownloadItems.Add(new DownloadItem { Url = "https://youtube.com/watch?v=cancelTest", Title = "Test", Status = DownloadStatus.Queued });
         });
         WaitForIdle();
 

@@ -291,6 +291,29 @@ public class LibraryViewModelTests : IDisposable
     #region Sort Tests
 
     [Fact]
+    public async Task SelectedSort_WhenChanged_ShouldReorderVideos()
+    {
+        foreach (var title in new[] { "AAA", "CCC", "BBB" })
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/{title}",
+                Title = title,
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
+        await Task.Delay(500);
+
+        viewModel.SelectedSort = VideoSortBy.Title;
+        await Task.Delay(500);
+
+        viewModel.Videos.Select(v => v.Title).Should().Equal("CCC", "BBB", "AAA");
+    }
+
+    [Fact]
     public async Task ChangeSortAsync_ShouldReorderVideos()
     {
         // Arrange
@@ -746,6 +769,171 @@ public class LibraryViewModelTests : IDisposable
         // Assert
         viewModel.Videos.Should().HaveCount(2);
         viewModel.Videos.Should().OnlyContain(v => v.IsFavorite);
+    }
+
+    #endregion
+
+    #region Row Delete Tests
+
+    private async Task<(LibraryViewModel ViewModel, Video Video)> CreateWithOneVideoAsync()
+    {
+        var video = await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/row",
+            Title = "Row",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
+        await Task.Delay(500);
+        return (viewModel, viewModel.Videos.Single(v => v.Id == video.Id));
+    }
+
+    [Fact]
+    public async Task DeleteVideoCommand_WhenRowIsNotSelected_ShouldStillBeEnabledForThatRow()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+
+        viewModel.SelectedVideo.Should().BeNull();
+        viewModel.DeleteVideoCommand.CanExecute(video).Should().BeTrue();
+        viewModel.DeleteVideoCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RequestDeleteVideo_ShouldOnlyAskForConfirmation()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+
+        viewModel.RequestDeleteVideoCommand.Execute(video);
+
+        viewModel.IsDeleteConfirmOpen.Should().BeTrue();
+        viewModel.VideoPendingDelete.Should().Be(video);
+        (await _repository.GetByIdAsync(video.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CancelDeleteVideo_ShouldKeepTheVideo()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+        viewModel.RequestDeleteVideoCommand.Execute(video);
+
+        viewModel.CancelDeleteVideoCommand.Execute(null);
+
+        viewModel.IsDeleteConfirmOpen.Should().BeFalse();
+        (await _repository.GetByIdAsync(video.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ConfirmDeleteVideo_ShouldRemoveTheVideo()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+        viewModel.RequestDeleteVideoCommand.Execute(video);
+
+        await viewModel.ConfirmDeleteVideoCommand.ExecuteAsync(null);
+
+        viewModel.IsDeleteConfirmOpen.Should().BeFalse();
+        viewModel.Videos.Should().BeEmpty();
+        (await _repository.GetByIdAsync(video.Id)).Should().BeNull();
+    }
+
+    #endregion
+
+    #region Combined Filter Tests
+
+    [Fact]
+    public async Task Filters_ShouldWorkTogether()
+    {
+        var channel = new Channel { Url = "https://example.com/c", Name = "Channel", CreatedAt = DateTime.UtcNow };
+        await using (var context = _contextFactory.CreateDbContext())
+        {
+            context.Channels.Add(channel);
+            await context.SaveChangesAsync();
+        }
+
+        async Task AddAsync(string title, bool favorite, bool inChannel, bool downloaded) => await _repository.AddAsync(new Video
+        {
+            Url = $"https://example.com/{title}",
+            Title = title,
+            IsFavorite = favorite,
+            ChannelId = inChannel ? channel.Id : null,
+            FilePath = downloaded ? $"/videos/{title}.mp4" : null,
+            Status = downloaded ? DownloadStatus.Complete : DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await AddAsync("apple one", favorite: true, inChannel: true, downloaded: true);
+        await AddAsync("apple two", favorite: true, inChannel: false, downloaded: true);
+        await AddAsync("apple three", favorite: false, inChannel: true, downloaded: true);
+        await AddAsync("banana", favorite: true, inChannel: true, downloaded: false);
+
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
+        await Task.Delay(500);
+
+        async Task<string[]> ShownAsync()
+        {
+            await viewModel.ApplyFilterCommand.ExecuteAsync(null);
+            await Task.Delay(700);
+            return viewModel.Videos.Select(v => v.Title).Order().ToArray();
+        }
+
+        viewModel.IsFavoritesFilter = true;
+        viewModel.SearchQuery = "apple";
+        (await ShownAsync()).Should().Equal("apple one", "apple two");
+
+        viewModel.SelectedChannel = channel;
+        (await ShownAsync()).Should().Equal("apple one");
+        viewModel.TotalCount.Should().Be(1);
+
+        viewModel.IsFavoritesFilter = false;
+        viewModel.IsDownloadedFilter = true;
+        (await ShownAsync()).Should().Equal("apple one", "apple three");
+
+        viewModel.SearchQuery = string.Empty;
+        viewModel.IsDownloadedFilter = false;
+        viewModel.StatusFilter = DownloadStatus.Queued;
+        (await ShownAsync()).Should().Equal("banana");
+
+        // "View videos" of the channel that is chosen already shows all its videos
+        viewModel.IsFavoritesFilter = true;
+        viewModel.SearchQuery = "nothing has this name";
+        await viewModel.SetChannelFilterAsync(channel.Id);
+        await Task.Delay(700);
+        viewModel.Videos.Select(v => v.Title).Order().Should().Equal("apple one", "apple three", "banana");
+        viewModel.StatusFilter.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PlaylistFilter_ShouldShowItsVideosInItsOrder()
+    {
+        var playlist = new Playlist { Url = "https://example.com/p", Name = "Playlist", CreatedAt = DateTime.UtcNow };
+        var channel = new Channel { Url = "https://example.com/c", Name = "Channel", CreatedAt = DateTime.UtcNow };
+        await using (var context = _contextFactory.CreateDbContext())
+        {
+            context.AddRange(playlist, channel);
+            await context.SaveChangesAsync();
+
+            foreach (var (title, position) in new[] { ("first", 1), ("third", 3), ("second", 2) })
+            {
+                var video = new Video { Url = $"https://example.com/{title}", Title = title, ChannelId = channel.Id, CreatedAt = DateTime.UtcNow };
+                context.Videos.Add(video);
+                await context.SaveChangesAsync();
+                context.PlaylistVideos.Add(new PlaylistVideo { Playlist = playlist, Video = video, Position = position });
+            }
+
+            context.Videos.Add(new Video { Url = "https://example.com/other", Title = "other", CreatedAt = DateTime.UtcNow });
+            await context.SaveChangesAsync();
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
+        await Task.Delay(500);
+        viewModel.SearchQuery = "other";
+        viewModel.IsFavoritesFilter = true;
+        await viewModel.SetPlaylistFilterAsync(playlist.Id);
+        await Task.Delay(700);
+
+        viewModel.Videos.Select(v => v.Title).Should().Equal("first", "second", "third");
+        viewModel.TotalCount.Should().Be(3);
     }
 
     #endregion

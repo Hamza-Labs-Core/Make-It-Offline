@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Models;
 
 namespace MakeItOffline.Avalonia.Services;
@@ -373,7 +374,7 @@ public class ConversionQueueService : IConversionQueueService
         try
         {
             // Set up progress reporter
-            var progress = new Progress<double>(p =>
+            using var progress = new OperationProgress<double>(p =>
             {
                 job.UpdateProgress(p);
                 RaiseJobProgressChanged(job);

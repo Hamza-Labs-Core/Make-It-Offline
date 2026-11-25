@@ -21,4 +21,9 @@ public interface IChannelRepository
     Task<bool> ExistsAsync(string url);
     Task<int> GetTotalCountAsync();
     Task<int> GetSubscribedCountAsync();
+
+    /// <summary>
+    /// Number of videos per channel ID. Channels without videos are left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<int, int>> GetVideoCountsAsync();
 }

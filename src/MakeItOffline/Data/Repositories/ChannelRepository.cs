@@ -124,4 +124,14 @@ public class ChannelRepository : IChannelRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Channels.CountAsync(c => c.IsSubscribed);
     }
+
+    public async Task<IReadOnlyDictionary<int, int>> GetVideoCountsAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .Where(v => v.ChannelId != null)
+            .GroupBy(v => v.ChannelId!.Value)
+            .Select(g => new { ChannelId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.ChannelId, g => g.Count);
+    }
 }

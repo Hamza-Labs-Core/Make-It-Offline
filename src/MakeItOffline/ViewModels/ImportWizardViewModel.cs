@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Input.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Services.Import;
@@ -319,7 +320,7 @@ public partial class ImportWizardViewModel : ViewModelBase
             _logger?.LogInformation("Starting import for: {Path}", SelectedFilePath);
 
             // Create progress reporter for UI updates
-            var progress = new Progress<ImportProgress>(p =>
+            using var progress = new OperationProgress<ImportProgress>(p =>
             {
                 ProgressPercent = p.PercentComplete;
                 ProgressMessage = p.Message ?? GetPhaseMessage(p.Phase);

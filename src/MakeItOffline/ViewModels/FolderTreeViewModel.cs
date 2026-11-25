@@ -30,6 +30,17 @@ public partial class FolderTreeViewModel : ViewModelBase
     /// </summary>
     public bool HasFolders => RootFolders.Count > 0;
 
+    partial void OnRootFoldersChanged(ObservableCollection<FolderViewModel> value) => WatchFolders(value);
+
+    private void WatchFolders(ObservableCollection<FolderViewModel> value)
+    {
+        value.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(HasFolders));
+            OnPropertyChanged(nameof(IsEmpty));
+        };
+    }
+
     /// <summary>
     /// Whether the folder tree is empty (no folders)
     /// </summary>
@@ -59,6 +70,7 @@ public partial class FolderTreeViewModel : ViewModelBase
         _logger = LoggerService.ForContext<FolderTreeViewModel>();
         _folderRepository = folderRepository ?? throw new ArgumentNullException(nameof(folderRepository));
 
+        WatchFolders(RootFolders);
         _ = LoadFoldersAsync();
     }
 
@@ -187,6 +199,9 @@ public partial class FolderTreeViewModel : ViewModelBase
             SelectedFolder = null;
 
             _logger.LogInformation("Deleted folder: {Name}", folder.Name);
+
+            // Its subfolders are kept, and move up
+            await LoadFoldersAsync();
         }
         catch (Exception ex)
         {
@@ -194,7 +209,7 @@ public partial class FolderTreeViewModel : ViewModelBase
         }
     }
 
-    private bool CanDeleteFolder() => SelectedFolder != null;
+    private bool CanDeleteFolder(FolderViewModel? folder) => (folder ?? SelectedFolder) != null;
 
     /// <summary>
     /// Move a folder to a new parent

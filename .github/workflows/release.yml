@@ -9,6 +9,7 @@ on:
 jobs:
   build-and-release:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -34,22 +35,55 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
+      # Newer versions are installed on the runners, and their packages lack the files of VLC
+      - name: Use the SDK of .NET 9
+        shell: bash
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "rollForward": "latestFeature" } }' > global.json
+          dotnet --version
+
       - name: Restore dependencies
         run: dotnet restore
 
       - name: Build solution
         run: dotnet build --no-restore --configuration Release
 
+      # Not trimmed: settings, database and themes are read by reflection, and a trimmed program does not start
       - name: Publish release build
+        shell: bash
         run: |
           dotnet publish src/MakeItOffline/MakeItOffline.Avalonia.csproj \
             --configuration Release \
             --runtime ${{ matrix.runtime }} \
             --self-contained true \
             -p:PublishSingleFile=true \
-            -p:PublishTrimmed=true \
             -p:EnableCompressionInSingleFile=true \
             --output publish/${{ matrix.runtime }}
+
+      # Video playback needs the files of VLC. On Linux they come from the system
+      - name: Check the video player files
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          find publish/${{ matrix.runtime }} \( -name libvlc.dll -o -name libvlc.dylib \) | grep .
+
+      - name: Start the release build
+        shell: bash
+        env:
+          MAKEITOFFLINE_DATA_ROOT: ${{ github.workspace }}/smoke-test
+          MAKEITOFFLINE_NO_EXTERNAL: '1'
+        run: |
+          mkdir -p smoke-test
+          publish/${{ matrix.runtime }}/MakeItOffline.Avalonia --headless > smoke-test/output.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if dotnet src/MakeItOffline.Cli/bin/Release/net9.0/mio.dll --data "$MAKEITOFFLINE_DATA_ROOT" status 2>&1 | grep ready; then
+              dotnet src/MakeItOffline.Cli/bin/Release/net9.0/mio.dll --data "$MAKEITOFFLINE_DATA_ROOT" stop
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -50 smoke-test/output.log
+          exit 1
 
       - name: Create archive (Windows)
         if: matrix.os == 'windows-latest'
@@ -90,11 +124,11 @@ jobs:
           path: artifacts
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           draft: false
           prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') }}
-          generate_release_notes: true
+          body_path: docs/releases/${{ github.ref_name }}.md
           files: |
             artifacts/**/*.zip
             artifacts/**/*.tar.gz

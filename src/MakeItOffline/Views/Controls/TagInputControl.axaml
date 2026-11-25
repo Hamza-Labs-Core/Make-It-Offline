@@ -15,8 +15,8 @@
   <Grid RowDefinitions="Auto,Auto,Auto">
     <!-- Selected Tags (chips display) -->
     <Border Grid.Row="0"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource SecondaryBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1"
             CornerRadius="8"
             Padding="8"
@@ -53,15 +53,15 @@
         <PathIcon Data="M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16z"
                   Width="16" Height="16"
                   Margin="8,0,0,0"
-                  Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                  Foreground="{DynamicResource TextTertiaryBrush}" />
       </TextBox.InnerLeftContent>
     </TextBox>
 
     <!-- Suggestions Dropdown (autocomplete) -->
     <Border Grid.Row="2"
             x:Name="SuggestionsPopup"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource SecondaryBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1"
             CornerRadius="8"
             Margin="0,4,0,0"
@@ -97,8 +97,8 @@
 
                   <!-- Video count badge -->
                   <Border Grid.Column="2"
-                          Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                          Background="{DynamicResource SurfaceBrush}"
+                          BorderBrush="{DynamicResource BorderBrush}"
                           BorderThickness="1"
                           CornerRadius="10"
                           Padding="6,2"
@@ -106,15 +106,15 @@
                           VerticalAlignment="Center"
                           IsVisible="{Binding VideoCount, Converter={x:Static ObjectConverters.IsNotNull}}">
                     <TextBlock Text="{Binding VideoCount}"
-                               FontSize="10"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                               FontSize="11"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
                   </Border>
                 </Grid>
 
                 <!-- Hover effect -->
                 <Button.Styles>
                   <Style Selector="Button:pointerover">
-                    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
                   </Style>
                 </Button.Styles>
               </Button>
@@ -127,8 +127,8 @@
     <!-- "Create new tag" option when no exact match -->
     <Border Grid.Row="2"
             x:Name="CreateNewTagHint"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource SecondaryBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1"
             CornerRadius="8"
             Margin="0,4,0,0"
@@ -139,7 +139,7 @@
         <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
                   Width="16"
                   Height="16"
-                  Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
+                  Foreground="{DynamicResource AccentBrush}" />
         <TextBlock VerticalAlignment="Center">
           <Run Text="Create new tag:" />
           <Run Text="{Binding SearchQuery}" FontWeight="SemiBold" />

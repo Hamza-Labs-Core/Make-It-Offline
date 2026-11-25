@@ -26,8 +26,12 @@ public class DownloadQueueManager : IDownloadQueueManager
     private readonly IDownloadThrottleService _throttleService;
     private readonly SemaphoreSlim _queueLock = new(1, 1);
     private readonly Dictionary<Guid, DownloadItem> _activeDownloads = new();
+    private readonly AppSettings _settings;
     private readonly RetryPolicy _retryPolicy;
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(4);
+
     private CancellationTokenSource? _queueCts;
+    private bool _isShuttingDown;
     private bool _isProcessing;
 
     public ObservableCollection<DownloadItem> QueueItems { get; } = new();
@@ -60,6 +64,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         _downloadService = downloadService;
         _logger = logger;
         _throttleService = throttleService;
+        _settings = settings;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
         _retryPolicy = new RetryPolicy(
             maxRetries: 3,
@@ -295,8 +300,28 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
     }
 
+    /// <summary>
+    /// Stop yt-dlp without waiting for it. Ending a process can take long, and the window must not freeze meanwhile.
+    /// </summary>
+    private Task StopProcess(DownloadItem item)
+    {
+        _ = item.CancellationTokenSource?.CancelAsync();
+
+        return Task.Run(() =>
+        {
+            var killed = ChildProcesses.Kill(_settings.YtDlpPath, item.Url);
+            _logger.LogDebug("Ended {Count} processes: QueueId={QueueId}", killed, item.QueueId);
+        });
+    }
+
     public async Task ClearAllAsync()
     {
+        foreach (var item in QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading).ToList())
+        {
+            _logger.LogInformation("Stopping download because the queue is cleared: {Url}", item.Url);
+            await CancelDownloadAsync(item.QueueId);
+        }
+
         await StopQueueAsync();
 
         await _queueLock.WaitAsync();
@@ -359,6 +384,31 @@ public class DownloadQueueManager : IDownloadQueueManager
         _logger.LogInformation("Queue processor stopped");
     }
 
+    public async Task ShutdownAsync()
+    {
+        _isShuttingDown = true;
+        _queueCts?.Cancel();
+        _isProcessing = false;
+
+        var active = QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading).ToList();
+        _logger.LogInformation("Stopping {Count} downloads because the application closes", active.Count);
+
+        var stopping = new List<Task>();
+        foreach (var item in active)
+        {
+            item.Status = Models.DownloadStatus.Queued;
+            stopping.Add(StopProcess(item));
+        }
+
+        await Task.WhenAny(Task.WhenAll(stopping), Task.Delay(ShutdownTimeout)).ConfigureAwait(false);
+
+        var deadline = DateTime.UtcNow + ShutdownTimeout;
+        while (_activeDownloads.Count > 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50).ConfigureAwait(false);
+        }
+    }
+
     public async Task PauseDownloadAsync(Guid queueId)
     {
         var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
@@ -366,9 +416,10 @@ public class DownloadQueueManager : IDownloadQueueManager
 
         if (item.Status == Models.DownloadStatus.Downloading)
         {
-            item.CancellationTokenSource?.Cancel();
+            // The status comes first: the download looks at it to know why it is stopped
             item.Status = Models.DownloadStatus.Paused;
             item.ProgressInfo = "Paused";
+            _ = StopProcess(item);
 
             await UpdateQueueItemAsync(item);
 
@@ -442,9 +493,9 @@ public class DownloadQueueManager : IDownloadQueueManager
 
         if (item.Status == Models.DownloadStatus.Downloading || item.Status == Models.DownloadStatus.Queued)
         {
-            item.CancellationTokenSource?.Cancel();
             item.Status = Models.DownloadStatus.Cancelled;
             item.ProgressInfo = "Cancelled";
+            _ = StopProcess(item);
 
             await UpdateQueueItemAsync(item);
 
@@ -684,6 +735,11 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     private async Task ProcessNextDownloadAsync()
     {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
         if (_activeDownloads.Count >= MaxConcurrentDownloads)
             return;
 
@@ -829,7 +885,11 @@ public class DownloadQueueManager : IDownloadQueueManager
                     item.Status = Models.DownloadStatus.Complete;
                     item.CompletedDate = DateTime.UtcNow;
                     item.Progress = 100;
-                    item.ProgressInfo = "Complete";
+                    if (!item.ProgressInfo.StartsWith("Complete", StringComparison.Ordinal))
+                    {
+                        item.ProgressInfo = "Complete";
+                    }
+
                     item.RetryCount = attempt - 1; // Number of retries (0 if succeeded first time)
                     item.NextRetryAt = null; // Clear retry backoff
 
@@ -849,8 +909,11 @@ public class DownloadQueueManager : IDownloadQueueManager
                 }
                 else
                 {
+                    // Being stopped is not a failure
+                    item.CancellationTokenSource?.Token.ThrowIfCancellationRequested();
+
                     // Check if error is retryable
-                    var errorType = ParseErrorTypeFromMessage(item.ErrorMessage);
+                    var errorType = item.ErrorType;
                     var isRetryable = DownloadService.IsRetryableError(errorType);
 
                     _logger.LogWarning("Download attempt failed: QueueId={QueueId}, Attempt={Attempt}, ErrorType={ErrorType}, IsRetryable={IsRetryable}",
@@ -861,6 +924,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                         // Wait before retrying with exponential backoff
                         var delay = retryDelayMs * (int)Math.Pow(2, attempt - 1);
                         terminal.AppendLine($"\nRetryable error ({errorType}). Waiting {delay / 1000}s before retry...");
+                        item.Status = Models.DownloadStatus.Downloading;
+                        item.ProgressInfo = $"Trying again in {delay / 1000} seconds...";
                         await Task.Delay(delay, item.CancellationTokenSource?.Token ?? CancellationToken.None);
                     }
                     else
@@ -904,8 +969,8 @@ public class DownloadQueueManager : IDownloadQueueManager
         {
             stopwatch.Stop();
 
-            // Check if this was a pause or cancel
-            if (item.Status != Models.DownloadStatus.Paused)
+            // Pausing, and closing the application, set their own status first
+            if (item.Status == Models.DownloadStatus.Downloading)
             {
                 item.Status = Models.DownloadStatus.Cancelled;
                 item.ProgressInfo = "Cancelled";
@@ -1097,31 +1162,5 @@ public class DownloadQueueManager : IDownloadQueueManager
         {
             return "unknown";
         }
-    }
-
-    /// <summary>
-    /// Parse the error type from an error message that may contain [ErrorType] prefix
-    /// </summary>
-    /// <param name="errorMessage">Error message that may start with [ErrorType]</param>
-    /// <returns>Parsed YtDlpErrorType or Unknown if not parseable</returns>
-    private static YtDlpErrorType ParseErrorTypeFromMessage(string? errorMessage)
-    {
-        if (string.IsNullOrEmpty(errorMessage))
-            return YtDlpErrorType.Unknown;
-
-        // Error messages are prefixed with [ErrorType] by DownloadService
-        // e.g., "[BotDetection] Sign in to confirm you're not a bot"
-        if (errorMessage.StartsWith("[") && errorMessage.Contains("]"))
-        {
-            var endBracket = errorMessage.IndexOf(']');
-            var errorTypeStr = errorMessage.Substring(1, endBracket - 1);
-
-            if (Enum.TryParse<YtDlpErrorType>(errorTypeStr, out var errorType))
-            {
-                return errorType;
-            }
-        }
-
-        return YtDlpErrorType.Unknown;
     }
 }

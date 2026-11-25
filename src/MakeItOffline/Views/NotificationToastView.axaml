@@ -28,7 +28,7 @@
                     Margin="0,0,12,0"
                     VerticalAlignment="Top">
                 <Border.Background>
-                    <SolidColorBrush Color="{DynamicResource AccentColor}" Opacity="0.15"/>
+                    <SolidColorBrush Color="{DynamicResource PrimaryAccentColor}" Opacity="0.15"/>
                 </Border.Background>
                 <PathIcon Data="{Binding IconPath}"
                           Width="18"

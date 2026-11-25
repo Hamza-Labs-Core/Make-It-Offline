@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using MakeItOffline.Tests.Helpers;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
@@ -395,7 +396,7 @@ public class ArchiveServiceTests : IDisposable
         // Act
         var archivedCount = await _archiveService.BulkArchiveAsync(
             videoIds,
-            progress: new Progress<BatchOperationProgress>(p => progressReports.Add(p)));
+            progress: new SynchronousProgress<BatchOperationProgress>(p => progressReports.Add(p)));
 
         // Assert
         Assert.Equal(3, archivedCount);
@@ -489,7 +490,7 @@ public class ArchiveServiceTests : IDisposable
         // Act
         var unarchivedCount = await _archiveService.BulkUnarchiveAsync(
             videoIds,
-            progress: new Progress<BatchOperationProgress>(p => progressReports.Add(p)));
+            progress: new SynchronousProgress<BatchOperationProgress>(p => progressReports.Add(p)));
 
         // Assert
         Assert.Equal(3, unarchivedCount);

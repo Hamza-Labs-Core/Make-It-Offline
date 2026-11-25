@@ -83,7 +83,7 @@
                                 ToolTip.Tip="Automatically find Tartube database in common locations"/>
                     </Grid>
                     <TextBlock Text="💡 Tip: Tartube database is usually at ~/tartube-data/tartube.db"
-                               FontSize="11"
+                               FontSize="12"
                                Foreground="{DynamicResource TextTertiaryBrush}"/>
                 </StackPanel>
 
@@ -200,7 +200,7 @@
                                         ToolTip.Tip="Browse for Tartube downloads folder"/>
                             </Grid>
                             <TextBlock Text="💡 Used to validate downloaded files. Supports network paths (SMB, NFS, GVFS mounts)"
-                                       FontSize="11"
+                                       FontSize="12"
                                        Foreground="{DynamicResource TextTertiaryBrush}"/>
                         </StackPanel>
 
@@ -391,7 +391,7 @@
                                                        TextWrapping="Wrap"
                                                        Foreground="{DynamicResource ErrorBrush}"
                                                        Margin="0,2"
-                                                       FontSize="11"/>
+                                                       FontSize="12"/>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
@@ -416,7 +416,7 @@
                                                        TextWrapping="Wrap"
                                                        Foreground="{DynamicResource WarningBrush}"
                                                        Margin="0,2"
-                                                       FontSize="11"/>
+                                                       FontSize="12"/>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.ViewModels;
 
@@ -81,6 +82,90 @@ public class BackgroundJobService : IBackgroundJobService
     public BackgroundJobService()
     {
         StatusBarViewModel = new StatusBarViewModel();
+    }
+
+    /// <summary>
+    /// Show the downloads of the queue as jobs.
+    /// </summary>
+    /// <param name="queue">The download queue</param>
+    /// <param name="runOnUiThread">How to change what is shown. Downloads report from other threads.</param>
+    public void TrackDownloads(IDownloadQueueManager queue, Action<Action> runOnUiThread)
+    {
+        var jobs = new Dictionary<Guid, BackgroundJob>();
+
+        void Update(DownloadItem item)
+        {
+            var isKnown = jobs.TryGetValue(item.QueueId, out var job);
+            if (item.Status == DownloadStatus.Downloading)
+            {
+                if (!isKnown)
+                {
+                    job = CreateDownloadJob(item.Title, item.Url);
+                    jobs[item.QueueId] = job;
+                    ObeyStatusBar(job, item.QueueId);
+                }
+
+                job!.Title = item.Title;
+                job.Progress = item.Progress;
+                job.Status = BackgroundJobStatus.Running;
+            }
+            else if (isKnown)
+            {
+                jobs.Remove(item.QueueId);
+                job!.Status = item.Status switch
+                {
+                    DownloadStatus.Complete => BackgroundJobStatus.Complete,
+                    DownloadStatus.Failed => BackgroundJobStatus.Failed,
+                    _ => BackgroundJobStatus.Cancelled
+                };
+            }
+        }
+
+        // The buttons of the status bar only change the job
+        void ObeyStatusBar(BackgroundJob job, Guid queueId)
+        {
+            job.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(BackgroundJob.Status) || !jobs.ContainsKey(queueId))
+                {
+                    return;
+                }
+
+                if (job.Status == BackgroundJobStatus.Paused)
+                {
+                    _ = queue.PauseDownloadAsync(queueId);
+                }
+                else if (job.Status == BackgroundJobStatus.Cancelled)
+                {
+                    _ = queue.CancelDownloadAsync(queueId);
+                }
+            };
+        }
+
+        void Watch(DownloadItem item)
+        {
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(DownloadItem.Status) or nameof(DownloadItem.Progress) or nameof(DownloadItem.Title))
+                {
+                    runOnUiThread(() => Update(item));
+                }
+            };
+            runOnUiThread(() => Update(item));
+        }
+
+        foreach (var item in queue.QueueItems)
+        {
+            Watch(item);
+        }
+
+        queue.QueueItems.CollectionChanged += (_, e) =>
+        {
+            foreach (var item in e.NewItems?.OfType<DownloadItem>() ?? [])
+            {
+                Watch(item);
+            }
+        };
     }
 
     public BackgroundJob CreateDownloadJob(string title, string description)

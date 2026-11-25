@@ -92,11 +92,12 @@ public partial class TerminalService : ObservableObject
         await _poolLock.WaitAsync();
         try
         {
-            // Find an idle terminal
-            var available = Terminals.FirstOrDefault(t => t.Status == TerminalStatus.Idle);
+            // The status changes later, on the UI thread, so it cannot tell whether a terminal is taken
+            var available = Terminals.FirstOrDefault(t => !t.IsTaken);
 
             if (available != null)
             {
+                available.IsTaken = true;
                 _logger.LogDebug("Event: {Event}, Data: {@Data}", "TerminalSlotAcquired",
                     new { SlotIndex = available.SlotIndex, Title = operationTitle });
 
@@ -133,7 +134,7 @@ public partial class TerminalService : ObservableObject
         _logger.LogDebug("Event: {Event}, Data: {@Data}", "TerminalSlotReleased",
             new { SlotIndex = terminal.SlotIndex, Title = terminal.Title, Success = success });
 
-        // Complete marks it as Completed/Failed and updates UI
+        // Complete gives it back, marks it as Completed/Failed and updates UI
         terminal.Complete(success);
 
         // After a brief delay, mark as Idle so it can be reused
@@ -158,7 +159,7 @@ public partial class TerminalService : ObservableObject
     /// </summary>
     public int GetActiveCount()
     {
-        return Terminals.Count(t => t.Status == TerminalStatus.Running);
+        return Terminals.Count(t => t.IsTaken);
     }
 
     /// <summary>
@@ -166,7 +167,7 @@ public partial class TerminalService : ObservableObject
     /// </summary>
     public int GetAvailableCount()
     {
-        return Terminals.Count(t => t.Status == TerminalStatus.Idle);
+        return Terminals.Count(t => !t.IsTaken);
     }
 
     /// <summary>
@@ -206,6 +207,7 @@ public partial class TerminalService : ObservableObject
             Id = Guid.NewGuid().ToString(),
             Title = title,
             Status = TerminalStatus.Running,
+            IsTaken = true,
             SlotIndex = -1 // Not in pool
         };
 
@@ -227,8 +229,12 @@ public partial class TerminalService : ObservableObject
     {
         if (terminal.SlotIndex >= 0)
         {
-            // Pooled terminal - just release it
-            ReleaseTerminal(terminal, terminal.Status == TerminalStatus.Completed);
+            // Pooled terminal - just release it, unless something still writes to it
+            if (!terminal.IsTaken)
+            {
+                ReleaseTerminal(terminal, terminal.Status == TerminalStatus.Completed);
+            }
+
             return;
         }
 
@@ -300,6 +306,11 @@ public partial class TerminalInstance : ObservableObject
     public string Id { get; set; } = string.Empty;
 
     /// <summary>
+    /// Whether an operation is using this terminal.
+    /// </summary>
+    public bool IsTaken { get; set; }
+
+    /// <summary>
     /// Index in the terminal pool (0-based). -1 if not in pool.
     /// </summary>
     public int SlotIndex { get; set; } = -1;
@@ -349,6 +360,7 @@ public partial class TerminalInstance : ObservableObject
     /// </summary>
     public void Complete(bool success)
     {
+        IsTaken = false;
         var newStatus = success ? TerminalStatus.Completed : TerminalStatus.Failed;
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalCompleted,
             new { TerminalId = Id, Title = Title, Success = success, Status = newStatus.ToString() });

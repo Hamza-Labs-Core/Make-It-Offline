@@ -4,7 +4,9 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models.Data"
+             xmlns:repositories="using:MakeItOffline.Avalonia.Data.Repositories"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
+             xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
              xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
@@ -14,7 +16,6 @@
   <UserControl.Resources>
     <converters:IsHttpUrlConverter x:Key="IsHttpUrlConverter"/>
     <converters:IsLocalFileConverter x:Key="IsLocalFileConverter"/>
-    <converters:FilePathToBitmapConverter x:Key="FilePathToBitmapConverter"/>
   </UserControl.Resources>
 
   <Design.DataContext>
@@ -25,20 +26,19 @@
   <Grid ColumnDefinitions="Auto,Auto,*">
     <!-- Left Sidebar (Channels) - Resizable -->
     <Border Grid.Column="0"
-            Width="220"
+            x:Name="SidebarPanel"
+            Classes="Panel"
+            Width="240"
             MinWidth="150"
             MaxWidth="400"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="0,0,1,0"
+            Margin="12,12,0,12"
             IsVisible="{Binding IsSidebarVisible}">
       <Grid Margin="10" RowDefinitions="Auto,Auto,*">
         <!-- Header -->
         <TextBlock Grid.Row="0"
                    Text="Channels"
-                   FontSize="13"
-                   FontWeight="SemiBold"
-                   Margin="0,0,0,8" />
+                   Classes="SectionHeader"
+                   Margin="6,4,0,8" />
 
         <!-- All Videos button (show when channel selected) -->
         <Button Grid.Row="1"
@@ -47,11 +47,15 @@
                 HorizontalContentAlignment="Left"
                 Margin="0,0,0,4"
                 Padding="8,6"
-                IsVisible="{Binding SelectedChannel, Converter={x:Static ObjectConverters.IsNotNull}}">
+                IsVisible="{Binding IsFilteredBySource}">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <PathIcon Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"
                       Width="14" Height="14" />
             <TextBlock Text="All Videos" FontWeight="Medium" />
+            <TextBlock Text="{Binding PlaylistFilter.Name}"
+                       Classes="Meta"
+                       TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding PlaylistFilter, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </StackPanel>
         </Button>
 
@@ -70,9 +74,9 @@
                         Width="32"
                         Height="32"
                         CornerRadius="16"
-                        Background="{DynamicResource SurfaceBrush}"
+                        Background="{DynamicResource ControlBrush}"
                         ClipToBounds="True"
-                        Margin="0,0,8,0">
+                        Margin="0,0,10,0">
                   <!-- Always show fallback icon in background -->
                   <Border.Child>
                     <Panel>
@@ -86,7 +90,7 @@
                       <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
                              Stretch="UniformToFill" />
                       <!-- Local file thumbnail -->
-                      <Image Source="{Binding ThumbnailFilePath, Converter={StaticResource FilePathToBitmapConverter}}"
+                      <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}"
                              Stretch="UniformToFill"
                              IsVisible="{Binding ThumbnailFilePath, Converter={StaticResource IsLocalFileConverter}}" />
                     </Panel>
@@ -98,7 +102,7 @@
                            Text="{Binding Name}"
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"
-                           FontSize="12" />
+                           FontSize="13" />
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
@@ -106,17 +110,8 @@
           <ListBox.Styles>
             <Style Selector="ListBoxItem">
               <Setter Property="Padding" Value="4,2" />
-              <Setter Property="CornerRadius" Value="4" />
+              <Setter Property="CornerRadius" Value="8" />
               <Setter Property="Margin" Value="0,1" />
-            </Style>
-            <Style Selector="ListBoxItem:selected">
-              <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-            </Style>
-            <Style Selector="ListBoxItem:pointerover">
-              <Setter Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
-            </Style>
-            <Style Selector="ListBoxItem:selected:pointerover">
-              <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
             </Style>
           </ListBox.Styles>
         </ListBox>
@@ -124,16 +119,25 @@
     </Border>
 
     <!-- Resizable Splitter -->
-    <GridSplitter Grid.Column="1"
-                  Width="4"
-                  Background="Transparent"
-                  ResizeBehavior="PreviousAndNext"
-                  IsVisible="{Binding IsSidebarVisible}"/>
+    <Thumb Grid.Column="1"
+           x:Name="SidebarHandle"
+           AutomationProperties.Name="Resize channels panel"
+           Width="12"
+           Cursor="SizeWestEast"
+           DragDelta="SidebarHandle_DragDelta"
+           IsVisible="{Binding IsSidebarVisible}">
+      <Thumb.Template>
+        <ControlTemplate>
+          <Border Background="Transparent" />
+        </ControlTemplate>
+      </Thumb.Template>
+    </Thumb>
 
     <!-- Main Content Area -->
     <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto">
     <!-- Header with Search and Filters -->
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="20,20,20,10">
+    <Border Grid.Row="0" Classes="Panel" Padding="10" Margin="12,12,12,8">
+    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
       <!-- Sidebar Toggle Button -->
       <Button Grid.Column="0"
               Command="{Binding ToggleSidebarCommand}"
@@ -171,6 +175,7 @@
       <!-- Search Box -->
       <TextBox Grid.Column="3"
                x:Name="SearchBox"
+               AutomationProperties.Name="Search videos..."
                Text="{Binding SearchQuery}"
                Watermark="Search videos..."
                Margin="0,0,10,0"
@@ -178,19 +183,23 @@
 
       <!-- Sort Dropdown and Direction -->
       <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
-        <ComboBox SelectedItem="{Binding SelectedSort}"
+        <ComboBox x:Name="SortComboBox"
+                  AutomationProperties.Name="Sort by"
+                  SelectedValue="{Binding SelectedSort}"
+                  SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}"
                   VerticalAlignment="Center"
-                  MinWidth="140">
-          <ComboBoxItem Content="Date Downloaded" Tag="DateDownloaded" />
-          <ComboBoxItem Content="Date Created" Tag="DateCreated" />
-          <ComboBoxItem Content="Title" Tag="Title" />
-          <ComboBoxItem Content="File Size" Tag="FileSize" />
-          <ComboBoxItem Content="Duration" Tag="Duration" />
-          <ComboBoxItem Content="Uploader" Tag="Uploader" />
-          <ComboBoxItem Content="Has Thumbnail" Tag="HasThumbnail" />
+                  MinWidth="160">
+          <ComboBoxItem Content="Date Downloaded" Tag="{x:Static repositories:VideoSortBy.DateDownloaded}" />
+          <ComboBoxItem Content="Date Created" Tag="{x:Static repositories:VideoSortBy.DateCreated}" />
+          <ComboBoxItem Content="Title" Tag="{x:Static repositories:VideoSortBy.Title}" />
+          <ComboBoxItem Content="File Size" Tag="{x:Static repositories:VideoSortBy.FileSize}" />
+          <ComboBoxItem Content="Duration" Tag="{x:Static repositories:VideoSortBy.Duration}" />
+          <ComboBoxItem Content="Uploader" Tag="{x:Static repositories:VideoSortBy.Uploader}" />
+          <ComboBoxItem Content="Has Thumbnail" Tag="{x:Static repositories:VideoSortBy.HasThumbnail}" />
         </ComboBox>
         <!-- Sort Direction Toggle -->
-        <ToggleButton IsChecked="{Binding SortDescending}"
+        <ToggleButton Classes="TwoState"
+                      IsChecked="{Binding SortDescending}"
                       VerticalAlignment="Center"
                       Margin="4,0,0,0"
                       Padding="6,4"
@@ -209,9 +218,11 @@
       <!-- Status Filter -->
       <ComboBox Grid.Column="5"
                 x:Name="StatusFilterComboBox"
+                AutomationProperties.Name="Show"
                 Margin="0,0,10,0"
                 VerticalAlignment="Center"
-                MinWidth="130"
+                MinWidth="150"
+                SelectedIndex="0"
                 SelectionChanged="StatusFilterComboBox_SelectionChanged">
         <ComboBoxItem Content="All Videos" Tag="All" />
         <ComboBoxItem Content="Favorites" Tag="Favorites" />
@@ -240,36 +251,33 @@
               Command="{Binding RefreshCommand}"
               VerticalAlignment="Center"
               ToolTip.Tip="Refresh library">
-        <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+        <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" Width="16" Height="16" />
       </Button>
     </Grid>
+    </Border>
 
     <!-- Batch Action Toolbar (visible when items selected) -->
     <Border Grid.Row="1"
-            Background="{DynamicResource AccentFillColorDefaultBrush}"
-            Padding="20,10"
+            Background="{DynamicResource AccentBrush}"
+            Padding="14,8"
+            CornerRadius="10"
+            Margin="12,0,12,8"
             IsVisible="{Binding IsSelectionMode}">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <!-- Selection count and actions -->
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
           <TextBlock Text="{Binding SelectedCount, StringFormat='{}{0} selected'}"
                      FontWeight="SemiBold"
-                     Foreground="{DynamicResource TextPrimaryBrush}"
+                     Foreground="{DynamicResource OnAccentBrush}"
                      VerticalAlignment="Center" />
 
           <Button Content="Select All"
                   Command="{Binding SelectAllCommand}"
-                  Background="Transparent"
-                  Foreground="{DynamicResource TextPrimaryBrush}"
-                  BorderThickness="1"
-                  BorderBrush="White" />
+                  Classes="OnAccentButton" />
 
           <Button Content="Clear"
                   Command="{Binding ClearSelectionCommand}"
-                  Background="Transparent"
-                  Foreground="{DynamicResource TextPrimaryBrush}"
-                  BorderThickness="1"
-                  BorderBrush="White" />
+                  Classes="OnAccentButton" />
         </StackPanel>
 
         <!-- Batch operation status -->
@@ -283,7 +291,7 @@
                        Height="20"
                        VerticalAlignment="Center" />
           <TextBlock Text="{Binding BatchOperationStatus}"
-                     Foreground="{DynamicResource TextPrimaryBrush}"
+                     Foreground="{DynamicResource OnAccentBrush}"
                      VerticalAlignment="Center" />
         </StackPanel>
 
@@ -295,33 +303,18 @@
           <Button Content="Delete"
                   Command="{Binding DeleteSelectedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
-                  Background="{DynamicResource ErrorBrush}"
-                  Foreground="{DynamicResource TextPrimaryBrush}">
-            <Button.Styles>
-              <Style Selector="Button:disabled">
-                <Setter Property="Opacity" Value="0.5" />
-              </Style>
-            </Button.Styles>
-          </Button>
+                  Classes="DangerButton" />
 
           <Button Content="Re-Download"
                   Command="{Binding ReDownloadSelectedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
-                  Background="Transparent"
-                  Foreground="{DynamicResource TextPrimaryBrush}"
-                  BorderThickness="1"
-                  BorderBrush="White" />
+                  Classes="OnAccentButton" />
         </StackPanel>
       </Grid>
     </Border>
 
     <!-- Video Library - List and Gallery Views -->
-    <Border Grid.Row="2"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="8"
-            Margin="20,10">
+    <Border Grid.Row="2" Margin="12,0,0,0">
       <Grid>
         <!-- List View -->
         <ScrollViewer x:Name="VideoScrollViewer"
@@ -335,6 +328,23 @@
                    BorderThickness="0"
                    ScrollViewer.IsDeferredScrollingEnabled="True">
 
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Padding" Value="0" />
+              <Setter Property="Margin" Value="0,0,14,8" />
+            </Style>
+            <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="Transparent" />
+            </Style>
+            <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="Transparent" />
+            </Style>
+            <Style Selector="ListBoxItem:selected Border.Card">
+              <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+              <Setter Property="BorderThickness" Value="2" />
+            </Style>
+          </ListBox.Styles>
+
           <ListBox.ItemsPanel>
             <ItemsPanelTemplate>
               <VirtualizingStackPanel />
@@ -343,13 +353,11 @@
 
           <ListBox.ItemTemplate>
             <DataTemplate DataType="models:Video">
-              <Border Margin="0,0,0,1"
-                      Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                      CornerRadius="4"
-                      Padding="8"
-                      Height="72"
+              <Border Classes="Card"
+                      Padding="10"
+                      Height="94"
                       RenderOptions.BitmapInterpolationMode="LowQuality">
-                <Grid ColumnDefinitions="Auto,100,*,Auto">
+                <Grid ColumnDefinitions="Auto,128,*,Auto">
                   <!-- Selection Checkbox (visible in selection mode) -->
                   <CheckBox Grid.Column="0"
                             IsChecked="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).SelectedVideos, Converter={StaticResource CollectionContainsConverter}, ConverterParameter={Binding}}"
@@ -360,14 +368,14 @@
                             Margin="0,0,12,0" />
                   <!-- Thumbnail -->
                   <Border Grid.Column="1"
-                          Width="100"
-                          Height="56"
-                          Background="{DynamicResource SecondaryBackgroundBrush}"
-                          CornerRadius="4"
+                          Width="128"
+                          Height="72"
+                          Background="{DynamicResource InputBrush}"
+                          CornerRadius="6"
                           ClipToBounds="True">
                     <Panel x:Name="ListThumbnailPanel">
                       <!-- Loading indicator (shown while image is loading) -->
-                      <Border Background="{DynamicResource SurfaceBrush}">
+                      <Border Background="{DynamicResource InputBrush}">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                           <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
                                     Width="24"
@@ -384,25 +392,11 @@
                              IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsHttpUrlConverter}}" />
 
                       <!-- For local file paths, use converter to load bitmap -->
-                      <Image Source="{Binding ThumbnailDisplay, Converter={StaticResource FilePathToBitmapConverter}}"
+                      <Image behaviors:LocalImage.Path="{Binding ThumbnailDisplay}"
                              Stretch="UniformToFill"
                              RenderOptions.BitmapInterpolationMode="LowQuality"
                              IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
 
-                      <!-- Placeholder when thumbnail is missing or failed to load -->
-                      <Border Background="{DynamicResource SurfaceBrush}"
-                              IsVisible="{Binding ThumbnailDisplay, Converter={x:Static ObjectConverters.IsNull}}">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
-                          <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
-                                    Width="32"
-                                    Height="32"
-                                    Foreground="{DynamicResource TextTertiaryBrush}" />
-                          <TextBlock Text="No Thumbnail"
-                                     FontSize="10"
-                                     Foreground="{DynamicResource TextTertiaryBrush}"
-                                     HorizontalAlignment="Center" />
-                        </StackPanel>
-                      </Border>
 
                       <!-- Duration overlay -->
                       <Border Background="{DynamicResource OverlayBackgroundBrush}"
@@ -413,8 +407,8 @@
                               CornerRadius="2"
                               IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
                         <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
-                                   FontSize="11"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                   FontSize="12"
+                                   Foreground="White" />
                       </Border>
 
                       <!-- Hover overlay with play button -->
@@ -441,41 +435,34 @@
                   </Border>
 
                   <!-- Video Info with Favorite Icon -->
-                  <Grid Grid.Column="2" Margin="8,0" VerticalAlignment="Center" ColumnDefinitions="*,Auto">
-                    <StackPanel Grid.Column="0" Spacing="2">
+                  <Grid Grid.Column="2" Margin="14,0,8,0" VerticalAlignment="Center" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Spacing="6" VerticalAlignment="Center">
                       <!-- Title -->
-                      <TextBlock FontSize="13"
+                      <TextBlock FontSize="15"
                                  FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  TextTrimming="CharacterEllipsis"
                                  MaxLines="1"
                                  Text="{Binding Title}" />
 
                     <!-- Metadata row -->
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <TextBlock FontSize="11"
-                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                      <TextBlock FontSize="13"
+                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                  Text="{Binding Uploader}"
                                  TextTrimming="CharacterEllipsis"
-                                 MaxWidth="150"
+                                 MaxWidth="260"
                                  IsVisible="{Binding Uploader, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-                      <TextBlock FontSize="11"
-                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                 Text="•"
-                                 IsVisible="{Binding Uploader, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-                      <TextBlock FontSize="11"
-                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                      <TextBlock FontSize="13"
+                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                  Text="{Binding FileSizeBytes, Converter={StaticResource FileSizeConverter}}"
                                  IsVisible="{Binding FileSizeBytes, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-                      <TextBlock FontSize="11"
-                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                 Text="•"
-                                 IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-                      <TextBlock FontSize="11"
-                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                      <TextBlock FontSize="13"
+                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                  Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
                                  IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}" />
                     </StackPanel>
@@ -485,10 +472,9 @@
                     <Button Grid.Column="1"
                             Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ToggleFavoriteCommand}"
                             CommandParameter="{Binding}"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="8"
+                            Classes="RowAction"
                             Margin="8,0,0,0"
+                            ToolTip.Tip="Toggle favorite"
                             VerticalAlignment="Center">
                       <Panel>
                         <!-- Filled heart when favorited -->
@@ -510,77 +496,47 @@
                     <!-- Add to Queue -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
                             CommandParameter="{Binding}"
-                            Background="{DynamicResource SurfaceBrush}"
-                            BorderThickness="1"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            CornerRadius="4"
-                            Padding="8"
-                            Cursor="Hand"
+                            Classes="RowAction Add"
                             ToolTip.Tip="Add to download queue">
                       <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
-                                Width="16" Height="16"
-                                Foreground="{DynamicResource SuccessBrush}" />
+                                Width="17" Height="17" />
                     </Button>
 
                     <!-- Open in Browser -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenInBrowserCommand}"
                             CommandParameter="{Binding}"
-                            Background="{DynamicResource SurfaceBrush}"
-                            BorderThickness="1"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            CornerRadius="4"
-                            Padding="8"
-                            Cursor="Hand"
+                            Classes="RowAction"
                             ToolTip.Tip="Open in browser">
                       <PathIcon Data="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
-                                Width="16" Height="16"
-                                Foreground="{DynamicResource InfoBrush}" />
+                                Width="17" Height="17" />
                     </Button>
 
                     <!-- Open Folder -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenVideoFolderCommand}"
                             CommandParameter="{Binding}"
-                            Background="{DynamicResource SurfaceBrush}"
-                            BorderThickness="1"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            CornerRadius="4"
-                            Padding="8"
-                            Cursor="Hand"
+                            Classes="RowAction"
                             IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
                             ToolTip.Tip="Open folder">
                       <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
-                                Width="16" Height="16"
-                                Foreground="{DynamicResource WarningBrush}" />
+                                Width="17" Height="17" />
                     </Button>
 
                     <!-- Video Info -->
                     <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ShowVideoDetailsCommand}"
                             CommandParameter="{Binding}"
-                            Background="{DynamicResource SurfaceBrush}"
-                            BorderThickness="1"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            CornerRadius="4"
-                            Padding="8"
-                            Cursor="Hand"
+                            Classes="RowAction"
                             ToolTip.Tip="Video info">
                       <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"
-                                Width="16" Height="16"
-                                Foreground="{DynamicResource AccentBrush}" />
+                                Width="17" Height="17" />
                     </Button>
 
                     <!-- Delete -->
-                    <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).DeleteVideoCommand}"
+                    <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestDeleteVideoCommand}"
                             CommandParameter="{Binding}"
-                            Background="{DynamicResource SurfaceBrush}"
-                            BorderThickness="1"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            CornerRadius="4"
-                            Padding="8"
-                            Cursor="Hand"
-                            ToolTip.Tip="Delete video">
+                            Classes="RowAction Danger"
+                            ToolTip.Tip="Remove from library">
                       <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
-                                Width="16" Height="16"
-                                Foreground="{DynamicResource ErrorBrush}" />
+                                Width="17" Height="17" />
                     </Button>
                   </StackPanel>
                 </Grid>
@@ -598,22 +554,20 @@
           <ItemsControl ItemsSource="{Binding Videos}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <WrapPanel Margin="8" />
+                <WrapPanel />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
 
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="models:Video">
                 <!-- Gallery Card -->
-                <Border Width="160"
-                        Height="148"
-                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Margin="4"
+                <Border Classes="Card"
+                        Width="224"
+                        Height="208"
+                        Padding="0"
+                        Margin="0,0,12,12"
                         ClipToBounds="True">
-                  <Grid RowDefinitions="100,*">
+                  <Grid RowDefinitions="126,*">
                     <!-- Thumbnail Section with overlay trigger -->
                     <Panel Grid.Row="0">
                       <Border x:Name="ThumbnailSection"
@@ -621,7 +575,7 @@
                               ClipToBounds="True">
                         <Panel x:Name="ThumbnailPanel">
                           <!-- Loading indicator -->
-                          <Border Background="{DynamicResource SurfaceBrush}">
+                          <Border Background="{DynamicResource InputBrush}">
                             <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
                                       Width="32"
                                       Height="32"
@@ -637,7 +591,7 @@
                                  IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsHttpUrlConverter}}" />
 
                           <!-- Thumbnail image - Local files -->
-                          <Image Source="{Binding ThumbnailDisplay, Converter={StaticResource FilePathToBitmapConverter}}"
+                          <Image behaviors:LocalImage.Path="{Binding ThumbnailDisplay}"
                                  Stretch="UniformToFill"
                                  RenderOptions.BitmapInterpolationMode="LowQuality"
                                  IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
@@ -651,9 +605,9 @@
                                   CornerRadius="2"
                                   IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
                             <TextBlock Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
-                                       FontSize="10"
+                                       FontSize="11"
                                        FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                       Foreground="White" />
                           </Border>
 
                           <!-- Hover overlay with action buttons -->
@@ -734,13 +688,13 @@
                                   </Button>
 
                                   <!-- Delete -->
-                                  <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).DeleteVideoCommand}"
+                                  <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RequestDeleteVideoCommand}"
                                           CommandParameter="{Binding}"
                                           Background="Transparent"
                                           BorderThickness="0"
                                           Padding="6"
                                           Cursor="Hand"
-                                          ToolTip.Tip="Delete video">
+                                          ToolTip.Tip="Remove from library">
                                     <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
                                               Width="14" Height="14"
                                               Foreground="{DynamicResource ErrorBrush}" />
@@ -780,11 +734,12 @@
                     </Panel>
 
                     <!-- Info Section -->
-                    <Grid Grid.Row="1" Margin="6,4" RowDefinitions="Auto,Auto">
+                    <Grid Grid.Row="1" Margin="10,8" RowDefinitions="Auto,Auto">
                       <!-- Title -->
                       <TextBlock Grid.Row="0"
                                  Text="{Binding Title}"
-                                 FontSize="11"
+                                 FontSize="13"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
                                  FontWeight="SemiBold"
                                  TextTrimming="CharacterEllipsis"
                                  MaxLines="2"
@@ -794,20 +749,14 @@
                       <!-- Metadata -->
                       <TextBlock Grid.Row="1"
                                  Text="{Binding Uploader}"
-                                 FontSize="10"
-                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource TextTertiaryBrush}"
                                  TextTrimming="CharacterEllipsis"
                                  Margin="0,2,0,0"
                                  IsVisible="{Binding Uploader, Converter={x:Static ObjectConverters.IsNotNull}}" />
                     </Grid>
                   </Grid>
 
-                  <!-- Hover effect trigger for card border -->
-                  <Border.Styles>
-                    <Style Selector="Border:pointerover">
-                      <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                    </Style>
-                  </Border.Styles>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -817,17 +766,13 @@
     </Border>
 
     <!-- Footer with Pagination -->
-    <Border Grid.Row="3"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="0,1,0,0"
-            Padding="12,8">
+    <Border Grid.Row="3" Classes="Panel" Padding="12,8" Margin="12,4,12,12">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <!-- Left: Video count -->
         <TextBlock Grid.Column="0"
                    VerticalAlignment="Center"
-                   FontSize="12"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                   FontSize="13"
+                   Foreground="{DynamicResource TextPrimaryBrush}">
           <Run Text="{Binding TotalCount}" FontWeight="SemiBold" />
           <Run Text="videos" />
         </TextBlock>
@@ -853,7 +798,7 @@
           </Button>
 
           <!-- Page Info -->
-          <Border Background="{DynamicResource ControlFillColorDefaultBrush}"
+          <Border Background="{DynamicResource ControlBrush}"
                   CornerRadius="4"
                   Padding="12,4"
                   Margin="4,0">
@@ -888,10 +833,11 @@
           <TextBlock Text="Per page:"
                      VerticalAlignment="Center"
                      FontSize="12"
-                     Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
           <ComboBox x:Name="PageSizeComboBox"
+                    AutomationProperties.Name="Per page"
                     SelectionChanged="PageSizeComboBox_SelectionChanged"
-                    MinWidth="70"
+                    MinWidth="80"
                     Padding="8,4"
                     FontSize="12"
                     SelectedIndex="1">
@@ -902,6 +848,41 @@
           </ComboBox>
         </StackPanel>
       </Grid>
+    </Border>
+
+    <!-- Remove Confirmation Dialog -->
+    <Border Grid.Row="0" Grid.RowSpan="4"
+            x:Name="DeleteConfirmDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsDeleteConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="14">
+          <TextBlock Text="Remove from library?"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding VideoPendingDelete.Title}"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="This removes the library entry and cannot be undone. The downloaded file stays on disk."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8"
+                      Margin="0,6,0,0">
+            <Button Content="Cancel"
+                    Command="{Binding CancelDeleteVideoCommand}" />
+            <Button Content="Remove"
+                    Classes="DangerButton"
+                    Command="{Binding ConfirmDeleteVideoCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
     </Border>
 
     <!-- Loading Overlay -->

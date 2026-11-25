@@ -1,0 +1,135 @@
+using FluentAssertions;
+
+namespace MakeItOffline.Cli.Tests;
+
+/// <summary>
+/// Header, dialogs, scanner, importer and status bar.
+/// </summary>
+[Collection(AppCollection.Name)]
+public sealed class ToolTests(AppFixture app) : IAsyncLifetime
+{
+    public async Task InitializeAsync() => await app.RunAsync("home");
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Theory]
+    [InlineData("Queue", "Queue & Operations")]
+    [InlineData("Subscriptions", "Playlists:")]
+    [InlineData("Library", "Per page:")]
+    public async Task Tabs_ShouldLeadToTheirPage(string tab, string text)
+    {
+        await app.RunAsync("open", tab == "Library" ? "queue" : "library");
+        await app.RunAsync("click", $"button:{tab}");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains(text), $"{tab} is shown");
+        (await app.FailAsync("click", $"button:{tab}")).Should().Contain("cannot be used now");
+    }
+
+    [Fact]
+    public async Task AddDownload_ShouldPutTheVideoInTheQueue()
+    {
+        await app.RunAsync("click", "Add Download");
+        await app.RunAsync("fill", "textbox:URL=https://www.youtube.com/watch?v=header00001");
+        await app.RunAsync("click", "button:Download");
+
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Downloads");
+        await app.RunAsync("wait", "#QueueItemsControl", "--value", "header00001");
+    }
+
+    [Fact]
+    public async Task About_ShouldShowTheVersionAndOpenTheProject()
+    {
+        (await app.RunAsync("menu", "More options")).Should().Contain("View Logs").And.Contain("About").And.Contain("Exit");
+        await app.RunAsync("menu", "More options", "About");
+        (await app.RunAsync("text")).Should().Contain("Version 0.3.0").And.Contain("yt-dlp");
+
+        var link = (await app.RunAsync("tree")).Split('\n').First(l => l.Contains("GitHub")).Split('"')[1];
+        await app.RunAsync("click", link);
+        (await app.RunAsync("opened")).Should().Contain("github.com");
+        await app.RunAsync("click", "button:Close");
+    }
+
+    [Fact]
+    public async Task ViewLogs_ShouldOpenTheLogFolder()
+    {
+        await app.RunAsync("menu", "More options", "View Logs");
+        (await app.RunAsync("opened")).Should().Contain("logs");
+    }
+
+    [Fact]
+    public async Task Scanner_ShouldFindFilesOnDisk()
+    {
+        await app.RunAsync("open", "scanner");
+        await app.RunAsync("pick", app.Downloads);
+        await app.RunAsync("click", "button:Browse...");
+        (await app.RunAsync("get", "textbox:Downloads Folder")).Should().Be(app.Downloads);
+
+        await app.RunAsync("click", "button:Start Scan", "--no-wait");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RunAsync("text")).Contains("Scan Complete"), "the scan is complete", seconds: 60);
+        await app.RunAsync("click", "button:Close");
+    }
+
+    [Fact]
+    public async Task Import_ShouldGoThroughTheWizard()
+    {
+        await app.RunAsync("click", "Import from Tartube");
+        (await app.RunAsync("windows")).Should().Contain("Import from Tartube");
+        (await app.FailAsync("click", "button:Queue", "--window", "Make-It-Offline")).Should().Contain("must be closed first");
+
+        var file = Path.Combine(app.Root, "not-a-database.json");
+        await File.WriteAllTextAsync(file, "{}");
+        await app.RunAsync("pick", file);
+        await app.RunAsync("click", "button:Browse...");
+        (await app.RunAsync("get", "textbox:Tartube Database File")).Should().Be(file);
+        await app.RunAsync("click", "button:Close");
+        (await app.RunAsync("windows")).Should().NotContain("Import from Tartube");
+    }
+
+    [Fact]
+    public async Task StatusBar_ShouldExpandAndCollapse()
+    {
+        var bar = (await app.RunAsync("tree")).Split('\n').Last(l => l.Contains("button")).Trim().Split(' ')[0];
+        var before = (await app.RunAsync("text")).Length;
+        await app.RunAsync("click", bar);
+        (await app.RunAsync("text")).Length.Should().BeGreaterThan(before);
+        bar = (await app.RunAsync("tree")).Split('\n').First(l => l.Contains("Click to expand") || l.Contains("Ready") || l.Contains("active")).Trim().Split(' ')[0];
+        await app.RunAsync("click", bar);
+    }
+
+    [Fact]
+    public async Task Welcome_ShouldRememberItsChoices()
+    {
+        await app.RunAsync("open", "welcome");
+        await app.RunAsync("check", "Don't show this welcome screen again");
+        await app.RunAsync("click", "button:Get Started");
+        app.ReadSettings().HasShownWelcomeScreen.Should().BeTrue();
+        await app.TryRunAsync("close", "Welcome");
+    }
+
+    [Fact]
+    public async Task Error_ShouldShowDetailsAndCopyThem()
+    {
+        await app.RunAsync("open", "error");
+        await app.RunAsync("click", "expander:Technical Details");
+        (await app.RunAsync("text")).Should().Contain("No details");
+        if (!AppFixture.IsVisible)
+        {
+            // A visible application shares the clipboard with whoever is watching
+            await app.RunAsync("click", "button:Copy Error");
+            (await app.RunAsync("clipboard")).Should().Contain("example error");
+        }
+
+        await app.RunAsync("click", "button:Close");
+    }
+
+    [Fact]
+    public async Task Clipboard_ShouldOfferCopiedVideos()
+    {
+        await app.RunAsync("open", "clipboard-settings");
+        await app.RunAsync("check", "Enable clipboard monitoring");
+        (await app.RunAsync("get", "combobox:Notification style")).Should().StartWith("Popup");
+        await app.RunAsync("uncheck", "Enable clipboard monitoring");
+        await app.RunAsync("close");
+    }
+}

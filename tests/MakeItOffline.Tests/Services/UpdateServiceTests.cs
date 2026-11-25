@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MakeItOffline.Tests.Helpers;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 using Xunit;
@@ -68,6 +69,21 @@ public class UpdateServiceTests : IDisposable
         public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(_responder(request));
+    }
+
+    [Fact]
+    public void FindPython_ShouldFindTheOneThatYtDlpBelongsTo()
+    {
+        var scripts = Directory.CreateDirectory(Path.Combine(_tempDir, "Scripts")).FullName;
+        var ytDlp = Path.Combine(scripts, OperatingSystem.IsWindows() ? "yt-dlp.exe" : "yt-dlp");
+        File.WriteAllText(ytDlp, string.Empty);
+        UpdateService.FindPython(ytDlp).Should().BeNull();
+
+        var python = OperatingSystem.IsWindows() ? Path.Combine(_tempDir, "python.exe") : Path.Combine(scripts, "python3");
+        File.WriteAllText(python, string.Empty);
+        UpdateService.FindPython(ytDlp).Should().Be(python);
+
+        UpdateService.FindPython(Path.Combine(_tempDir, "nothing")).Should().BeNull();
     }
 
     [Fact]
@@ -211,7 +227,7 @@ public class UpdateServiceTests : IDisposable
         var settings = new AppSettings { YtDlpPath = script };
         var service = new UpdateService(settings);
         double lastProgress = -1;
-        var progress = new Progress<double>(p => lastProgress = p);
+        var progress = new SynchronousProgress<double>(p => lastProgress = p);
 
         var ok = await service.UpdateYtDlpAsync(progress);
 
