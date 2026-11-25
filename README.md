@@ -5,7 +5,7 @@
 [![Release](https://github.com/meywd/Make-It-Offline/actions/workflows/release.yml/badge.svg)](https://github.com/meywd/Make-It-Offline/actions/workflows/release.yml)
 [![codecov](https://codecov.io/gh/meywd/Make-It-Offline/branch/main/graph/badge.svg)](https://codecov.io/gh/meywd/Make-It-Offline)
 [![Test Coverage](https://img.shields.io/badge/coverage-85%25%2B-brightgreen)](docs/test-coverage-summary.md)
-[![Version](https://img.shields.io/badge/version-0.2.0--beta-blue)](docs/releases/v0.2.0-beta.md)
+[![Version](https://img.shields.io/badge/version-0.3.0--beta-blue)](docs/releases/v0.3.0-beta.md)
 
 A modern, high-performance video downloading and management application - the next-generation replacement for Tartube with 10x better performance.
 
@@ -94,7 +94,7 @@ A modern, high-performance video downloading and management application - the ne
 #### Option 1: Download Release (Recommended)
 1. Download the latest release from [Releases](https://github.com/meywd/Make-It-Offline/releases)
 2. Extract the archive
-3. Run `MakeItOffline.exe` (Windows) or `MakeItOffline` (Linux/macOS)
+3. Run `MakeItOffline.Avalonia.exe` (Windows) or `MakeItOffline.Avalonia` (Linux/macOS)
 
 #### Option 2: Build from Source
 ```bash
@@ -138,7 +138,7 @@ dotnet run --project src/MakeItOffline/MakeItOffline.Avalonia.csproj
 - **[Developer Guide](docs/developer-guide.md)** - Architecture and development setup
 - **[API Documentation](docs/api/)** - Service interfaces and models
 - **[Troubleshooting](docs/troubleshooting.md)** - Common issues and solutions
-- **[Release Notes](docs/releases/v0.2.0-beta.md)** - Latest changes and updates
+- **[Release Notes](docs/releases/v0.3.0-beta.md)** - Latest changes and updates
 
 ### Feature Documentation
 - [Download Management](docs/features/download-management.md)

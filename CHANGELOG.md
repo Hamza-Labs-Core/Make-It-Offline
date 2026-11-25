@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta] - 2026-11-25
+
 ### Added
 - `mio`, a command line program that controls every window, form and button of the application (see CLI.md), and
   `--headless` to run the application without visible windows
