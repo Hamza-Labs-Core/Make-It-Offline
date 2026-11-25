@@ -16,7 +16,7 @@
     <Border Background="{DynamicResource SecondaryBackgroundBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="0,1,0,0">
-        <Grid RowDefinitions="32,Auto">
+        <Grid RowDefinitions="36,Auto">
             <!-- Collapsed Status Bar (Always Visible) -->
             <Border Grid.Row="0"
                     Padding="12,0"
@@ -106,9 +106,9 @@
                                     Padding="6,2"
                                     VerticalAlignment="Center">
                                 <TextBlock Text="{Binding TotalActiveJobs}"
-                                           FontSize="10"
+                                           FontSize="11"
                                            FontWeight="Bold"
-                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                           Foreground="{DynamicResource OnAccentBrush}"/>
                             </Border>
                         </StackPanel>
                     </Button>
@@ -130,7 +130,7 @@
 
                         <!-- Progress Text -->
                         <TextBlock Text="{Binding OverallProgress, StringFormat='{}{0:F0}%'}"
-                                   FontSize="11"
+                                   FontSize="12"
                                    Foreground="{DynamicResource TextTertiaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
@@ -150,7 +150,7 @@
                                       Width="12" Height="12"
                                       Foreground="{DynamicResource InfoBrush}"/>
                             <TextBlock Text="{Binding FormattedTotalSpeed}"
-                                       FontSize="11"
+                                       FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource InfoBrush}"/>
                         </StackPanel>
@@ -163,7 +163,7 @@
                                       Width="12" Height="12"
                                       Foreground="{DynamicResource AccentBrush}"/>
                             <TextBlock Text="{Binding DownloadingCount}"
-                                       FontSize="11"
+                                       FontSize="12"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource AccentBrush}"/>
                         </StackPanel>
@@ -176,7 +176,7 @@
                                       Width="12" Height="12"
                                       Foreground="{DynamicResource TextTertiaryBrush}"/>
                             <TextBlock Text="{Binding QueuedDownloadsCount}"
-                                       FontSize="11"
+                                       FontSize="12"
                                        Foreground="{DynamicResource TextTertiaryBrush}"/>
                         </StackPanel>
 
@@ -189,7 +189,7 @@
                                       Width="12" Height="12"
                                       Foreground="{DynamicResource WarningBrush}"/>
                             <TextBlock Text="{Binding FormattedSessionTotal}"
-                                       FontSize="11"
+                                       FontSize="12"
                                        Foreground="{DynamicResource WarningBrush}"/>
                         </StackPanel>
 
@@ -201,7 +201,7 @@
                                      Fill="{Binding IsNetworkOnline, Converter={StaticResource BoolToNetworkColorConverter}}"
                                      VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding NetworkStatus}"
-                                       FontSize="10"
+                                       FontSize="11"
                                        Foreground="{DynamicResource TextTertiaryBrush}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
@@ -273,7 +273,7 @@
                                     Command="{Binding ClearCompletedCommand}"
                                     Classes="SecondaryButton"
                                     Height="20"
-                                    FontSize="10"
+                                    FontSize="11"
                                     Padding="8,2"
                                     IsVisible="{Binding CompletedJobs.Count, Converter={StaticResource GreaterThanZeroConverter}}"/>
                         </Grid>
@@ -321,23 +321,23 @@
                                                     <!-- Description/Progress with Speed and ETA -->
                                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                                         <TextBlock Text="{Binding ProgressText}"
-                                                                   FontSize="11"
+                                                                   FontSize="12"
                                                                    Foreground="{DynamicResource TextTertiaryBrush}"
                                                                    IsVisible="{Binding ProgressText, Converter={StaticResource GreaterThanZeroConverter}}"/>
                                                         <TextBlock Text="{Binding FormattedSpeed}"
-                                                                   FontSize="11"
+                                                                   FontSize="12"
                                                                    Foreground="{DynamicResource InfoBrush}"
                                                                    FontWeight="SemiBold"
                                                                    IsVisible="{Binding FormattedSpeed, Converter={StaticResource GreaterThanZeroConverter}}"/>
                                                         <TextBlock Text="{Binding FormattedETA, StringFormat='ETA: {0}'}"
-                                                                   FontSize="11"
+                                                                   FontSize="12"
                                                                    Foreground="{DynamicResource TextTertiaryBrush}"
                                                                    IsVisible="{Binding FormattedETA, Converter={StaticResource GreaterThanZeroConverter}}"/>
                                                     </StackPanel>
 
                                                     <!-- Items Count -->
                                                     <TextBlock Text="{Binding ItemsCountText}"
-                                                               FontSize="10"
+                                                               FontSize="11"
                                                                Foreground="{DynamicResource TextTertiaryBrush}"
                                                                IsVisible="{Binding ItemsCountText, Converter={StaticResource GreaterThanZeroConverter}}"/>
 
@@ -350,7 +350,7 @@
 
                                                     <!-- Error Message -->
                                                     <TextBlock Text="{Binding ErrorMessage}"
-                                                               FontSize="11"
+                                                               FontSize="12"
                                                                Foreground="{DynamicResource ErrorBrush}"
                                                                TextWrapping="Wrap"
                                                                IsVisible="{Binding Status, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:BackgroundJobStatus.Failed}}"/>

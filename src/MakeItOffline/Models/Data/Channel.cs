@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MakeItOffline.Avalonia.Models.Data;
 
 /// <summary>
 /// Entity representing a content channel (YouTube channel, etc.)
 /// </summary>
-public class Channel
+public partial class Channel : ObservableObject
 {
     public int Id { get; set; }
     public required string Url { get; set; }
@@ -21,9 +23,18 @@ public class Channel
 
     // Subscription settings
     public bool IsSubscribed { get; set; }
-    public bool AutoDownload { get; set; }
+
+    [ObservableProperty]
+    private bool _autoDownload;
+
     public DateTime? LastChecked { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>
+    /// Number of videos in the library that belong to this channel. Filled in when subscriptions are listed.
+    /// </summary>
+    [NotMapped]
+    public int VideoCount { get; set; }
 
     // Download profile
     public int? DownloadProfileId { get; set; }

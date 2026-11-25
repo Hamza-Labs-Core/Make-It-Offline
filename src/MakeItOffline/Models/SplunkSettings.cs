@@ -1,16 +1,18 @@
 using System;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MakeItOffline.Avalonia.Models;
 
 /// <summary>
 /// Splunk HTTP Event Collector (HEC) configuration settings
 /// </summary>
-public class SplunkSettings
+public partial class SplunkSettings : ObservableObject
 {
     /// <summary>
     /// Enable Splunk logging
     /// </summary>
-    public bool Enabled { get; set; } = false;
+    [ObservableProperty]
+    private bool _enabled;
 
     /// <summary>
     /// Splunk HEC endpoint URL (e.g., https://127.0.0.1:8088)

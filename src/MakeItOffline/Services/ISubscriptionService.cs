@@ -11,10 +11,16 @@ namespace MakeItOffline.Avalonia.Services;
 /// </summary>
 public interface ISubscriptionService
 {
+    /// <summary>
+    /// Raised when the name or other details of a new subscription have arrived. Not raised on the UI thread.
+    /// </summary>
+    event EventHandler? DetailsLoaded;
+
     // Channel subscription operations
     Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false);
     Task UnsubscribeFromChannelAsync(int channelId);
     Task<IEnumerable<Channel>> GetAllChannelSubscriptionsAsync();
+    Task<IReadOnlyList<Video>> GetChannelVideosAsync(int channelId, int limit);
     Task<Channel?> GetChannelByIdAsync(int channelId);
     Task UpdateChannelSettingsAsync(int channelId, bool autoDownload);
 

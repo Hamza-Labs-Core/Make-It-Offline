@@ -426,6 +426,7 @@ public class DownloadService
                 if (!isResuming && videoEntity != null)
                 {
                     // Predict the partial file path based on yt-dlp's naming convention
+                    item.Title = videoData.Title ?? item.Title;
                     var sanitizedTitle = videoData.Title ?? item.Title ?? "video";
                     var extension = videoData.Extension ?? "mp4";
                     var expectedFileName = $"{sanitizedTitle}.{extension}";
@@ -604,8 +605,12 @@ public class DownloadService
                 _logger.LogDebug("Video entity updated to Cancelled status: VideoId={VideoId}", videoEntity.Id);
             }
 
-            item.Status = Models.DownloadStatus.Cancelled;
-            item.ProgressInfo = "Cancelled";
+            // A paused download is stopped in the same way, but stays paused
+            if (item.Status != Models.DownloadStatus.Paused)
+            {
+                item.Status = Models.DownloadStatus.Cancelled;
+                item.ProgressInfo = "Cancelled";
+            }
 
             terminal.AppendLine(new string('-', 50));
             terminal.AppendLine("Download CANCELLED by user.");
@@ -706,9 +711,8 @@ public class DownloadService
 
         if (profile == null)
         {
-            // Default options - use bestvideo+bestaudio to avoid yt-dlp warning about "-f best"
-            // Falls back to "best" if merging is not possible
-            options.Format = "bestvideo+bestaudio/best";
+            options.Format = GetFormatForQuality(_settings.PreferredQuality);
+            _logger.LogDebug("Using preferred quality: {Quality} -> {Format}", _settings.PreferredQuality, options.Format);
         }
         else
         {
@@ -764,6 +768,24 @@ public class DownloadService
         return true;
     }
 
+    // bestvideo+bestaudio avoids the yt-dlp warning about "-f best"; falls back when merging is not possible
+    private const string BestFormat = "bestvideo+bestaudio/best";
+
+    private static bool TryGetMaxHeight(string? quality, out int height)
+    {
+        return int.TryParse(quality?.TrimEnd('p', 'P'), out height) && height > 0;
+    }
+
+    /// <summary>
+    /// Translate a quality such as "best" or "1080p" to a yt-dlp format selector. Unknown values mean best.
+    /// </summary>
+    private static string GetFormatForQuality(string? quality)
+    {
+        return TryGetMaxHeight(quality, out var height)
+            ? $"bestvideo[height<={height}]+bestaudio/best[height<={height}]"
+            : BestFormat;
+    }
+
     /// <summary>
     /// Apply profile settings to OptionSet
     /// </summary>
@@ -784,32 +806,22 @@ public class DownloadService
             // Video format
             if (!string.IsNullOrEmpty(profile.VideoQuality))
             {
-                if (profile.VideoQuality == "best")
-                {
-                    options.Format = "bestvideo+bestaudio/best";
-                }
-                else if (profile.VideoQuality == "worst")
+                if (profile.VideoQuality == "worst")
                 {
                     options.Format = "worstvideo+worstaudio/worst";
                 }
+                else if (profile.VideoQuality == "best" || TryGetMaxHeight(profile.VideoQuality, out _))
+                {
+                    options.Format = GetFormatForQuality(profile.VideoQuality);
+                }
                 else
                 {
-                    // Parse resolution (e.g., "1080" -> "bestvideo[height<=1080]+bestaudio/best[height<=1080]")
-                    var resolution = profile.VideoQuality.TrimEnd('p', 'P');
-                    if (int.TryParse(resolution, out var resHeight))
-                    {
-                        options.Format = $"bestvideo[height<={resHeight}]+bestaudio/best[height<={resHeight}]";
-                    }
-                    else
-                    {
-                        options.Format = profile.VideoQuality;
-                    }
+                    options.Format = profile.VideoQuality;
                 }
             }
             else
             {
-                // Default format - use bestvideo+bestaudio to avoid yt-dlp warning
-                options.Format = "bestvideo+bestaudio/best";
+                options.Format = BestFormat;
             }
 
             // Merge output format

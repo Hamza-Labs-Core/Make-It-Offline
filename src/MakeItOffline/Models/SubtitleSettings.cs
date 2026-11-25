@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using System.Collections.Generic;
 
 namespace MakeItOffline.Avalonia.Models;
@@ -5,12 +6,13 @@ namespace MakeItOffline.Avalonia.Models;
 /// <summary>
 /// Subtitle download and management settings
 /// </summary>
-public class SubtitleSettings
+public partial class SubtitleSettings : ObservableObject
 {
     /// <summary>
     /// Automatically download subtitles for all videos
     /// </summary>
-    public bool AutoDownload { get; set; } = false;
+    [ObservableProperty]
+    private bool _autoDownload;
 
     /// <summary>
     /// Include auto-generated subtitles when manual subtitles are not available

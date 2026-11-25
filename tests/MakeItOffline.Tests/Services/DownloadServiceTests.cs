@@ -374,6 +374,7 @@ public class DownloadServiceTests : IDisposable
         var success = await service.DownloadVideoAsync(item);
 
         success.Should().BeTrue();
+        item.Title.Should().Be("Great Video");
         item.Status.Should().Be(UiDownloadStatus.Complete);
         item.Progress.Should().Be(100);
         item.ProgressInfo.Should().Be("Complete");
@@ -1146,6 +1147,43 @@ public class DownloadServiceTests : IDisposable
         settings.Bandwidth.Should().NotBeNull();
         settings.Bandwidth.LimitEnabled.Should().BeTrue();
         settings.Bandwidth.LimitKbps.Should().Be(5120);
+    }
+
+    #endregion
+
+    #region Preferred Quality Tests
+
+    private const string BestFormat = "bestvideo+bestaudio/best";
+
+    [Theory]
+    [InlineData("best", BestFormat)]
+    [InlineData("Best Available", BestFormat)]
+    [InlineData("", BestFormat)]
+    [InlineData(null, BestFormat)]
+    [InlineData("something else", BestFormat)]
+    [InlineData("1080p", "bestvideo[height<=1080]+bestaudio/best[height<=1080]")]
+    [InlineData("360p", "bestvideo[height<=360]+bestaudio/best[height<=360]")]
+    public async Task DownloadVideoAsync_WithoutProfile_ShouldUsePreferredQuality(string? quality, string expectedFormat)
+    {
+        _testSettings.PreferredQuality = quality!;
+        var runner = new FakeYtDlpRunner();
+
+        await CreateService(runner: runner).DownloadVideoAsync(new DownloadItem { Url = "https://example.com/q", Title = "Q" });
+
+        runner.DownloadCalls.Should().NotBeEmpty();
+        runner.DownloadCalls[0].Options!.Format.ToString().Should().Be(expectedFormat);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenQualityChangesLater_ShouldUseTheNewQuality()
+    {
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(runner: runner);
+
+        _testSettings.PreferredQuality = "480p";
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://example.com/later", Title = "Later" });
+
+        runner.DownloadCalls[0].Options!.Format.ToString().Should().Contain("height<=480");
     }
 
     #endregion

@@ -84,9 +84,7 @@ public partial class TagInputControl : UserControl
                 }
                 else if (!string.IsNullOrWhiteSpace(viewModel.SearchQuery))
                 {
-                    // Create new tag with the search query
-                    // Note: CreateAndAddTagAsync is internal, so we'll just clear the search
-                    // The UI should provide a dedicated "Create Tag" button if needed
+                    viewModel.CreateAndAddTagCommand.Execute(viewModel.SearchQuery);
                     viewModel.SearchQuery = string.Empty;
                 }
                 e.Handled = true;

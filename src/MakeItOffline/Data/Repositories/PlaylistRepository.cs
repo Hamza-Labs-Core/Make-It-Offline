@@ -138,4 +138,39 @@ public class PlaylistRepository : IPlaylistRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Playlists.CountAsync(p => p.IsSubscribed);
     }
+
+    public async Task<IReadOnlyDictionary<int, int>> GetVideoCountsAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.PlaylistVideos
+            .GroupBy(pv => pv.PlaylistId)
+            .Select(g => new { PlaylistId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.PlaylistId, g => g.Count);
+    }
+
+    public async Task AddVideosAsync(int playlistId, IEnumerable<int> videoIds)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var linked = await context.PlaylistVideos
+            .Where(pv => pv.PlaylistId == playlistId)
+            .Select(pv => pv.VideoId)
+            .ToListAsync();
+
+        // Positions continue after the existing links, so that the playlist keeps its order
+        var position = linked.Count;
+        foreach (var videoId in videoIds.Distinct().Except(linked))
+        {
+            context.PlaylistVideos.Add(new PlaylistVideo
+            {
+                PlaylistId = playlistId,
+                Playlist = null!,
+                VideoId = videoId,
+                Video = null!,
+                Position = position++,
+                AddedAt = DateTime.UtcNow
+            });
+        }
+
+        await context.SaveChangesAsync();
+    }
 }

@@ -291,6 +291,29 @@ public class LibraryViewModelTests : IDisposable
     #region Sort Tests
 
     [Fact]
+    public async Task SelectedSort_WhenChanged_ShouldReorderVideos()
+    {
+        foreach (var title in new[] { "AAA", "CCC", "BBB" })
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/{title}",
+                Title = title,
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
+        await Task.Delay(500);
+
+        viewModel.SelectedSort = VideoSortBy.Title;
+        await Task.Delay(500);
+
+        viewModel.Videos.Select(v => v.Title).Should().Equal("CCC", "BBB", "AAA");
+    }
+
+    [Fact]
     public async Task ChangeSortAsync_ShouldReorderVideos()
     {
         // Arrange
@@ -746,6 +769,72 @@ public class LibraryViewModelTests : IDisposable
         // Assert
         viewModel.Videos.Should().HaveCount(2);
         viewModel.Videos.Should().OnlyContain(v => v.IsFavorite);
+    }
+
+    #endregion
+
+    #region Row Delete Tests
+
+    private async Task<(LibraryViewModel ViewModel, Video Video)> CreateWithOneVideoAsync()
+    {
+        var video = await _repository.AddAsync(new Video
+        {
+            Url = "https://example.com/row",
+            Title = "Row",
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var viewModel = new LibraryViewModel(_repository, _contextFactory);
+        await Task.Delay(500);
+        return (viewModel, viewModel.Videos.Single(v => v.Id == video.Id));
+    }
+
+    [Fact]
+    public async Task DeleteVideoCommand_WhenRowIsNotSelected_ShouldStillBeEnabledForThatRow()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+
+        viewModel.SelectedVideo.Should().BeNull();
+        viewModel.DeleteVideoCommand.CanExecute(video).Should().BeTrue();
+        viewModel.DeleteVideoCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RequestDeleteVideo_ShouldOnlyAskForConfirmation()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+
+        viewModel.RequestDeleteVideoCommand.Execute(video);
+
+        viewModel.IsDeleteConfirmOpen.Should().BeTrue();
+        viewModel.VideoPendingDelete.Should().Be(video);
+        (await _repository.GetByIdAsync(video.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CancelDeleteVideo_ShouldKeepTheVideo()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+        viewModel.RequestDeleteVideoCommand.Execute(video);
+
+        viewModel.CancelDeleteVideoCommand.Execute(null);
+
+        viewModel.IsDeleteConfirmOpen.Should().BeFalse();
+        (await _repository.GetByIdAsync(video.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ConfirmDeleteVideo_ShouldRemoveTheVideo()
+    {
+        var (viewModel, video) = await CreateWithOneVideoAsync();
+        viewModel.RequestDeleteVideoCommand.Execute(video);
+
+        await viewModel.ConfirmDeleteVideoCommand.ExecuteAsync(null);
+
+        viewModel.IsDeleteConfirmOpen.Should().BeFalse();
+        viewModel.Videos.Should().BeEmpty();
+        (await _repository.GetByIdAsync(video.Id)).Should().BeNull();
     }
 
     #endregion

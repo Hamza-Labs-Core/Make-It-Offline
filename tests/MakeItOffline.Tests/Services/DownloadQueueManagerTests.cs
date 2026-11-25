@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
@@ -297,6 +298,61 @@ public class DownloadQueueManagerTests : IAsyncLifetime
 
         // Assert
         Assert.Empty(_queueManager.QueueItems);
+    }
+
+    private async Task<(DownloadItem Item, TaskCompletionSource<DownloadStatus> StatusWhenStopped)> AddRunningItemAsync(TimeSpan stopDuration)
+    {
+        await _queueManager.AddToQueueAsync("https://example.com/running");
+        await _queueManager.StopQueueAsync();
+        var item = _queueManager.QueueItems.Single();
+        var statusWhenStopped = new TaskCompletionSource<DownloadStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        item.Status = DownloadStatus.Downloading;
+        item.CancellationTokenSource = new CancellationTokenSource();
+        item.CancellationTokenSource.Token.Register(() =>
+        {
+            // Ending the yt-dlp process can take a long time
+            statusWhenStopped.TrySetResult(item.Status);
+            Thread.Sleep(stopDuration);
+        });
+        return (item, statusWhenStopped);
+    }
+
+    [Fact]
+    public async Task ClearAllAsync_ShouldStopRunningDownloads()
+    {
+        var (item, stopped) = await AddRunningItemAsync(TimeSpan.Zero);
+
+        await _queueManager.ClearAllAsync();
+
+        Assert.True(item.CancellationTokenSource!.IsCancellationRequested);
+        Assert.Equal(DownloadStatus.Cancelled, await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Empty(_queueManager.QueueItems);
+    }
+
+    [Fact]
+    public async Task PauseDownloadAsync_ShouldNotWaitForTheProcessToEnd()
+    {
+        var (item, stopped) = await AddRunningItemAsync(TimeSpan.FromSeconds(5));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await _queueManager.PauseDownloadAsync(item.QueueId);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"Pausing took {watch.Elapsed.TotalSeconds:0.0} s");
+        Assert.Equal(DownloadStatus.Paused, await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(DownloadStatus.Paused, item.Status);
+    }
+
+    [Fact]
+    public async Task CancelDownloadAsync_ShouldNotWaitForTheProcessToEnd()
+    {
+        var (item, stopped) = await AddRunningItemAsync(TimeSpan.FromSeconds(5));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await _queueManager.CancelDownloadAsync(item.QueueId);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"Cancelling took {watch.Elapsed.TotalSeconds:0.0} s");
+        Assert.Equal(DownloadStatus.Cancelled, await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]

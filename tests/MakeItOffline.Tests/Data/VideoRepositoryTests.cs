@@ -692,4 +692,38 @@ public class VideoRepositoryTests : IDisposable
     }
 
     #endregion
+
+    [Theory]
+    [InlineData(VideoSortBy.DateDownloaded)]
+    [InlineData(VideoSortBy.DateCreated)]
+    [InlineData(VideoSortBy.Title)]
+    [InlineData(VideoSortBy.FileSize)]
+    [InlineData(VideoSortBy.Duration)]
+    [InlineData(VideoSortBy.Uploader)]
+    [InlineData(VideoSortBy.HasThumbnail)]
+    public async Task GetPagedAsync_ShouldSupportEverySortOrder(VideoSortBy sortBy)
+    {
+        foreach (var minutes in new[] { 90, 5, 600 })
+        {
+            await _repository.AddAsync(new Video
+            {
+                Url = $"https://example.com/{minutes}",
+                Title = $"Video {minutes}",
+                Duration = TimeSpan.FromMinutes(minutes),
+                Status = DownloadStatus.Queued,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        var ascending = (await _repository.GetPagedAsync(0, 10, sortBy, descending: false)).ToList();
+        var descending = (await _repository.GetPagedAsync(0, 10, sortBy, descending: true)).ToList();
+
+        ascending.Should().HaveCount(3);
+        descending.Should().HaveCount(3);
+        if (sortBy == VideoSortBy.Duration)
+        {
+            ascending.Select(v => v.Duration!.Value.TotalMinutes).Should().Equal(5, 90, 600);
+            descending.Select(v => v.Duration!.Value.TotalMinutes).Should().Equal(600, 90, 5);
+        }
+    }
 }

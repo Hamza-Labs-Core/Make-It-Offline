@@ -1,5 +1,8 @@
+using System;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MakeItOffline.Avalonia.Models.Data;
@@ -12,11 +15,12 @@ public partial class LibraryView : UserControl
     private ListBox? _listBox;
     private ScrollViewer? _scrollViewer;
     private ScrollViewer? _galleryScrollViewer;
+    private bool _isShowingFilters;
 
     public LibraryView()
     {
         InitializeComponent();
-        DataContext = new LibraryViewModel();
+        DataContextChanged += (_, _) => ShowFilters();
 
         // Subscribe to loaded event to hook up virtualization events
         this.AttachedToLogicalTree += OnAttachedToLogicalTree;
@@ -76,12 +80,45 @@ public partial class LibraryView : UserControl
         // This handler is kept for future scroll-related features
     }
 
+    private void SidebarHandle_DragDelta(object? sender, VectorEventArgs e)
+    {
+        SidebarPanel.Width = Math.Clamp(SidebarPanel.Bounds.Width + e.Vector.X, SidebarPanel.MinWidth, SidebarPanel.MaxWidth);
+    }
+
+    /// <summary>
+    /// The page is rebuilt on every visit, but the filters of the view model stay.
+    /// </summary>
+    private void ShowFilters()
+    {
+        if (DataContext is not LibraryViewModel viewModel)
+            return;
+
+        var filter = viewModel switch
+        {
+            { IsFavoritesFilter: true } => "Favorites",
+            { IsDownloadedFilter: true } => "Downloaded",
+            { IsNotDownloadedFilter: true } => "NotDownloaded",
+            { StatusFilter: { } status } => status.ToString(),
+            _ => "All"
+        };
+
+        _isShowingFilters = true;
+        SelectByTag(StatusFilterComboBox, filter);
+        SelectByTag(PageSizeComboBox, viewModel.PageSize.ToString());
+        _isShowingFilters = false;
+    }
+
+    private static void SelectByTag(ComboBox comboBox, string tag)
+    {
+        comboBox.SelectedItem = comboBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => Equals(i.Tag, tag));
+    }
+
     /// <summary>
     /// Handle status filter selection changes
     /// </summary>
     private void StatusFilterComboBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (sender is not ComboBox comboBox || DataContext is not LibraryViewModel viewModel)
+        if (_isShowingFilters || sender is not ComboBox comboBox || DataContext is not LibraryViewModel viewModel)
             return;
 
         if (comboBox.SelectedItem is not ComboBoxItem selectedItem)
@@ -124,7 +161,7 @@ public partial class LibraryView : UserControl
     /// </summary>
     private void PageSizeComboBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (sender is not ComboBox comboBox || DataContext is not LibraryViewModel viewModel)
+        if (_isShowingFilters || sender is not ComboBox comboBox || DataContext is not LibraryViewModel viewModel)
             return;
 
         if (comboBox.SelectedItem is not ComboBoxItem selectedItem)

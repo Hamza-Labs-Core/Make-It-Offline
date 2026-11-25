@@ -7,65 +7,65 @@
 
 ### 1. Deep Ocean (Dark Blue)
 ```
-Background:  ████ #0A1929  (Deep navy)
-Secondary:   ████ #0D2137  (Navy)
-Surface:     ████ #132F4C  (Blue-tinted)
-Accent:      ████ #3B9EFF  (Ocean blue)
-Text:        ████ #E7EBF0  (Light)
+Background:  ████ #002438
+Secondary:   ████ #103045
+Surface:     ████ #1F3D53
+Accent:      ████ #30C5F1
+Text:        ████ #F1F7FE
 ```
 
 ### 2. Forest Night (Dark Green)
 ```
-Background:  ████ #0D1B0F  (Deep forest)
-Secondary:   ████ #112217  (Forest)
-Surface:     ████ #1A2F21  (Green-tinted)
-Accent:      ████ #4CAF50  (Material green)
-Text:        ████ #E8F5E9  (Light mint)
+Background:  ████ #14251B
+Secondary:   ████ #203126
+Surface:     ████ #2C3E33
+Accent:      ████ #61C87C
+Text:        ████ #F2F8F4
 ```
 
 ### 3. Crimson Dark (Dark Red)
 ```
-Background:  ████ #1A0A0E  (Deep burgundy)
-Secondary:   ████ #251015  (Burgundy)
-Surface:     ████ #2D1A1F  (Red-tinted)
-Accent:      ████ #EF5350  (Vibrant red)
-Text:        ████ #FFEBEE  (Light pink)
+Background:  ████ #311C1D
+Secondary:   ████ #3D2729
+Surface:     ████ #4B3435
+Accent:      ████ #FE7D94
+Text:        ████ #FCF5F5
 ```
 
 ### 4. Purple Haze (Dark Purple)
 ```
-Background:  ████ #12091A  (Deep purple)
-Secondary:   ████ #1A1025  (Purple)
-Surface:     ████ #251931  (Purple-tinted)
-Accent:      ████ #9C27B0  (Material purple)
-Text:        ████ #F3E5F5  (Light lavender)
+Background:  ████ #271D34
+Secondary:   ████ #332940
+Surface:     ████ #40364E
+Accent:      ████ #C996F6
+Text:        ████ #F9F5FD
 ```
 
 ### 5. Classic Dark (Neutral)
 ```
-Background:  ████ #1A1A1A  (Pure dark)
-Secondary:   ████ #252525  (Dark gray)
-Surface:     ████ #2D2D2D  (Neutral gray)
-Accent:      ████ #0078D4  (Microsoft blue)
-Text:        ████ #FFFFFF  (White)
+Background:  ████ #1C222C
+Secondary:   ████ #282D38
+Surface:     ████ #353A46
+Accent:      ████ #4CABFF
+Text:        ████ #F5F6FA
 ```
 
 ### 6. Light Modern (Clean Light)
 ```
-Background:  ████ #FFFFFF  (Pure white)
-Secondary:   ████ #F5F5F5  (Light gray)
-Surface:     ████ #FAFAFA  (Off-white)
-Accent:      ████ #0078D4  (Microsoft blue)
-Text:        ████ #1A1A1A  (Near black)
+Background:  ████ #E9EEF5
+Secondary:   ████ #F6F8FB
+Surface:     ████ #FFFFFF
+Accent:      ████ #1D5FD1
+Text:        ████ #0F172A
 ```
 
 ### 7. High Contrast (Accessibility)
 ```
-Background:  ████ #000000  (Pure black)
-Secondary:   ████ #0F0F0F  (Near black)
-Surface:     ████ #1A1A1A  (Dark)
-Accent:      ████ #FFD700  (Bright gold)
-Text:        ████ #FFFFFF  (Pure white)
+Background:  ████ #1A1C1E
+Secondary:   ████ #27282B
+Surface:     ████ #333538
+Accent:      ████ #FFD23F
+Text:        ████ #FFFFFF
 ```
 
 ---

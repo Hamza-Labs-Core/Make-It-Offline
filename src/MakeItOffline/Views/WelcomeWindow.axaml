@@ -89,7 +89,7 @@
                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Download from 1000+ sites with quality selection"
                                           TextWrapping="Wrap"
-                                          FontSize="11"
+                                          FontSize="12"
                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
@@ -105,7 +105,7 @@
                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Organize with folders, tags, and search"
                                           TextWrapping="Wrap"
-                                          FontSize="11"
+                                          FontSize="12"
                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
@@ -121,7 +121,7 @@
                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Auto-download from channels and playlists"
                                           TextWrapping="Wrap"
-                                          FontSize="11"
+                                          FontSize="12"
                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
@@ -137,7 +137,7 @@
                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Fast startup and efficient resource usage"
                                           TextWrapping="Wrap"
-                                          FontSize="11"
+                                          FontSize="12"
                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                           LineHeight="16"/>
                             </StackPanel>
@@ -147,10 +147,8 @@
 
                 <!-- Quick Setup Option -->
                 <Border Classes="Card"
-                       Background="{DynamicResource InfoBrush}"
-                       BorderBrush="{DynamicResource AccentBrush}"
-                       Padding="14"
-                       Opacity="0.9">
+                       BorderBrush="{DynamicResource InfoBrush}"
+                       Padding="14">
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="💡" FontSize="16" VerticalAlignment="Center"/>
@@ -177,10 +175,8 @@
 
                 <!-- Migration Notice (if applicable) -->
                 <Border Classes="Card"
-                       Background="{DynamicResource WarningBrush}"
                        BorderBrush="{DynamicResource WarningBrush}"
                        Padding="14"
-                       Opacity="0.9"
                        IsVisible="{Binding CanMigrateFromTartube}">
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="8">

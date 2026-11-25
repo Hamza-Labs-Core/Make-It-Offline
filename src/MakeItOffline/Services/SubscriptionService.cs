@@ -41,6 +41,9 @@ public class SubscriptionService : ISubscriptionService
     {
     }
 
+    /// <inheritdoc/>
+    public event EventHandler? DetailsLoaded;
+
     internal SubscriptionService(
         IChannelRepository channelRepository,
         IPlaylistRepository playlistRepository,
@@ -152,6 +155,7 @@ public class SubscriptionService : ISubscriptionService
                 try
                 {
                     await FetchChannelMetadataAsync(channel);
+                    DetailsLoaded?.Invoke(this, EventArgs.Empty);
                 }
                 catch (Exception ex)
                 {
@@ -184,7 +188,21 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<IEnumerable<Channel>> GetAllChannelSubscriptionsAsync()
     {
-        return await _channelRepository.GetSubscribedAsync();
+        var channels = (await _channelRepository.GetSubscribedAsync()).ToList();
+        var counts = await _channelRepository.GetVideoCountsAsync();
+
+        foreach (var channel in channels)
+        {
+            channel.VideoCount = counts.GetValueOrDefault(channel.Id);
+        }
+
+        return channels;
+    }
+
+    public async Task<IReadOnlyList<Video>> GetChannelVideosAsync(int channelId, int limit)
+    {
+        var videos = await _videoRepository.GetByChannelIdAsync(channelId);
+        return videos.Take(limit).ToList();
     }
 
     public async Task<Channel?> GetChannelByIdAsync(int channelId)
@@ -239,6 +257,7 @@ public class SubscriptionService : ISubscriptionService
             try
             {
                 await FetchPlaylistMetadataAsync(playlist);
+                DetailsLoaded?.Invoke(this, EventArgs.Empty);
             }
             catch (Exception ex)
             {
@@ -263,7 +282,15 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<IEnumerable<Playlist>> GetAllPlaylistSubscriptionsAsync()
     {
-        return await _playlistRepository.GetSubscribedAsync();
+        var playlists = (await _playlistRepository.GetSubscribedAsync()).ToList();
+        var counts = await _playlistRepository.GetVideoCountsAsync();
+
+        foreach (var playlist in playlists)
+        {
+            playlist.VideoCount = counts.GetValueOrDefault(playlist.Id);
+        }
+
+        return playlists;
     }
 
     public async Task<Playlist?> GetPlaylistByIdAsync(int playlistId)
@@ -734,6 +761,7 @@ public class SubscriptionService : ISubscriptionService
         }
 
         var newVideos = new List<Video>();
+        var playlistVideoIds = new List<int>();
 
         try
         {
@@ -793,39 +821,15 @@ public class SubscriptionService : ISubscriptionService
                             video = existingVideo;
                         }
 
-                        // Check if video is already linked to this playlist
-                        var existingLink = playlist.PlaylistVideos?
-                            .FirstOrDefault(pv => pv.VideoId == video.Id);
+                        playlistVideoIds.Add(video.Id);
 
-                        if (existingLink == null)
+                        if (isNewVideo && newVideos.All(v => v.Id != video.Id))
                         {
-                            // Link video to playlist via PlaylistVideo join table
-                            var playlistVideo = new PlaylistVideo
-                            {
-                                Playlist = playlist,
-                                PlaylistId = playlist.Id,
-                                Video = video,
-                                VideoId = video.Id,
-                                Position = 0 // Position is not available in VideoData, would need playlist-specific fetch
-                            };
-
-                            // Note: The PlaylistVideo entity will be added through EF Core navigation properties
-                            // when we reload the playlist or explicitly add it to the context
-                            if (playlist.PlaylistVideos == null)
-                            {
-                                playlist.PlaylistVideos = new List<PlaylistVideo>();
-                            }
-                            playlist.PlaylistVideos.Add(playlistVideo);
-
-                            if (isNewVideo)
-                            {
-                                newVideos.Add(video);
-                            }
+                            newVideos.Add(video);
                         }
                     }
 
-                    // Update playlist with new video links
-                    await _playlistRepository.UpdateAsync(playlist);
+                    await _playlistRepository.AddVideosAsync(playlist.Id, playlistVideoIds);
                 }
             }
 
@@ -918,6 +922,7 @@ public class SubscriptionService : ISubscriptionService
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
+            var playlistVideoIds = new List<int>();
             int processed = 0;
             foreach (var entry in entryList.Take(MaxVideosToCheck))
             {
@@ -973,33 +978,15 @@ public class SubscriptionService : ISubscriptionService
                     result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
 
-                // Link video to playlist if not already linked
-                var existingLink = playlist.PlaylistVideos?.FirstOrDefault(pv => pv.VideoId == video.Id);
-                if (existingLink == null)
+                playlistVideoIds.Add(video.Id);
+
+                if (isNewVideo && result.NewVideos.All(v => v.Id != video.Id))
                 {
-                    var playlistVideo = new PlaylistVideo
-                    {
-                        Playlist = playlist,
-                        PlaylistId = playlist.Id,
-                        Video = video,
-                        VideoId = video.Id,
-                        Position = 0
-                    };
-
-                    if (playlist.PlaylistVideos == null)
-                    {
-                        playlist.PlaylistVideos = new List<PlaylistVideo>();
-                    }
-                    playlist.PlaylistVideos.Add(playlistVideo);
-
-                    if (isNewVideo)
-                    {
-                        result.NewVideos.Add(video);
-                    }
+                    result.NewVideos.Add(video);
                 }
             }
 
-            await _playlistRepository.UpdateAsync(playlist);
+            await _playlistRepository.AddVideosAsync(playlist.Id, playlistVideoIds);
 
             playlist.LastChecked = DateTime.UtcNow;
             await _playlistRepository.UpdateAsync(playlist);
@@ -1102,6 +1089,7 @@ public class SubscriptionService : ISubscriptionService
             Log($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
             Log($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
+            var playlistVideoIds = new List<int>();
             int processed = 0;
             foreach (var entry in entryList.Take(MaxVideosToCheck))
             {
@@ -1157,32 +1145,16 @@ public class SubscriptionService : ISubscriptionService
                     Log($"  [{processed}/{totalToProcess}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
 
-                var existingLink = playlist.PlaylistVideos?.FirstOrDefault(pv => pv.VideoId == video.Id);
-                if (existingLink == null)
+                playlistVideoIds.Add(video.Id);
+
+                if (isNewVideo && result.NewVideos.All(v => v.Id != video.Id))
                 {
-                    var playlistVideo = new PlaylistVideo
-                    {
-                        Playlist = playlist,
-                        PlaylistId = playlist.Id,
-                        Video = video,
-                        VideoId = video.Id,
-                        Position = 0
-                    };
-
-                    if (playlist.PlaylistVideos == null)
-                    {
-                        playlist.PlaylistVideos = new List<PlaylistVideo>();
-                    }
-                    playlist.PlaylistVideos.Add(playlistVideo);
-
-                    if (isNewVideo)
-                    {
-                        result.NewVideos.Add(video);
-                    }
+                    result.NewVideos.Add(video);
                 }
             }
 
-            await _playlistRepository.UpdateAsync(playlist);
+            await _playlistRepository.AddVideosAsync(playlist.Id, playlistVideoIds);
+
             playlist.LastChecked = DateTime.UtcNow;
             await _playlistRepository.UpdateAsync(playlist);
 

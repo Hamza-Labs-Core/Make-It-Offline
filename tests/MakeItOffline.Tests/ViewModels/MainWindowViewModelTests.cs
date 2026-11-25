@@ -155,46 +155,19 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task AddDownloadCommand_WithValidUrl_ShouldAddItemAndRunBackgroundDownload()
+    public async Task AddDownloadCommand_WithValidUrl_ShouldAddToTheQueueAndShowIt()
     {
-        // Arrange
-        var downloadCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var outputFile = Path.Combine(_downloadDir, "Test Video.mp4");
-        await File.WriteAllTextAsync(outputFile, "fake video bytes");
-
-        var runner = new FakeYtDlpRunner
-        {
-            FetchHandler = (url, _, _) => Task.FromResult(new RunResult<VideoData>(
-                true,
-                Array.Empty<string>(),
-                new VideoData { Title = "Test Video", Extension = "mp4", Duration = 42 })),
-            DownloadHandler = (url, _, _, _, _) =>
-            {
-                downloadCompleted.TrySetResult(true);
-                return Task.FromResult(new RunResult<string>(true, Array.Empty<string>(), outputFile));
-            }
-        };
-
-        var viewModel = CreateViewModel(runner);
+        var viewModel = CreateViewModel();
         viewModel.ShowAddDownloadDialogCommand.Execute(null);
-        viewModel.NewDownloadUrl = "https://www.youtube.com/watch?v=test123";
+        viewModel.NewDownloadUrl = " https://www.youtube.com/watch?v=test123 ";
 
-        // Act
-        viewModel.AddDownloadCommand.Execute(null);
+        await viewModel.AddDownloadCommand.ExecuteAsync(null);
 
-        // Assert synchronous updates immediately
-        viewModel.DownloadItems.Should().ContainSingle();
+        _mockQueueManager.Verify(
+            q => q.AddToQueueAsync("https://www.youtube.com/watch?v=test123", It.IsAny<DownloadPriority>()), Times.Once);
         viewModel.IsAddDownloadDialogOpen.Should().BeFalse();
         viewModel.NewDownloadUrl.Should().BeEmpty();
-
-        var addedItem = viewModel.DownloadItems.First();
-        addedItem.Url.Should().Be("https://www.youtube.com/watch?v=test123");
-
-        // Wait deterministically for background task to invoke the fake runner
-        var completed = await Task.WhenAny(downloadCompleted.Task, Task.Delay(TimeSpan.FromSeconds(5)));
-        completed.Should().Be(downloadCompleted.Task);
-        runner.FetchCalls.Should().NotBeEmpty();
-        runner.DownloadCalls.Should().ContainSingle(c => c.Url == "https://www.youtube.com/watch?v=test123");
+        viewModel.CurrentView.Should().Be("Queue");
     }
 
     [Fact]

@@ -85,6 +85,7 @@
 
       <!-- Advanced Filters Toggle Button -->
       <Button Grid.Column="1"
+              AutomationProperties.Name="Filters"
               Command="{Binding ToggleAdvancedFiltersCommand}"
               Classes="SecondaryButton"
               Height="44"
@@ -95,7 +96,7 @@
           <TextBlock Text="🎛️" FontSize="16" VerticalAlignment="Center" />
           <TextBlock Text="Filters" FontSize="14" VerticalAlignment="Center" />
           <TextBlock Text="●"
-                     FontSize="11"
+                     FontSize="12"
                      Foreground="{DynamicResource AccentBrush}"
                      FontWeight="Bold"
                      VerticalAlignment="Center"
@@ -105,6 +106,7 @@
 
       <!-- Search Syntax Help Button -->
       <Button Grid.Column="2"
+              AutomationProperties.Name="Search syntax help"
               Command="{Binding ToggleSearchSyntaxHelpCommand}"
               Classes="IconButton"
               Width="44"

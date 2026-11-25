@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels.Settings"
              mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="600"
+             xmlns:models="using:MakeItOffline.Avalonia.Models"
              x:Class="MakeItOffline.Avalonia.Views.Settings.SubtitleSettingsPanel"
              x:DataType="vm:SubtitleSettingsViewModel">
 
@@ -104,7 +105,7 @@
                                                         Command="{Binding $parent[UserControl].((vm:SubtitleSettingsViewModel)DataContext).RemoveLanguageCommand}"
                                                         CommandParameter="{Binding}"
                                                         Classes="IconButton"
-                                                        FontSize="11"
+                                                        FontSize="12"
                                                         Padding="6,2"
                                                         ToolTip.Tip="Remove this language" />
                                             </Grid>
@@ -133,17 +134,18 @@
 
                     <StackPanel Spacing="5">
                         <TextBlock Text="Subtitle format:" />
-                        <ComboBox SelectedItem="{Binding Format}"
+                        <ComboBox SelectedValue="{Binding Format}"
+                                  SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}"
                                   Width="200"
                                   HorizontalAlignment="Left"
                                   ToolTip.Tip="Select the preferred subtitle file format">
-                            <ComboBoxItem Content="Best Available" Tag="Best" />
-                            <ComboBoxItem Content="SRT (SubRip)" Tag="SRT" />
-                            <ComboBoxItem Content="VTT (WebVTT)" Tag="VTT" />
-                            <ComboBoxItem Content="ASS (Advanced SubStation Alpha)" Tag="ASS" />
-                            <ComboBoxItem Content="SSA (SubStation Alpha)" Tag="SSA" />
-                            <ComboBoxItem Content="SUB (MicroDVD)" Tag="SUB" />
-                            <ComboBoxItem Content="TTML (W3C Standard)" Tag="TTML" />
+                            <ComboBoxItem Content="Best Available" Tag="{x:Static models:SubtitleFormat.Best}" />
+                            <ComboBoxItem Content="SRT (SubRip)" Tag="{x:Static models:SubtitleFormat.SRT}" />
+                            <ComboBoxItem Content="VTT (WebVTT)" Tag="{x:Static models:SubtitleFormat.VTT}" />
+                            <ComboBoxItem Content="ASS (Advanced SubStation Alpha)" Tag="{x:Static models:SubtitleFormat.ASS}" />
+                            <ComboBoxItem Content="SSA (SubStation Alpha)" Tag="{x:Static models:SubtitleFormat.SSA}" />
+                            <ComboBoxItem Content="SUB (MicroDVD)" Tag="{x:Static models:SubtitleFormat.SUB}" />
+                            <ComboBoxItem Content="TTML (W3C Standard)" Tag="{x:Static models:SubtitleFormat.TTML}" />
                         </ComboBox>
                     </StackPanel>
 

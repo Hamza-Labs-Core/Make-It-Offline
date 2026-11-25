@@ -295,8 +295,22 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
     }
 
+    /// <summary>
+    /// Stop yt-dlp without waiting for it. Ending a process can take long, and the window must not freeze meanwhile.
+    /// </summary>
+    private static void StopProcess(DownloadItem item)
+    {
+        _ = item.CancellationTokenSource?.CancelAsync();
+    }
+
     public async Task ClearAllAsync()
     {
+        foreach (var item in QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading).ToList())
+        {
+            _logger.LogInformation("Stopping download because the queue is cleared: {Url}", item.Url);
+            await CancelDownloadAsync(item.QueueId);
+        }
+
         await StopQueueAsync();
 
         await _queueLock.WaitAsync();
@@ -366,9 +380,10 @@ public class DownloadQueueManager : IDownloadQueueManager
 
         if (item.Status == Models.DownloadStatus.Downloading)
         {
-            item.CancellationTokenSource?.Cancel();
+            // The status comes first: the download looks at it to know why it is stopped
             item.Status = Models.DownloadStatus.Paused;
             item.ProgressInfo = "Paused";
+            StopProcess(item);
 
             await UpdateQueueItemAsync(item);
 
@@ -442,9 +457,9 @@ public class DownloadQueueManager : IDownloadQueueManager
 
         if (item.Status == Models.DownloadStatus.Downloading || item.Status == Models.DownloadStatus.Queued)
         {
-            item.CancellationTokenSource?.Cancel();
             item.Status = Models.DownloadStatus.Cancelled;
             item.ProgressInfo = "Cancelled";
+            StopProcess(item);
 
             await UpdateQueueItemAsync(item);
 

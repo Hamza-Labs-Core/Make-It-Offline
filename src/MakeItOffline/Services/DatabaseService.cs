@@ -46,53 +46,14 @@ public class DatabaseService
         // Use ConfigureAwait(false) to prevent deadlock when called with .Wait()
         await _context.Database.MigrateAsync().ConfigureAwait(false);
 
-        // Fix missing columns due to broken migration history
-        await AddMissingColumnsAsync().ConfigureAwait(false);
+        // The migration history is incomplete, so a new database lacks parts of the model
+        await new SchemaRepair(_context).AddMissingPartsAsync().ConfigureAwait(false);
 
         // Apply SQLite performance optimizations
         if (!_isOptimized)
         {
             await OptimizeDatabaseAsync().ConfigureAwait(false);
             _isOptimized = true;
-        }
-    }
-
-    /// <summary>
-    /// Add missing columns that weren't included in migrations due to snapshot corruption.
-    /// This is a pragmatic fix - each ALTER TABLE is wrapped in try/catch to handle "already exists" gracefully.
-    /// </summary>
-    private async Task AddMissingColumnsAsync()
-    {
-        await using var connection = _context.Database.GetDbConnection() as SqliteConnection;
-        if (connection == null) return;
-
-        await connection.OpenAsync().ConfigureAwait(false);
-
-        // List of columns that may be missing due to broken migrations
-        var alterStatements = new[]
-        {
-            // Video table - missing columns
-            "ALTER TABLE Videos ADD COLUMN ThumbnailFilePath TEXT NULL",
-            "ALTER TABLE Videos ADD COLUMN ArchivePath TEXT NULL",
-            "ALTER TABLE Videos ADD COLUMN IsArchived INTEGER NOT NULL DEFAULT 0",
-            "ALTER TABLE Videos ADD COLUMN ArchivedAt TEXT NULL",
-
-            // Channel table - missing columns
-            "ALTER TABLE Channels ADD COLUMN ThumbnailFilePath TEXT NULL",
-        };
-
-        foreach (var sql in alterStatements)
-        {
-            try
-            {
-                await using var command = connection.CreateCommand();
-                command.CommandText = sql;
-                await command.ExecuteNonQueryAsync().ConfigureAwait(false);
-            }
-            catch (SqliteException ex) when (ex.SqliteErrorCode == 1) // "duplicate column name"
-            {
-                // Column already exists, ignore
-            }
         }
     }
 

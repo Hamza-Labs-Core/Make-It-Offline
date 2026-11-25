@@ -150,6 +150,8 @@ public partial class StatusBarViewModel : ViewModelBase
             {
                 CompletedJobs.RemoveAt(CompletedJobs.Count - 1);
             }
+
+            UpdateStatusSummary();
         }
     }
 

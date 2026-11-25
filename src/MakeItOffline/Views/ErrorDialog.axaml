@@ -11,7 +11,7 @@
         Width="500" Height="400"
         WindowStartupLocation="CenterOwner"
         CanResize="False"
-        Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+        Background="{DynamicResource SurfaceRaisedBrush}">
 
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -30,7 +30,7 @@
                        FontSize="20"
                        FontWeight="Bold"
                        VerticalAlignment="Center"
-                       Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                       Foreground="{DynamicResource TextPrimaryBrush}" />
         </StackPanel>
 
         <!-- Error Message -->
@@ -38,11 +38,11 @@
                    Text="{Binding Message}"
                    TextWrapping="Wrap"
                    Margin="0,0,0,15"
-                   Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                   Foreground="{DynamicResource TextPrimaryBrush}" />
 
         <!-- Suggestions -->
         <Border Grid.Row="2"
-                Background="{DynamicResource SystemControlBackgroundBaseLowBrush}"
+                Background="{DynamicResource SurfaceBrush}"
                 CornerRadius="5"
                 Padding="15"
                 Margin="0,0,0,15">
@@ -50,10 +50,10 @@
                 <StackPanel Spacing="10">
                     <TextBlock Text="What you can try:"
                                FontWeight="SemiBold"
-                               Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{Binding Suggestions}"
                                TextWrapping="Wrap"
-                               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                               Foreground="{DynamicResource TextTertiaryBrush}" />
                 </StackPanel>
             </ScrollViewer>
         </Border>
@@ -65,7 +65,7 @@
                      AcceptsReturn="True"
                      TextWrapping="Wrap"
                      FontFamily="Consolas,Courier New,monospace"
-                     FontSize="11"
+                     FontSize="12"
                      Height="100" />
         </Expander>
 

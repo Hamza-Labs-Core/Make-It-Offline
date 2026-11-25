@@ -22,6 +22,7 @@ namespace MakeItOffline.Avalonia;
 public partial class App : Application
 {
     public static ServiceProvider? ServiceProvider { get; private set; }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -168,9 +169,11 @@ public partial class App : Application
         });
 
         // Load and register AppSettings (synchronous to avoid deadlock on startup)
+        // The service and its settings object are shared, so that saved changes reach every service right away
         var settingsService = new SettingsService();
-        var appSettings = settingsService.LoadSettings();
-        services.AddSingleton(appSettings);
+        services.AddSingleton(settingsService);
+        services.AddSingleton<ISettingsService>(settingsService);
+        services.AddSingleton(settingsService.Settings);
 
         // Register DbContext Factory for thread-safe database access
         // Each repository creates its own short-lived DbContext per operation
@@ -189,6 +192,7 @@ public partial class App : Application
         services.AddSingleton<IProfileRepository, ProfileRepository>();
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();
         services.AddSingleton<ICollectionRepository, CollectionRepository>();
+        services.AddSingleton<IWatchHistoryRepository, WatchHistoryRepository>();
 
         // Register Import Services
         services.AddTransient<TartubeDataMapper>();
@@ -199,7 +203,6 @@ public partial class App : Application
         services.AddSingleton<ILoggerService, LoggerService>();
         services.AddSingleton<DatabaseService>();
         services.AddSingleton<DownloadService>();
-        services.AddSingleton<SettingsService>();
         services.AddSingleton<IThemeService, ThemeService>();
         services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();
         services.AddSingleton<IBatchImportService, BatchImportService>();
@@ -229,6 +232,8 @@ public partial class App : Application
         // Register notification and update services
         services.AddSingleton<INotificationService, NotificationService>();
         services.AddSingleton<IUpdateService, UpdateService>();
+        services.AddSingleton<IProxyTestService, ProxyTestService>();
+        services.AddSingleton<IVideoPlayerService, VideoPlayerService>();
         services.AddSingleton<NotificationHostViewModel>();
 
         // Register ViewModels

@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -81,6 +82,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         _subscriptionService = subscriptionService;
         _pollingService = pollingService;
+
+        _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
 
         // Load initial data
         _ = LoadSubscriptionsAsync();
@@ -200,7 +203,6 @@ public partial class SubscriptionsViewModel : ViewModelBase
             {
                 // It's a playlist
                 var playlist = await _subscriptionService.SubscribeToPlaylistAsync(url, NewSubscriptionAutoDownload);
-                Playlists.Add(playlist);
                 ActiveTab = "Playlists";
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                     new { Type = "Playlist", Id = playlist.Id, Name = playlist.Name, AutoDownload = NewSubscriptionAutoDownload });
@@ -209,13 +211,13 @@ public partial class SubscriptionsViewModel : ViewModelBase
             {
                 // It's a channel
                 var channel = await _subscriptionService.SubscribeToChannelAsync(url, NewSubscriptionAutoDownload);
-                Channels.Add(channel);
                 ActiveTab = "Channels";
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                     new { Type = "Channel", Id = channel.Id, Name = channel.Name, AutoDownload = NewSubscriptionAutoDownload });
             }
 
             IsAddSubscriptionDialogOpen = false;
+            await LoadSubscriptionsAsync();
             await LoadStatsAsync();
         }
         catch (Exception ex)
@@ -238,6 +240,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         {
             await _subscriptionService.UnsubscribeFromChannelAsync(channel.Id);
             Channels.Remove(channel);
+            ApplySearchFilter();
             await LoadStatsAsync();
             _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionRemoved,
                 new { Type = "Channel", Id = channel.Id, Name = channel.Name });
@@ -262,6 +265,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         {
             await _subscriptionService.UnsubscribeFromPlaylistAsync(playlist.Id);
             Playlists.Remove(playlist);
+            ApplySearchFilter();
             await LoadStatsAsync();
             _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionRemoved,
                 new { Type = "Playlist", Id = playlist.Id, Name = playlist.Name });
@@ -406,7 +410,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
             historyService.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
                 result.Success ? null : result.ErrorMessage);
-            terminal.Complete(result.Success);
+            TerminalService.Instance.ReleaseTerminal(terminal, result.Success);
 
             // Refresh the channel data to show updated video count
             await LoadSubscriptionsAsync();
@@ -420,7 +424,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             terminal.AppendLine(errorMsg);
             operation.AppendOutput(errorMsg);
             historyService.Complete(operation, OperationStatus.Failed, ex.Message);
-            terminal.Complete(false);
+            TerminalService.Instance.ReleaseTerminal(terminal, false);
         }
         finally
         {
@@ -495,7 +499,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
             historyService.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
                 result.Success ? null : result.ErrorMessage);
-            terminal.Complete(result.Success);
+            TerminalService.Instance.ReleaseTerminal(terminal, result.Success);
 
             // Refresh the playlist data to show updated video count
             await LoadSubscriptionsAsync();
@@ -509,7 +513,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             terminal.AppendLine(errorMsg);
             operation.AppendOutput(errorMsg);
             historyService.Complete(operation, OperationStatus.Failed, ex.Message);
-            terminal.Complete(false);
+            TerminalService.Instance.ReleaseTerminal(terminal, false);
         }
         finally
         {
@@ -537,6 +541,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
     }
 
 
+    private const int MaxDetailVideos = 50;
+
     [RelayCommand]
     private async Task ShowChannelDetailsAsync(Channel? channel)
     {
@@ -548,9 +554,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
         try
         {
-            // Load videos for this channel from the database
-            var videos = channel.Videos?.ToList() ?? new List<Video>();
-            foreach (var video in videos.Take(50)) // Show up to 50 recent videos
+            foreach (var video in await _subscriptionService.GetChannelVideosAsync(channel.Id, MaxDetailVideos))
             {
                 ChannelVideos.Add(video);
             }

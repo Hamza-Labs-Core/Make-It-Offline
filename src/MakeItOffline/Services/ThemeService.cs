@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Styling;
 using MakeItOffline.Avalonia.Models;
 using Microsoft.Extensions.Logging;
 using System;
@@ -97,6 +98,9 @@ public class ThemeService : IThemeService
 
             // Add new theme to merged dictionaries
             app.Resources.MergedDictionaries.Add(theme);
+
+            // Built-in controls pick their own colors from the variant, so it has to match the theme
+            app.RequestedThemeVariant = themeName == "LightModern" ? ThemeVariant.Light : ThemeVariant.Dark;
             _currentTheme = themeName;
 
             // Persist theme preference

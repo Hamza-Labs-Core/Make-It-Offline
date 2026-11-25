@@ -213,6 +213,14 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         _playerService.Seek(position);
     }
 
+    // Speeds offered by the player buttons
+    public const double Speed0_5 = 0.5;
+    public const double Speed0_75 = 0.75;
+    public const double Speed1_0 = 1.0;
+    public const double Speed1_25 = 1.25;
+    public const double Speed1_5 = 1.5;
+    public const double Speed2_0 = 2.0;
+
     [RelayCommand]
     private void SetSpeed(double speed)
     {

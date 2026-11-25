@@ -9,6 +9,20 @@ namespace MakeItOffline.Avalonia.Models;
 /// </summary>
 public partial class AppSettings : ObservableObject
 {
+    /// <summary>
+    /// Take over all values of other settings. Everyone who holds this object sees the new values.
+    /// </summary>
+    public void CopyFrom(AppSettings other)
+    {
+        foreach (var property in typeof(AppSettings).GetProperties())
+        {
+            if (property is { CanRead: true, CanWrite: true })
+            {
+                property.SetValue(this, property.GetValue(other));
+            }
+        }
+    }
+
     [ObservableProperty]
     private string _downloadFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline");
 

@@ -72,7 +72,7 @@
                         </Grid>
 
                         <TextBlock Text="Lower values detect URLs faster but use more resources."
-                                   FontSize="11"
+                                   FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    Margin="0,5,0,0" />
@@ -103,7 +103,7 @@
                               ToolTip.Tip="When a channel URL is detected, subscribe instead of downloading" />
 
                     <TextBlock Text="Note: Auto-add will immediately queue downloads without showing a notification."
-                               FontSize="11"
+                               FontSize="12"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                TextWrapping="Wrap"
                                Margin="0,5,0,0"
@@ -125,7 +125,8 @@
                         <TextBlock Text="Notification style:"
                                   Margin="0,0,0,5" />
 
-                        <ComboBox SelectedItem="{Binding NotificationStyle}"
+                        <ComboBox SelectedValue="{Binding NotificationStyle}"
+                                 SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}"
                                  HorizontalAlignment="Stretch">
                             <ComboBoxItem Content="Popup (in-app window)" Tag="Popup" />
                             <ComboBoxItem Content="Toast (system notification)" Tag="Toast" />
@@ -133,7 +134,7 @@
                         </ComboBox>
 
                         <TextBlock Text="Popup: Shows a window inside the app. Toast: Uses system notifications (Windows 10/11)."
-                                   FontSize="11"
+                                   FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    Margin="0,5,0,0" />
@@ -161,7 +162,7 @@
                         </Grid>
 
                         <TextBlock Text="Set to 0 to disable auto-dismiss (notification stays until you interact with it)."
-                                   FontSize="11"
+                                   FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    Margin="0,5,0,0" />
@@ -172,7 +173,7 @@
                               ToolTip.Tip="Fetches metadata from yt-dlp to show preview" />
 
                     <TextBlock Text="Preview info requires fetching metadata, which may take a moment."
-                               FontSize="11"
+                               FontSize="12"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                TextWrapping="Wrap"
                                Margin="0,5,0,0"

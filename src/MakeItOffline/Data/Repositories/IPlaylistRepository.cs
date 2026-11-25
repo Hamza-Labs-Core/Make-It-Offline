@@ -22,4 +22,14 @@ public interface IPlaylistRepository
     Task<bool> ExistsAsync(string url);
     Task<int> GetTotalCountAsync();
     Task<int> GetSubscribedCountAsync();
+
+    /// <summary>
+    /// Number of videos per playlist ID. Playlists without videos are left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<int, int>> GetVideoCountsAsync();
+
+    /// <summary>
+    /// Store that the videos belong to the playlist. Links that already exist are left alone.
+    /// </summary>
+    Task AddVideosAsync(int playlistId, IEnumerable<int> videoIds);
 }

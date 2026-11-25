@@ -399,7 +399,7 @@ public partial class QueueViewModel : ViewModelBase
                 return;
             }
 
-            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            var filePath = await FilePickers.PickFileAsync(topLevel, new FilePickerOpenOptions
             {
                 Title = "Import URLs from File",
                 AllowMultiple = false,
@@ -420,13 +420,12 @@ public partial class QueueViewModel : ViewModelBase
                 }
             });
 
-            if (files.Count == 0)
+            if (filePath == null)
             {
                 _logger.LogDebug("File picker cancelled by user");
                 return;
             }
 
-            var filePath = files[0].Path.LocalPath;
             _logger.LogInformation("Selected file for import: {FilePath}", filePath);
 
             var urls = await _batchImportService.ParseUrlFileAsync(filePath);
@@ -702,34 +701,36 @@ public partial class QueueViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task MoveToTopAsync()
+    private async Task MoveToTopAsync(Guid? queueId)
     {
-        if (SelectedItem == null) return;
+        queueId ??= SelectedItem?.QueueId;
+        if (queueId is not { } id) return;
 
         try
         {
-            await _queueManager.MoveToTopAsync(SelectedItem.QueueId);
-            _logger.LogDebug("Moved to top: {QueueId}", SelectedItem.QueueId);
+            await _queueManager.MoveToTopAsync(id);
+            _logger.LogDebug("Moved to top: {QueueId}", queueId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to move to top: {QueueId}", SelectedItem.QueueId);
+            _logger.LogError(ex, "Failed to move to top: {QueueId}", queueId);
         }
     }
 
     [RelayCommand]
-    private async Task MoveToBottomAsync()
+    private async Task MoveToBottomAsync(Guid? queueId)
     {
-        if (SelectedItem == null) return;
+        queueId ??= SelectedItem?.QueueId;
+        if (queueId is not { } id) return;
 
         try
         {
-            await _queueManager.MoveToBottomAsync(SelectedItem.QueueId);
-            _logger.LogDebug("Moved to bottom: {QueueId}", SelectedItem.QueueId);
+            await _queueManager.MoveToBottomAsync(id);
+            _logger.LogDebug("Moved to bottom: {QueueId}", queueId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to move to bottom: {QueueId}", SelectedItem.QueueId);
+            _logger.LogError(ex, "Failed to move to bottom: {QueueId}", queueId);
         }
     }
 
@@ -738,50 +739,53 @@ public partial class QueueViewModel : ViewModelBase
     #region Priority Commands
 
     [RelayCommand]
-    private async Task SetPriorityHighAsync()
+    private async Task SetPriorityHighAsync(Guid? queueId)
     {
-        if (SelectedItem == null) return;
+        queueId ??= SelectedItem?.QueueId;
+        if (queueId is not { } id) return;
 
         try
         {
-            await _queueManager.SetPriorityAsync(SelectedItem.QueueId, DownloadPriority.High);
-            _logger.LogDebug("Set priority to High: {QueueId}", SelectedItem.QueueId);
+            await _queueManager.SetPriorityAsync(id, DownloadPriority.High);
+            _logger.LogDebug("Set priority to High: {QueueId}", queueId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to set priority: {QueueId}", SelectedItem.QueueId);
+            _logger.LogError(ex, "Failed to set priority: {QueueId}", queueId);
         }
     }
 
     [RelayCommand]
-    private async Task SetPriorityNormalAsync()
+    private async Task SetPriorityNormalAsync(Guid? queueId)
     {
-        if (SelectedItem == null) return;
+        queueId ??= SelectedItem?.QueueId;
+        if (queueId is not { } id) return;
 
         try
         {
-            await _queueManager.SetPriorityAsync(SelectedItem.QueueId, DownloadPriority.Normal);
-            _logger.LogDebug("Set priority to Normal: {QueueId}", SelectedItem.QueueId);
+            await _queueManager.SetPriorityAsync(id, DownloadPriority.Normal);
+            _logger.LogDebug("Set priority to Normal: {QueueId}", queueId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to set priority: {QueueId}", SelectedItem.QueueId);
+            _logger.LogError(ex, "Failed to set priority: {QueueId}", queueId);
         }
     }
 
     [RelayCommand]
-    private async Task SetPriorityLowAsync()
+    private async Task SetPriorityLowAsync(Guid? queueId)
     {
-        if (SelectedItem == null) return;
+        queueId ??= SelectedItem?.QueueId;
+        if (queueId is not { } id) return;
 
         try
         {
-            await _queueManager.SetPriorityAsync(SelectedItem.QueueId, DownloadPriority.Low);
-            _logger.LogDebug("Set priority to Low: {QueueId}", SelectedItem.QueueId);
+            await _queueManager.SetPriorityAsync(id, DownloadPriority.Low);
+            _logger.LogDebug("Set priority to Low: {QueueId}", queueId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to set priority: {QueueId}", SelectedItem.QueueId);
+            _logger.LogError(ex, "Failed to set priority: {QueueId}", queueId);
         }
     }
 

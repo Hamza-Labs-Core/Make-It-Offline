@@ -54,6 +54,159 @@
     <SolidColorBrush x:Key="DividerBrush" Color="{DynamicResource DividerColor}"/>
     <SolidColorBrush x:Key="BadgeBrush" Color="{DynamicResource BadgeColor}"/>
 
+    <!-- Layer, control and accent brushes -->
+    <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="{DynamicResource SurfaceRaisedColor}"/>
+    <SolidColorBrush x:Key="InputBrush" Color="{DynamicResource InputColor}"/>
+    <SolidColorBrush x:Key="ControlBrush" Color="{DynamicResource ControlColor}"/>
+    <SolidColorBrush x:Key="ControlHoverBrush" Color="{DynamicResource ControlHoverColor}"/>
+    <SolidColorBrush x:Key="ControlPressedBrush" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="EdgeHighlightBrush" Color="{DynamicResource EdgeHighlightColor}"/>
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="{DynamicResource AccentHoverColor}"/>
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="{DynamicResource AccentPressedColor}"/>
+    <SolidColorBrush x:Key="AccentSubtleBrush" Color="{DynamicResource AccentSubtleColor}"/>
+    <SolidColorBrush x:Key="OnAccentBrush" Color="{DynamicResource OnAccentColor}"/>
+
+    <!-- Depth: surfaces are lit from above -->
+    <LinearGradientBrush x:Key="CardBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="{DynamicResource SurfaceRaisedColor}"/>
+        <GradientStop Offset="1" Color="{DynamicResource SurfaceColor}"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="CardEdgeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="{DynamicResource BorderStrongColor}"/>
+        <GradientStop Offset="1" Color="{DynamicResource BorderColor}"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="HeaderBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="{DynamicResource SurfaceColor}"/>
+        <GradientStop Offset="1" Color="{DynamicResource SecondaryBackgroundColor}"/>
+    </LinearGradientBrush>
+    <BoxShadows x:Key="CardShadow">0 2 6 0 #40000000</BoxShadows>
+    <BoxShadows x:Key="DialogShadow">0 12 40 0 #80000000</BoxShadows>
+
+    <!-- Fluent control overrides, so that built-in controls follow the active theme -->
+    <SolidColorBrush x:Key="ButtonBackground" Color="{DynamicResource ControlColor}"/>
+    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{DynamicResource ControlHoverColor}"/>
+    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="ButtonForeground" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="{DynamicResource TextTertiaryColor}" Opacity="0.55"/>
+    <SolidColorBrush x:Key="ButtonBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="{DynamicResource BorderColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonBackground" Color="{DynamicResource ControlColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonBackgroundPointerOver" Color="{DynamicResource ControlHoverColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonBackgroundPressed" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonBackgroundDisabled" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonForeground" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonForegroundPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonForegroundPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonForegroundDisabled" Color="{DynamicResource TextTertiaryColor}" Opacity="0.55"/>
+    <SolidColorBrush x:Key="RepeatButtonBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonBorderBrushPointerOver" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonBorderBrushPressed" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="RepeatButtonBorderBrushDisabled" Color="{DynamicResource BorderColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBackground" Color="{DynamicResource ControlColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="{DynamicResource ControlHoverColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBackgroundDisabled" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonForeground" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonForegroundDisabled" Color="{DynamicResource TextTertiaryColor}" Opacity="0.55"/>
+    <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBorderBrushDisabled" Color="{DynamicResource BorderColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="{DynamicResource PrimaryAccentColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="{DynamicResource AccentHoverColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="{DynamicResource AccentPressedColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="{DynamicResource OnAccentColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="{DynamicResource OnAccentColor}"/>
+    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="{DynamicResource OnAccentColor}"/>
+    <SolidColorBrush x:Key="TextControlBackground" Color="{DynamicResource InputColor}"/>
+    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="{DynamicResource InputColor}"/>
+    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="{DynamicResource InputColor}"/>
+    <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="TextControlForeground" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TextControlForegroundFocused" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="{DynamicResource TextTertiaryColor}" Opacity="0.55"/>
+    <SolidColorBrush x:Key="TextControlBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{DynamicResource PrimaryAccentColor}"/>
+    <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="{DynamicResource BorderColor}"/>
+    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="{DynamicResource TextTertiaryColor}" Opacity="0.55"/>
+    <SolidColorBrush x:Key="ComboBoxBackground" Color="{DynamicResource ControlColor}"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="{DynamicResource ControlHoverColor}"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="{DynamicResource BorderColor}"/>
+    <SolidColorBrush x:Key="ComboBoxForeground" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="{DynamicResource TextTertiaryColor}" Opacity="0.55"/>
+    <SolidColorBrush x:Key="ComboBoxPlaceHolderForeground" Color="{DynamicResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="{DynamicResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxDropDownGlyphForegroundDisabled" Color="{DynamicResource TextTertiaryColor}" Opacity="0.55"/>
+    <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="{DynamicResource SurfaceRaisedColor}"/>
+    <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="{DynamicResource ControlHoverColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="{DynamicResource AccentSubtleColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="{DynamicResource AccentSubtleColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="{DynamicResource AccentSubtleColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemForeground" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUnchecked" Color="{DynamicResource InputColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="{DynamicResource InputColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPressed" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="{DynamicResource OnAccentColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="{DynamicResource OnAccentColor}"/>
+    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="{DynamicResource OnAccentColor}"/>
+    <SolidColorBrush x:Key="SystemControlHighlightListLowBrush" Color="{DynamicResource HoverStateColor}"/>
+    <SolidColorBrush x:Key="SystemControlHighlightListMediumBrush" Color="{DynamicResource ActiveStateColor}"/>
+    <SolidColorBrush x:Key="SystemControlHighlightListAccentLowBrush" Color="{DynamicResource AccentSubtleColor}"/>
+    <SolidColorBrush x:Key="SystemControlHighlightListAccentMediumBrush" Color="{DynamicResource AccentSubtleColor}"/>
+    <SolidColorBrush x:Key="SystemControlHighlightListAccentHighBrush" Color="{DynamicResource AccentSubtleColor}"/>
+    <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="{DynamicResource SurfaceRaisedColor}"/>
+    <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="{DynamicResource SurfaceRaisedColor}"/>
+    <SolidColorBrush x:Key="ToolTipBackground" Color="{DynamicResource SurfaceRaisedColor}"/>
+    <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="FlyoutBorderThemeBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ToolTipBorderBrush" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="ToolTipForeground" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="{DynamicResource ControlHoverColor}"/>
+    <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed" Color="{DynamicResource ControlPressedColor}"/>
+    <SolidColorBrush x:Key="TabItemHeaderForegroundUnselected" Color="{DynamicResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="TabItemHeaderForegroundSelected" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TabItemHeaderForegroundUnselectedPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TabItemHeaderForegroundSelectedPointerOver" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TabItemHeaderForegroundUnselectedPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TabItemHeaderForegroundSelectedPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="{DynamicResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="{DynamicResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="SliderTrackFill" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="SliderTrackFillPressed" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="SliderTrackFillDisabled" Color="{DynamicResource BorderStrongColor}"/>
+    <SolidColorBrush x:Key="SliderTrackValueFillDisabled" Color="{DynamicResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="SliderThumbBackgroundDisabled" Color="{DynamicResource TextTertiaryColor}"/>
+
     <!-- Shadow Colors (for BoxShadow) -->
     <Color x:Key="ShadowColor">#40000000</Color>
     <Color x:Key="ShadowHeavyColor">#80000000</Color>

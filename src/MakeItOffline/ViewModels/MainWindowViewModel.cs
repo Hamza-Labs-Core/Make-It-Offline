@@ -241,7 +241,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize queue view model
         var batchImportService = new Services.BatchImportService(_logger);
-        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService);
+        var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger);
+        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService);
 
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();
@@ -517,10 +518,30 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void AddDownload()
+    private async Task AddDownloadAsync()
     {
         if (string.IsNullOrWhiteSpace(NewDownloadUrl))
             return;
+
+        // The queue shows the progress, and starts by itself
+        if (_downloadQueueManager != null)
+        {
+            var url = NewDownloadUrl.Trim();
+            IsAddDownloadDialogOpen = false;
+            NewDownloadUrl = string.Empty;
+
+            try
+            {
+                await _downloadQueueManager.AddToQueueAsync(url);
+                NavigateToQueue();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to add download: {Url}", url);
+            }
+
+            return;
+        }
 
         var downloadItem = new DownloadItem
         {
@@ -687,7 +708,7 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             await _settingsService.ResetToDefaultsAsync();
-            Settings = await _settingsService.LoadSettingsAsync();
+            Settings = _settingsService.Settings;
 
             // Recreate download service with default settings
             RecreateDownloadService();
@@ -760,7 +781,7 @@ public partial class MainWindowViewModel : ViewModelBase
                     FileName = logPath,
                     UseShellExecute = true
                 };
-                System.Diagnostics.Process.Start(psi);
+                SystemShell.Start(psi);
                 _logger.LogInformation("Opened log directory: {LogPath}", logPath);
             }
             else

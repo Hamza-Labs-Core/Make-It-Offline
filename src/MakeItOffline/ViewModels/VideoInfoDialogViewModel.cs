@@ -1,3 +1,4 @@
+using MakeItOffline.Avalonia.Services;
 using System;
 using System.IO;
 using System.Diagnostics;
@@ -89,7 +90,7 @@ public partial class VideoInfoDialogViewModel : ObservableObject
         {
             try
             {
-                Process.Start(new ProcessStartInfo
+                SystemShell.Start(new ProcessStartInfo
                 {
                     FileName = Video.Url,
                     UseShellExecute = true
@@ -120,23 +121,23 @@ public partial class VideoInfoDialogViewModel : ObservableObject
                 if (fileExists)
                 {
                     // Select the file in explorer
-                    Process.Start("explorer.exe", $"/select,\"{Video.FilePath}\"");
+                    SystemShell.Start("explorer.exe", $"/select,\"{Video.FilePath}\"");
                 }
                 else if (folderExists)
                 {
                     // Just open the folder
-                    Process.Start("explorer.exe", $"\"{folder}\"");
+                    SystemShell.Start("explorer.exe", $"\"{folder}\"");
                 }
             }
             else if (OperatingSystem.IsMacOS())
             {
                 if (fileExists)
                 {
-                    Process.Start("open", $"-R \"{Video.FilePath}\"");
+                    SystemShell.Start("open", $"-R \"{Video.FilePath}\"");
                 }
                 else if (folderExists)
                 {
-                    Process.Start("open", $"\"{folder}\"");
+                    SystemShell.Start("open", $"\"{folder}\"");
                 }
             }
             else
@@ -144,7 +145,7 @@ public partial class VideoInfoDialogViewModel : ObservableObject
                 // Linux - just open folder
                 if (folderExists)
                 {
-                    Process.Start(new ProcessStartInfo
+                    SystemShell.Start(new ProcessStartInfo
                     {
                         FileName = folder,
                         UseShellExecute = true

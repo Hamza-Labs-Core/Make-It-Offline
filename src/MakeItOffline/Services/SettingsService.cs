@@ -9,7 +9,7 @@ namespace MakeItOffline.Avalonia.Services;
 /// <summary>
 /// Service for persisting application settings to JSON file
 /// </summary>
-public class SettingsService
+public class SettingsService : ISettingsService
 {
     private readonly string _settingsPath;
     private readonly JsonSerializerOptions _jsonOptions;
@@ -141,7 +141,12 @@ public class SettingsService
 
             var json = JsonSerializer.Serialize(settings, _jsonOptions);
             await File.WriteAllTextAsync(_settingsPath, json);
-            Settings = settings; // Update cached instance
+
+            // Keep the same object: other services hold on to it
+            if (!ReferenceEquals(Settings, settings))
+            {
+                Settings.CopyFrom(settings);
+            }
         }
         catch (Exception ex)
         {
