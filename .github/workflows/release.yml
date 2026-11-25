@@ -53,6 +53,18 @@ jobs:
             -p:EnableCompressionInSingleFile=true \
             --output publish/${{ matrix.runtime }}
 
+      # Video playback needs the files of VLC. On Linux they come from the system
+      - name: Check the video player files
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          dotnet --version
+          find publish/${{ matrix.runtime }} -iname '*.dll' | wc -l
+          find publish/${{ matrix.runtime }} -iname '*vlc*' -maxdepth 4 | head -20
+          ls -la ~/.nuget/packages/videolan.libvlc.*/*/ ~/.nuget/packages/videolan.libvlc.*/*/build || true
+          find ~/.nuget/packages/videolan.libvlc.* -iname '*.dll' | wc -l
+          find publish/${{ matrix.runtime }} \( -name libvlc.dll -o -name libvlc.dylib \) | grep .
+
       - name: Start the release build
         shell: bash
         env:
