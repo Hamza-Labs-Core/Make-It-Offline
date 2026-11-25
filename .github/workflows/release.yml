@@ -90,7 +90,9 @@ jobs:
         if: runner.os != 'Linux'
         shell: bash
         run: |
-          python3 tests/playback/check_playback.py             publish/${{ matrix.runtime }}/MakeItOffline.Avalonia${{ runner.os == 'Windows' && '.exe' || '' }}             src/MakeItOffline.Cli/bin/Release/net9.0/mio.dll playback-test
+          python3 tests/playback/check_playback.py \
+            publish/${{ matrix.runtime }}/MakeItOffline.Avalonia${{ runner.os == 'Windows' && '.exe' || '' }} \
+            src/MakeItOffline.Cli/bin/Release/net9.0/mio.dll playback-test
 
       - name: Upload pictures of the playback
         if: always() && runner.os != 'Linux'
