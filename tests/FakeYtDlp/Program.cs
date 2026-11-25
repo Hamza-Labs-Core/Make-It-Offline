@@ -1,0 +1,136 @@
+using System.Text.Json;
+
+namespace FakeYtDlp;
+
+/// <summary>
+/// Stands in for yt-dlp in tests, so that they are fast and need no network.
+/// What it does depends on the URL: "fail" fails, "slow" takes its time, "list=" and "/@" are playlists and channels.
+/// </summary>
+internal static class Program
+{
+    private const int EntriesPerChannel = 3;
+
+    public static async Task<int> Main(string[] args)
+    {
+        Log(args);
+
+        if (args.Contains("--version"))
+        {
+            Console.WriteLine("2026.01.01");
+            return 0;
+        }
+
+        if (args.Contains("-U") || args.Contains("--update"))
+        {
+            Console.WriteLine("yt-dlp is up to date (2026.01.01)");
+            return 0;
+        }
+
+        var url = args.LastOrDefault(a => a.StartsWith("http", StringComparison.Ordinal));
+        if (url == null)
+        {
+            await Console.Error.WriteLineAsync("ERROR: You must provide at least one URL.");
+            return 2;
+        }
+
+        if (url.Contains("fail", StringComparison.Ordinal))
+        {
+            await Console.Error.WriteLineAsync("ERROR: [youtube] This fake video always fails");
+            return 1;
+        }
+
+        if (args.Any(a => a is "-J" or "--dump-single-json" or "-j" or "--dump-json"))
+        {
+            Console.WriteLine(Describe(url));
+            return 0;
+        }
+
+        return await DownloadAsync(args, url);
+    }
+
+    private static string Describe(string url)
+    {
+        if (!url.Contains("/@", StringComparison.Ordinal) && !url.Contains("list=", StringComparison.Ordinal))
+        {
+            return JsonSerializer.Serialize(Video(GetId(url)));
+        }
+
+        // Names of fake channels and playlists start their video IDs
+        var name = url.Split("/@").Last().Split("list=").Last().Split('/')[0].Split('&')[0];
+        var entries = Enumerable.Range(1, EntriesPerChannel).Select(i => Video($"{name}{i}".PadLeft(11, '0')[..11]));
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["_type"] = "playlist",
+            ["id"] = name,
+            ["title"] = $"Fake {name}",
+            ["uploader"] = $"Fake {name}",
+            ["channel_id"] = name,
+            ["webpage_url"] = url,
+            ["entries"] = entries.ToArray()
+        });
+    }
+
+    private static Dictionary<string, object?> Video(string id)
+    {
+        return new Dictionary<string, object?>
+        {
+            ["_type"] = "video",
+            ["id"] = id,
+            ["title"] = $"Fake video {id}",
+            ["ext"] = "mp4",
+            ["format"] = "1080p",
+            ["duration"] = 10800,
+            ["uploader"] = "Fake uploader",
+            ["webpage_url"] = $"https://www.youtube.com/watch?v={id}",
+            ["view_count"] = 1000,
+            ["like_count"] = 10
+        };
+    }
+
+    private static async Task<int> DownloadAsync(string[] args, string url)
+    {
+        var id = GetId(url);
+        var template = GetOption(args, "-o") ?? GetOption(args, "--output") ?? "%(title)s.%(ext)s";
+        var path = Path.GetFullPath(template
+            .Replace("%(title)s", $"Fake video {id}", StringComparison.Ordinal)
+            .Replace("%(ext)s", "mp4", StringComparison.Ordinal)
+            .Replace("%(id)s", id, StringComparison.Ordinal));
+        var steps = url.Contains("slow", StringComparison.Ordinal) ? 400 : 4;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Console.WriteLine($"[download] Destination: {path}");
+        for (var step = 1; step <= steps; step++)
+        {
+            Console.WriteLine($"[download] {100.0 * step / steps,5:0.0}% of 1.00MiB at 2.00MiB/s ETA 00:01");
+            await Task.Delay(100);
+        }
+
+        await File.WriteAllBytesAsync(path, new byte[1024]);
+
+        // How yt-dlp reports the finished file to the application
+        Console.WriteLine($"outfile: {path}");
+        return 0;
+    }
+
+    private static string GetId(string url) => url.Split("v=").Last().Split('/').Last().Split('&')[0];
+
+    private static string? GetOption(string[] args, string name)
+    {
+        var index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    private static void Log(string[] args)
+    {
+        var file = Environment.GetEnvironmentVariable("FAKE_YTDLP_LOG");
+        if (string.IsNullOrEmpty(file))
+        {
+            return;
+        }
+
+        // Several downloads can run at the same time
+        using var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        using var writer = new StreamWriter(stream);
+        writer.WriteLine(string.Join(' ', args));
+    }
+}

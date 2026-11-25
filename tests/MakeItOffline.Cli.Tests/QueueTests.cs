@@ -1,0 +1,305 @@
+using FluentAssertions;
+
+namespace MakeItOffline.Cli.Tests;
+
+[Collection(AppCollection.Name)]
+public sealed class QueueTests(AppFixture app) : IAsyncLifetime
+{
+    private const string Items = "#QueueItemsControl";
+
+    public async Task InitializeAsync()
+    {
+        await app.RunAsync("home");
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Downloads");
+        await app.RunAsync("click", "Stop queue");
+        await app.RunAsync("vm", "run", "Queue.ClearAll");
+        await AppFixture.EventuallyAsync(async () => (await app.TryRunAsync("rows", Items)).Output is "(no rows)" or "", "the queue is empty");
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private static string Url(string id) => $"https://www.youtube.com/watch?v={id}";
+
+    private async Task AddAsync(params string[] ids)
+    {
+        await app.RunAsync("click", "Add multiple URLs");
+        await app.RunAsync("type", "textbox:URLs", string.Join('\n', ids.Select(Url)));
+        await app.RunAsync("click", "button:Add All");
+        await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(Items)).Count(r => r.Contains("youtube")) == ids.Length, "all are added");
+    }
+
+    private async Task WaitForStatusAsync(string id, string status, int seconds = 30)
+    {
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RunAsync("rows", Items)).Split("\n").Any(l => l.Contains(id) && l.Contains(status)),
+            $"{id} is {status}",
+            seconds,
+            async () => $"{await app.RunAsync("rows", Items)}\n{app.ReadLog(id)}");
+    }
+
+    [Fact]
+    public async Task AddUrl_ShouldDownloadTheVideo()
+    {
+        await app.RunAsync("click", "#AddUrlButton");
+        await app.RunAsync("type", "textbox:URL", Url("addurl00001"));
+        await app.RunAsync("click", "button:Add");
+        await app.RunAsync("click", "Start queue");
+
+        await WaitForStatusAsync("addurl00001", "Complete");
+        (await app.RunAsync("rows", Items)).Should().Contain("Fake video addurl00001");
+        Directory.GetFiles(app.Downloads, "*addurl00001*", SearchOption.AllDirectories).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AddUrl_ShouldRecognizePlaylists()
+    {
+        await app.RunAsync("click", "#AddUrlButton");
+        await app.RunAsync("type", "textbox:URL", "https://www.youtube.com/playlist?list=queuelist");
+        await app.RunAsync("click", "button:Add");
+        await app.RunAsync("wait", "text:Playlist Detected");
+        await app.RunAsync("click", "button:Download All");
+
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(Items)).Count(r => r.Contains("queuelist")) == 3,
+            "all videos of the playlist are added");
+    }
+
+    [Fact]
+    public async Task ImportFromFile_ShouldAddTheUrls()
+    {
+        var file = Path.Combine(app.Root, "urls.txt");
+        await File.WriteAllLinesAsync(file, [Url("import00001"), Url("import00002")]);
+
+        await app.RunAsync("pick", file);
+        await app.RunAsync("click", "Import URLs from file");
+
+        await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(Items)).Count(r => r.Contains("import0000")) == 2, "both are added");
+    }
+
+    [Fact]
+    public async Task PauseResumeCancel_ShouldControlADownload()
+    {
+        await AddAsync("slow0000001");
+        await app.RunAsync("click", "Start queue");
+        await WaitForStatusAsync("slow0000001", "Downloading");
+
+        await app.RunAsync("click", $"{Items} >> row:1 >> Pause");
+        await WaitForStatusAsync("slow0000001", "Paused");
+        await app.RunAsync("click", $"{Items} >> row:1 >> Resume");
+        await WaitForStatusAsync("slow0000001", "Downloading");
+        await app.RunAsync("click", $"{Items} >> row:1 >> Cancel");
+        await WaitForStatusAsync("slow0000001", "Cancelled");
+    }
+
+    [Fact]
+    public async Task PauseAllAndResumeAll_ShouldControlEveryDownload()
+    {
+        await AddAsync("slow0000002");
+        await app.RunAsync("click", "Start queue");
+        await WaitForStatusAsync("slow0000002", "Downloading");
+
+        await app.RunAsync("click", "Pause all");
+        await WaitForStatusAsync("slow0000002", "Paused");
+        await app.RunAsync("click", "Resume all");
+        await WaitForStatusAsync("slow0000002", "Downloading");
+    }
+
+    [Fact]
+    public async Task Failure_ShouldShowWhyAndCanBeRetried()
+    {
+        await AddAsync("fail0000001");
+        await app.RunAsync("click", "Start queue");
+        await WaitForStatusAsync("fail0000001", "Failed", seconds: 90);
+        (await app.RunAsync("text", Items)).Should().Contain("always fails");
+
+        var tries = await app.CountYtDlpRunsAsync("fail0000001");
+        await app.RunAsync("click", $"{Items} >> row:1 >> Retry");
+        await AppFixture.EventuallyAsync(async () => await app.CountYtDlpRunsAsync("fail0000001") > tries, "it is tried again");
+        await WaitForStatusAsync("fail0000001", "Failed", seconds: 90);
+
+        tries = await app.CountYtDlpRunsAsync("fail0000001");
+        await app.RunAsync("click", "Retry all failed");
+        await AppFixture.EventuallyAsync(async () => await app.CountYtDlpRunsAsync("fail0000001") > tries, "all are tried again");
+    }
+
+    [Fact]
+    public async Task Order_ShouldFollowTheMoveCommands()
+    {
+        await AddAsync("order000001", "order000002", "order000003");
+        await ExpectOrderAsync("1", "2", "3");
+
+        await app.RunAsync("click", $"{Items} >> row:order000001 >> Move Down");
+        await ExpectOrderAsync("2", "1", "3");
+        await app.RunAsync("click", $"{Items} >> row:order000001 >> Move Up");
+        await ExpectOrderAsync("1", "2", "3");
+        await app.RunAsync("menu", $"{Items} >> row:order000003", "Move to Top");
+        await ExpectOrderAsync("3", "1", "2");
+        await app.RunAsync("menu", $"{Items} >> row:order000003", "Move to Bottom");
+        await ExpectOrderAsync("1", "2", "3");
+    }
+
+    private async Task ExpectOrderAsync(params string[] ends)
+    {
+        await AppFixture.EventuallyAsync(
+            async () =>
+            {
+                var rows = (await app.RowsAsync(Items)).Where(r => r.Contains("order")).ToArray();
+                return rows.Length == ends.Length && rows.Zip(ends).All(p => p.First.Contains($"order00000{p.Second}"));
+            },
+            $"the order is {string.Join(", ", ends)}");
+    }
+
+    [Theory]
+    [InlineData("High")]
+    [InlineData("Normal")]
+    [InlineData("Low")]
+    public async Task Priority_ShouldBeSetFromTheMenu(string priority)
+    {
+        await AddAsync("prior000001");
+
+        await app.RunAsync("menu", $"{Items} >> row:prior000001", "Set Priority", priority);
+
+        await AppFixture.EventuallyAsync(
+            () => Task.FromResult(PriorityOf("prior000001") == priority),
+            $"the priority is {priority}");
+    }
+
+    private string? PriorityOf(string id)
+    {
+        using var context = app.OpenDatabase();
+        return context.DownloadQueue.AsEnumerable().FirstOrDefault(q => q.Url.Contains(id))?.Priority.ToString();
+    }
+
+    [Fact]
+    public async Task Remove_ShouldTakeItemsOut()
+    {
+        await AddAsync("remove00001", "remove00002");
+
+        await app.RunAsync("click", $"{Items} >> row:remove00001 >> Remove from queue");
+        await AppFixture.EventuallyAsync(async () => !(await app.RunAsync("rows", Items)).Contains("remove00001"), "the first is gone");
+        await app.RunAsync("menu", $"{Items} >> row:remove00002", "Remove");
+        await AppFixture.EventuallyAsync(async () => await app.RunAsync("rows", "#QueueItemsControl") == "(no rows)", "both are gone");
+    }
+
+    [Fact]
+    public async Task ClearCompleted_ShouldKeepTheRest()
+    {
+        await AddAsync("clear000001", "slow0000003");
+        await app.RunAsync("click", "Start queue");
+        await WaitForStatusAsync("clear000001", "Complete");
+
+        await app.RunAsync("click", "Clear completed");
+
+        await AppFixture.EventuallyAsync(async () => !(await app.RunAsync("rows", Items)).Contains("clear000001"), "the completed one is gone");
+        (await app.RunAsync("rows", Items)).Should().Contain("slow0000003");
+    }
+
+    [Fact]
+    public async Task ClearQueue_ShouldAskFirst()
+    {
+        await AddAsync("keep0000001");
+
+        await app.RunAsync("click", "Clear entire queue");
+        await app.RunAsync("click", "button:Cancel");
+        (await app.RunAsync("rows", Items)).Should().Contain("keep0000001");
+
+        await app.RunAsync("click", "Clear entire queue");
+        await app.RunAsync("click", "button:Clear Queue");
+        await AppFixture.EventuallyAsync(async () => await app.RunAsync("rows", Items) == "(no rows)", "the queue is empty");
+    }
+
+    [Fact]
+    public async Task ClearQueue_ShouldStopWhatIsDownloading()
+    {
+        await AddAsync("slow0000071", "slow0000072", "slow0000073");
+        await WaitForStatusAsync("slow0000071", "Downloading");
+
+        await app.RunAsync("click", "Clear entire queue");
+        await app.RunAsync("click", "button:Clear Queue");
+        await AppFixture.EventuallyAsync(async () => await app.RunAsync("rows", Items) == "(no rows)", "the queue is empty");
+
+        // The slots are free again
+        await AddAsync("after000001");
+        await app.RunAsync("click", "Start queue", "--no-wait");
+        await WaitForStatusAsync("after000001", "Complete");
+    }
+
+    [Fact]
+    public async Task Checks_ShouldNotUseUpTheDownloadSlots()
+    {
+        await app.RunAsync("open", "subscriptions");
+        await app.RunAsync("click", "tab:Channels");
+        for (var i = 0; i < 5; i++)
+        {
+            await app.RunAsync("click", "row:Seeded channel >> Check for new videos");
+        }
+
+        await app.RunAsync("open", "queue");
+        await AddAsync("checks00001");
+        await app.RunAsync("click", "Start queue", "--no-wait");
+        await WaitForStatusAsync("checks00001", "Complete");
+    }
+
+    [Fact]
+    public async Task ConcurrentDownloads_ShouldAcceptOnlySensibleNumbers()
+    {
+        await app.RunAsync("set", "Concurrent downloads", "5");
+        (await app.RunAsync("get", "Concurrent downloads")).Should().Be("5");
+        (await app.FailAsync("set", "Concurrent downloads", "50")).Should().Contain("outside 1 to 10");
+        await app.RunAsync("set", "Concurrent downloads", "3");
+    }
+
+    [Fact]
+    public async Task Dialogs_ShouldCloseWithCancel()
+    {
+        await app.RunAsync("click", "#AddUrlButton");
+        await app.RunAsync("type", "textbox:URL", "nothing");
+        await app.RunAsync("click", "button:Cancel");
+        await app.RunAsync("click", "Add multiple URLs");
+        await app.RunAsync("click", "button:Cancel");
+        (await app.RunAsync("rows", Items)).Should().Be("(no rows)");
+    }
+
+    [Fact]
+    public async Task OperationsAndTerminal_ShouldShowAndForgetWhatHappened()
+    {
+        await AddAsync("term0000001");
+        await app.RunAsync("click", "Start queue");
+        await WaitForStatusAsync("term0000001", "Complete");
+
+        await app.RunAsync("click", "tab:Terminal");
+        (await app.RunAsync("text")).Should().Contain("Tool Output Terminals");
+        await app.RunAsync("click", "button:Clear Done");
+        await app.RunAsync("click", "button:Clear All");
+
+        await app.RunAsync("open", "subscriptions");
+        await app.RunAsync("click", "row:Seeded channel >> Check for new videos");
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Operations");
+        await app.RunAsync("wait", "text:Seeded channel", "--timeout", "30");
+        await app.RunAsync("click", "button:Clear Done");
+        await app.TryRunAsync("click", "button:Clear All");
+        await app.RunAsync("wait", "text:No operations yet");
+    }
+
+    [Fact]
+    public async Task FoundVideos_ShouldBeDownloadableFromOperations()
+    {
+        await app.RunAsync("click", "tab:Operations");
+        var clear = await app.TryRunAsync("click", "button:Clear All");
+        clear.Code.Should().BeOneOf(0, 1);
+
+        await app.RunAsync("open", "subscriptions");
+        await app.RunAsync("click", "row:Seeded channel >> Check for new videos");
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Operations");
+        await app.RunAsync("wait", "button:Download All", "--timeout", "30");
+        await app.RunAsync("click", "button:Download All[1]");
+        await app.RunAsync("click", "tab:Downloads");
+
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(Items)).Count(r => r.Contains("seeded")) == 3,
+            "the found videos are in the queue");
+    }
+}

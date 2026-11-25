@@ -1,0 +1,282 @@
+using System.Text.Json;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
+
+namespace MakeItOffline.Cli.Tests;
+
+/// <summary>
+/// Hovering, dragging, menus, and features that happen by themselves.
+/// </summary>
+[Collection(AppCollection.Name)]
+public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
+{
+    private const string List = "#VideoListBox";
+    private const string Gallery = "#GalleryScrollViewer";
+
+    public async Task InitializeAsync()
+    {
+        await app.RunAsync("home");
+        await app.RunAsync("vm", "set", "Library.CurrentViewMode", "List");
+        await app.RunAsync("set", "Show", "All Videos");
+        await app.RunAsync("set", "Sort by", "Title");
+        await app.RunAsync("set", "Toggle sort direction (Ascending/Descending)", "off");
+        await app.RunAsync("type", "Search videos...", "A seeded video 0");
+        await app.RunAsync("wait", $"{List} >> row:A seeded video 01");
+    }
+
+    public async Task DisposeAsync()
+    {
+        await app.RunAsync("home");
+        await app.RunAsync("clear", "Search videos...");
+    }
+
+    [Fact]
+    public async Task Play_ShouldAppearOnHoverInTheList()
+    {
+        (await app.RunAsync("tree", List)).Should().Contain("\"Play video\" (on hover)");
+
+        await app.RunAsync("click", $"{List} >> row:A seeded video 01 >> Play video");
+
+        (await app.RunAsync("opened")).Should().EndWith("A seeded video 01.mp4");
+    }
+
+    [Fact]
+    public async Task Gallery_ShouldOfferAllActionsOnHover()
+    {
+        await app.RunAsync("click", "Toggle between list and gallery view");
+        try
+        {
+            await app.RunAsync("click", $"{Gallery} >> row:A seeded video 02 >> Play video");
+            (await app.RunAsync("opened")).Should().EndWith("A seeded video 02.mp4");
+            await app.RunAsync("click", $"{Gallery} >> row:A seeded video 02 >> Open in browser");
+            (await app.RunAsync("opened")).Should().Contain("seed0000002");
+            await app.RunAsync("click", $"{Gallery} >> row:A seeded video 02 >> Open folder");
+            (await app.RunAsync("opened")).Should().Contain(app.Downloads);
+            await app.RunAsync("click", $"{Gallery} >> row:A seeded video 02 >> Remove from library");
+            await app.RunAsync("click", "button:Cancel");
+
+            // Only what has not been downloaded can be queued
+            await app.RunAsync("type", "Search videos...", "A seeded video 33");
+            await app.RunAsync("wait", $"{Gallery} >> row:A seeded video 33");
+            await app.RunAsync("click", $"{Gallery} >> row:A seeded video 33 >> Add to download queue");
+        }
+        finally
+        {
+            await app.RunAsync("click", "Toggle between list and gallery view");
+        }
+
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Downloads");
+        await app.RunAsync("wait", "#QueueItemsControl", "--value", "seed0000033");
+    }
+
+    [Fact]
+    public async Task HoverAndLeave_ShouldShowAndHide()
+    {
+        await app.RunAsync("hover", $"{List} >> row:A seeded video 01 >> #ListThumbnailPanel");
+        (await app.RunAsync("tree", $"{List} >> row:A seeded video 01")).Should().Contain("\"Play video\"").And.NotContain("on hover");
+
+        await app.RunAsync("leave");
+        (await app.RunAsync("tree", $"{List} >> row:A seeded video 01")).Should().Contain("on hover");
+    }
+
+    [Fact]
+    public async Task Panel_ShouldBeResizedByDragging()
+    {
+        var before = await PanelWidthAsync();
+
+        await app.RunAsync("drag", "Resize channels panel", "60", "0");
+        (await PanelWidthAsync()).Should().BeApproximately(before + 60, 8);
+        await app.RunAsync("drag", "Resize channels panel", "900", "0");
+        (await PanelWidthAsync()).Should().BeLessThanOrEqualTo(400);
+        await app.RunAsync("drag", "Resize channels panel", "-900", "0");
+        (await PanelWidthAsync()).Should().BeGreaterThanOrEqualTo(150);
+    }
+
+    private async Task<double> PanelWidthAsync()
+    {
+        var picture = Path.Combine(app.Root, "panel.png");
+        var said = await app.RunAsync("screenshot", picture, "#SidebarPanel");
+        return double.Parse(said.Split('(')[1].Split('x')[0]);
+    }
+
+    [Fact]
+    public async Task Menus_ShouldWorkClickByClick()
+    {
+        await app.RunAsync("click", "More options");
+        (await app.RunAsync("tree")).Should().Contain("menuitem \"View Logs\"").And.Contain("menuitem \"Exit\"");
+        await app.RunAsync("click", "menuitem:About");
+        (await app.RunAsync("windows")).Should().Contain("About");
+        await app.RunAsync("close");
+
+        await app.RunAsync("click", "combobox:Sort by");
+        await app.RunAsync("click", "item:Title");
+        (await app.RunAsync("get", "Sort by")).Should().Be("Title");
+
+        // A click next to an open menu closes it first
+        await app.RunAsync("click", "More options");
+        await app.RunAsync("click", "button:Queue");
+        (await app.RunAsync("tree")).Should().NotContain("menuitem");
+    }
+
+    [Fact]
+    public async Task Player_ShouldPlayAndFollowTheKeyboard()
+    {
+        var sound = await Workflows.WriteSoundAsync(app, seconds: 60);
+        await using (var context = app.OpenDatabase())
+        {
+            context.Videos.Add(new Video
+            {
+                Url = "https://example.com/sound",
+                Title = "Sound for the player",
+                FilePath = sound,
+                Status = DownloadStatus.Complete,
+                CreatedAt = DateTime.UtcNow
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await app.RunAsync("open", "player", "Sound for the player");
+        (await app.RunAsync("text")).Should().Contain("Sound for the player");
+        (await app.RunAsync("vm", "get", "VideoPlayer.HasError")).Should().Be("False");
+        await app.RunAsync("click", "Play/Pause (Space)");
+        await AppFixture.EventuallyAsync(async () => await PositionAsync() > 0, "it plays");
+
+        await app.RunAsync("press", "Space", "button:1x");
+        var paused = await PositionAsync();
+        await app.RunAsync("sleep", "1");
+        (await PositionAsync()).Should().BeApproximately(paused, 0.6, "it is paused");
+        await app.RunAsync("press", "Space", "button:1x");
+
+        await app.RunAsync("press", "Right", "button:1x");
+        await AppFixture.EventuallyAsync(async () => await PositionAsync() > 9, "it skips forward");
+        await app.RunAsync("click", "⏪");
+        await app.RunAsync("click", "⏩");
+        var volume = double.Parse(await app.RunAsync("vm", "get", "VideoPlayer.Volume"), System.Globalization.CultureInfo.InvariantCulture);
+        await app.RunAsync("press", "Down", "button:1x");
+        double.Parse(await app.RunAsync("vm", "get", "VideoPlayer.Volume"), System.Globalization.CultureInfo.InvariantCulture)
+            .Should().BeApproximately(volume - 0.05, 0.01);
+        await app.RunAsync("press", "M", "button:1x");
+        await app.RunAsync("click", "Stop");
+        await app.RunAsync("close");
+    }
+
+    private async Task<double> PositionAsync()
+    {
+        return double.Parse(await app.RunAsync("vm", "get", "VideoPlayer.Position"), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Fact]
+    public async Task Notifications_ShouldRunTheirActionAndBeDismissed()
+    {
+        await app.RunAsync("open", "notification");
+        await app.RunAsync("click", "button:Do it");
+        await app.RunAsync("wait", "button:Do it", "--gone");
+
+        await app.RunAsync("open", "notification");
+        await app.RunAsync("click", "button:Dismiss");
+        await app.RunAsync("wait", "button:Do it", "--gone");
+    }
+
+    [Fact]
+    public async Task Jobs_ShouldBeShownAndCancelled()
+    {
+        await app.RunAsync("open", "job");
+        await app.RunAsync("click", "button:Example job");
+        await app.RunAsync("wait", "text:Example job");
+
+        await app.RunAsync("click", "button:Cancel all");
+        await app.RunAsync("wait", "button:Ready");
+        await app.RunAsync("click", "button:Clear Completed");
+        await app.RunAsync("wait", "button:Clear Completed", "--gone");
+        await app.RunAsync("vm", "set", "StatusBar.IsExpanded", "false");
+    }
+
+    [Fact]
+    public async Task Import_ShouldBringInChannelsAndVideos()
+    {
+        var file = await Workflows.WriteTartubeExportAsync(app, "imported");
+        await app.RunAsync("click", "Import from Tartube");
+        await app.RunAsync("pick", file);
+        await app.RunAsync("click", "button:Browse...");
+        await app.RunAsync("click", "button:Next →");
+        await app.RunAsync("wait", "button:Start Import", "--enabled", "--timeout", "30");
+        await app.RunAsync("click", "button:← Back");
+        await app.RunAsync("click", "button:Next →");
+        await app.RunAsync("wait", "button:Start Import", "--enabled", "--timeout", "30");
+        await app.RunAsync("check", "Mark all channels as subscribed");
+        await app.RunAsync("click", "button:Start Import", "--timeout", "60");
+        await app.RunAsync("wait", "text:Import Successful", "--timeout", "60");
+        await app.RunAsync("click", "button:Close");
+
+        await using var context = app.OpenDatabase();
+        context.Channels.Should().ContainSingle(c => c.Name == "Channel of imported" && c.IsSubscribed);
+        context.Videos.Should().ContainSingle(v => v.Title == "Video of imported");
+
+        var channel = context.Channels.Single(c => c.Name == "Channel of imported");
+        channel.IsSubscribed = false;
+        await context.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Update_ShouldRunYtDlp()
+    {
+        await app.RunAsync("open", "update-settings");
+        await app.RunAsync("vm", "set", "UpdateSettings.YtDlpUpdateAvailable", "true");
+        var before = await app.CountYtDlpRunsAsync("-U");
+        await app.RunAsync("click", "button:Update Now", "--timeout", "60");
+        await AppFixture.EventuallyAsync(async () => await app.CountYtDlpRunsAsync("-U") > before, "yt-dlp is updated");
+        await app.RunAsync("close");
+    }
+
+    [Fact]
+    public async Task Exit_ShouldCloseTheApplication()
+    {
+        await using var other = await app.StartOtherAsync();
+        await other.TryRunAsync("menu", "More options", "Exit");
+        await AppFixture.EventuallyAsync(async () => (await other.TryRunAsync("status")).Code == 2, "it is closed");
+    }
+
+    [Fact]
+    public async Task Clipboard_ShouldOfferVideosThatAreCopied()
+    {
+        if (AppFixture.IsVisible)
+        {
+            // A visible application shares the clipboard with whoever is watching
+            return;
+        }
+
+        await using var other = await app.StartOtherAsync(settings =>
+        {
+            settings.ClipboardMonitor.Enabled = true;
+            settings.ClipboardMonitor.ContinuousMonitoring = true;
+            settings.ClipboardMonitor.PollingIntervalSeconds = 1;
+            settings.ClipboardMonitor.NotificationTimeoutSeconds = 0;
+        });
+
+        await other.RunAsync("clipboard", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        await other.RunAsync("wait", "button:Add to Queue", "--timeout", "30");
+        await other.RunAsync("click", "button:Add to Queue");
+        await other.RunAsync("open", "queue");
+        await other.RunAsync("wait", "#QueueItemsControl", "--value", "dQw4w9WgXcQ", "--timeout", "30");
+
+        await other.RunAsync("clipboard", "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+        await other.RunAsync("wait", "button:Add to Queue", "--timeout", "30");
+        await other.RunAsync("click", "button:Dismiss");
+        await other.RunAsync("wait", "button:Add to Queue", "--gone");
+    }
+
+    [Fact]
+    public async Task NewInstallation_ShouldWelcomeAndWork()
+    {
+        await using var other = await app.StartOtherAsync(settings => settings.HasShownWelcomeScreen = false);
+        (await other.RunAsync("windows")).Should().Contain("Welcome");
+        await other.RunAsync("click", "button:Skip");
+        await other.RunAsync("wait", "#VideoListBox");
+        await other.RunAsync("click", "button:Queue");
+        await other.RunAsync("click", "button:Subscriptions");
+        await other.RunAsync("wait", "+ Add");
+    }
+}

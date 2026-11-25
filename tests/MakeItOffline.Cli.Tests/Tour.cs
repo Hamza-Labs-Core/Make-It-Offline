@@ -1,0 +1,293 @@
+namespace MakeItOffline.Cli.Tests;
+
+/// <summary>
+/// Visits every screen in every state, and looks at what is there.
+/// </summary>
+internal sealed class Tour(AppFixture app)
+{
+    private const string Items = "#QueueItemsControl";
+
+    public async Task RunAsync()
+    {
+        await LibraryAsync();
+        await QueueAsync();
+        await SubscriptionsAsync();
+        await DialogsAsync();
+        await SettingsAsync();
+        await HiddenScreensAsync();
+        await app.RunAsync("home");
+    }
+
+    private async Task DoAsync(params string[] args) => await app.RunAsync(args);
+
+    private async Task LookAsync() => await app.RunAsync("tree");
+
+    private async Task LookAtMenuAsync(string selector)
+    {
+        await DoAsync("menu", selector);
+        await LookAsync();
+    }
+
+    private async Task LibraryAsync()
+    {
+        await DoAsync("home");
+        await DoAsync("set", "Show", "All Videos");
+        await DoAsync("clear", "Search videos...");
+        await LookAsync();
+        await DoAsync("click", "More options");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+
+        await DoAsync("click", "item:Seeded channel");
+        await DoAsync("wait", "button:All Videos");
+        await LookAsync();
+        await DoAsync("click", "button:All Videos");
+
+        await DoAsync("click", "toggle:Select");
+        await LookAsync();
+        await DoAsync("click", "toggle:Cancel");
+
+        await DoAsync("click", "Toggle between list and gallery view");
+        await LookAsync();
+        await DoAsync("click", "Toggle between list and gallery view");
+
+        await DoAsync("click", "#VideoListBox >> row:1 >> Remove from library");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+
+        await DoAsync("click", "#VideoListBox >> row:1 >> Video info");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+
+        await DoAsync("open", "job");
+        await DoAsync("vm", "set", "StatusBar.IsExpanded", "true");
+        await LookAsync();
+        await DoAsync("vm", "run", "StatusBar.CancelAll");
+        await DoAsync("wait", "button:Clear Completed");
+        await LookAsync();
+        await DoAsync("vm", "set", "StatusBar.IsExpanded", "false");
+
+        await DoAsync("open", "notification");
+        await LookAsync();
+        await DoAsync("click", "button:Do it");
+    }
+
+    private async Task QueueAsync()
+    {
+        await DoAsync("open", "queue");
+        await DoAsync("click", "tab:Downloads");
+        await DoAsync("vm", "run", "Queue.ClearAll");
+        await LookAsync();
+
+        await AddAsync("slow0000091", "fail0000091");
+        await DoAsync("wait", $"{Items} >> row:slow0000091 >> Pause", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", $"{Items} >> row:slow0000091 >> Pause");
+        await DoAsync("wait", $"{Items} >> row:slow0000091 >> Resume", "--timeout", "30");
+        await DoAsync("wait", $"{Items} >> row:fail0000091 >> Retry", "--timeout", "90");
+        await LookAsync();
+
+        await DoAsync("click", "Clear entire queue");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+        await DoAsync("click", "Add multiple URLs");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+        await DoAsync("click", "#AddUrlButton");
+        await LookAsync();
+        await DoAsync("type", "textbox:URL", "https://www.youtube.com/playlist?list=tourlist");
+        await DoAsync("click", "button:Add");
+        await DoAsync("wait", "text:Playlist Detected");
+        await LookAsync();
+        await DoAsync("click", "button:← Back");
+        await DoAsync("click", "button:Cancel");
+
+        await DoAsync("click", "tab:Terminal");
+        await LookAsync();
+
+        await DoAsync("open", "subscriptions");
+        await DoAsync("click", "tab:Channels");
+        await DoAsync("click", "row:Seeded channel >> Check for new videos");
+        await DoAsync("open", "queue");
+        await DoAsync("click", "tab:Operations");
+        await DoAsync("wait", "button:Download All", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", "tab:Downloads");
+
+        // The menu of an item, entry by entry
+        await DoAsync("contextmenu", $"{Items} >> row:1");
+        await LookAsync();
+        await DoAsync("click", "menuitem:Set Priority");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("home");
+        await DoAsync("vm", "run", "Queue.ClearAll");
+    }
+
+    private async Task AddAsync(params string[] ids)
+    {
+        await DoAsync("click", "Add multiple URLs");
+        await DoAsync("type", "textbox:URLs", string.Join('\n', ids.Select(i => $"https://www.youtube.com/watch?v={i}")));
+        await DoAsync("click", "button:Add All");
+        await DoAsync("click", "Start queue");
+    }
+
+    private async Task SubscriptionsAsync()
+    {
+        await DoAsync("open", "subscriptions");
+        await DoAsync("click", "tab:Channels");
+        await DoAsync("set", "Toggle List/Grid view", "off");
+        await LookAsync();
+        await DoAsync("click", "+ Add");
+        await LookAsync();
+        await DoAsync("type", "textbox:URL", "https://www.youtube.com/playlist?list=tourplay");
+        await DoAsync("click", "button:Add Subscription");
+        await DoAsync("click", "tab:Playlists");
+        await DoAsync("wait", "row:Fake tourplay", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", "Toggle List/Grid view");
+        await LookAsync();
+        await DoAsync("click", "row:Fake tourplay >> Unsubscribe");
+        await DoAsync("click", "tab:Channels");
+        await LookAsync();
+        await DoAsync("click", "Toggle List/Grid view");
+        await DoAsync("click", "row:Seeded channel >> View channel details");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+    }
+
+    private async Task DialogsAsync()
+    {
+        await DoAsync("home");
+        await DoAsync("open", "add-download");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+
+        foreach (var screen in new[] { "about", "welcome", "error", "scanner" })
+        {
+            await DoAsync("open", screen);
+            await LookAsync();
+
+            if (screen == "welcome")
+            {
+                await DoAsync("vm", "set", "Welcome.CanMigrateFromTartube", "true");
+                await LookAsync();
+            }
+            else if (screen == "error")
+            {
+                await DoAsync("click", "expander:Technical Details");
+                await LookAsync();
+            }
+
+            await DoAsync("close");
+        }
+
+        await DoAsync("open", "scanner");
+        await DoAsync("vm", "set", "FileScanner.IsScanning", "true");
+        await LookAsync();
+        await DoAsync("vm", "set", "FileScanner.IsScanning", "false");
+        await DoAsync("vm", "set", "FileScanner.ScanComplete", "true");
+        await DoAsync("vm", "set", "FileScanner.ScanSuccessful", "true");
+        await LookAsync();
+        await DoAsync("close");
+
+        await ImportAsync();
+
+        await DoAsync("vm", "set", "MainWindow.IsClipboardNotificationVisible", "true");
+        await DoAsync("vm", "set", "ClipboardNotification.IsVisible", "true");
+        await DoAsync("vm", "set", "ClipboardNotification.ShowSubscribeButton", "true");
+        await LookAsync();
+        await DoAsync("vm", "set", "ClipboardNotification.IsVisible", "false");
+        await DoAsync("vm", "set", "MainWindow.IsClipboardNotificationVisible", "false");
+    }
+
+    private async Task ImportAsync()
+    {
+        await DoAsync("open", "import");
+        await DoAsync("vm", "set", "ImportWizard.ErrorMessage", "Example");
+        await LookAsync();
+        await DoAsync("vm", "set", "ImportWizard.ErrorMessage", "");
+        await DoAsync("pick", await Workflows.WriteTartubeExportAsync(app, "tour"));
+        await DoAsync("click", "button:Browse...");
+        await LookAsync();
+        await DoAsync("click", "button:Next →");
+        await DoAsync("wait", "button:Start Import", "--enabled");
+        await LookAsync();
+
+        // These pass too quickly to be seen
+        await DoAsync("vm", "set", "ImportWizard.CurrentStep", "3");
+        await LookAsync();
+        await DoAsync("vm", "set", "ImportWizard.CurrentStep", "4");
+        await DoAsync("vm", "set", "ImportWizard.ErrorMessage", "Example");
+        await LookAsync();
+        await DoAsync("close");
+    }
+
+    private async Task SettingsAsync()
+    {
+        await DoAsync("open", "settings");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+        await DoAsync("open", "settings-window");
+        await DoAsync("set", "Enable bandwidth limiting", "on");
+        await DoAsync("set", "Enable Splunk logging", "on");
+        await LookAsync();
+        await DoAsync("set", "Enable Splunk logging", "off");
+        await DoAsync("set", "Enable bandwidth limiting", "off");
+        await DoAsync("close");
+    }
+
+    private async Task HiddenScreensAsync()
+    {
+        foreach (var screen in new[]
+                 {
+                     "player", "bandwidth-settings", "subtitle-settings", "clipboard-settings", "translation-settings", "update-settings"
+                 })
+        {
+            await DoAsync("open", screen);
+            await LookAsync();
+
+            if (screen == "player")
+            {
+                await DoAsync("vm", "set", "VideoPlayer.HasError", "true");
+                await LookAsync();
+            }
+            else if (screen == "update-settings")
+            {
+                await DoAsync("vm", "set", "UpdateSettings.YtDlpUpdateAvailable", "true");
+                await LookAsync();
+            }
+
+            await DoAsync("close");
+        }
+
+        await DoAsync("open", "search");
+        await DoAsync("type", "textbox:Search videos...", "A seeded");
+        await DoAsync("sleep", "1");
+        await LookAsync();
+        await DoAsync("click", "button:Filters");
+        await DoAsync("vm", "run", "Search.SaveSearch", "Tour");
+        await LookAsync();
+        await DoAsync("click", "button:Delete");
+        await DoAsync("close");
+
+        await DoAsync("open", "folders");
+        await DoAsync("click", "button:New");
+        await DoAsync("wait", "treeitem:New Folder");
+        await LookAsync();
+        await DoAsync("contextmenu", "treeitem:New Folder");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "treeitem:New Folder", "Delete");
+        await DoAsync("close");
+
+        await DoAsync("open", "tags");
+        await DoAsync("type", "textbox:Add tag...", "tour");
+        await DoAsync("press", "Enter", "textbox:Add tag...");
+        await DoAsync("wait", "Remove tag");
+        await LookAsync();
+        await DoAsync("click", "Remove tag");
+        await LookAsync();
+        await DoAsync("close");
+    }
+}
