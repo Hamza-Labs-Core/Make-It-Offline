@@ -133,7 +133,7 @@ public sealed class CommandTests(AppFixture app) : IAsyncLifetime
         }
 
         var data = Path.Combine(app.Root, "crashed");
-        var channel = AutomationChannel.GetName(Path.Combine(data, "Local", "Make-It-Offline"));
+        var channel = AutomationChannel.GetName(Path.Combine(data, "Local"));
         var leftover = AutomationChannel.GetSocketPath(channel);
         await File.WriteAllTextAsync(leftover, string.Empty);
         try
