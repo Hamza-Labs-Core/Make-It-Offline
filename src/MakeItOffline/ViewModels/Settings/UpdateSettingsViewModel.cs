@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 
@@ -221,7 +222,7 @@ public partial class UpdateSettingsViewModel : ViewModelBase
             StatusMessage = "Updating yt-dlp...";
             _logger?.LogInformation("Starting yt-dlp update");
 
-            var progress = new Progress<double>(p => UpdateProgress = p);
+            using var progress = new OperationProgress<double>(p => UpdateProgress = p);
             var success = await _updateService.UpdateYtDlpAsync(progress);
 
             if (success)

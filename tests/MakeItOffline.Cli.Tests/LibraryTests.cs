@@ -67,6 +67,16 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
         (await app.RowsAsync(List)).Length.Should().BeLessThan(6);
     }
 
+    [Fact]
+    public async Task Filters_ShouldWorkTogether()
+    {
+        await app.RunAsync("set", "Show", "Downloaded");
+        await app.RunAsync("type", "Search videos...", "A seeded video 1");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 10"),
+            "only the downloaded video that matches is shown");
+    }
+
     [Theory]
     [InlineData("Downloaded")]
     [InlineData("Not Downloaded")]

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Tests.Helpers;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
@@ -112,7 +113,7 @@ public class BatchOperationServiceTests : IDisposable
         }
 
         var progressReports = new List<MakeItOffline.Avalonia.Models.BatchOperationProgress>();
-        var progress = new Progress<MakeItOffline.Avalonia.Models.BatchOperationProgress>(p => progressReports.Add(p));
+        var progress = new SynchronousProgress<MakeItOffline.Avalonia.Models.BatchOperationProgress>(p => progressReports.Add(p));
 
         // Act
         await _service.DeleteVideosAsync(videos.Select(v => v.Id), progress);
@@ -216,7 +217,7 @@ public class BatchOperationServiceTests : IDisposable
         }
 
         var progressReports = new List<MakeItOffline.Avalonia.Models.BatchOperationProgress>();
-        var progress = new Progress<MakeItOffline.Avalonia.Models.BatchOperationProgress>(p => progressReports.Add(p));
+        var progress = new SynchronousProgress<MakeItOffline.Avalonia.Models.BatchOperationProgress>(p => progressReports.Add(p));
 
         // Act
         await _service.AddToCollectionAsync(videos.Select(v => v.Id), collection.Id, progress);

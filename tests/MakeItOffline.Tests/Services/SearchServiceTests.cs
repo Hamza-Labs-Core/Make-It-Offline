@@ -586,6 +586,9 @@ public class SearchServiceTests : IDisposable
         await SeedLargeDataset(1000);
         var partialQuery = "vid";
 
+        // The first search also compiles the query, which is not what is measured
+        await _searchService.GetSuggestionsAsync("warm-up");
+
         // Act & Assert - Should complete within 50ms
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var suggestions = await _searchService.GetSuggestionsAsync(partialQuery);

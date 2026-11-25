@@ -187,7 +187,7 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "button:Example job");
         await app.RunAsync("wait", "text:Example job");
 
-        await app.RunAsync("click", "button:Cancel all");
+        await app.RunAsync("click", "button:Cancel all downloads");
         await app.RunAsync("wait", "button:Ready");
         await app.RunAsync("click", "button:Clear Completed");
         await app.RunAsync("wait", "button:Clear Completed", "--gone");
@@ -229,6 +229,59 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "button:Update Now", "--timeout", "60");
         await AppFixture.EventuallyAsync(async () => await app.CountYtDlpRunsAsync("-U") > before, "yt-dlp is updated");
         await app.RunAsync("close");
+    }
+
+    [Fact]
+    public async Task Downloads_ShouldBeShownInTheStatusBar()
+    {
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("vm", "run", "Queue.ClearAll");
+        await app.RunAsync("click", "#AddUrlButton");
+        await app.RunAsync("type", "textbox:URL", "https://www.youtube.com/watch?v=slow0000081");
+        await app.RunAsync("click", "button:Add");
+        await app.RunAsync("click", "Start queue", "--no-wait");
+
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RunAsync("vm", "get", "StatusBar.ActiveJobs")).Contains("slow0000081"), "the download is a job");
+        await app.RunAsync("click", "button:Cancel all downloads");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RunAsync("rows", "#QueueItemsControl")).Contains("Cancelled"), "the download is cancelled");
+        await app.RunAsync("vm", "run", "Queue.ClearAll");
+    }
+
+    [Fact]
+    public async Task Closing_ShouldStopDownloadsAndContinueThemLater()
+    {
+        await app.RunAsync("vm", "run", "Queue.ClearAll");
+        var begin = DateTime.Now;
+        bool IsRunning() => System.Diagnostics.Process.GetProcessesByName("fake-yt-dlp").Any(p =>
+        {
+            try
+            {
+                return p.StartTime >= begin;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+        });
+
+        await using var other = await app.StartOtherAsync();
+        await other.RunAsync("open", "queue");
+        await other.RunAsync("click", "#AddUrlButton");
+        await other.RunAsync("type", "textbox:URL", "https://www.youtube.com/watch?v=slow0000061");
+        await other.RunAsync("click", "button:Add");
+        await other.RunAsync("click", "Start queue", "--no-wait");
+        await other.RunAsync("wait", "#QueueItemsControl", "--value", "Downloading", "--timeout", "30");
+        IsRunning().Should().BeTrue();
+
+        await other.RunAsync("stop");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(!IsRunning()), "yt-dlp is stopped");
+
+        string[] start = AppFixture.IsVisible ? ["start"] : ["start", "--headless"];
+        await other.RunAsync(start);
+        await other.RunAsync("open", "queue");
+        await other.RunAsync("wait", "#QueueItemsControl", "--value", "Downloading", "--timeout", "30");
     }
 
     [Fact]

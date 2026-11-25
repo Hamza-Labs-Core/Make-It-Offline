@@ -504,7 +504,7 @@ public class VideoRepository : IVideoRepository
         _cacheService?.InvalidateGroup("counts");
     }
 
-    private IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
+    internal static IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
     {
         return sortBy switch
         {

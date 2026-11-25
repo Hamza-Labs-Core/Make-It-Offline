@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
@@ -353,7 +354,7 @@ public class DownloadService
             item.ProgressInfo = isResuming ? "Resuming download..." : "Starting download...";
 
             var lastProgressLog = DateTime.UtcNow;
-            var progressReporter = new Progress<DownloadProgress>(p =>
+            using var progressReporter = new OperationProgress<DownloadProgress>(p =>
             {
                 // Update download item with progress
                 if (p.Progress > 0)
@@ -455,6 +456,7 @@ public class DownloadService
                 output: outputReporter,
                 ct: cancellationToken,
                 overrideOptions: options);
+            progressReporter.Dispose();
 
             if (result.Success && result.Data != null)
             {
@@ -587,7 +589,13 @@ public class DownloadService
             // Update video entity with cancelled status
             if (videoEntity != null)
             {
-                videoEntity.Status = Models.Data.DownloadStatus.Cancelled;
+                // A paused download, or one that continues at the next start, still has to be downloaded
+                videoEntity.Status = item.Status switch
+                {
+                    Models.DownloadStatus.Paused => Models.Data.DownloadStatus.Paused,
+                    Models.DownloadStatus.Queued => Models.Data.DownloadStatus.Queued,
+                    _ => Models.Data.DownloadStatus.Cancelled
+                };
 
                 // Handle partial file based on KeepPartialDownloads setting
                 if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
@@ -602,11 +610,11 @@ public class DownloadService
                 }
 
                 await _videoRepository.UpdateAsync(videoEntity);
-                _logger.LogDebug("Video entity updated to Cancelled status: VideoId={VideoId}", videoEntity.Id);
+                _logger.LogDebug("Video entity updated to {Status} status: VideoId={VideoId}", videoEntity.Status, videoEntity.Id);
             }
 
-            // A paused download is stopped in the same way, but stays paused
-            if (item.Status != Models.DownloadStatus.Paused)
+            // Pausing, and closing the application, stop it in the same way but set their own status first
+            if (item.Status == Models.DownloadStatus.Downloading)
             {
                 item.Status = Models.DownloadStatus.Cancelled;
                 item.ProgressInfo = "Cancelled";

@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Avalonia.Threading;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -253,6 +254,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize status bar
         _backgroundJobService = backgroundJobService;
+        _backgroundJobService.TrackDownloads(downloadQueueManager, action => Dispatcher.UIThread.Post(action));
         _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
 
         // Clipboard monitoring will be initialized later
@@ -609,24 +611,24 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _logger.LogInformation("Navigating to library filtered by channel: {ChannelName} (ID: {ChannelId})", channelName, channelId);
 
-        // Switch to library view
+        // Set the filter first, because the view shows the filters that are set when it opens
+        var loading = _libraryViewModel.SetChannelFilterAsync(channelId);
+
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
-
-        // Set the channel filter
-        await _libraryViewModel.SetChannelFilterAsync(channelId);
+        await loading;
     }
 
     private async void OnNavigateToPlaylistVideos(int playlistId, string playlistName)
     {
         _logger.LogInformation("Navigating to library filtered by playlist: {PlaylistName} (ID: {PlaylistId})", playlistName, playlistId);
 
-        // Switch to library view
+        // Set the filter first, because the view shows the filters that are set when it opens
+        var loading = _libraryViewModel.SetPlaylistFilterAsync(playlistId);
+
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
-
-        // Set the playlist filter
-        await _libraryViewModel.SetPlaylistFilterAsync(playlistId);
+        await loading;
     }
 
     [RelayCommand]

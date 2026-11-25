@@ -101,8 +101,15 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     {
         await app.RunAsync("click", "Toggle List/Grid view");
 
+        // What was searched for before does not limit what is shown
+        await app.RunAsync("open", "library");
+        await app.RunAsync("set", "Show", "Favorites");
+        await app.RunAsync("type", "Search videos...", "nothing has this name");
+        await app.RunAsync("open", "subscriptions");
+
         await app.RunAsync("click", "row:Seeded channel >> View videos");
         await app.RunAsync("wait", "#VideoListBox", "--value", "A seeded video 2");
+        (await app.RunAsync("get", "Show")).Should().Contain("All Videos");
         (await app.RunAsync("text", "#VideoListBox")).Should().NotContain("A seeded video 01");
         await app.RunAsync("click", "button:All Videos");
     }

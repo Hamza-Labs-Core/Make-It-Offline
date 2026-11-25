@@ -26,8 +26,12 @@ public class DownloadQueueManager : IDownloadQueueManager
     private readonly IDownloadThrottleService _throttleService;
     private readonly SemaphoreSlim _queueLock = new(1, 1);
     private readonly Dictionary<Guid, DownloadItem> _activeDownloads = new();
+    private readonly AppSettings _settings;
     private readonly RetryPolicy _retryPolicy;
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(4);
+
     private CancellationTokenSource? _queueCts;
+    private bool _isShuttingDown;
     private bool _isProcessing;
 
     public ObservableCollection<DownloadItem> QueueItems { get; } = new();
@@ -60,6 +64,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         _downloadService = downloadService;
         _logger = logger;
         _throttleService = throttleService;
+        _settings = settings;
         MaxConcurrentDownloads = settings.MaxConcurrentDownloads;
         _retryPolicy = new RetryPolicy(
             maxRetries: 3,
@@ -298,9 +303,15 @@ public class DownloadQueueManager : IDownloadQueueManager
     /// <summary>
     /// Stop yt-dlp without waiting for it. Ending a process can take long, and the window must not freeze meanwhile.
     /// </summary>
-    private static void StopProcess(DownloadItem item)
+    private Task StopProcess(DownloadItem item)
     {
         _ = item.CancellationTokenSource?.CancelAsync();
+
+        return Task.Run(() =>
+        {
+            var killed = ChildProcesses.Kill(_settings.YtDlpPath, item.Url);
+            _logger.LogDebug("Ended {Count} processes: QueueId={QueueId}", killed, item.QueueId);
+        });
     }
 
     public async Task ClearAllAsync()
@@ -373,6 +384,31 @@ public class DownloadQueueManager : IDownloadQueueManager
         _logger.LogInformation("Queue processor stopped");
     }
 
+    public async Task ShutdownAsync()
+    {
+        _isShuttingDown = true;
+        _queueCts?.Cancel();
+        _isProcessing = false;
+
+        var active = QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading).ToList();
+        _logger.LogInformation("Stopping {Count} downloads because the application closes", active.Count);
+
+        var stopping = new List<Task>();
+        foreach (var item in active)
+        {
+            item.Status = Models.DownloadStatus.Queued;
+            stopping.Add(StopProcess(item));
+        }
+
+        await Task.WhenAny(Task.WhenAll(stopping), Task.Delay(ShutdownTimeout)).ConfigureAwait(false);
+
+        var deadline = DateTime.UtcNow + ShutdownTimeout;
+        while (_activeDownloads.Count > 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50).ConfigureAwait(false);
+        }
+    }
+
     public async Task PauseDownloadAsync(Guid queueId)
     {
         var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
@@ -383,7 +419,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             // The status comes first: the download looks at it to know why it is stopped
             item.Status = Models.DownloadStatus.Paused;
             item.ProgressInfo = "Paused";
-            StopProcess(item);
+            _ = StopProcess(item);
 
             await UpdateQueueItemAsync(item);
 
@@ -459,7 +495,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         {
             item.Status = Models.DownloadStatus.Cancelled;
             item.ProgressInfo = "Cancelled";
-            StopProcess(item);
+            _ = StopProcess(item);
 
             await UpdateQueueItemAsync(item);
 
@@ -699,6 +735,11 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     private async Task ProcessNextDownloadAsync()
     {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
         if (_activeDownloads.Count >= MaxConcurrentDownloads)
             return;
 
@@ -864,6 +905,9 @@ public class DownloadQueueManager : IDownloadQueueManager
                 }
                 else
                 {
+                    // Being stopped is not a failure
+                    item.CancellationTokenSource?.Token.ThrowIfCancellationRequested();
+
                     // Check if error is retryable
                     var errorType = ParseErrorTypeFromMessage(item.ErrorMessage);
                     var isRetryable = DownloadService.IsRetryableError(errorType);
@@ -919,8 +963,8 @@ public class DownloadQueueManager : IDownloadQueueManager
         {
             stopwatch.Stop();
 
-            // Check if this was a pause or cancel
-            if (item.Status != Models.DownloadStatus.Paused)
+            // Pausing, and closing the application, set their own status first
+            if (item.Status == Models.DownloadStatus.Downloading)
             {
                 item.Status = Models.DownloadStatus.Cancelled;
                 item.ProgressInfo = "Cancelled";

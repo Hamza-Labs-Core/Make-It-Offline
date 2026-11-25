@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -263,6 +264,8 @@ public partial class LibraryViewModel : ViewModelBase
     {
         try
         {
+            ClearStatusAndSearch();
+
             // Make sure channels are loaded
             if (!Channels.Any())
             {
@@ -292,6 +295,9 @@ public partial class LibraryViewModel : ViewModelBase
                     _logger.LogWarning("Channel with ID {ChannelId} not found", channelId);
                 }
             }
+
+            // Choosing the channel that was chosen already does not load by itself
+            await LoadInitialDataAsync();
         }
         catch (Exception ex)
         {
@@ -306,6 +312,8 @@ public partial class LibraryViewModel : ViewModelBase
     {
         try
         {
+            ClearStatusAndSearch();
+
             await using var context = await _contextFactory.CreateDbContextAsync();
             var playlist = await context.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == playlistId);
             if (playlist == null)
@@ -323,6 +331,18 @@ public partial class LibraryViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Error setting playlist filter for ID {PlaylistId}", playlistId);
         }
+    }
+
+    /// <summary>
+    /// "View videos" shows all of them, whatever was searched for before.
+    /// </summary>
+    private void ClearStatusAndSearch()
+    {
+        IsFavoritesFilter = false;
+        IsDownloadedFilter = false;
+        IsNotDownloadedFilter = false;
+        StatusFilter = null;
+        SearchQuery = string.Empty;
     }
 
     [RelayCommand]
@@ -365,39 +385,18 @@ public partial class LibraryViewModel : ViewModelBase
             var skip = (page - 1) * PageSize;
 
             IEnumerable<Video> pageVideos;
-            int? channelIdFilter = SelectedChannel?.Id;
 
-            if (IsFavoritesFilter)
-            {
-                TotalCount = await _videoRepository.GetFavoritesCountAsync();
-                pageVideos = await _videoRepository.GetFavoritesAsync(skip: skip, take: PageSize);
-            }
-            else if (IsDownloadedFilter)
-            {
-                // Filter by downloaded status (FilePath is not null)
-                TotalCount = await GetDownloadedCountAsync(true);
-                pageVideos = await GetDownloadedPagedAsync(true, skip, PageSize);
-            }
-            else if (IsNotDownloadedFilter)
-            {
-                // Filter by not downloaded status (FilePath is null)
-                TotalCount = await GetDownloadedCountAsync(false);
-                pageVideos = await GetDownloadedPagedAsync(false, skip, PageSize);
-            }
-            else if (channelIdFilter.HasValue)
-            {
-                // Filter by selected channel
-                TotalCount = await GetChannelVideoCountAsync(channelIdFilter.Value);
-                pageVideos = await GetChannelVideosPagedAsync(channelIdFilter.Value, skip, PageSize);
-            }
-            else if (PlaylistFilter is { } playlist)
+            if (HasCombinedFilter)
             {
                 await using var context = await _contextFactory.CreateDbContextAsync();
-                var links = context.PlaylistVideos.AsNoTracking().Where(pv => pv.PlaylistId == playlist.Id);
-                TotalCount = await links.CountAsync();
-                pageVideos = await links
-                    .OrderBy(pv => pv.Position)
-                    .Select(pv => pv.Video)
+                var query = BuildFilteredQuery(context);
+                TotalCount = await query.CountAsync();
+
+                // A playlist has an order of its own
+                var sorted = PlaylistFilter == null ? VideoRepository.ApplySorting(query, SelectedSort, SortDescending) : query;
+                pageVideos = await sorted
+                    .Include(v => v.Channel)
+                    .Include(v => v.Tags)
                     .Skip(skip)
                     .Take(PageSize)
                     .ToListAsync();
@@ -454,90 +453,60 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
-    private async Task<int> GetChannelVideoCountAsync(int channelId)
-    {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        return await context.Videos
-            .AsNoTracking()
-            .Where(v => v.ChannelId == channelId)
-            .CountAsync();
-    }
+    private bool HasCombinedFilter =>
+        IsFavoritesFilter || IsDownloadedFilter || IsNotDownloadedFilter || SelectedChannel != null || PlaylistFilter != null;
 
-    private async Task<IEnumerable<Video>> GetChannelVideosPagedAsync(int channelId, int skip, int take)
+    /// <summary>
+    /// The videos that match everything that is chosen: source, status and search text.
+    /// </summary>
+    private IQueryable<Video> BuildFilteredQuery(MakeItOfflineDbContext context)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        var query = context.Videos
-            .AsNoTracking()
-            .Where(v => v.ChannelId == channelId);
+        IQueryable<Video> query = context.Videos.AsNoTracking();
 
-        // Apply sorting
-        query = SelectedSort switch
+        if (PlaylistFilter is { } playlist)
         {
-            VideoSortBy.DateDownloaded => SortDescending
-                ? query.OrderByDescending(v => v.DownloadedAt)
-                : query.OrderBy(v => v.DownloadedAt),
-            VideoSortBy.DateCreated => SortDescending
-                ? query.OrderByDescending(v => v.CreatedAt)
-                : query.OrderBy(v => v.CreatedAt),
-            VideoSortBy.Title => SortDescending
-                ? query.OrderByDescending(v => v.Title)
-                : query.OrderBy(v => v.Title),
-            VideoSortBy.Duration => SortDescending
-                ? query.OrderByDescending(v => (string)(object)v.Duration!)
-                : query.OrderBy(v => (string)(object)v.Duration!),
-            VideoSortBy.FileSize => SortDescending
-                ? query.OrderByDescending(v => v.FileSizeBytes)
-                : query.OrderBy(v => v.FileSizeBytes),
-            VideoSortBy.Uploader => SortDescending
-                ? query.OrderByDescending(v => v.Uploader)
-                : query.OrderBy(v => v.Uploader),
-            _ => query.OrderByDescending(v => v.DownloadedAt)
-        };
+            query = query
+                .Where(v => context.PlaylistVideos.Any(pv => pv.PlaylistId == playlist.Id && pv.VideoId == v.Id))
+                .OrderBy(v => context.PlaylistVideos
+                    .Where(pv => pv.PlaylistId == playlist.Id && pv.VideoId == v.Id)
+                    .Min(pv => pv.Position));
+        }
 
-        return await query.Skip(skip).Take(take).ToListAsync();
-    }
-
-    private async Task<int> GetDownloadedCountAsync(bool isDownloaded)
-    {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        return await context.Videos
-            .AsNoTracking()
-            .Where(v => isDownloaded ? v.FilePath != null : v.FilePath == null)
-            .CountAsync();
-    }
-
-    private async Task<IEnumerable<Video>> GetDownloadedPagedAsync(bool isDownloaded, int skip, int take)
-    {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        var query = context.Videos
-            .AsNoTracking()
-            .Where(v => isDownloaded ? v.FilePath != null : v.FilePath == null);
-
-        // Apply sorting
-        query = SelectedSort switch
+        if (SelectedChannel is { } channel)
         {
-            VideoSortBy.DateDownloaded => SortDescending
-                ? query.OrderByDescending(v => v.DownloadedAt)
-                : query.OrderBy(v => v.DownloadedAt),
-            VideoSortBy.DateCreated => SortDescending
-                ? query.OrderByDescending(v => v.CreatedAt)
-                : query.OrderBy(v => v.CreatedAt),
-            VideoSortBy.Title => SortDescending
-                ? query.OrderByDescending(v => v.Title)
-                : query.OrderBy(v => v.Title),
-            VideoSortBy.Duration => SortDescending
-                ? query.OrderByDescending(v => (string)(object)v.Duration!)
-                : query.OrderBy(v => (string)(object)v.Duration!),
-            VideoSortBy.FileSize => SortDescending
-                ? query.OrderByDescending(v => v.FileSizeBytes)
-                : query.OrderBy(v => v.FileSizeBytes),
-            VideoSortBy.Uploader => SortDescending
-                ? query.OrderByDescending(v => v.Uploader)
-                : query.OrderBy(v => v.Uploader),
-            _ => query.OrderByDescending(v => v.DownloadedAt)
-        };
+            query = query.Where(v => v.ChannelId == channel.Id);
+        }
 
-        return await query.Skip(skip).Take(take).ToListAsync();
+        if (IsFavoritesFilter)
+        {
+            query = query.Where(v => v.IsFavorite);
+        }
+
+        if (IsDownloadedFilter)
+        {
+            query = query.Where(v => v.FilePath != null);
+        }
+
+        if (IsNotDownloadedFilter)
+        {
+            query = query.Where(v => v.FilePath == null);
+        }
+
+        if (StatusFilter is { } status)
+        {
+            query = query.Where(v => v.Status == status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(SearchQuery))
+        {
+            var text = SearchQuery.ToLower();
+            query = query.Where(v =>
+                v.Title.ToLower().Contains(text) ||
+                (v.Description != null && v.Description.ToLower().Contains(text)) ||
+                (v.Uploader != null && v.Uploader.ToLower().Contains(text)));
+        }
+
+        return query;
     }
 
     private void UpdatePaginationCommands()
@@ -1077,7 +1046,7 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var progress = new Progress<BatchOperationProgress>(p =>
+            using var progress = new OperationProgress<BatchOperationProgress>(p =>
             {
                 BatchOperationProgress = p.PercentageComplete;
                 BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
@@ -1122,7 +1091,7 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var progress = new Progress<BatchOperationProgress>(p =>
+            using var progress = new OperationProgress<BatchOperationProgress>(p =>
             {
                 BatchOperationProgress = p.PercentageComplete;
                 BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
@@ -1158,7 +1127,7 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var progress = new Progress<BatchOperationProgress>(p =>
+            using var progress = new OperationProgress<BatchOperationProgress>(p =>
             {
                 BatchOperationProgress = p.PercentageComplete;
                 BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
@@ -1194,7 +1163,7 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var progress = new Progress<BatchOperationProgress>(p =>
+            using var progress = new OperationProgress<BatchOperationProgress>(p =>
             {
                 BatchOperationProgress = p.PercentageComplete;
                 BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
@@ -1230,7 +1199,7 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var progress = new Progress<BatchOperationProgress>(p =>
+            using var progress = new OperationProgress<BatchOperationProgress>(p =>
             {
                 BatchOperationProgress = p.PercentageComplete;
                 BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
@@ -1266,7 +1235,7 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var progress = new Progress<BatchOperationProgress>(p =>
+            using var progress = new OperationProgress<BatchOperationProgress>(p =>
             {
                 BatchOperationProgress = p.PercentageComplete;
                 BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";

@@ -267,6 +267,14 @@ public partial class App : Application
             _automationServer?.Dispose();
             _automationServer = null;
 
+            // yt-dlp is a program of its own and would go on. This waits, because nothing runs after the windows are closed.
+            var queueManager = ServiceProvider?.GetService<IDownloadQueueManager>();
+            if (queueManager != null)
+            {
+                System.Threading.Tasks.Task.Run(queueManager.ShutdownAsync).Wait(TimeSpan.FromSeconds(5));
+                Log.Information("Downloads stopped");
+            }
+
             // Stop background services gracefully
             var pollingService = ServiceProvider?.GetService<BackgroundPollingService>();
             if (pollingService != null)

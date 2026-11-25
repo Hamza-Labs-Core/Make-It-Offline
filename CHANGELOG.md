@@ -12,12 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--headless` to run the application without visible windows
 - Confirmation before a video is removed from the library
 - Video quality is used for downloads, with 1440p and 2160p as new choices
+- Running downloads are shown in the status bar, and can be paused and cancelled there
 
 ### Changed
 - Reworked the look of the whole app: lighter layered surfaces, raised cards with edges and shadows, larger text, clear
   hover and selected states, and vector icons instead of emoji in the Queue and Subscriptions views
 - Rebuilt all seven themes; the dark themes share one lightness scale so that layers stay distinguishable
 - Removed the header search box, which was not connected to anything
+- Removed the View Detailed Results button of the scanner, which did nothing
 
 ### Fixed
 - Cards, rows and details text that were invisible because the views used undefined theme resources
@@ -28,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New installations did not work: the database lacked columns and tables
 - The window froze, also at startup, while thumbnails were read from a slow or sleeping network drive
 - Removing a video was only possible after selecting its row
+- Library filters replaced each other; source, status and search now work together
+- Closing the application left yt-dlp running; downloads now stop and continue at the next start
+- Stopped downloads could be recorded as failed, and paused ones as cancelled
+- A late progress report could overwrite the result of an operation that had ended
 - Channels and playlists always showed 0 videos; playlists never stored which videos belong to them
 - "View videos" of channels and playlists showed the whole library
 - New and removed subscriptions only appeared or disappeared after a restart; the auto-download button did not change

@@ -331,6 +331,18 @@ public class DownloadQueueManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ShutdownAsync_ShouldStopDownloadsAndKeepThemForTheNextStart()
+    {
+        var (item, stopped) = await AddRunningItemAsync(TimeSpan.Zero);
+
+        await _queueManager.ShutdownAsync();
+
+        Assert.Equal(DownloadStatus.Queued, await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(DownloadStatus.Queued, item.Status);
+        Assert.Single(_queueManager.QueueItems);
+    }
+
+    [Fact]
     public async Task PauseDownloadAsync_ShouldNotWaitForTheProcessToEnd()
     {
         var (item, stopped) = await AddRunningItemAsync(TimeSpan.FromSeconds(5));

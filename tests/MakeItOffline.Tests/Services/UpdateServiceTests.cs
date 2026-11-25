@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MakeItOffline.Tests.Helpers;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 using Xunit;
@@ -211,7 +212,7 @@ public class UpdateServiceTests : IDisposable
         var settings = new AppSettings { YtDlpPath = script };
         var service = new UpdateService(settings);
         double lastProgress = -1;
-        var progress = new Progress<double>(p => lastProgress = p);
+        var progress = new SynchronousProgress<double>(p => lastProgress = p);
 
         var ok = await service.UpdateYtDlpAsync(progress);
 
