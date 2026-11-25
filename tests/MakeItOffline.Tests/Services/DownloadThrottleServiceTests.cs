@@ -354,9 +354,11 @@ public class DownloadThrottleServiceTests
         stopwatch.Stop();
 
         // Assert - Second acquire should take at least DelayBetweenDownloadsMs longer
+        // The delay begins during the first acquire, and timers can be a little early
+        const int timerToleranceMs = 20;
         var timeDifference = secondTime - firstTime;
-        Assert.True(timeDifference >= _settings.DelayBetweenDownloadsMs,
-            $"Expected delay >= {_settings.DelayBetweenDownloadsMs}ms, but got {timeDifference}ms");
+        Assert.True(timeDifference >= _settings.DelayBetweenDownloadsMs - timerToleranceMs,
+            $"Expected delay of about {_settings.DelayBetweenDownloadsMs}ms, but got {timeDifference}ms");
     }
 
     [Fact]
