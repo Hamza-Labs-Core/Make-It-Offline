@@ -35,6 +35,13 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
+      # Newer versions are installed on the runners, and their packages lack the files of VLC
+      - name: Use the SDK of .NET 9
+        shell: bash
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "rollForward": "latestFeature" } }' > global.json
+          dotnet --version
+
       - name: Restore dependencies
         run: dotnet restore
 
@@ -58,11 +65,6 @@ jobs:
         if: runner.os != 'Linux'
         shell: bash
         run: |
-          dotnet --version
-          find publish/${{ matrix.runtime }} -iname '*.dll' | wc -l
-          find publish/${{ matrix.runtime }} -iname '*vlc*' -maxdepth 4 | head -20
-          ls -la ~/.nuget/packages/videolan.libvlc.*/*/ ~/.nuget/packages/videolan.libvlc.*/*/build || true
-          find ~/.nuget/packages/videolan.libvlc.* -iname '*.dll' | wc -l
           find publish/${{ matrix.runtime }} \( -name libvlc.dll -o -name libvlc.dylib \) | grep .
 
       - name: Start the release build
