@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -37,8 +38,35 @@ public static class AutomationChannel
     {
         return OperatingSystem.IsWindows()
             ? Directory.GetFiles(@"//./pipe/", name).Length > 0
-            : File.Exists(Path.Combine(Path.GetTempPath(), $"CoreFxPipe_{name}"));
+            : File.Exists(GetSocketPath(name));
     }
+
+    /// <summary>
+    /// Whether the channel is only what an application left behind. Unlike on Windows, it is a file that stays after a crash.
+    /// </summary>
+    public static bool IsAbandoned(string name)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            socket.Connect(new UnixDomainSocketEndPoint(GetSocketPath(name)));
+            return false;
+        }
+        catch (SocketException ex)
+        {
+            return ex.SocketErrorCode is SocketError.ConnectionRefused or SocketError.AddressNotAvailable;
+        }
+    }
+
+    /// <summary>
+    /// Where .NET keeps the channel on Linux and macOS.
+    /// </summary>
+    public static string GetSocketPath(string name) => Path.Combine(Path.GetTempPath(), $"CoreFxPipe_{name}");
 }
 
 /// <summary>

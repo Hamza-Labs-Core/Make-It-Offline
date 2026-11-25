@@ -123,4 +123,29 @@ public sealed class CommandTests(AppFixture app) : IAsyncLifetime
         code.Should().Be(2);
         error.Should().Contain("mio start");
     }
+
+    [Fact]
+    public async Task AbandonedChannel_ShouldNotBeWaitedFor()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var data = Path.Combine(app.Root, "crashed");
+        var channel = AutomationChannel.GetName(Path.Combine(data, "Local", "Make-It-Offline"));
+        var leftover = AutomationChannel.GetSocketPath(channel);
+        await File.WriteAllTextAsync(leftover, string.Empty);
+        try
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            (await app.TryRunAsync("--data", data, "status")).Code.Should().Be(2);
+            watch.Elapsed.Should().BeGreaterThan(TimeSpan.FromMilliseconds(400), "the channel was tried")
+                .And.BeLessThan(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            File.Delete(leftover);
+        }
+    }
 }

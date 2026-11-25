@@ -18,6 +18,7 @@ internal sealed class AppClient
 {
     // A busy application can take a while to answer
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ConnectAttempt = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(30);
 
@@ -36,12 +37,7 @@ internal sealed class AppClient
         await using var pipe = new NamedPipeClientStream(
             ".", _channel, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
-        try
-        {
-            using var timeout = new CancellationTokenSource(ConnectTimeout);
-            await pipe.ConnectAsync(timeout.Token);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException or IOException)
+        if (!await ConnectAsync(pipe))
         {
             return null;
         }
@@ -62,6 +58,35 @@ internal sealed class AppClient
             // The application closed while it was asked
             return null;
         }
+    }
+
+    /// <summary>
+    /// Wait for an application that is busy, but not for one that is gone.
+    /// </summary>
+    private async Task<bool> ConnectAsync(NamedPipeClientStream pipe)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < ConnectTimeout)
+        {
+            try
+            {
+                await pipe.ConnectAsync((int)ConnectAttempt.TotalMilliseconds);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                if (!AutomationChannel.Exists(_channel) || AutomationChannel.IsAbandoned(_channel))
+                {
+                    return false;
+                }
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     public async Task<bool> IsReadyAsync()

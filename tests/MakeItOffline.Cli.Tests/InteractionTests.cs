@@ -273,7 +273,7 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         await other.RunAsync("click", "button:Add");
         await other.RunAsync("click", "Start queue", "--no-wait");
         await other.RunAsync("wait", "#QueueItemsControl", "--value", "Downloading", "--timeout", "30");
-        IsRunning().Should().BeTrue();
+        await AppFixture.EventuallyAsync(() => Task.FromResult(IsRunning()), "yt-dlp is started");
 
         await other.RunAsync("stop");
         await AppFixture.EventuallyAsync(() => Task.FromResult(!IsRunning()), "yt-dlp is stopped");
