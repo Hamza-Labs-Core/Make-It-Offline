@@ -242,7 +242,7 @@ public class TartubeImportCoordinator
     {
         // Create output file in Make-It-Offline app data folder for debugging
         var appDataPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            AppPaths.LocalRoot,
             "Make-It-Offline",
             "imports"
         );

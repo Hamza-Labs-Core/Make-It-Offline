@@ -135,7 +135,7 @@ public class InitializationService
     {
         await Task.Run(() =>
         {
-            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var appDataPath = AppPaths.RoamingRoot;
             var appDir = System.IO.Path.Combine(appDataPath, "MakeItOffline");
 
             if (!System.IO.Directory.Exists(appDir))

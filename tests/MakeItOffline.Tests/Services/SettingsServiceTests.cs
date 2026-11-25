@@ -11,7 +11,6 @@ namespace MakeItOffline.Tests.Services;
 public class SettingsServiceTests : IDisposable
 {
     private readonly string _testSettingsPath;
-    private readonly string _originalAppData;
 
     public SettingsServiceTests()
     {
@@ -19,8 +18,7 @@ public class SettingsServiceTests : IDisposable
         var tempDir = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", Guid.NewGuid().ToString());
         Directory.CreateDirectory(tempDir);
 
-        // Override AppData location for tests
-        _originalAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        // Every test uses its own settings file; the real user settings are never touched
         _testSettingsPath = Path.Combine(tempDir, "Make-It-Offline", "settings.json");
 
         // Create the test directory structure
@@ -48,7 +46,7 @@ public class SettingsServiceTests : IDisposable
     public async Task LoadSettingsAsync_WhenFileDoesNotExist_ShouldReturnDefaults()
     {
         // Arrange
-        var service = new SettingsService();
+        var service = new SettingsService(_testSettingsPath);
 
         // Ensure file doesn't exist
         var settingsPath = service.GetSettingsPath();
@@ -74,7 +72,7 @@ public class SettingsServiceTests : IDisposable
     public async Task LoadSettingsAsync_WhenFileExists_ShouldLoadSettings()
     {
         // Arrange
-        var service = new SettingsService();
+        var service = new SettingsService(_testSettingsPath);
         var expectedSettings = new AppSettings
         {
             MaxConcurrentDownloads = 5,
@@ -104,7 +102,7 @@ public class SettingsServiceTests : IDisposable
     public async Task SaveSettingsAsync_ShouldPersistSettingsToFile()
     {
         // Arrange
-        var service = new SettingsService();
+        var service = new SettingsService(_testSettingsPath);
         var settings = new AppSettings
         {
             MaxConcurrentDownloads = 10,
@@ -129,7 +127,7 @@ public class SettingsServiceTests : IDisposable
     public async Task SaveSettingsAsync_WhenDirectoryDoesNotExist_ShouldCreateDirectory()
     {
         // Arrange
-        var service = new SettingsService();
+        var service = new SettingsService(_testSettingsPath);
         var settingsPath = service.GetSettingsPath();
         var directory = Path.GetDirectoryName(settingsPath)!;
 
@@ -153,7 +151,7 @@ public class SettingsServiceTests : IDisposable
     public async Task ResetToDefaultsAsync_ShouldSaveDefaultSettings()
     {
         // Arrange
-        var service = new SettingsService();
+        var service = new SettingsService(_testSettingsPath);
 
         // First save custom settings
         var customSettings = new AppSettings
@@ -178,7 +176,7 @@ public class SettingsServiceTests : IDisposable
     public async Task LoadSettingsAsync_WhenFileIsCorrupted_ShouldReturnDefaults()
     {
         // Arrange
-        var service = new SettingsService();
+        var service = new SettingsService(_testSettingsPath);
         var settingsPath = service.GetSettingsPath();
 
         // Write invalid JSON
@@ -196,7 +194,7 @@ public class SettingsServiceTests : IDisposable
     public void GetSettingsPath_ShouldReturnValidPath()
     {
         // Arrange
-        var service = new SettingsService();
+        var service = new SettingsService(_testSettingsPath);
 
         // Act
         var path = service.GetSettingsPath();
