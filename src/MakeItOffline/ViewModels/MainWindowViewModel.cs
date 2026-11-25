@@ -750,7 +750,7 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             var logPath = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                AppPaths.LocalRoot,
                 "Make-It-Offline", "logs");
 
             if (System.IO.Directory.Exists(logPath))

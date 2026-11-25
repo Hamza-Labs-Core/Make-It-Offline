@@ -583,7 +583,7 @@ public class MakeItOfflineDbContext : DbContext
 
     public static string GetDatabasePath()
     {
-        var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var appDataPath = Services.AppPaths.LocalRoot;
         var appFolder = Path.Combine(appDataPath, "Make-It-Offline");
         Directory.CreateDirectory(appFolder);
         return Path.Combine(appFolder, "makeitoffline.db");

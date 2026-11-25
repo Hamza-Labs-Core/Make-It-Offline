@@ -223,7 +223,7 @@ class Program
     /// </summary>
     private static string GetLogPath()
     {
-        var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var appDataPath = Services.AppPaths.LocalRoot;
         var logPath = System.IO.Path.Combine(appDataPath, "Make-It-Offline", "logs");
         System.IO.Directory.CreateDirectory(logPath);
         return logPath;
@@ -266,7 +266,7 @@ class Program
     {
         try
         {
-            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var appDataPath = Services.AppPaths.LocalRoot;
             var settingsPath = Path.Combine(appDataPath, "Make-It-Offline", "appsettings.json");
 
             if (!File.Exists(settingsPath))

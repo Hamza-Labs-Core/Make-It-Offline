@@ -10,7 +10,11 @@ using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Tests.Fixtures;
+using MakeItOffline.Tests.Helpers;
 using Xunit;
+using YoutubeDLSharp;
+using YoutubeDLSharp.Metadata;
+using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
 namespace MakeItOffline.Tests.Services;
 
@@ -397,6 +401,124 @@ public class SubscriptionServiceTests : IDisposable
         // Assert
         result.Should().NotBeNull();
         result!.Id.Should().Be(playlist.Id);
+    }
+
+    #endregion
+
+    #region Channel Check Duplicate Tests
+
+    public enum ChannelCheck
+    {
+        Background,
+        Details,
+        Streaming
+    }
+
+    private SubscriptionService CreateServiceReturning(params string[] videoIds)
+    {
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (_, _, _) => Task.FromResult(new RunResult<VideoData>(
+                true,
+                Array.Empty<string>(),
+                new VideoData
+                {
+                    Title = "Channel",
+                    Entries = videoIds
+                        .Select(id => new VideoData { ID = id, Title = $"Video {id}" })
+                        .ToArray()
+                }))
+        };
+
+        return new SubscriptionService(
+            _channelRepository, _playlistRepository, _videoRepository, _settings, runner);
+    }
+
+    private async Task<Channel> AddChannelAsync()
+    {
+        return await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://youtube.com/@duplicates",
+            Name = "Duplicates",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
+
+    private static async Task<Video[]> RunCheckAsync(SubscriptionService service, ChannelCheck check, int channelId)
+    {
+        return check switch
+        {
+            ChannelCheck.Background => (await service.CheckChannelForNewVideosAsync(channelId)).ToArray(),
+            ChannelCheck.Details => (await service.CheckChannelForNewVideosWithDetailsAsync(channelId)).NewVideos.ToArray(),
+            _ => (await service.CheckChannelForNewVideosStreamingAsync(channelId, _ => { })).NewVideos.ToArray()
+        };
+    }
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckChannel_WhenRunTwice_ShouldNotAddDuplicateRows(ChannelCheck check)
+    {
+        var channel = await AddChannelAsync();
+        var service = CreateServiceReturning("aaaaaaaaaaa", "bbbbbbbbbbb");
+
+        await RunCheckAsync(service, check, channel.Id);
+        await RunCheckAsync(service, check, channel.Id);
+
+        (await _videoRepository.GetAllAsync()).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckChannel_WhenVideoIsKnownButNotDownloaded_ShouldStillReportExistingRow(ChannelCheck check)
+    {
+        var channel = await AddChannelAsync();
+        var service = CreateServiceReturning("aaaaaaaaaaa");
+
+        var first = await RunCheckAsync(service, check, channel.Id);
+        var second = await RunCheckAsync(service, check, channel.Id);
+
+        second.Should().ContainSingle().Which.Id.Should().Be(first.Single().Id);
+    }
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckChannel_WhenVideoIsDownloaded_ShouldSkipIt(ChannelCheck check)
+    {
+        var channel = await AddChannelAsync();
+        await _videoRepository.AddAsync(new Video
+        {
+            Url = "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+            Title = "Downloaded",
+            ChannelId = channel.Id,
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var found = await RunCheckAsync(CreateServiceReturning("aaaaaaaaaaa"), check, channel.Id);
+
+        found.Should().BeEmpty();
+        (await _videoRepository.GetAllAsync()).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckChannel_WhenSameEntryIsListedTwice_ShouldReportItOnce(ChannelCheck check)
+    {
+        var channel = await AddChannelAsync();
+
+        var found = await RunCheckAsync(CreateServiceReturning("aaaaaaaaaaa", "aaaaaaaaaaa"), check, channel.Id);
+
+        found.Should().ContainSingle();
+        (await _videoRepository.GetAllAsync()).Should().ContainSingle();
     }
 
     #endregion
