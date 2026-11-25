@@ -98,10 +98,20 @@ internal static class Program
         var steps = url.Contains("slow", StringComparison.Ordinal) ? 400 : 4;
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        Console.WriteLine($"[download] Destination: {path}");
+        // Like yt-dlp: asking for a value with --print makes it silent
+        var isQuiet = args.Contains("--print") && !args.Contains("--no-quiet");
+        if (!isQuiet)
+        {
+            Console.WriteLine($"[download] Destination: {path}");
+        }
+
         for (var step = 1; step <= steps; step++)
         {
-            Console.WriteLine($"[download] {100.0 * step / steps,5:0.0}% of 1.00MiB at 2.00MiB/s ETA 00:01");
+            if (!isQuiet || args.Contains("--progress"))
+            {
+                Console.WriteLine($"[download] {100.0 * step / steps,5:0.0}% of 1.00MiB at 2.00MiB/s ETA 00:01");
+            }
+
             await Task.Delay(100);
         }
 

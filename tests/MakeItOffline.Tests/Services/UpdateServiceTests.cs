@@ -72,6 +72,21 @@ public class UpdateServiceTests : IDisposable
     }
 
     [Fact]
+    public void FindPython_ShouldFindTheOneThatYtDlpBelongsTo()
+    {
+        var scripts = Directory.CreateDirectory(Path.Combine(_tempDir, "Scripts")).FullName;
+        var ytDlp = Path.Combine(scripts, OperatingSystem.IsWindows() ? "yt-dlp.exe" : "yt-dlp");
+        File.WriteAllText(ytDlp, string.Empty);
+        UpdateService.FindPython(ytDlp).Should().BeNull();
+
+        var python = OperatingSystem.IsWindows() ? Path.Combine(_tempDir, "python.exe") : Path.Combine(scripts, "python3");
+        File.WriteAllText(python, string.Empty);
+        UpdateService.FindPython(ytDlp).Should().Be(python);
+
+        UpdateService.FindPython(Path.Combine(_tempDir, "nothing")).Should().BeNull();
+    }
+
+    [Fact]
     public void GetAppVersion_ShouldReturnNonEmptyVersionString()
     {
         var service = new UpdateService(new AppSettings());

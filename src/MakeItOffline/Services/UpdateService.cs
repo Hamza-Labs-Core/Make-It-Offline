@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
@@ -205,6 +207,11 @@ public class UpdateService : IUpdateService
 
             if (process.ExitCode != 0)
             {
+                if ((output + error).Contains("with pip", StringComparison.OrdinalIgnoreCase))
+                {
+                    return await UpdateWithPipAsync(ytDlpPath);
+                }
+
                 Log.Error("yt-dlp update failed with exit code {ExitCode}: {Error}", process.ExitCode, error);
                 return false;
             }
@@ -242,6 +249,79 @@ public class UpdateService : IUpdateService
             Log.Error(ex, "Error updating yt-dlp");
             return false;
         }
+    }
+
+    /// <summary>
+    /// yt-dlp refuses to replace itself when pip installed it.
+    /// </summary>
+    private async Task<bool> UpdateWithPipAsync(string ytDlpPath)
+    {
+        var python = FindPython(ytDlpPath);
+        if (python == null)
+        {
+            Log.Error("yt-dlp was installed with pip, but its Python was not found: YtDlpPath={YtDlpPath}", ytDlpPath);
+            return false;
+        }
+
+        Log.Information("Updating yt-dlp with pip: Python={Python}", python);
+        var startInfo = new ProcessStartInfo(python)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (var argument in new[] { "-m", "pip", "install", "--upgrade", "--disable-pip-version-check", "yt-dlp[default]" })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(startInfo);
+        if (process == null)
+        {
+            Log.Error("Failed to start pip: Python={Python}", python);
+            return false;
+        }
+
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0)
+        {
+            Log.Error("pip failed to update yt-dlp with exit code {ExitCode}: {Error}", process.ExitCode, await error);
+            return false;
+        }
+
+        Log.Information("pip updated yt-dlp: {Output}", await output);
+        var version = await GetInstalledYtDlpVersionAsync();
+        if (!string.IsNullOrEmpty(version))
+        {
+            _settings.Update.InstalledYtDlpVersion = version;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The Python that a yt-dlp installed by pip belongs to. Its programs are in a folder beside or below it.
+    /// </summary>
+    internal static string? FindPython(string ytDlpPath)
+    {
+        var name = OperatingSystem.IsWindows() && !Path.HasExtension(ytDlpPath) ? ytDlpPath + ".exe" : ytDlpPath;
+        var folders = Path.IsPathRooted(name)
+            ? [string.Empty]
+            : (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var program = folders.Select(f => Path.Combine(f, name)).FirstOrDefault(File.Exists);
+        var folder = Path.GetDirectoryName(program);
+        if (string.IsNullOrEmpty(folder))
+        {
+            return null;
+        }
+
+        string[] candidates = OperatingSystem.IsWindows()
+            ? [Path.Combine(folder, "python.exe"), Path.Combine(folder, "..", "python.exe")]
+            : [Path.Combine(folder, "python3"), Path.Combine(folder, "python")];
+        return candidates.Select(Path.GetFullPath).FirstOrDefault(File.Exists);
     }
 
     /// <inheritdoc />

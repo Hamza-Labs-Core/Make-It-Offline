@@ -69,6 +69,9 @@ public partial class App : Application
             // Show splash window
             splashWindow.Show();
 
+            // Notifications that are sent while starting are shown once the main window is open
+            var notificationHostViewModel = ServiceProvider!.GetService<NotificationHostViewModel>();
+
             // Create initialization service and run initialization
             var initService = new InitializationService(splashViewModel, ServiceProvider!);
             await initService.InitializeAsync();
@@ -84,7 +87,6 @@ public partial class App : Application
                 mainViewModel.InitializeThemeService(themeService);
 
                 // Initialize notification host
-                var notificationHostViewModel = ServiceProvider.GetService<NotificationHostViewModel>();
                 if (notificationHostViewModel != null)
                 {
                     mainViewModel.NotificationHostViewModel = notificationHostViewModel;

@@ -885,7 +885,11 @@ public class DownloadQueueManager : IDownloadQueueManager
                     item.Status = Models.DownloadStatus.Complete;
                     item.CompletedDate = DateTime.UtcNow;
                     item.Progress = 100;
-                    item.ProgressInfo = "Complete";
+                    if (!item.ProgressInfo.StartsWith("Complete", StringComparison.Ordinal))
+                    {
+                        item.ProgressInfo = "Complete";
+                    }
+
                     item.RetryCount = attempt - 1; // Number of retries (0 if succeeded first time)
                     item.NextRetryAt = null; // Clear retry backoff
 
@@ -909,7 +913,7 @@ public class DownloadQueueManager : IDownloadQueueManager
                     item.CancellationTokenSource?.Token.ThrowIfCancellationRequested();
 
                     // Check if error is retryable
-                    var errorType = ParseErrorTypeFromMessage(item.ErrorMessage);
+                    var errorType = item.ErrorType;
                     var isRetryable = DownloadService.IsRetryableError(errorType);
 
                     _logger.LogWarning("Download attempt failed: QueueId={QueueId}, Attempt={Attempt}, ErrorType={ErrorType}, IsRetryable={IsRetryable}",
@@ -920,6 +924,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                         // Wait before retrying with exponential backoff
                         var delay = retryDelayMs * (int)Math.Pow(2, attempt - 1);
                         terminal.AppendLine($"\nRetryable error ({errorType}). Waiting {delay / 1000}s before retry...");
+                        item.Status = Models.DownloadStatus.Downloading;
+                        item.ProgressInfo = $"Trying again in {delay / 1000} seconds...";
                         await Task.Delay(delay, item.CancellationTokenSource?.Token ?? CancellationToken.None);
                     }
                     else
@@ -1156,31 +1162,5 @@ public class DownloadQueueManager : IDownloadQueueManager
         {
             return "unknown";
         }
-    }
-
-    /// <summary>
-    /// Parse the error type from an error message that may contain [ErrorType] prefix
-    /// </summary>
-    /// <param name="errorMessage">Error message that may start with [ErrorType]</param>
-    /// <returns>Parsed YtDlpErrorType or Unknown if not parseable</returns>
-    private static YtDlpErrorType ParseErrorTypeFromMessage(string? errorMessage)
-    {
-        if (string.IsNullOrEmpty(errorMessage))
-            return YtDlpErrorType.Unknown;
-
-        // Error messages are prefixed with [ErrorType] by DownloadService
-        // e.g., "[BotDetection] Sign in to confirm you're not a bot"
-        if (errorMessage.StartsWith("[") && errorMessage.Contains("]"))
-        {
-            var endBracket = errorMessage.IndexOf(']');
-            var errorTypeStr = errorMessage.Substring(1, endBracket - 1);
-
-            if (Enum.TryParse<YtDlpErrorType>(errorTypeStr, out var errorType))
-            {
-                return errorType;
-            }
-        }
-
-        return YtDlpErrorType.Unknown;
     }
 }

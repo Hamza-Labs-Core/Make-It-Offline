@@ -262,6 +262,7 @@ public class DownloadService
             downloadId, _throttle.CurrentCount);
 
         Video? videoEntity = null;
+        var output = new DownloadOutput(terminal);
         long? fileSizeBytes = null;
         double? durationSeconds = null;
 
@@ -350,6 +351,7 @@ public class DownloadService
                 }
             }
 
+            item.ErrorType = YtDlpErrorType.Unknown;
             item.Status = Models.DownloadStatus.Downloading;
             item.ProgressInfo = isResuming ? "Resuming download..." : "Starting download...";
 
@@ -357,10 +359,18 @@ public class DownloadService
             using var progressReporter = new OperationProgress<DownloadProgress>(p =>
             {
                 // Update download item with progress
-                if (p.Progress > 0)
+                if (p.State == DownloadState.PostProcessing)
+                {
+                    item.ProgressInfo = "Processing...";
+                }
+                else if (p.Progress > 0)
                 {
                     item.Progress = p.Progress * 100;
                     item.ProgressInfo = $"Downloading... {item.Progress:F1}%";
+                    item.TotalBytes = YtDlpOutput.ParseSize(p.TotalDownloadSize) ?? item.TotalBytes;
+                    item.DownloadedBytes = (long)(item.TotalBytes * p.Progress);
+                    item.DownloadSpeedBytesPerSecond = YtDlpOutput.ParseSize(p.DownloadSpeed) ?? 0;
+                    item.EstimatedTimeRemaining = YtDlpOutput.ParseTime(p.ETA);
 
                     // Log progress every 10% or every 10 seconds
                     var now = DateTime.UtcNow;
@@ -402,6 +412,9 @@ public class DownloadService
             {
                 // yt-dlp automatically resumes if the output file template matches and partial file exists
                 // The --continue option is default behavior, but we can track it in the output template
+                // YoutubeDLSharp overwrites files unless told otherwise
+                options.AddCustomOption("--no-force-overwrites", true);
+                options.AddCustomOption("--continue", true);
                 _logger.LogInformation("Resume mode enabled: Will use yt-dlp's automatic resume capability");
             }
             else
@@ -414,6 +427,7 @@ public class DownloadService
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
             var fetchOptions = BuildFetchOptions();
+            fetchOptions.Format = options.Format;
             var metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
 
@@ -444,18 +458,39 @@ public class DownloadService
             _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}",
                 downloadId, videoData?.Title ?? item.Title);
 
-            // Create output reporter to pipe yt-dlp output to terminal
-            var outputReporter = new Progress<string>(output =>
-            {
-                terminal.AppendLine(output);
-            });
-
             var result = await _ytdl.RunVideoDownloadAsync(
                 item.Url,
                 progress: progressReporter,
-                output: outputReporter,
+                output: output,
                 ct: cancellationToken,
                 overrideOptions: options);
+
+            var usedFallback = false;
+            if (!result.Success && IsYouTube(item.Url) && YtDlpOutput.IsForbidden(result.ErrorOutput))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.LogWarning("YouTube refused the download, trying the fallback client: DownloadId={DownloadId}, URL={Url}",
+                    downloadId, item.Url);
+                terminal.AppendLine("YouTube refused this quality, which happens when yt-dlp is out of date. Trying a lower quality...");
+
+                usedFallback = true;
+                foreach (var file in output.FindUnfinishedFiles())
+                {
+                    CleanupPartialFile(file, "The download starts again in another quality");
+                }
+
+                options.ExtractorArgs = FallbackExtractorArgs;
+                fetchOptions.ExtractorArgs = FallbackExtractorArgs;
+                metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
+                videoData = metadataResult?.Data ?? videoData;
+                result = await _ytdl.RunVideoDownloadAsync(
+                    item.Url,
+                    progress: progressReporter,
+                    output: output,
+                    ct: cancellationToken,
+                    overrideOptions: options);
+            }
+
             progressReporter.Dispose();
 
             if (result.Success && result.Data != null)
@@ -517,7 +552,9 @@ public class DownloadService
                 item.Status = Models.DownloadStatus.Complete;
                 item.Progress = 100;
                 item.CompletedDate = DateTime.Now;
-                item.ProgressInfo = "Complete";
+                item.TotalBytes = fileSizeBytes ?? item.TotalBytes;
+                item.FileSizeBytes = fileSizeBytes ?? 0;
+                item.ProgressInfo = usedFallback ? "Complete in low quality. Update yt-dlp for the best quality" : "Complete";
 
                 terminal.AppendLine(new string('-', 50));
                 terminal.AppendLine($"Download completed successfully!");
@@ -534,8 +571,9 @@ public class DownloadService
                 stopwatch.Stop();
 
                 // Update video entity with failure
-                var errorMessage = result.ErrorOutput?.Length > 0
-                    ? string.Join("\n", result.ErrorOutput)
+                var errorLines = YtDlpOutput.GetErrors(result.ErrorOutput);
+                var errorMessage = errorLines.Length > 0
+                    ? string.Join("\n", errorLines)
                     : "Download failed";
 
                 // Parse and classify the error type
@@ -549,6 +587,7 @@ public class DownloadService
                 videoEntity.ErrorMessage = $"[{errorType}] {errorMessage}";
 
                 // Handle partial file based on KeepPartialDownloads setting
+                TrackUnfinishedFiles(videoEntity, output);
                 if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
                 {
                     CleanupPartialFile(videoEntity.PartialFilePath, "Download failed and KeepPartialDownloads is false");
@@ -563,10 +602,11 @@ public class DownloadService
                 await _videoRepository.UpdateAsync(videoEntity);
 
                 _logger.LogError("Download failed: DownloadId={DownloadId}, URL={Url}, Duration={Duration}s, Error={ErrorMessage}",
-                    downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, errorMessage);
+                    downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, string.Join("\n", result.ErrorOutput ?? []));
 
                 item.Status = Models.DownloadStatus.Failed;
                 item.ErrorMessage = errorMessage;
+                item.ErrorType = errorType;
 
                 terminal.AppendLine(new string('-', 50));
                 terminal.AppendLine($"Download FAILED [{errorType}]: {errorMessage}");
@@ -598,6 +638,7 @@ public class DownloadService
                 };
 
                 // Handle partial file based on KeepPartialDownloads setting
+                TrackUnfinishedFiles(videoEntity, output);
                 if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
                 {
                     CleanupPartialFile(videoEntity.PartialFilePath, "Download cancelled and KeepPartialDownloads is false");
@@ -643,6 +684,7 @@ public class DownloadService
                 videoEntity.ErrorMessage = ex.Message;
 
                 // Handle partial file based on KeepPartialDownloads setting
+                TrackUnfinishedFiles(videoEntity, output);
                 if (!_settings.KeepPartialDownloads && !string.IsNullOrEmpty(videoEntity.PartialFilePath))
                 {
                     CleanupPartialFile(videoEntity.PartialFilePath, "Download exception and KeepPartialDownloads is false");
@@ -688,13 +730,8 @@ public class DownloadService
     {
         var options = new OptionSet();
 
-        // Apply cookie authentication from settings (must be first to determine player client)
-        var usingCookies = ApplyCookieAuthenticationFromSettings(options);
-
-        // Always use android client first - it bypasses n-parameter JS challenge
-        // Fall back to web client if android fails
-        // Note: android client works with cookies in modern yt-dlp versions
-        options.ExtractorArgs = "youtube:player_client=android,web";
+        ApplyCookieAuthenticationFromSettings(options);
+        ApplyJavaScriptRuntime(options);
 
         return options;
     }
@@ -728,13 +765,14 @@ public class DownloadService
         }
 
         // Apply cookie authentication from settings (for YouTube bot detection bypass)
-        // Must be called before setting ExtractorArgs since player client choice depends on cookies
-        var usingCookies = ApplyCookieAuthenticationFromSettings(options);
+        ApplyCookieAuthenticationFromSettings(options);
+        ApplyJavaScriptRuntime(options);
 
-        // Always use android client first - it bypasses n-parameter JS challenge
-        // Fall back to web client if android fails
-        // Note: android client works with cookies in modern yt-dlp versions
-        options.ExtractorArgs = "youtube:player_client=android,web";
+        // YoutubeDLSharp asks for the name of the file, which makes yt-dlp silent, and for files without ".part"
+        options.AddCustomOption("--no-quiet", true);
+        options.AddCustomOption("--progress", true);
+        options.AddCustomOption("--progress-delta", "1");
+        options.AddCustomOption("--part", true);
 
         // Apply authentication credentials if available
         if (!string.IsNullOrEmpty(url) && _credentialService != null)
@@ -777,6 +815,26 @@ public class DownloadService
     }
 
     // bestvideo+bestaudio avoids the yt-dlp warning about "-f best"; falls back when merging is not possible
+    /// <summary>
+    /// yt-dlp uses Deno by itself, but Node.js only when asked to. Without one of them YouTube formats are missing.
+    /// </summary>
+    private void ApplyJavaScriptRuntime(OptionSet options)
+    {
+        if (YtDlpOutput.SupportsJavaScriptRuntimes(_settings.Update?.InstalledYtDlpVersion))
+        {
+            options.AddCustomOption("--js-runtimes", "node");
+        }
+    }
+
+    private static bool IsYouTube(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Host is "youtu.be" or "youtube.com" || uri.Host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Works with a yt-dlp that is out of date, but only up to 360p.
+    /// </summary>
+    private const string FallbackExtractorArgs = "youtube:player_client=android,web";
+
     private const string BestFormat = "bestvideo+bestaudio/best";
 
     private static bool TryGetMaxHeight(string? quality, out int height)
@@ -1129,6 +1187,22 @@ public class DownloadService
     }
 
     /// <summary>
+    /// Remember the file that the next attempt continues, or remove what is left when nothing is to be kept.
+    /// </summary>
+    private void TrackUnfinishedFiles(Video video, DownloadOutput output)
+    {
+        if (!_settings.KeepPartialDownloads)
+        {
+            foreach (var file in output.FindUnfinishedFiles())
+            {
+                CleanupPartialFile(file, "KeepPartialDownloads is false");
+            }
+        }
+
+        video.PartialFilePath = output.FindPartialFile() ?? video.PartialFilePath;
+    }
+
+    /// <summary>
     /// Clean up partial download file
     /// </summary>
     /// <param name="partialFilePath">Path to the partial file</param>
@@ -1173,7 +1247,8 @@ public class DownloadService
             return YtDlpErrorType.Unknown;
         }
 
-        var combined = string.Join(" ", errorOutput).ToLowerInvariant();
+        // Warnings can contain the same words as errors
+        var combined = string.Join(" ", YtDlpOutput.GetErrors(errorOutput)).ToLowerInvariant();
 
         // Bot detection / sign-in required
         if ((combined.Contains("sign in") && combined.Contains("bot")) ||
@@ -1198,6 +1273,8 @@ public class DownloadService
             combined.Contains("sign in to confirm your age") ||
             combined.Contains("age-restricted") ||
             combined.Contains("login required") ||
+            combined.Contains("logged-in") ||
+            combined.Contains("to provide account credentials") ||
             combined.Contains("members-only"))
         {
             return YtDlpErrorType.AuthRequired;

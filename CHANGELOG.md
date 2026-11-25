@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Video quality is used for downloads, with 1440p and 2160p as new choices
 - Running downloads are shown in the status bar, and can be paused and cancelled there
 
+- The yt-dlp update works when yt-dlp was installed with pip
+
 ### Changed
 - Reworked the look of the whole app: lighter layered surfaces, raised cards with edges and shadows, larger text, clear
   hover and selected states, and vector icons instead of emoji in the Queue and Subscriptions views
@@ -43,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clearing the queue did not stop running downloads, and pausing or cancelling could freeze the window for 30 seconds
 - The channels panel could not be resized; "New Subfolder" failed; Splunk options stayed hidden
 - The status bar kept showing finished jobs as active
+- YouTube videos were only downloaded in 360p. When YouTube refuses a yt-dlp that is out of date, 360p is the fallback
+- Downloads showed no progress, speed, remaining time or terminal output
+- Paused and interrupted downloads started again from the beginning
+- Downloads that can never succeed were tried three times, and errors were hidden between warnings
+- The notice about a yt-dlp update was lost while the application started
 - Sorting by duration showed nothing; filter changes during loading were lost
 - Settings: saved changes only applied after a restart, saving brought the previous theme back, and options that depend
   on a checkbox stayed disabled
