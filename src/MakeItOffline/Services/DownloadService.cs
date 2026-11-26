@@ -36,7 +36,12 @@ public enum YtDlpErrorType
     /// <summary>Requested format not available</summary>
     FormatUnavailable,
     /// <summary>Extractor error - Unsupported URL, no formats found</summary>
-    ExtractorError
+    ExtractorError,
+    ChannelUnavailable,
+    PlaylistUnavailable,
+    AccessBlocked,
+    YouTubeError,
+    VpnRouteUnavailable
 }
 
 /// <summary>
@@ -119,13 +124,14 @@ public class DownloadService
             _logger.LogInformation("Fetching video metadata: URL={Url}", item.Url);
 
             var fetchOptions = BuildFetchOptions();
+            VpnRoutes.Apply(fetchOptions, _settings.VpnGateways, item.VpnRoute);
             var result = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
 
             if (result.Success && result.Data != null)
             {
                 // Update item with video info
                 item.Title = result.Data.Title ?? "Unknown Title";
-                item.ThumbnailUrl = result.Data.Thumbnail ?? "";
+                item.ThumbnailUrl = item.VpnRoute == null ? result.Data.Thumbnail ?? "" : "";
 
                 stopwatch.Stop();
                 _logger.LogPerformance("FetchVideoInfo", stopwatch.Elapsed, new
@@ -284,7 +290,7 @@ public class DownloadService
                 {
                     Url = item.Url,
                     Title = item.Title ?? "Unknown Title",
-                    ThumbnailUrl = item.ThumbnailUrl,
+                    ThumbnailUrl = item.VpnRoute == null ? item.ThumbnailUrl : null,
                     Status = Models.Data.DownloadStatus.Downloading,
                     DownloadProfileId = profile?.Id,
                     CreatedAt = DateTime.UtcNow
@@ -386,6 +392,8 @@ public class DownloadService
             // Build options from profile or use defaults
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
             var options = BuildOptionsFromProfile(profile, item.Url);
+            var vpnGateways = _settings.VpnGateways;
+            VpnRoutes.ApplyToDownload(options, vpnGateways, item.VpnRoute);
 
             // If video belongs to a channel, organize downloads into channel subfolder
             if (videoEntity.Channel != null && !string.IsNullOrEmpty(videoEntity.Channel.Name))
@@ -407,26 +415,22 @@ public class DownloadService
                 }
             }
 
-            // Enable resume capability with yt-dlp's --continue option
-            if (isResuming)
+            // A crash can leave the database with only a predicted path. Let yt-dlp
+            // find the partials using the output template and selected formats.
+            if (_settings.AutoResumeEnabled)
             {
-                // yt-dlp automatically resumes if the output file template matches and partial file exists
-                // The --continue option is default behavior, but we can track it in the output template
-                // YoutubeDLSharp overwrites files unless told otherwise
                 options.AddCustomOption("--no-force-overwrites", true);
                 options.AddCustomOption("--continue", true);
-                _logger.LogInformation("Resume mode enabled: Will use yt-dlp's automatic resume capability");
             }
             else
             {
-                // For new downloads, predict and track the partial file path
-                // yt-dlp creates .part files during download
-                _logger.LogDebug("Preparing to track partial file for new download");
+                options.AddCustomOption("--no-continue", true);
             }
 
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
             var fetchOptions = BuildFetchOptions();
+            VpnRoutes.Apply(fetchOptions, vpnGateways, item.VpnRoute);
             fetchOptions.Format = options.Format;
             var metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
@@ -577,7 +581,8 @@ public class DownloadService
                     : "Download failed";
 
                 // Parse and classify the error type
-                var errorType = ParseYtDlpError(result.ErrorOutput);
+                errorMessage = VpnRoutes.DescribeError(item.VpnRoute, errorMessage);
+                var errorType = ParseYtDlpError(errorMessage.Split('\n'), item.Url);
                 var isRetryable = IsRetryableError(errorType);
 
                 _logger.LogWarning("Download error classified: DownloadId={DownloadId}, ErrorType={ErrorType}, IsRetryable={IsRetryable}",
@@ -703,6 +708,7 @@ public class DownloadService
 
             item.Status = Models.DownloadStatus.Failed;
             item.ErrorMessage = ex.Message;
+            item.ErrorType = ParseYtDlpError([ex.Message], item.Url);
             item.ProgressInfo = "Failed";
 
             terminal.AppendLine(new string('-', 50));
@@ -1240,7 +1246,7 @@ public class DownloadService
     /// </summary>
     /// <param name="errorOutput">Error output from yt-dlp</param>
     /// <returns>The classified error type</returns>
-    public static YtDlpErrorType ParseYtDlpError(string[]? errorOutput)
+    public static YtDlpErrorType ParseYtDlpError(string[]? errorOutput, string? url = null)
     {
         if (errorOutput == null || errorOutput.Length == 0)
         {
@@ -1250,9 +1256,11 @@ public class DownloadService
         // Warnings can contain the same words as errors
         var combined = string.Join(" ", YtDlpOutput.GetErrors(errorOutput)).ToLowerInvariant();
 
+        if (Array.Exists(errorOutput, line => line.StartsWith("VPN route unavailable:", StringComparison.OrdinalIgnoreCase)))
+            return YtDlpErrorType.VpnRouteUnavailable;
+
         // Bot detection / sign-in required
         if ((combined.Contains("sign in") && combined.Contains("bot")) ||
-            combined.Contains("please sign in") ||
             combined.Contains("confirm you're not a bot") ||
             combined.Contains("sign_in_to_confirm"))
         {
@@ -1260,7 +1268,7 @@ public class DownloadService
         }
 
         // Rate limiting
-        if (combined.Contains("429") ||
+        if (combined.Contains("http error 429") ||
             combined.Contains("too many requests") ||
             combined.Contains("rate limit") ||
             combined.Contains("ratelimit"))
@@ -1273,6 +1281,8 @@ public class DownloadService
             combined.Contains("sign in to confirm your age") ||
             combined.Contains("age-restricted") ||
             combined.Contains("login required") ||
+            combined.Contains("please sign in") ||
+            combined.Contains("video is private") ||
             combined.Contains("logged-in") ||
             combined.Contains("to provide account credentials") ||
             combined.Contains("members-only"))
@@ -1283,31 +1293,54 @@ public class DownloadService
         // Geographic blocking
         if (combined.Contains("not available in your country") ||
             combined.Contains("geo") && combined.Contains("block") ||
-            combined.Contains("uploader has not made this video available"))
+            combined.Contains("uploader has not made this video available in"))
         {
             return YtDlpErrorType.GeoBlocked;
         }
 
-        // Video unavailable
+        if (combined.Contains("channel does not exist") || combined.Contains("channel not found") ||
+            combined.Contains("channel is no longer available") || combined.Contains("channel is unavailable") ||
+            combined.Contains("channel has been removed") || combined.Contains("channel was deleted") ||
+            combined.Contains("channel has been deleted") || combined.Contains("channel has been terminated") ||
+            combined.Contains("account associated with this video has been terminated"))
+        {
+            return YtDlpErrorType.ChannelUnavailable;
+        }
+
+        if (combined.Contains("playlist does not exist") || combined.Contains("playlist not found") ||
+            combined.Contains("playlist is unavailable") || combined.Contains("playlist has been removed") ||
+            combined.Contains("playlist has been deleted"))
+        {
+            return YtDlpErrorType.PlaylistUnavailable;
+        }
+
+        if (combined.Contains("http error 403") || combined.Contains("http error 401") ||
+            combined.Contains("access denied") || combined.Contains("forbidden") ||
+            combined.Contains("ip address has been blocked") || combined.Contains("ip address has been banned") ||
+            combined.Contains("ip has been blocked") || combined.Contains("ip has been banned"))
+        {
+            return YtDlpErrorType.AccessBlocked;
+        }
+
+        // A media server's HTTP 404 does not establish that the video was deleted.
         if (combined.Contains("video unavailable") ||
             combined.Contains("video has been removed") ||
             combined.Contains("video is no longer available") ||
-            combined.Contains("this video has been deleted") ||
-            combined.Contains("video is private") ||
-            combined.Contains("404"))
+            combined.Contains("video has been deleted"))
         {
             return YtDlpErrorType.VideoUnavailable;
         }
 
         // Network errors
-        if (combined.Contains("unable to download") ||
-            combined.Contains("connection") ||
+        if (combined.Contains("connection") ||
             combined.Contains("timed out") ||
             combined.Contains("timeout") ||
             combined.Contains("network") ||
             combined.Contains("socket") ||
             combined.Contains("ssl") ||
-            combined.Contains("certificate"))
+            combined.Contains("certificate") ||
+            combined.Contains("name resolution") || combined.Contains("resolve host") ||
+            combined.Contains("getaddrinfo") || combined.Contains("remote end closed"))
         {
             return YtDlpErrorType.NetworkError;
         }
@@ -1329,6 +1362,13 @@ public class DownloadService
             return YtDlpErrorType.ExtractorError;
         }
 
+        if ((url != null && IsYouTube(url) || combined.Contains("[youtube")) &&
+            (combined.Contains("unable to download") || combined.Contains("http error") ||
+             combined.Contains("youtube said") || combined.Contains("no data")))
+        {
+            return YtDlpErrorType.YouTubeError;
+        }
+
         return YtDlpErrorType.Unknown;
     }
 
@@ -1343,6 +1383,7 @@ public class DownloadService
         {
             YtDlpErrorType.NetworkError => true,     // Network issues often resolve themselves
             YtDlpErrorType.RateLimited => true,      // Wait and retry
+            YtDlpErrorType.YouTubeError => true,
             YtDlpErrorType.Unknown => true,          // Unknown errors might be transient
             YtDlpErrorType.BotDetection => false,    // Needs authentication, not retry
             YtDlpErrorType.AuthRequired => false,    // Needs credentials

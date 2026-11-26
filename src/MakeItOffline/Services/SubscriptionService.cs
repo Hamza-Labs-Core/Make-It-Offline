@@ -26,6 +26,7 @@ public class SubscriptionService : ISubscriptionService
     private readonly ILoggerService _logger;
     private readonly HttpClient _httpClient;
     private readonly string _downloadFolder;
+    private readonly AppSettings _settings;
 
     /// <summary>
     /// Maximum number of videos to fetch when checking a channel for new videos
@@ -55,6 +56,7 @@ public class SubscriptionService : ISubscriptionService
         _channelRepository = channelRepository;
         _playlistRepository = playlistRepository;
         _videoRepository = videoRepository;
+        _settings = settings;
         _downloadFolder = settings.DownloadFolder;
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
@@ -69,22 +71,27 @@ public class SubscriptionService : ISubscriptionService
     /// <summary>
     /// Creates options for fetching channel/playlist videos
     /// </summary>
-    private static OptionSet CreateFetchOptions(int maxVideos = MaxVideosToCheck)
+    private OptionSet CreateFetchOptions(string? vpnRoute)
     {
-        return new OptionSet
+        var options = new OptionSet
         {
             // Fetch up to maxVideos entries (fetches multiple pages)
-            PlaylistEnd = maxVideos,
+            PlaylistEnd = MaxVideosToCheck,
             // Use Android player client to bypass YouTube's n-parameter JavaScript challenge
             ExtractorArgs = "youtube:player_client=android,web"
             // Note: We don't use FlatPlaylist because we need full metadata
             // (title, description, thumbnail, duration) for new videos
         };
+        VpnRoutes.Apply(options, _settings.VpnGateways, vpnRoute);
+        return options;
     }
 
     #region Channel Operations
 
-    public async Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false)
+    public Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false)
+        => SubscribeToChannelAsync(url, autoDownload, null);
+
+    public async Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload, string? vpnRoute)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("SubscribeToChannelAsync started: URL={Url}, AutoDownload={AutoDownload}", url, autoDownload);
@@ -95,12 +102,16 @@ public class SubscriptionService : ISubscriptionService
             var existing = await _channelRepository.GetByUrlAsync(url);
             if (existing != null)
             {
-                if (!existing.IsSubscribed)
+                if (!existing.IsSubscribed || vpnRoute != null && VpnRoutes.Selection(vpnRoute) != existing.VpnRoute)
                 {
                     _logger.LogInformation("Re-subscribing to existing channel: Name={Name}, ChannelId={ChannelId}",
                         existing.Name, existing.Id);
                     existing.IsSubscribed = true;
                     existing.AutoDownload = autoDownload;
+                    if (vpnRoute != null)
+                        existing.VpnRoute = VpnRoutes.Selection(vpnRoute);
+                    if (existing.VpnRoute != null)
+                        existing.ThumbnailUrl = null;
                     var updated = await _channelRepository.UpdateAsync(existing);
 
                     stopwatch.Stop();
@@ -131,6 +142,7 @@ public class SubscriptionService : ISubscriptionService
                 Name = "Loading...", // Will be updated when metadata is fetched
                 IsSubscribed = true,
                 AutoDownload = autoDownload,
+                VpnRoute = VpnRoutes.Selection(vpnRoute),
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -224,16 +236,25 @@ public class SubscriptionService : ISubscriptionService
 
     #region Playlist Operations
 
-    public async Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload = false)
+    public Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload = false)
+        => SubscribeToPlaylistAsync(url, autoDownload, null);
+
+    public async Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload, string? vpnRoute)
     {
         // Check if already exists
         var existing = await _playlistRepository.GetByUrlAsync(url);
         if (existing != null)
         {
-            if (!existing.IsSubscribed)
+            if (!existing.IsSubscribed || vpnRoute != null && VpnRoutes.Selection(vpnRoute) != existing.VpnRoute)
             {
                 existing.IsSubscribed = true;
                 existing.AutoDownload = autoDownload;
+                if (vpnRoute != null)
+                {
+                    existing.VpnRoute = VpnRoutes.Selection(vpnRoute);
+                }
+                if (existing.VpnRoute != null)
+                    existing.ThumbnailUrl = null;
                 return await _playlistRepository.UpdateAsync(existing);
             }
             return existing;
@@ -246,6 +267,7 @@ public class SubscriptionService : ISubscriptionService
             Name = "Loading...", // Will be updated when metadata is fetched
             IsSubscribed = true,
             AutoDownload = autoDownload,
+            VpnRoute = VpnRoutes.Selection(vpnRoute),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -317,7 +339,9 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch channel/playlist metadata (yt-dlp treats channels as playlists)
-            var result = await _ytdl.RunVideoDataFetchAsync(channel.Url);
+            var options = new OptionSet();
+            VpnRoutes.Apply(options, _settings.VpnGateways, channel.VpnRoute);
+            var result = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
 
             if (result.Success && result.Data != null)
             {
@@ -326,7 +350,7 @@ public class SubscriptionService : ISubscriptionService
                 // Update channel with metadata
                 channel.Name = data.Title ?? data.Uploader ?? channel.Name;
                 channel.Description = data.Description;
-                channel.ThumbnailUrl = data.Thumbnail;
+                channel.ThumbnailUrl = channel.VpnRoute == null ? data.Thumbnail : null;
                 channel.ChannelId = data.ChannelID ?? data.UploaderID;
 
                 // For channels, yt-dlp might return playlist data
@@ -357,7 +381,9 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch playlist metadata
-            var result = await _ytdl.RunVideoDataFetchAsync(playlist.Url);
+            var options = new OptionSet();
+            VpnRoutes.Apply(options, _settings.VpnGateways, playlist.VpnRoute);
+            var result = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
 
             if (result.Success && result.Data != null)
             {
@@ -366,7 +392,7 @@ public class SubscriptionService : ISubscriptionService
                 // Update playlist with metadata
                 playlist.Name = data.Title ?? playlist.Name;
                 playlist.Description = data.Description;
-                playlist.ThumbnailUrl = data.Thumbnail;
+                playlist.ThumbnailUrl = playlist.VpnRoute == null ? data.Thumbnail : null;
 
                 // Link to channel if available
                 if (!string.IsNullOrEmpty(data.ChannelID))
@@ -412,14 +438,17 @@ public class SubscriptionService : ISubscriptionService
         var newVideos = new List<Video>();
         var addedCount = 0;
 
+        string? error = null;
         try
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions();
+            var options = CreateFetchOptions(channel.VpnRoute);
             var result = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
             _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
                 channelId, result.Success);
+
+            error = result.Success && result.Data != null ? null : VpnRoutes.DescribeError(channel.VpnRoute, GetCheckError(result.ErrorOutput));
 
             if (result.Success && result.Data != null)
             {
@@ -458,10 +487,6 @@ public class SubscriptionService : ISubscriptionService
                 }
             }
 
-            // Update last checked time
-            channel.LastChecked = DateTime.UtcNow;
-            await _channelRepository.UpdateAsync(channel);
-
             stopwatch.Stop();
 
             _logger.LogPerformance("CheckChannelForNewVideos", stopwatch.Elapsed, new
@@ -478,9 +503,14 @@ public class SubscriptionService : ISubscriptionService
         }
         catch (Exception ex)
         {
+            error = ex.Message;
             stopwatch.Stop();
             _logger.LogError(ex, "Failed to check channel {ChannelName} (ID: {ChannelId}) for new videos after {Duration}ms",
                 channel.Name, channelId, stopwatch.ElapsedMilliseconds);
+        }
+        finally
+        {
+            await RecordCheckAsync(_channelRepository.RecordCheckAsync, channel.Id, error);
         }
 
         return newVideos;
@@ -512,7 +542,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions();
+            var options = CreateFetchOptions(channel.VpnRoute);
             var fetchResult = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
 
             // Log yt-dlp output
@@ -530,7 +560,7 @@ public class SubscriptionService : ISubscriptionService
             if (!fetchResult.Success)
             {
                 result.Success = false;
-                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                result.ErrorMessage = VpnRoutes.DescribeError(channel.VpnRoute, GetCheckError(fetchResult.ErrorOutput));
                 result.ToolOutput.Add($"[ERROR] yt-dlp fetch failed");
                 return result;
             }
@@ -585,7 +615,7 @@ public class SubscriptionService : ISubscriptionService
                     continue;
                 }
 
-                var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: true);
+                var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: channel.VpnRoute == null);
                 if (result.NewVideos.All(v => v.Id != video.Id))
                 {
                     result.NewVideos.Add(video);
@@ -595,10 +625,6 @@ public class SubscriptionService : ISubscriptionService
                 var thumbStatus = video.ThumbnailFilePath != null ? "📷" : "";
                 result.ToolOutput.Add($"  [{processed}/{totalToProcess}] {label}{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
-
-            // Update last checked time
-            channel.LastChecked = DateTime.UtcNow;
-            await _channelRepository.UpdateAsync(channel);
 
             stopwatch.Stop();
             result.Success = true;
@@ -619,6 +645,10 @@ public class SubscriptionService : ISubscriptionService
                 result.ToolOutput.Add($"[ERROR] Inner: {ex.InnerException.Message}");
             }
             _logger.LogError(ex, "Failed to check channel {ChannelName} for new videos with details", channel?.Name);
+        }
+        finally
+        {
+            await RecordCheckAsync(_channelRepository.RecordCheckAsync, channel.Id, result.ErrorMessage);
         }
 
         return result;
@@ -650,7 +680,7 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            var options = CreateFetchOptions();
+            var options = CreateFetchOptions(channel.VpnRoute);
             var fetchResult = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -667,7 +697,7 @@ public class SubscriptionService : ISubscriptionService
             if (!fetchResult.Success)
             {
                 result.Success = false;
-                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                result.ErrorMessage = VpnRoutes.DescribeError(channel.VpnRoute, GetCheckError(fetchResult.ErrorOutput));
                 Log($"[ERROR] yt-dlp fetch failed");
                 return result;
             }
@@ -717,7 +747,7 @@ public class SubscriptionService : ISubscriptionService
                     continue;
                 }
 
-                var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: true);
+                var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: channel.VpnRoute == null);
                 if (result.NewVideos.All(v => v.Id != video.Id))
                 {
                     result.NewVideos.Add(video);
@@ -727,9 +757,6 @@ public class SubscriptionService : ISubscriptionService
                 var thumbStatus = video.ThumbnailFilePath != null ? "📷" : "";
                 Log($"  [{processed}/{totalToProcess}] {label}{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
-
-            channel.LastChecked = DateTime.UtcNow;
-            await _channelRepository.UpdateAsync(channel);
 
             stopwatch.Stop();
             result.Success = true;
@@ -748,6 +775,10 @@ public class SubscriptionService : ISubscriptionService
             }
             _logger.LogError(ex, "Failed to check channel {ChannelName} for new videos streaming", channel?.Name);
         }
+        finally
+        {
+            await RecordCheckAsync(_channelRepository.RecordCheckAsync, channel.Id, result.ErrorMessage);
+        }
 
         return result;
     }
@@ -763,12 +794,15 @@ public class SubscriptionService : ISubscriptionService
         var newVideos = new List<Video>();
         var playlistVideoIds = new List<int>();
 
+        string? error = null;
         try
         {
             // Fetch latest videos from playlist using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions();
+            var options = CreateFetchOptions(playlist.VpnRoute);
             var result = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
+
+            error = result.Success && result.Data != null ? null : VpnRoutes.DescribeError(playlist.VpnRoute, GetCheckError(result.ErrorOutput));
 
             if (result.Success && result.Data != null)
             {
@@ -803,7 +837,7 @@ public class SubscriptionService : ISubscriptionService
                                 Url = videoUrl,
                                 Title = entry.Title ?? "Untitled",
                                 Description = entry.Description,
-                                ThumbnailUrl = entry.Thumbnail,
+                                ThumbnailUrl = playlist.VpnRoute == null ? entry.Thumbnail : null,
                                 Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
                                 UploadDate = entry.UploadDate,
                                 Uploader = entry.Uploader,
@@ -833,15 +867,16 @@ public class SubscriptionService : ISubscriptionService
                 }
             }
 
-            // Update last checked time
-            playlist.LastChecked = DateTime.UtcNow;
-            await _playlistRepository.UpdateAsync(playlist);
-
             _logger.LogInformation("Checked playlist {PlaylistName} - found {Count} new videos", playlist.Name, newVideos.Count);
         }
         catch (Exception ex)
         {
+            error = ex.Message;
             _logger.LogError(ex, "Failed to check playlist {PlaylistName} (ID: {PlaylistId}) for new videos", playlist.Name, playlistId);
+        }
+        finally
+        {
+            await RecordCheckAsync(_playlistRepository.RecordCheckAsync, playlist.Id, error);
         }
 
         return newVideos;
@@ -872,7 +907,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions();
+            var options = CreateFetchOptions(playlist.VpnRoute);
             var fetchResult = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
 
             // Log yt-dlp output
@@ -890,7 +925,7 @@ public class SubscriptionService : ISubscriptionService
             if (!fetchResult.Success)
             {
                 result.Success = false;
-                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                result.ErrorMessage = VpnRoutes.DescribeError(playlist.VpnRoute, GetCheckError(fetchResult.ErrorOutput));
                 result.ToolOutput.Add($"[ERROR] yt-dlp fetch failed");
                 return result;
             }
@@ -943,14 +978,16 @@ public class SubscriptionService : ISubscriptionService
                 if (existingVideo == null)
                 {
                     // Download thumbnail first
-                    var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, entry.Uploader ?? playlist.Name);
+                    var thumbnailPath = playlist.VpnRoute == null
+                        ? await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, entry.Uploader ?? playlist.Name)
+                        : null;
 
                     video = new Video
                     {
                         Url = videoUrl,
                         Title = entry.Title ?? "Untitled",
                         Description = entry.Description,
-                        ThumbnailUrl = entry.Thumbnail,
+                        ThumbnailUrl = playlist.VpnRoute == null ? entry.Thumbnail : null,
                         ThumbnailFilePath = thumbnailPath,
                         Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
                         UploadDate = entry.UploadDate,
@@ -988,9 +1025,6 @@ public class SubscriptionService : ISubscriptionService
 
             await _playlistRepository.AddVideosAsync(playlist.Id, playlistVideoIds);
 
-            playlist.LastChecked = DateTime.UtcNow;
-            await _playlistRepository.UpdateAsync(playlist);
-
             stopwatch.Stop();
             result.Success = true;
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
@@ -1010,6 +1044,10 @@ public class SubscriptionService : ISubscriptionService
                 result.ToolOutput.Add($"[ERROR] Inner: {ex.InnerException.Message}");
             }
             _logger.LogError(ex, "Failed to check playlist {PlaylistName} for new videos with details", playlist?.Name);
+        }
+        finally
+        {
+            await RecordCheckAsync(_playlistRepository.RecordCheckAsync, playlist.Id, result.ErrorMessage);
         }
 
         return result;
@@ -1041,7 +1079,7 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            var options = CreateFetchOptions();
+            var options = CreateFetchOptions(playlist.VpnRoute);
             var fetchResult = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -1058,7 +1096,7 @@ public class SubscriptionService : ISubscriptionService
             if (!fetchResult.Success)
             {
                 result.Success = false;
-                result.ErrorMessage = string.Join(Environment.NewLine, fetchResult.ErrorOutput ?? Array.Empty<string>());
+                result.ErrorMessage = VpnRoutes.DescribeError(playlist.VpnRoute, GetCheckError(fetchResult.ErrorOutput));
                 Log($"[ERROR] yt-dlp fetch failed");
                 return result;
             }
@@ -1110,14 +1148,16 @@ public class SubscriptionService : ISubscriptionService
                 if (existingVideo == null)
                 {
                     // Download thumbnail first
-                    var thumbnailPath = await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, entry.Uploader ?? playlist.Name);
+                    var thumbnailPath = playlist.VpnRoute == null
+                        ? await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, entry.Uploader ?? playlist.Name)
+                        : null;
 
                     video = new Video
                     {
                         Url = videoUrl,
                         Title = entry.Title ?? "Untitled",
                         Description = entry.Description,
-                        ThumbnailUrl = entry.Thumbnail,
+                        ThumbnailUrl = playlist.VpnRoute == null ? entry.Thumbnail : null,
                         ThumbnailFilePath = thumbnailPath,
                         Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
                         UploadDate = entry.UploadDate,
@@ -1155,9 +1195,6 @@ public class SubscriptionService : ISubscriptionService
 
             await _playlistRepository.AddVideosAsync(playlist.Id, playlistVideoIds);
 
-            playlist.LastChecked = DateTime.UtcNow;
-            await _playlistRepository.UpdateAsync(playlist);
-
             stopwatch.Stop();
             result.Success = true;
             Log($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
@@ -1175,8 +1212,30 @@ public class SubscriptionService : ISubscriptionService
             }
             _logger.LogError(ex, "Failed to check playlist {PlaylistName} for new videos streaming", playlist?.Name);
         }
+        finally
+        {
+            await RecordCheckAsync(_playlistRepository.RecordCheckAsync, playlist.Id, result.ErrorMessage);
+        }
 
         return result;
+    }
+
+    private async Task RecordCheckAsync(Func<int, DateTime, string?, Task> record, int id, string? error)
+    {
+        try
+        {
+            await record(id, DateTime.UtcNow, error);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save subscription check result for ID {SubscriptionId}", id);
+        }
+    }
+
+    private static string GetCheckError(string[]? output)
+    {
+        var message = string.Join(Environment.NewLine, YtDlpOutput.GetErrors(output));
+        return string.IsNullOrWhiteSpace(message) ? "yt-dlp returned no data" : message;
     }
 
     public async Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync()
@@ -1222,6 +1281,7 @@ public class SubscriptionService : ISubscriptionService
             _logger.LogInformation("Checked all subscriptions - {ChannelCount} channels, {PlaylistCount} playlists, {NewVideoCount} new videos found in {Duration}s",
                 channelCount, playlistCount, allNewVideos.Count, stopwatch.Elapsed.TotalSeconds);
 
+            DetailsLoaded?.Invoke(this, EventArgs.Empty);
             return allNewVideos;
         }
         catch (Exception ex)
@@ -1299,7 +1359,7 @@ public class SubscriptionService : ISubscriptionService
             Url = videoUrl,
             Title = entry.Title ?? "Untitled",
             Description = entry.Description,
-            ThumbnailUrl = entry.Thumbnail,
+            ThumbnailUrl = channel.VpnRoute == null ? entry.Thumbnail : null,
             ThumbnailFilePath = thumbnailPath,
             Duration = entry.Duration.HasValue ? TimeSpan.FromSeconds(entry.Duration.Value) : null,
             UploadDate = entry.UploadDate,

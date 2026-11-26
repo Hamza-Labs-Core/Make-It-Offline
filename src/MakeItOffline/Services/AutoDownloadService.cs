@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 
 namespace MakeItOffline.Avalonia.Services;
@@ -12,14 +12,19 @@ namespace MakeItOffline.Avalonia.Services;
 public class AutoDownloadService
 {
     private readonly ISubscriptionService _subscriptionService;
-    private readonly DownloadService _downloadService;
+    private readonly IDownloadQueueManager _downloadQueue;
+    private readonly IPlaylistRepository _playlistRepository;
     private readonly ILoggerService _logger;
 
-    public AutoDownloadService(ISubscriptionService subscriptionService, DownloadService downloadService)
+    public AutoDownloadService(
+        ISubscriptionService subscriptionService,
+        IDownloadQueueManager downloadQueue,
+        IPlaylistRepository playlistRepository)
     {
         _logger = LoggerService.ForContext<AutoDownloadService>();
         _subscriptionService = subscriptionService;
-        _downloadService = downloadService;
+        _downloadQueue = downloadQueue;
+        _playlistRepository = playlistRepository;
     }
 
     /// <summary>
@@ -55,35 +60,16 @@ public class AutoDownloadService
         try
         {
             // Queue videos for download from subscriptions with auto-download enabled
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var video in videos)
             {
-                // Check if the video's channel or playlist has auto-download enabled
-                var shouldAutoDownload = await ShouldAutoDownloadVideoAsync(video);
+                if (!seen.Add(video.Url))
+                    continue;
 
-                if (shouldAutoDownload)
+                var (enabled, route) = await GetDownloadRouteAsync(video);
+                if (enabled)
                 {
-                    // Create download item
-                    var downloadItem = new DownloadItem
-                    {
-                        Url = video.Url,
-                        Title = video.Title,
-                        ThumbnailUrl = video.ThumbnailUrl ?? string.Empty,
-                        Status = Models.DownloadStatus.Queued
-                    };
-
-                    // Queue for download (non-blocking)
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await _downloadService.DownloadVideoAsync(downloadItem);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, "Error downloading video: {Title}", video.Title);
-                        }
-                    });
-
+                    await _downloadQueue.AddToQueueAsync(video.Url, Models.DownloadPriority.Normal, route);
                     queuedCount++;
                 }
             }
@@ -101,23 +87,20 @@ public class AutoDownloadService
     /// <summary>
     /// Check if a video should be auto-downloaded based on its channel/playlist settings
     /// </summary>
-    private async Task<bool> ShouldAutoDownloadVideoAsync(Video video)
+    private async Task<(bool Enabled, string? Route)> GetDownloadRouteAsync(Video video)
     {
         // Check if the video's channel has auto-download enabled
         if (video.ChannelId.HasValue)
         {
             var channel = await _subscriptionService.GetChannelByIdAsync(video.ChannelId.Value);
-            if (channel != null && channel.AutoDownload)
+            if (channel is { IsSubscribed: true, AutoDownload: true })
             {
-                return true;
+                return (true, channel.VpnRoute);
             }
         }
 
-        // Check if any of the video's playlists have auto-download enabled
-        // This would require additional logic to check playlist subscriptions
-        // For now, we'll just rely on channel auto-download
-
-        return false;
+        var playlist = await _playlistRepository.GetAutoDownloadPlaylistForVideoAsync(video.Id);
+        return (playlist != null, playlist?.VpnRoute);
     }
 
     /// <summary>

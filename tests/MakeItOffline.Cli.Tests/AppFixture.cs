@@ -6,6 +6,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using Microsoft.EntityFrameworkCore;
 using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
 namespace MakeItOffline.Cli.Tests;
@@ -99,6 +100,13 @@ public sealed class AppFixture : IAsyncLifetime
 
     public sealed class OtherApp(AppFixture app, string root) : IAsyncDisposable
     {
+        public MakeItOfflineDbContext OpenDatabase()
+        {
+            var path = Path.Combine(root, "Local", "Make-It-Offline", "makeitoffline.db");
+            var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>().UseSqlite($"Data Source={path}").Options;
+            return new MakeItOfflineDbContext(options);
+        }
+
         public Task<string> RunAsync(params string[] args) => app.RunAsync(["--data", root, .. args]);
 
         public Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args) => app.TryRunAsync(["--data", root, .. args]);

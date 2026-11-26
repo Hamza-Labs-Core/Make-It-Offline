@@ -10,6 +10,7 @@ public class DownloadQueueItem
     public int Id { get; set; }
     public Guid QueueId { get; set; }
     public string Url { get; set; } = string.Empty;
+    public string? VpnRoute { get; set; }
     public string? Title { get; set; }
     public string? ThumbnailUrl { get; set; }
     public DownloadStatus Status { get; set; }

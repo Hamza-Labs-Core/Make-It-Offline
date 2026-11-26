@@ -20,6 +20,12 @@ public partial class SubscriptionsViewModel : ViewModelBase
     private readonly ISubscriptionService _subscriptionService;
     private readonly BackgroundPollingService _pollingService;
     private readonly ILoggerService _logger;
+    private readonly AppSettings? _settings;
+
+    public List<string> AvailableVpnRoutes => VpnRoutes.Choices(_settings?.VpnGateways);
+
+    [ObservableProperty]
+    private string _selectedVpnRoute = VpnRoutes.Default;
 
     [ObservableProperty]
     private ObservableCollection<Channel> _channels = new();
@@ -77,11 +83,13 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     public SubscriptionsViewModel(
         ISubscriptionService subscriptionService,
-        BackgroundPollingService pollingService)
+        BackgroundPollingService pollingService,
+        AppSettings? settings = null)
     {
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         _subscriptionService = subscriptionService;
         _pollingService = pollingService;
+        _settings = settings;
 
         _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
 
@@ -174,6 +182,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
     [RelayCommand]
     private void ShowAddSubscriptionDialog()
     {
+        OnPropertyChanged(nameof(AvailableVpnRoutes));
+        SelectedVpnRoute = VpnRoutes.Default;
         NewSubscriptionUrl = string.Empty;
         NewSubscriptionAutoDownload = false;
         IsAddSubscriptionDialogOpen = true;
@@ -202,7 +212,9 @@ public partial class SubscriptionsViewModel : ViewModelBase
             if (url.Contains("/playlist?list=") || url.Contains("/watch?v=") && url.Contains("&list="))
             {
                 // It's a playlist
-                var playlist = await _subscriptionService.SubscribeToPlaylistAsync(url, NewSubscriptionAutoDownload);
+                var playlist = _settings == null
+                    ? await _subscriptionService.SubscribeToPlaylistAsync(url, NewSubscriptionAutoDownload)
+                    : await _subscriptionService.SubscribeToPlaylistAsync(url, NewSubscriptionAutoDownload, SelectedVpnRoute);
                 ActiveTab = "Playlists";
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                     new { Type = "Playlist", Id = playlist.Id, Name = playlist.Name, AutoDownload = NewSubscriptionAutoDownload });
@@ -210,7 +222,9 @@ public partial class SubscriptionsViewModel : ViewModelBase
             else
             {
                 // It's a channel
-                var channel = await _subscriptionService.SubscribeToChannelAsync(url, NewSubscriptionAutoDownload);
+                var channel = _settings == null
+                    ? await _subscriptionService.SubscribeToChannelAsync(url, NewSubscriptionAutoDownload)
+                    : await _subscriptionService.SubscribeToChannelAsync(url, NewSubscriptionAutoDownload, SelectedVpnRoute);
                 ActiveTab = "Channels";
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                     new { Type = "Channel", Id = channel.Id, Name = channel.Name, AutoDownload = NewSubscriptionAutoDownload });
@@ -395,6 +409,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             // Store found videos in operation so user can download them
             if (newVideoCount > 0)
             {
+                operation.VpnRoute = channel.VpnRoute;
                 operation.AddFoundVideos(result.NewVideos);
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.NewVideosFound,
                     new { ChannelId = channel.Id, Count = newVideoCount });
@@ -484,6 +499,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             // Store found videos in operation so user can download them
             if (newVideoCount > 0)
             {
+                operation.VpnRoute = playlist.VpnRoute;
                 operation.AddFoundVideos(result.NewVideos);
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.NewVideosFound,
                     new { PlaylistId = playlist.Id, Count = newVideoCount });

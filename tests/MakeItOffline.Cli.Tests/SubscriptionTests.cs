@@ -1,4 +1,6 @@
 using FluentAssertions;
+using MakeItOffline.Avalonia.Models.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace MakeItOffline.Cli.Tests;
 
@@ -15,6 +17,77 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task FailedChannelCheck_ShouldShowTheCauseUntilTheNextSuccessfulCheck()
+    {
+        await SubscribeAsync("https://www.youtube.com/@deletedcheck", "@deletedcheck");
+        await app.RunAsync("click", "row:deletedcheck >> Check for new videos");
+        await app.RunAsync("wait", "row:deletedcheck", "--value", "Channel unavailable");
+
+        await using var database = app.OpenDatabase();
+        var channel = await database.Channels.SingleAsync(channel => channel.Url.EndsWith("/@deletedcheck"));
+        channel.LastCheckError.Should().Contain("This channel does not exist");
+
+        channel.Url = "https://www.youtube.com/@recover";
+        await database.SaveChangesAsync();
+        await app.RunAsync("click", "row:deletedcheck >> Check for new videos");
+        await app.RunAsync("wait", "row:@recover", "--value", "3 videos");
+        await database.Entry(channel).ReloadAsync();
+        channel.LastCheckError.Should().BeNull();
+        await app.RunAsync("click", "row:@recover >> Unsubscribe");
+    }
+
+    [Fact]
+    public async Task BackgroundPolling_ShouldDownloadNewVideosFromEnabledSubscriptions()
+    {
+        await using var other = await app.StartOtherAsync(settings =>
+            settings.VpnGateways = "Channel gateway=socks5h://127.0.0.1:18102\nPlaylist gateway=socks5h://127.0.0.1:18103");
+        await other.RunAsync("stop");
+
+        await using (var context = other.OpenDatabase())
+        {
+            context.Channels.AddRange(
+                new Channel { Url = "https://www.youtube.com/@autoch", Name = "Automatic channel", IsSubscribed = true, AutoDownload = true, VpnRoute = "Channel gateway" },
+                new Channel { Url = "https://www.youtube.com/@observe", Name = "Detection only", IsSubscribed = true });
+            context.Playlists.Add(new Playlist
+            {
+                Url = "https://www.youtube.com/playlist?list=autopl",
+                Name = "Automatic playlist",
+                IsSubscribed = true,
+                AutoDownload = true,
+                VpnRoute = "Playlist gateway"
+            });
+            await context.SaveChangesAsync();
+        }
+
+        string[] start = AppFixture.IsVisible ? ["start"] : ["start", "--headless"];
+        await other.RunAsync(start);
+        await AppFixture.EventuallyAsync(async () =>
+        {
+            await using var context = other.OpenDatabase();
+            return await context.DownloadQueue.CountAsync(item => item.Status == DownloadStatus.Complete) == 6;
+        }, "background polling queues and completes three channel and three playlist downloads", seconds: 45);
+
+        await using var database = other.OpenDatabase();
+        var videos = await database.Videos.ToListAsync();
+        var automatic = videos.Where(video => video.Url.Contains("autoch") || video.Url.Contains("autopl")).ToList();
+        automatic.Should().HaveCount(6).And.OnlyContain(video =>
+            video.Status == DownloadStatus.Complete && video.FilePath != null && File.Exists(video.FilePath));
+        videos.Where(video => video.Url.Contains("observe")).Should().HaveCount(3)
+            .And.OnlyContain(video => video.FilePath == null);
+        (await database.DownloadQueue.CountAsync()).Should().Be(6);
+
+        var invocations = await File.ReadAllLinesAsync(app.YtDlpLog);
+        CheckGateway("autoch", "18102");
+        CheckGateway("autopl", "18103");
+
+        void CheckGateway(string id, string port)
+        {
+            invocations.Where(line => line.Contains(id)).Should().HaveCountGreaterThanOrEqualTo(7)
+                .And.OnlyContain(line => line.Contains($"socks5h://127.0.0.1:{port}"));
+        }
+    }
 
     private async Task SubscribeAsync(string url, string expectedName, string tab = "Channels")
     {

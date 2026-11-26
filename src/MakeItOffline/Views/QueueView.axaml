@@ -5,6 +5,7 @@
              xmlns:services="using:MakeItOffline.Avalonia.Services"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              x:Class="MakeItOffline.Avalonia.Views.QueueView"
              x:DataType="vm:QueueViewModel">
 
@@ -157,6 +158,8 @@
                                                 <TextBlock Text="{Binding Url}"
                                                           Classes="Meta"
                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
+                                                           IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                             </StackPanel>
 
                                             <!-- Progress Row -->
@@ -174,6 +177,9 @@
                                                               FontSize="12"
                                                               FontWeight="Bold"
                                                               Foreground="{Binding Status, Converter={StaticResource StatusToColorConverter}}"/>
+                                                        <Panel IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Failed}">
+                                                            <controls:FailureLabel Message="{Binding ErrorMessage}" SourceUrl="{Binding Url}"/>
+                                                        </Panel>
                                                     <TextBlock Text="{Binding ProgressInfo}"
                                                               IsVisible="{Binding Status, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static models:DownloadStatus.Failed}}"
                                                                   FontSize="12"
@@ -191,7 +197,7 @@
                                                     <!-- Error Message (Only for Failed) -->
                                                     <TextBlock Text="{Binding ErrorMessage}"
                                                               FontSize="12"
-                                                              Foreground="{DynamicResource ErrorBrush}"
+                                                              Foreground="{DynamicResource TextSecondaryBrush}"
                                                               MaxLines="4"
                                                               TextTrimming="CharacterEllipsis"
                                                               ToolTip.Tip="{Binding ErrorMessage}"
@@ -354,6 +360,7 @@
                                                                     <TextBlock Text="{Binding OperationType}"/>
                                                                 </Border>
                                                             </StackPanel>
+                                                            <controls:FailureLabel Message="{Binding ErrorMessage}"/>
                                                             <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                                                        TextTrimming="CharacterEllipsis"
                                                                        IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
@@ -555,6 +562,9 @@
                                     Padding="8,6"
                                     FontSize="12"
                                     Margin="0,0,0,12"/>
+                            <ComboBox AutomationProperties.Name="VPN route"
+                                      ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"
+                                      IsEnabled="{Binding !IsPlaylistMode}" Margin="0,0,0,12"/>
 
                             <!-- Playlist Info Panel (Shown when playlist detected) -->
                             <Border IsVisible="{Binding IsPlaylistMode}"
@@ -635,7 +645,8 @@
                     </StackPanel>
 
                     <!-- Dialog Content -->
-                    <TextBox Grid.Row="1"
+                    <Grid Grid.Row="1" RowDefinitions="*,Auto" RowSpacing="8">
+                    <TextBox
                             Text="{Binding MultipleUrls}"
                                  AutomationProperties.Name="URLs"
                             Watermark="https://youtube.com/watch?v=...&#x0a;https://youtube.com/watch?v=..."
@@ -643,6 +654,9 @@
                             TextWrapping="Wrap"
                             Padding="8,6"
                             FontSize="12"/>
+                    <ComboBox Grid.Row="1" AutomationProperties.Name="VPN route"
+                              ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
+                    </Grid>
 
                     <!-- Dialog Actions -->
                     <StackPanel Grid.Row="2"

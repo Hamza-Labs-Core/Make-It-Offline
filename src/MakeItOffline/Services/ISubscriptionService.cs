@@ -18,6 +18,7 @@ public interface ISubscriptionService
 
     // Channel subscription operations
     Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false);
+    Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload, string? vpnRoute);
     Task UnsubscribeFromChannelAsync(int channelId);
     Task<IEnumerable<Channel>> GetAllChannelSubscriptionsAsync();
     Task<IReadOnlyList<Video>> GetChannelVideosAsync(int channelId, int limit);
@@ -26,6 +27,7 @@ public interface ISubscriptionService
 
     // Playlist subscription operations
     Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload = false);
+    Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload, string? vpnRoute);
     Task UnsubscribeFromPlaylistAsync(int playlistId);
     Task<IEnumerable<Playlist>> GetAllPlaylistSubscriptionsAsync();
     Task<Playlist?> GetPlaylistByIdAsync(int playlistId);

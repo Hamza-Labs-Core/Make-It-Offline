@@ -39,6 +39,21 @@ internal static class Program
             return 1;
         }
 
+        var error = GetId(url) switch
+        {
+            "@deletedcheck" => "ERROR: [youtube:tab] This channel does not exist",
+            "deleted0001" => "ERROR: [youtube] This video has been deleted",
+            "blocked0001" => "ERROR: [youtube] Unable to download video data: HTTP Error 403: Forbidden",
+            "offline0001" => "ERROR: [youtube] Connection timed out",
+            "provider001" => "ERROR: [youtube] Unable to download video data: HTTP Error 503: Service Unavailable",
+            _ => null
+        };
+        if (error != null)
+        {
+            await Console.Error.WriteLineAsync(error);
+            return 1;
+        }
+
         if (args.Any(a => a is "-J" or "--dump-single-json" or "-j" or "--dump-json"))
         {
             Console.WriteLine(Describe(url));
@@ -103,6 +118,30 @@ internal static class Program
         if (!isQuiet)
         {
             Console.WriteLine($"[download] Destination: {path}");
+        }
+
+        if (id.StartsWith("resume", StringComparison.Ordinal))
+        {
+            var partial = path + ".part";
+            var continueDownload = args.LastOrDefault(arg => arg is "--continue" or "--no-continue" or "--force-overwrites");
+            await using (var stream = new FileStream(partial,
+                continueDownload is "--no-continue" or "--force-overwrites" ? FileMode.Create : FileMode.Append,
+                FileAccess.Write, FileShare.Read))
+            {
+                const int blockSize = 1024;
+                const int blocks = 80;
+                var content = new byte[blockSize];
+                Random.Shared.NextBytes(content);
+                for (var block = stream.Length / blockSize; block < blocks; block++)
+                {
+                    await stream.WriteAsync(content);
+                    await stream.FlushAsync();
+                    await Task.Delay(100);
+                }
+            }
+            File.Move(partial, path, overwrite: true);
+            Console.WriteLine($"outfile: {path}");
+            return 0;
         }
 
         for (var step = 1; step <= steps; step++)

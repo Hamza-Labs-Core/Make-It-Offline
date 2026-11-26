@@ -110,6 +110,14 @@ public class PlaylistRepository : IPlaylistRepository
         return playlist;
     }
 
+    public async Task RecordCheckAsync(int id, DateTime checkedAt, string? error)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await context.Playlists.Where(playlist => playlist.Id == id).ExecuteUpdateAsync(update => update
+            .SetProperty(playlist => playlist.LastChecked, checkedAt)
+            .SetProperty(playlist => playlist.LastCheckError, error));
+    }
+
     public async Task DeleteAsync(int id)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
@@ -137,6 +145,16 @@ public class PlaylistRepository : IPlaylistRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Playlists.CountAsync(p => p.IsSubscribed);
+    }
+
+    public async Task<Playlist?> GetAutoDownloadPlaylistForVideoAsync(int videoId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.PlaylistVideos.AsNoTracking()
+            .Where(link => link.VideoId == videoId && link.Playlist.IsSubscribed && link.Playlist.AutoDownload)
+            .OrderBy(link => link.PlaylistId)
+            .Select(link => link.Playlist)
+            .FirstOrDefaultAsync();
     }
 
     public async Task<IReadOnlyDictionary<int, int>> GetVideoCountsAsync()

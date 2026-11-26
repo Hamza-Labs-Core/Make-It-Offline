@@ -64,6 +64,16 @@
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 
+        <StackPanel Spacing="4">
+            <TextBlock Text="VPN gateways" Classes="SectionHeader"/>
+            <TextBlock Text="Add one local WireGuard gateway per line as Name=socks5h://127.0.0.1:port."
+                       Classes="SectionDesc" TextWrapping="Wrap"/>
+            <TextBox AutomationProperties.Name="VPN gateways" Text="{Binding Settings.VpnGateways}"
+                     AcceptsReturn="True" MinHeight="60" Watermark="Switzerland=socks5h://127.0.0.1:1081"/>
+        </StackPanel>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
         <!-- Concurrent Downloads -->
         <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Spacing="2">

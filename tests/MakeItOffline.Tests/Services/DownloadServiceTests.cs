@@ -87,6 +87,23 @@ public class DownloadServiceTests : IDisposable
             runner ?? new FakeYtDlpRunner());
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("Office=socks5h://192.0.2.1:1080")]
+    [InlineData("Office=socks5h://127.0.0.1:1080\noffice=socks5h://127.0.0.1:1081")]
+    public async Task DownloadVideoAsync_WithInvalidAssignedGateway_ShouldNotLaunchYtDlp(string gateways)
+    {
+        _testSettings.VpnGateways = gateways;
+        var runner = new FakeYtDlpRunner();
+        var item = new DownloadItem { Url = "https://example.com/video", VpnRoute = "Office" };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeFalse();
+
+        runner.FetchCalls.Should().BeEmpty();
+        runner.DownloadCalls.Should().BeEmpty();
+        item.ErrorType.Should().Be(YtDlpErrorType.VpnRouteUnavailable);
+    }
+
     #region Constructor & Configuration Tests
 
     [Fact]
@@ -280,15 +297,18 @@ public class DownloadServiceTests : IDisposable
 
         runner.DownloadCalls.Should().ContainSingle();
         item.ErrorMessage.Should().Be("ERROR: unable to download video data: HTTP Error 403: Forbidden");
-        item.ErrorType.Should().Be(YtDlpErrorType.NetworkError);
+        item.ErrorType.Should().Be(YtDlpErrorType.AccessBlocked);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DownloadVideoAsync_WhenStopped_ShouldContinueTheUnfinishedFile(bool keepPartialDownloads)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task DownloadVideoAsync_WhenStopped_ShouldHonorPartialFileSettings(
+        bool keepPartialDownloads, bool autoResume)
     {
         _testSettings.KeepPartialDownloads = keepPartialDownloads;
+        _testSettings.AutoResumeEnabled = autoResume;
         var video = new Video { Id = 1, Url = "https://example.com/video", Title = "Video" };
         var picture = Path.Combine(_testDownloadFolder, "Video.f401.mp4");
         var sound = Path.Combine(_testDownloadFolder, "Video.f258.m4a");
@@ -314,8 +334,12 @@ public class DownloadServiceTests : IDisposable
         await service.DownloadVideoAsync(new DownloadItem { Url = video.Url });
 
         var options = runner.DownloadCalls.Select(c => c.Options!.ToString()).ToList();
-        options[0].Should().Contain("--part").And.Contain("--progress").And.NotContain("--continue");
-        options[1].Contains("--continue").Should().Be(keepPartialDownloads);
+        options.Should().AllSatisfy(arguments =>
+        {
+            arguments.Should().Contain("--part").And.Contain("--progress");
+            arguments.Should().Contain(autoResume ? "--continue" : "--no-continue");
+            arguments.Should().NotContain(autoResume ? "--no-continue" : "--continue");
+        });
     }
 
     private static FakeYtDlpRunner CreateRunnerThatIsRefused() => new()
@@ -803,6 +827,13 @@ public class DownloadServiceTests : IDisposable
     [InlineData("This is a private video", YtDlpErrorType.AuthRequired, false)]
     [InlineData("Video is not available in your country", YtDlpErrorType.GeoBlocked, false)]
     [InlineData("Video unavailable: removed by uploader", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("ERROR: [youtube] This video has been removed by the channel owner", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("ERROR: [youtube:tab] This channel does not exist", YtDlpErrorType.ChannelUnavailable, false)]
+    [InlineData("ERROR: [youtube:tab] Playlist does not exist", YtDlpErrorType.PlaylistUnavailable, false)]
+    [InlineData("ERROR: [youtube] Unable to download video data: HTTP Error 403: Forbidden", YtDlpErrorType.AccessBlocked, false)]
+    [InlineData("ERROR: [youtube] Your IP address has been banned", YtDlpErrorType.AccessBlocked, false)]
+    [InlineData("ERROR: [youtube] Unable to download video data: HTTP Error 404: Not Found", YtDlpErrorType.YouTubeError, true)]
+    [InlineData("ERROR: [youtube] Unable to download video data: HTTP Error 503: Service Unavailable", YtDlpErrorType.YouTubeError, true)]
     [InlineData("Connection timed out while reading socket", YtDlpErrorType.NetworkError, true)]
     [InlineData("Requested format is not available", YtDlpErrorType.FormatUnavailable, false)]
     [InlineData("Unsupported URL: bad://link", YtDlpErrorType.ExtractorError, false)]

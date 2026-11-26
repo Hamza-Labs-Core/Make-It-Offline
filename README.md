@@ -142,6 +142,7 @@ dotnet run --project src/MakeItOffline/MakeItOffline.Avalonia.csproj
 
 ### Feature Documentation
 - [Download Management](docs/features/download-management.md)
+- [VPN routes with Proton VPN](docs/features/vpn-routes.md)
 - [Search System](docs/features/search-system.md)
 - [Download Profiles](docs/features/download-profiles.md)
 - [Subscriptions](docs/features/subscriptions.md)

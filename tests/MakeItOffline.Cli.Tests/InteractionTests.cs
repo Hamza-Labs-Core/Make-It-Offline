@@ -271,22 +271,37 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
             }
         });
 
-        await using var other = await app.StartOtherAsync();
+        var file = Path.Combine(app.Downloads, "Fake video resume00061.mp4");
+        var partial = file + ".part";
+        await using var other = await app.StartOtherAsync(settings =>
+            settings.VpnGateways = "Resume=socks5h://127.0.0.1:18101");
         await other.RunAsync("open", "queue");
         await other.RunAsync("click", "#AddUrlButton");
-        await other.RunAsync("type", "textbox:URL", "https://www.youtube.com/watch?v=slow0000061");
+        await other.RunAsync("type", "textbox:URL", "https://www.youtube.com/watch?v=resume00061");
+        await other.RunAsync("set", "VPN route", "Resume");
         await other.RunAsync("click", "button:Add");
         await other.RunAsync("click", "Start queue", "--no-wait");
         await other.RunAsync("wait", "#QueueItemsControl", "--value", "Downloading", "--timeout", "30");
         await AppFixture.EventuallyAsync(() => Task.FromResult(IsRunning()), "yt-dlp is started");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(File.Exists(partial) && new FileInfo(partial).Length > 0),
+            "the download has written a partial file");
 
         await other.RunAsync("stop");
         await AppFixture.EventuallyAsync(() => Task.FromResult(!IsRunning()), "yt-dlp is stopped");
+        var saved = await File.ReadAllBytesAsync(partial);
+        saved.Length.Should().BeInRange(1, 80 * 1024 - 1);
 
         string[] start = AppFixture.IsVisible ? ["start"] : ["start", "--headless"];
         await other.RunAsync(start);
-        await other.RunAsync("open", "queue");
-        await other.RunAsync("wait", "#QueueItemsControl", "--value", "Downloading", "--timeout", "30");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(File.Exists(file)), "the restarted download finishes");
+        var completed = await File.ReadAllBytesAsync(file);
+        completed.Length.Should().Be(80 * 1024);
+        completed.Take(saved.Length).Should().Equal(saved);
+        File.Exists(partial).Should().BeFalse();
+
+        var invocations = (await File.ReadAllLinesAsync(app.YtDlpLog)).Where(line => line.Contains("resume00061")).ToList();
+        invocations.Should().HaveCountGreaterThanOrEqualTo(4)
+            .And.OnlyContain(line => line.Contains("socks5h://127.0.0.1:18101"));
     }
 
     [Fact]

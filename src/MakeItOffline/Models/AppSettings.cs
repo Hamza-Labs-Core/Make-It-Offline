@@ -119,6 +119,9 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty]
     private ProxySettings _proxy = new ProxySettings();
 
+    [ObservableProperty]
+    private string _vpnGateways = string.Empty;
+
     /// <summary>
     /// Clipboard monitoring settings for automatic URL detection
     /// </summary>

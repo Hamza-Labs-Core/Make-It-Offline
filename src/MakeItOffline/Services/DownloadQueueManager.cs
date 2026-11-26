@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -25,7 +26,7 @@ public class DownloadQueueManager : IDownloadQueueManager
     private readonly ILoggerService _logger;
     private readonly IDownloadThrottleService _throttleService;
     private readonly SemaphoreSlim _queueLock = new(1, 1);
-    private readonly Dictionary<Guid, DownloadItem> _activeDownloads = new();
+    private readonly ConcurrentDictionary<Guid, DownloadItem> _activeDownloads = new();
     private readonly AppSettings _settings;
     private readonly RetryPolicy _retryPolicy;
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(4);
@@ -151,7 +152,10 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
     }
 
-    public async Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal)
+    public Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal)
+        => AddToQueueAsync(url, priority, null);
+
+    public async Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("AddToQueueAsync started: URL={Url}, Priority={Priority}", url, priority);
@@ -169,6 +173,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var queueItem = new DownloadItem
             {
                 Url = url,
+                VpnRoute = vpnRoute,
                 Domain = ExtractDomain(url),
                 Status = Models.DownloadStatus.Queued,
                 Priority = priority,
@@ -499,8 +504,6 @@ public class DownloadQueueManager : IDownloadQueueManager
 
             await UpdateQueueItemAsync(item);
 
-            _activeDownloads.Remove(queueId);
-
             _logger.LogInformation("Cancelled download: {Url}", item.Url);
         }
     }
@@ -751,6 +754,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             var now = DateTime.UtcNow;
             var queuedItems = QueueItems
                 .Where(q => q.Status == Models.DownloadStatus.Queued)
+                .Where(q => !_activeDownloads.ContainsKey(q.QueueId))
                 .Where(q => !q.NextRetryAt.HasValue || q.NextRetryAt.Value <= now)
                 .OrderByDescending(q => q.Priority)
                 .ThenBy(q => q.QueuedDate)
@@ -839,7 +843,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             await _throttleService.ReleaseSlotAsync(item.Domain, item.QueueId);
 
             // Remove from active downloads
-            _activeDownloads.Remove(item.QueueId);
+            _activeDownloads.TryRemove(item.QueueId, out _);
 
             return;
         }
@@ -995,20 +999,21 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
         finally
         {
-            _activeDownloads.Remove(item.QueueId);
-            _logger.LogDebug("Removed from active downloads: QueueId={QueueId}, RemainingActive={Count}",
-                item.QueueId, _activeDownloads.Count);
-
-            // Release terminal slot back to pool
-            var success = item.Status == Models.DownloadStatus.Complete;
-            TerminalService.Instance.ReleaseTerminal(terminal, success);
-            _logger.LogDebug("Terminal slot released: SlotIndex={SlotIndex}, QueueId={QueueId}, Success={Success}",
-                terminal.SlotIndex, item.QueueId, success);
-
-            // Release throttle slot
-            await _throttleService.ReleaseSlotAsync(item.Domain, item.QueueId);
-
-            await UpdateQueueItemAsync(item);
+            try
+            {
+                var success = item.Status == Models.DownloadStatus.Complete;
+                TerminalService.Instance.ReleaseTerminal(terminal, success);
+                _logger.LogDebug("Terminal slot released: SlotIndex={SlotIndex}, QueueId={QueueId}, Success={Success}",
+                    terminal.SlotIndex, item.QueueId, success);
+                await _throttleService.ReleaseSlotAsync(item.Domain, item.QueueId);
+                await UpdateQueueItemAsync(item);
+            }
+            finally
+            {
+                _activeDownloads.TryRemove(item.QueueId, out _);
+                _logger.LogDebug("Removed from active downloads: QueueId={QueueId}, RemainingActive={Count}",
+                    item.QueueId, _activeDownloads.Count);
+            }
         }
 
         // Process next item
@@ -1021,6 +1026,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         {
             QueueId = item.QueueId,
             Url = item.Url,
+            VpnRoute = item.VpnRoute,
             Title = item.Title,
             ThumbnailUrl = item.ThumbnailUrl,
             Status = MapToDbStatus(item.Status),
@@ -1079,6 +1085,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             DatabaseId = dbItem.Id,
             QueueId = dbItem.QueueId,
             Url = dbItem.Url,
+            VpnRoute = dbItem.VpnRoute,
             Domain = ExtractDomain(dbItem.Url), // Extract domain from URL
             Title = dbItem.Title ?? "Unknown",
             ThumbnailUrl = dbItem.ThumbnailUrl ?? string.Empty,
