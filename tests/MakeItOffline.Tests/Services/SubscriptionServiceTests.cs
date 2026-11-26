@@ -75,11 +75,17 @@ public class SubscriptionServiceTests : IDisposable
     {
         var channel = await _channelRepository.AddAsync(new Channel
         {
-            Url = "https://www.youtube.com/@routed", Name = "Routed channel", IsSubscribed = true, AutoDownload = true
+            Url = "https://www.youtube.com/@routed",
+            Name = "Routed channel",
+            IsSubscribed = true,
+            AutoDownload = true
         });
         var playlist = await _playlistRepository.AddAsync(new Playlist
         {
-            Url = "https://www.youtube.com/playlist?list=routed", Name = "Routed playlist", IsSubscribed = true, AutoDownload = true
+            Url = "https://www.youtube.com/playlist?list=routed",
+            Name = "Routed playlist",
+            IsSubscribed = true,
+            AutoDownload = true
         });
 
         await _service.SubscribeToChannelAsync(channel.Url, false, "West");
