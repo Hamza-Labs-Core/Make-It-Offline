@@ -84,6 +84,15 @@ def main() -> int:
             time.sleep(0.25)
         return -1
 
+    def use_play_button(*arguments: str) -> str:
+        for _ in range(4):
+            mio("leave")
+            result = mio(arguments[0], "Play video", *arguments[1:], "--force").strip()
+            if result.startswith(("Clicked ", "Chose ")):
+                break
+            time.sleep(0.25)
+        return result
+
     environment = dict(os.environ, MAKEITOFFLINE_DATA_ROOT=str(data), MAKEITOFFLINE_NO_EXTERNAL="1")
     if sys.platform == "darwin":
         environment["DYLD_INSERT_LIBRARIES"] = build_software_opengl(data)
@@ -120,10 +129,10 @@ def main() -> int:
                 if clip.name in mio("text"):
                     break
                 time.sleep(0.2)
-            print(mio("menu", "Play video", "Open in default player").strip())
+            print(use_play_button("menu", "Open in default player"))
             if str(clip).casefold() not in mio("opened").casefold():
                 failed.append(f"default player menu for {clip.name}")
-            print(mio("click", "Play video").strip())
+            print(use_play_button("click"))
             first = wait_for_position()
             if "--headless" not in sys.argv:
                 take_picture(data / f"{clip.stem}.bmp")
@@ -137,7 +146,7 @@ def main() -> int:
                 print(mio("text"))
             print(mio("close", clip.name).strip())
             if second > first >= 0:
-                print(mio("click", "Play video").strip())
+                print(use_play_button("click"))
                 resumed = wait_for_position()
                 print(f"{clip.name}: resumed at {resumed} s")
                 if resumed < second:
