@@ -75,6 +75,15 @@ def main() -> int:
         times = [int(m) * 60 + int(s) for m, s in POSITION.findall(mio("text"))]
         return times[0] if times else -1
 
+    def wait_for_position() -> int:
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            seconds = position()
+            if seconds > 0:
+                return seconds
+            time.sleep(0.25)
+        return -1
+
     environment = dict(os.environ, MAKEITOFFLINE_DATA_ROOT=str(data), MAKEITOFFLINE_NO_EXTERNAL="1")
     if sys.platform == "darwin":
         environment["DYLD_INSERT_LIBRARIES"] = build_software_opengl(data)
@@ -103,10 +112,19 @@ def main() -> int:
         connection.close()
 
         for clip in CLIPS:
-            print(mio("open", "player", clip.name).strip())
-            print(mio("click", "Play/Pause (Space)").strip())
-            time.sleep(3)
-            first = position()
+            print(mio("home").strip())
+            if clip == CLIPS[-1]:
+                print(mio("click", "Toggle between list and gallery view").strip())
+            print(mio("set", "Search videos...", clip.stem).strip())
+            for _ in range(25):
+                if clip.name in mio("text"):
+                    break
+                time.sleep(0.2)
+            print(mio("menu", "Play video", "Open in default player").strip())
+            if str(clip).casefold() not in mio("opened").casefold():
+                failed.append(f"default player menu for {clip.name}")
+            print(mio("click", "Play video").strip())
+            first = wait_for_position()
             if "--headless" not in sys.argv:
                 take_picture(data / f"{clip.stem}.bmp")
                 if not shows_clip(data / f"{clip.stem}.bmp"):
@@ -117,12 +135,19 @@ def main() -> int:
             if not 0 <= first < second:
                 failed.append(clip.name)
                 print(mio("text"))
-            mio("click", "Stop")
-            mio("home")
+            print(mio("close", clip.name).strip())
+            if second > first >= 0:
+                print(mio("click", "Play video").strip())
+                resumed = wait_for_position()
+                print(f"{clip.name}: resumed at {resumed} s")
+                if resumed < second:
+                    failed.append(f"resume of {clip.name}")
+                print(mio("close", clip.name).strip())
     finally:
         mio("stop")
         try:
-            process.wait(30)
+            if process.wait(30) != 0:
+                failed.append("application exited with an error")
         except subprocess.TimeoutExpired:
             failed.append("closing the application")
             process.kill()

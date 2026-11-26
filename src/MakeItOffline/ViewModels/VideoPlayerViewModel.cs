@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
-using System.Timers;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -20,8 +21,11 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private readonly IVideoPlayerService _playerService;
     private readonly IWatchHistoryRepository _watchHistoryRepository;
     private readonly ILogger<VideoPlayerViewModel> _logger;
-    private Timer? _watchHistoryUpdateTimer;
+    private readonly DispatcherTimer _watchHistoryUpdateTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly SemaphoreSlim _watchHistoryLock = new(1, 1);
     private Video? _currentVideo;
+    private double _resumePosition;
+    private bool _isClosing;
     private bool _isDisposed;
 
     [ObservableProperty]
@@ -94,7 +98,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         _logger = logger;
 
         AttachPlayerEvents();
-        InitializeWatchHistoryTimer();
+        _watchHistoryUpdateTimer.Tick += async (_, _) => await UpdateWatchHistoryAsync();
     }
 
     private void AttachPlayerEvents()
@@ -106,13 +110,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         _playerService.EndReached += OnEndReached;
     }
 
-    private void InitializeWatchHistoryTimer()
-    {
-        _watchHistoryUpdateTimer = new Timer(5000);
-        _watchHistoryUpdateTimer.Elapsed += async (s, e) => await UpdateWatchHistoryAsync();
-    }
-
-    public async Task LoadVideoAsync(Video video)
+    public async Task LoadVideoAsync(Video video, bool autoplay = false)
     {
         if (video.FilePath == null || !System.IO.File.Exists(video.FilePath))
         {
@@ -131,17 +129,15 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             HasError = false;
             ErrorMessage = string.Empty;
 
-            _playerService.LoadMedia(video.FilePath);
-
             var watchHistory = await _watchHistoryRepository.GetByVideoIdAsync(video.Id);
-            if (watchHistory != null && watchHistory.LastPositionSeconds > 0)
-            {
-                _logger.LogInformation("Restoring playback position: {Position:F2}s", watchHistory.LastPositionSeconds);
-                await Task.Delay(500);
-                _playerService.Seek(watchHistory.LastPositionSeconds);
-            }
+            if (_isClosing || _isDisposed)
+                return;
 
-            _watchHistoryUpdateTimer?.Start();
+            _resumePosition = watchHistory is { PercentComplete: < 100 } ? watchHistory.LastPositionSeconds : 0;
+            _playerService.LoadMedia(video.FilePath);
+            _watchHistoryUpdateTimer.Start();
+            if (autoplay)
+                _playerService.Play();
         }
         catch (Exception ex)
         {
@@ -166,11 +162,22 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void Stop()
+    private async Task StopAsync()
     {
         _logger.LogDebug("Stop command");
+        var save = UpdateWatchHistoryAsync();
         _playerService.Stop();
-        _watchHistoryUpdateTimer?.Stop();
+        await save;
+    }
+
+    public async Task StopAndSaveAsync()
+    {
+        _isClosing = true;
+        _watchHistoryUpdateTimer.Stop();
+        await StopAsync();
+        // A history write may already be in progress when the window closes.
+        await _watchHistoryLock.WaitAsync();
+        _watchHistoryLock.Release();
     }
 
     [RelayCommand]
@@ -235,7 +242,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         if (_currentVideo == null) return;
 
         _logger.LogInformation("Marking video as watched: {Title}", _currentVideo.Title);
-        await _watchHistoryRepository.SetWatchedAsync(_currentVideo.Id, true);
+        await WriteWatchHistoryAsync(_currentVideo.Id, id => _watchHistoryRepository.SetWatchedAsync(id, true));
     }
 
     [RelayCommand]
@@ -244,7 +251,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         if (_currentVideo == null) return;
 
         _logger.LogInformation("Marking video as unwatched: {Title}", _currentVideo.Title);
-        await _watchHistoryRepository.SetWatchedAsync(_currentVideo.Id, false);
+        await WriteWatchHistoryAsync(_currentVideo.Id, id => _watchHistoryRepository.SetWatchedAsync(id, false));
     }
 
     partial void OnVolumeChanged(double value)
@@ -263,31 +270,46 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     }
 
     private void OnPlayerStateChanged(object? sender, PlayerStateChangedEventArgs e)
+        => DispatchPlayerEvent(() =>
     {
         PlayerState = e.NewState;
         OnPropertyChanged(nameof(IsPlaying));
         OnPropertyChanged(nameof(IsPaused));
         OnPropertyChanged(nameof(IsLoading));
-    }
+    });
 
     private void OnPositionChanged(object? sender, PositionChangedEventArgs e)
+        => DispatchPlayerEvent(() =>
     {
+        if (_resumePosition > 0 && e.DurationSeconds > 0 && _playerService.State == PlayerState.Playing)
+        {
+            var resumePosition = _resumePosition;
+            _resumePosition = 0;
+            if (resumePosition < e.DurationSeconds)
+            {
+                _playerService.Seek(resumePosition);
+                return;
+            }
+        }
+
         Position = e.PositionSeconds;
         Duration = e.DurationSeconds;
         PercentComplete = e.PercentComplete;
 
         PositionText = FormatTime(Position);
         DurationText = FormatTime(Duration);
-    }
+    });
 
     private void OnErrorOccurred(object? sender, PlayerErrorEventArgs e)
+        => DispatchPlayerEvent(() =>
     {
         _logger.LogError(e.Exception, "Player error: {Message}", e.Message);
         HasError = true;
         ErrorMessage = e.Message;
-    }
+    });
 
     private void OnMediaLoaded(object? sender, MediaLoadedEventArgs e)
+        => DispatchPlayerEvent(() =>
     {
         _logger.LogInformation("Media loaded - Duration: {Duration:F2}s", e.DurationSeconds);
 
@@ -296,39 +318,58 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
         AvailableAudioTracks = _playerService.AudioTracks.ToList();
         AvailableSubtitleTracks = _playerService.SubtitleTracks.ToList();
-    }
+    });
 
-    private async void OnEndReached(object? sender, EventArgs e)
+    private void OnEndReached(object? sender, EventArgs e)
+        => DispatchPlayerEvent(async () =>
     {
         _logger.LogInformation("Playback ended for video: {Title}", _currentVideo?.Title);
 
         if (_currentVideo != null)
         {
-            await _watchHistoryRepository.SetWatchedAsync(_currentVideo.Id, true);
+            await WriteWatchHistoryAsync(_currentVideo.Id, id => _watchHistoryRepository.SetWatchedAsync(id, true));
         }
+    });
 
-        _watchHistoryUpdateTimer?.Stop();
+    private void DispatchPlayerEvent(Action action)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isDisposed && !_isClosing)
+                action();
+        });
     }
 
-    private async Task UpdateWatchHistoryAsync()
+    private Task UpdateWatchHistoryAsync()
     {
-        if (_currentVideo == null || PlayerState != PlayerState.Playing)
-            return;
+        if (_currentVideo == null || _resumePosition > 0 ||
+            _playerService.State is not (PlayerState.Playing or PlayerState.Paused))
+            return Task.CompletedTask;
 
+        var position = _playerService.Position;
+        var duration = _playerService.Duration;
+        var speed = PlaybackSpeed;
+        if (position <= 0 || duration <= 0)
+            return Task.CompletedTask;
+
+        return WriteWatchHistoryAsync(_currentVideo.Id,
+            id => _watchHistoryRepository.UpdatePositionAsync(id, position, duration, speed));
+    }
+
+    private async Task WriteWatchHistoryAsync(int videoId, Func<int, Task> write)
+    {
+        await _watchHistoryLock.WaitAsync();
         try
         {
-            await _watchHistoryRepository.UpdatePositionAsync(
-                _currentVideo.Id,
-                Position,
-                Duration,
-                PlaybackSpeed);
-
-            _logger.LogTrace("Watch history updated for video {VideoId}: {Position:F2}s / {Duration:F2}s ({Percent:F1}%)",
-                _currentVideo.Id, Position, Duration, PercentComplete);
+            await write(videoId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to update watch history for video {VideoId}", _currentVideo.Id);
+            _logger.LogError(ex, "Failed to update watch history for video {VideoId}", videoId);
+        }
+        finally
+        {
+            _watchHistoryLock.Release();
         }
     }
 
@@ -347,8 +388,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
         _logger.LogDebug("Disposing VideoPlayerViewModel");
 
-        _watchHistoryUpdateTimer?.Stop();
-        _watchHistoryUpdateTimer?.Dispose();
+        _watchHistoryUpdateTimer.Stop();
 
         _playerService.StateChanged -= OnPlayerStateChanged;
         _playerService.PositionChanged -= OnPositionChanged;

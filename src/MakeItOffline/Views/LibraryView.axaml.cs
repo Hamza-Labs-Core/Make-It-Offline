@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -7,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MakeItOffline.Avalonia.Views;
 
@@ -16,6 +18,7 @@ public partial class LibraryView : UserControl
     private ScrollViewer? _scrollViewer;
     private ScrollViewer? _galleryScrollViewer;
     private bool _isShowingFilters;
+    private bool _isPlayerOpen;
 
     public LibraryView()
     {
@@ -24,6 +27,52 @@ public partial class LibraryView : UserControl
 
         // Subscribe to loaded event to hook up virtualization events
         this.AttachedToLogicalTree += OnAttachedToLogicalTree;
+    }
+
+    private async void PlayVideo(object? sender, RoutedEventArgs e)
+    {
+        if (_isPlayerOpen || sender is not Button { DataContext: Video video } ||
+            TopLevel.GetTopLevel(this) is not Window owner || App.ServiceProvider is not { } services)
+            return;
+
+        _isPlayerOpen = true;
+        try
+        {
+            using var scope = services.CreateScope();
+            using var player = ActivatorUtilities.CreateInstance<VideoPlayerViewModel>(scope.ServiceProvider);
+            var view = new VideoPlayerView { DataContext = player };
+            var window = new Window
+            {
+                Title = video.Title,
+                Width = 1000,
+                Height = 700,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = view
+            };
+
+            var startup = Task.CompletedTask;
+            var stop = Task.CompletedTask;
+            window.Loaded += (_, _) => startup = player.LoadVideoAsync(video, autoplay: true);
+            window.Closing += (_, _) =>
+            {
+                stop = player.StopAndSaveAsync();
+                view.DetachPlayer();
+            };
+
+            await window.ShowDialog(owner);
+            await startup;
+            await stop;
+        }
+        finally
+        {
+            _isPlayerOpen = false;
+        }
+    }
+
+    private void OpenInDefaultPlayer(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { CommandParameter: Video video } && DataContext is LibraryViewModel library)
+            library.OpenVideoFileCommand.Execute(video);
     }
 
     private void OnAttachedToLogicalTree(object? sender, LogicalTreeAttachmentEventArgs e)

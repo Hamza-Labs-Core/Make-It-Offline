@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1-beta] - 2026-11-25
+
+### Changed
+- Play video in the Library opens the built-in player and resumes your last playback position.
+- Right-click a Library video to open it in your system's default player.
+
 ### Fixed
 - The video player on Macs with Apple Silicon. Its package contained VLC for Intel only
 

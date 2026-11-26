@@ -42,6 +42,12 @@ public partial class VideoPlayerView : UserControl
         }
     }
 
+    public void DetachPlayer()
+    {
+        // NativeControlHost can destroy its handle after the window has closed.
+        VideoView.MediaPlayer = null;
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not VideoPlayerViewModel viewModel)
