@@ -22,6 +22,8 @@ public partial class DownloadItem : ObservableObject
     [ObservableProperty]
     private string _url = string.Empty;
 
+    public string? VpnRoute { get; init; }
+
     [ObservableProperty]
     private string _domain = string.Empty;
 

@@ -234,7 +234,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize subscriptions view model
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings);
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
@@ -242,8 +242,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize queue view model
         var batchImportService = new Services.BatchImportService(_logger);
-        var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger);
-        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService);
+        var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger, Settings);
+        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService, settings: Settings);
 
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();

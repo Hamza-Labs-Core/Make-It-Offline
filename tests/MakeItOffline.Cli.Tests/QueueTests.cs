@@ -52,6 +52,18 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DownloadFailures_ShouldShowDistinctCauses()
+    {
+        await AddAsync("deleted0001", "blocked0001", "offline0001", "provider001");
+        await app.RunAsync("click", "Start queue");
+
+        await WaitForStatusAsync("deleted0001", "Video unavailable");
+        await WaitForStatusAsync("blocked0001", "Access blocked");
+        await WaitForStatusAsync("offline0001", "Network error", seconds: 60);
+        await WaitForStatusAsync("provider001", "YouTube download error", seconds: 60);
+    }
+
+    [Fact]
     public async Task AddUrl_ShouldRecognizePlaylists()
     {
         await app.RunAsync("click", "#AddUrlButton");

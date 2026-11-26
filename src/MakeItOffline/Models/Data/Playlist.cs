@@ -24,6 +24,8 @@ public partial class Playlist : ObservableObject
     private bool _autoDownload;
 
     public DateTime? LastChecked { get; set; }
+    public string? LastCheckError { get; set; }
+    public string? VpnRoute { get; set; }
     public DateTime CreatedAt { get; set; }
 
     /// <summary>

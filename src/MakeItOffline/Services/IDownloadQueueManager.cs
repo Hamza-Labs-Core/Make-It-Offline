@@ -16,6 +16,7 @@ public interface IDownloadQueueManager
     int ActiveDownloadCount { get; }
 
     Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
+    Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute);
     Task AddBatchToQueueAsync(IEnumerable<string> urls, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
     Task RemoveFromQueueAsync(Guid queueId);
     Task RemoveBatchFromQueueAsync(IEnumerable<Guid> queueIds);

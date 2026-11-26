@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Models.Data;
@@ -18,10 +19,12 @@ public interface IPlaylistRepository
     Task<IEnumerable<Playlist>> GetByChannelIdAsync(int channelId);
     Task<Playlist> AddAsync(Playlist playlist);
     Task<Playlist> UpdateAsync(Playlist playlist);
+    Task RecordCheckAsync(int id, DateTime checkedAt, string? error);
     Task DeleteAsync(int id);
     Task<bool> ExistsAsync(string url);
     Task<int> GetTotalCountAsync();
     Task<int> GetSubscribedCountAsync();
+    Task<Playlist?> GetAutoDownloadPlaylistForVideoAsync(int videoId);
 
     /// <summary>
     /// Number of videos per playlist ID. Playlists without videos are left out.

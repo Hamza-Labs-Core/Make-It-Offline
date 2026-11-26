@@ -11,6 +11,7 @@ namespace MakeItOffline.Avalonia.Models;
 public partial class OperationHistoryEntry : ObservableObject
 {
     public string Id { get; set; } = Guid.NewGuid().ToString();
+    public string? VpnRoute { get; set; }
 
     [ObservableProperty]
     private OperationType _operationType;

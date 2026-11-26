@@ -5,6 +5,7 @@
              xmlns:vm="clr-namespace:MakeItOffline.Avalonia.ViewModels"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
              x:Class="MakeItOffline.Avalonia.Views.SubscriptionsView"
@@ -166,6 +167,9 @@
                                                     <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
+                                                <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
+                                                           IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
                                             <!-- Actions -->
@@ -239,6 +243,9 @@
                                                 <Run Text="{Binding VideoCount}"/>
                                                 <Run Text="videos"/>
                                             </TextBlock>
+                                            <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
+                                                       IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}" TextAlignment="Center"/>
                                             <!-- Actions -->
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckChannelForVideosCommand}"
@@ -336,6 +343,9 @@
                                                     <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
+                                                <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
+                                                           IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
                                             <!-- Actions -->
@@ -404,6 +414,9 @@
                                                 <Run Text="{Binding VideoCount}"/>
                                                 <Run Text="videos"/>
                                             </TextBlock>
+                                            <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
+                                                       IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}" TextAlignment="Center"/>
                                             <!-- Actions -->
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckPlaylistForVideosCommand}"
@@ -450,7 +463,7 @@
         <!-- Add Subscription Dialog -->
         <Panel Grid.RowSpan="3" IsVisible="{Binding IsAddSubscriptionDialogOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
-            <Border Classes="Dialog" Width="500" Height="250">
+            <Border Classes="Dialog" Width="500">
                 <StackPanel Spacing="15">
                     <TextBlock Text="Add Subscription" FontSize="20" FontWeight="Bold" />
 
@@ -458,6 +471,8 @@
                              AcceptsReturn="False" />
 
                     <CheckBox Content="Auto-download new videos" IsChecked="{Binding NewSubscriptionAutoDownload}" />
+                    <ComboBox AutomationProperties.Name="VPN route"
+                              ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
 
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
                         <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" />

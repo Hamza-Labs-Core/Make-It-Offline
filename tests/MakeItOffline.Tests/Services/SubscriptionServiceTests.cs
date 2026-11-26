@@ -11,6 +11,7 @@ using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Tests.Fixtures;
 using MakeItOffline.Tests.Helpers;
+using Moq;
 using Xunit;
 using YoutubeDLSharp;
 using YoutubeDLSharp.Metadata;
@@ -68,6 +69,51 @@ public class SubscriptionServiceTests : IDisposable
     }
 
     #region Channel Subscription Tests
+
+    [Fact]
+    public async Task ChangingRoutes_ShouldPreserveAutoDownloadOnActiveSubscriptions()
+    {
+        var channel = await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://www.youtube.com/@routed",
+            Name = "Routed channel",
+            IsSubscribed = true,
+            AutoDownload = true
+        });
+        var playlist = await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://www.youtube.com/playlist?list=routed",
+            Name = "Routed playlist",
+            IsSubscribed = true,
+            AutoDownload = true
+        });
+
+        await _service.SubscribeToChannelAsync(channel.Url, false, "West");
+        await _service.SubscribeToPlaylistAsync(playlist.Url, false, "East");
+
+        (await _channelRepository.GetByIdAsync(channel.Id)).Should()
+            .BeEquivalentTo(new { AutoDownload = true, VpnRoute = "West" });
+        (await _playlistRepository.GetByIdAsync(playlist.Id)).Should()
+            .BeEquivalentTo(new { AutoDownload = true, VpnRoute = "East" });
+    }
+
+    [Fact]
+    public async Task AutoDownload_ShouldQueueAnEnabledOccurrenceAfterADisabledOne()
+    {
+        var subscriptions = new Mock<ISubscriptionService>();
+        var queue = new Mock<IDownloadQueueManager>();
+        var playlists = new Mock<IPlaylistRepository>();
+        const string url = "https://www.youtube.com/watch?v=shared";
+        subscriptions.Setup(service => service.GetChannelByIdAsync(2))
+            .ReturnsAsync(new Channel { Url = url, Name = "Enabled", IsSubscribed = true, AutoDownload = true, VpnRoute = "West" });
+        var service = new AutoDownloadService(subscriptions.Object, queue.Object, playlists.Object);
+        var enabled = new Video { Id = 2, Url = url, Title = "Shared", ChannelId = 2 };
+
+        var count = await service.QueueVideosForAutoDownloadAsync([new Video { Id = 1, Url = url, Title = "Shared" }, enabled, enabled]);
+
+        count.Should().Be(1);
+        queue.Verify(manager => manager.AddToQueueAsync(url, MakeItOffline.Avalonia.Models.DownloadPriority.Normal, "West"), Times.Once);
+    }
 
     [Fact]
     public async Task SubscribeToChannelAsync_NewChannel_ShouldCreateSubscription()

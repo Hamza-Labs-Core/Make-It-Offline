@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2-beta] - 2026-11-26
+
+### Added
+- Per-download and per-subscription VPN routes through local SOCKS gateways.
+- Distinct labels and colors for unavailable content, network errors, provider errors, and access restrictions.
+
+### Fixed
+- Resume interrupted downloads from existing partial files after restart.
+- Queue automatic downloads from subscribed channels and playlists through the persistent download queue.
+
 ## [0.3.1-beta] - 2026-11-25
 
 ### Changed

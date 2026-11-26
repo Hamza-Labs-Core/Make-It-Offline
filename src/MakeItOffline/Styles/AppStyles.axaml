@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls">
 
     <Styles.Resources>
         <!-- Unlike the built-in icon theme, this one has no color of its own, so an icon follows its button's state -->
@@ -18,6 +19,26 @@
             </Setter>
         </ControlTheme>
     </Styles.Resources>
+
+    <Style Selector="controls|FailureLabel">
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style Selector="controls|FailureLabel.Unavailable">
+        <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+    </Style>
+    <Style Selector="controls|FailureLabel.Network">
+        <Setter Property="Foreground" Value="{DynamicResource InfoBrush}"/>
+    </Style>
+    <Style Selector="controls|FailureLabel.Access">
+        <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+    </Style>
+    <Style Selector="controls|FailureLabel.Provider">
+        <Setter Property="Foreground" Value="{DynamicResource ProviderErrorBrush}"/>
+    </Style>
+
 
     <!-- ============ Typography and compact defaults ============ -->
     <Style Selector="Window">

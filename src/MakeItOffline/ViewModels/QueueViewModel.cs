@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -24,6 +25,12 @@ public partial class QueueViewModel : ViewModelBase
     private readonly IPlaylistInfoService? _playlistInfoService;
     private readonly IDuplicateDetectionService? _duplicateDetectionService;
     private readonly DispatcherTimer _statisticsTimer;
+    private readonly AppSettings? _settings;
+
+    public List<string> AvailableVpnRoutes => VpnRoutes.Choices(_settings?.VpnGateways);
+
+    [ObservableProperty]
+    private string _selectedVpnRoute = VpnRoutes.Default;
 
     [ObservableProperty]
     private ObservableCollection<DownloadItem> _queueItems;
@@ -95,13 +102,15 @@ public partial class QueueViewModel : ViewModelBase
         ILoggerService logger,
         IBatchImportService batchImportService,
         IPlaylistInfoService? playlistInfoService = null,
-        IDuplicateDetectionService? duplicateDetectionService = null)
+        IDuplicateDetectionService? duplicateDetectionService = null,
+        AppSettings? settings = null)
     {
         _queueManager = queueManager;
         _logger = logger;
         _batchImportService = batchImportService;
         _playlistInfoService = playlistInfoService;
         _duplicateDetectionService = duplicateDetectionService;
+        _settings = settings;
         _queueItems = _queueManager.QueueItems;
         _maxConcurrentDownloads = _queueManager.MaxConcurrentDownloads;
 
@@ -154,6 +163,7 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private void ShowAddUrlDialog()
     {
+        ResetVpnRoute();
         NewUrl = string.Empty;
         IsPlaylistMode = false;
         PlaylistVideoCount = 0;
@@ -185,6 +195,7 @@ public partial class QueueViewModel : ViewModelBase
         try
         {
             var trimmedUrl = NewUrl.Trim();
+            var route = VpnRoutes.Selection(SelectedVpnRoute);
 
             // Check for duplicates if service is available
             if (_duplicateDetectionService != null)
@@ -213,7 +224,9 @@ public partial class QueueViewModel : ViewModelBase
                 _logger.LogInformation("Detected playlist URL, fetching info: {Url}", trimmedUrl);
 
                 // Fetch playlist info
-                var playlistInfo = await _playlistInfoService.GetPlaylistInfoAsync(trimmedUrl);
+                var playlistInfo = route == null
+                    ? await _playlistInfoService.GetPlaylistInfoAsync(trimmedUrl)
+                    : await _playlistInfoService.GetPlaylistInfoAsync(trimmedUrl, route);
 
                 if (playlistInfo != null)
                 {
@@ -234,7 +247,7 @@ public partial class QueueViewModel : ViewModelBase
             }
 
             // Add as single URL
-            await _queueManager.AddToQueueAsync(trimmedUrl);
+            await QueueOnRouteAsync(trimmedUrl, route);
             _logger.LogInformation("Added URL to queue: {Url}", trimmedUrl);
             IsAddUrlDialogOpen = false;
             NewUrl = string.Empty;
@@ -259,11 +272,14 @@ public partial class QueueViewModel : ViewModelBase
         try
         {
             var trimmedUrl = NewUrl.Trim();
+            var route = VpnRoutes.Selection(SelectedVpnRoute);
             _logger.LogInformation("Downloading playlist: URL={Url}, DownloadThumbnails={Thumbnails}, DownloadSubtitles={Subtitles}",
                 trimmedUrl, DownloadThumbnails, DownloadSubtitles);
 
             // Fetch all videos in the playlist
-            var videos = await _playlistInfoService.GetPlaylistVideosAsync(trimmedUrl);
+            var videos = route == null
+                ? await _playlistInfoService.GetPlaylistVideosAsync(trimmedUrl)
+                : await _playlistInfoService.GetPlaylistVideosAsync(trimmedUrl, route);
 
             if (videos.Count == 0)
             {
@@ -273,7 +289,7 @@ public partial class QueueViewModel : ViewModelBase
 
             // Add all video URLs to the queue
             var videoUrls = videos.Select(v => v.Url).ToList();
-            await _queueManager.AddBatchToQueueAsync(videoUrls);
+            await QueueBatchOnRouteAsync(videoUrls, route);
 
             _logger.LogInformation("Added {Count} videos from playlist to queue", videos.Count);
 
@@ -321,7 +337,7 @@ public partial class QueueViewModel : ViewModelBase
             _logger.LogInformation("User chose to download anyway despite duplicates: {Url}", trimmedUrl);
 
             // Add to queue without checking duplicates again
-            await _queueManager.AddToQueueAsync(trimmedUrl);
+            await QueueOnRouteAsync(trimmedUrl, VpnRoutes.Selection(SelectedVpnRoute));
             _logger.LogInformation("Added URL to queue (override duplicates): {Url}", trimmedUrl);
 
             IsAddUrlDialogOpen = false;
@@ -339,6 +355,7 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private void ShowAddMultipleDialog()
     {
+        ResetVpnRoute();
         MultipleUrls = string.Empty;
         IsAddMultipleDialogOpen = true;
     }
@@ -371,7 +388,7 @@ public partial class QueueViewModel : ViewModelBase
                 return;
             }
 
-            await _queueManager.AddBatchToQueueAsync(urlList);
+            await QueueBatchOnRouteAsync(urlList, VpnRoutes.Selection(SelectedVpnRoute));
             _logger.LogInformation("Added {Count} URLs to queue", urlList.Count);
             IsAddMultipleDialogOpen = false;
             MultipleUrls = string.Empty;
@@ -899,7 +916,7 @@ public partial class QueueViewModel : ViewModelBase
             {
                 try
                 {
-                    await _queueManager.AddToQueueAsync(url, Models.DownloadPriority.Normal);
+                    await QueueOnRouteAsync(url, entry.VpnRoute);
                     added++;
                 }
                 catch (Exception ex)
@@ -918,6 +935,29 @@ public partial class QueueViewModel : ViewModelBase
             _logger.LogError(ex, "Event: {Event}, Error: {Error}", LogEvents.BatchDownload, ex.Message);
             entry.Description = $"Error queueing videos: {ex.Message}";
         }
+    }
+
+    private void ResetVpnRoute()
+    {
+        OnPropertyChanged(nameof(AvailableVpnRoutes));
+        SelectedVpnRoute = VpnRoutes.Default;
+    }
+
+    private Task QueueOnRouteAsync(string url, string? route)
+        => route == null
+            ? _queueManager.AddToQueueAsync(url)
+            : _queueManager.AddToQueueAsync(url, Models.DownloadPriority.Normal, route);
+
+    private async Task QueueBatchOnRouteAsync(List<string> urls, string? route)
+    {
+        if (route == null)
+        {
+            await _queueManager.AddBatchToQueueAsync(urls);
+            return;
+        }
+
+        foreach (var url in urls)
+            await QueueOnRouteAsync(url, route);
     }
 
     #endregion

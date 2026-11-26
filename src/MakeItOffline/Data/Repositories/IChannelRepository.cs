@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Models.Data;
@@ -17,6 +18,7 @@ public interface IChannelRepository
     Task<IEnumerable<Channel>> GetDueForCheckAsync(int maxIntervalMinutes);
     Task<Channel> AddAsync(Channel channel);
     Task<Channel> UpdateAsync(Channel channel);
+    Task RecordCheckAsync(int id, DateTime checkedAt, string? error);
     Task DeleteAsync(int id);
     Task<bool> ExistsAsync(string url);
     Task<int> GetTotalCountAsync();

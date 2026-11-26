@@ -5,7 +5,7 @@
 [![Release](https://github.com/meywd/Make-It-Offline/actions/workflows/release.yml/badge.svg)](https://github.com/meywd/Make-It-Offline/actions/workflows/release.yml)
 [![codecov](https://codecov.io/gh/meywd/Make-It-Offline/branch/main/graph/badge.svg)](https://codecov.io/gh/meywd/Make-It-Offline)
 [![Test Coverage](https://img.shields.io/badge/coverage-85%25%2B-brightgreen)](docs/test-coverage-summary.md)
-[![Version](https://img.shields.io/badge/version-0.3.1--beta-blue)](docs/releases/v0.3.1-beta.md)
+[![Version](https://img.shields.io/badge/version-0.3.2--beta-blue)](docs/releases/v0.3.2-beta.md)
 
 A modern, high-performance video downloading and management application - the next-generation replacement for Tartube with 10x better performance.
 
@@ -138,10 +138,11 @@ dotnet run --project src/MakeItOffline/MakeItOffline.Avalonia.csproj
 - **[Developer Guide](docs/developer-guide.md)** - Architecture and development setup
 - **[API Documentation](docs/api/)** - Service interfaces and models
 - **[Troubleshooting](docs/troubleshooting.md)** - Common issues and solutions
-- **[Release Notes](docs/releases/v0.3.1-beta.md)** - Latest changes and updates
+- **[Release Notes](docs/releases/v0.3.2-beta.md)** - Latest changes and updates
 
 ### Feature Documentation
 - [Download Management](docs/features/download-management.md)
+- [VPN routes with Proton VPN](docs/features/vpn-routes.md)
 - [Search System](docs/features/search-system.md)
 - [Download Profiles](docs/features/download-profiles.md)
 - [Subscriptions](docs/features/subscriptions.md)

@@ -16,6 +16,7 @@ public interface IPlaylistInfoService
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Playlist information or null if fetch fails</returns>
     Task<PlaylistInfo?> GetPlaylistInfoAsync(string playlistUrl, CancellationToken cancellationToken = default);
+    Task<PlaylistInfo?> GetPlaylistInfoAsync(string playlistUrl, string vpnRoute, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Fetch detailed list of videos in a playlist
@@ -24,6 +25,7 @@ public interface IPlaylistInfoService
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>List of video entries in the playlist</returns>
     Task<List<PlaylistVideoEntry>> GetPlaylistVideosAsync(string playlistUrl, CancellationToken cancellationToken = default);
+    Task<List<PlaylistVideoEntry>> GetPlaylistVideosAsync(string playlistUrl, string vpnRoute, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

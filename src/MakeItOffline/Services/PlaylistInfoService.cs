@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
 using YoutubeDLSharp;
 using YoutubeDLSharp.Metadata;
 using YoutubeDLSharp.Options;
@@ -17,10 +18,12 @@ public class PlaylistInfoService : IPlaylistInfoService
 {
     private readonly YoutubeDL _ytdl;
     private readonly ILoggerService _logger;
+    private readonly AppSettings? _settings;
 
-    public PlaylistInfoService(string ytDlpPath, ILoggerService logger)
+    public PlaylistInfoService(string ytDlpPath, ILoggerService logger, AppSettings? settings = null)
     {
         _logger = logger;
+        _settings = settings;
         _ytdl = new YoutubeDL
         {
             YoutubeDLPath = ytDlpPath
@@ -30,7 +33,10 @@ public class PlaylistInfoService : IPlaylistInfoService
     }
 
     /// <inheritdoc/>
-    public async Task<PlaylistInfo?> GetPlaylistInfoAsync(string playlistUrl, CancellationToken cancellationToken = default)
+    public Task<PlaylistInfo?> GetPlaylistInfoAsync(string playlistUrl, CancellationToken cancellationToken = default)
+        => GetPlaylistInfoAsync(playlistUrl, null, cancellationToken);
+
+    public async Task<PlaylistInfo?> GetPlaylistInfoAsync(string playlistUrl, string? vpnRoute, CancellationToken cancellationToken = default)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogInformation("Fetching playlist info: URL={Url}", playlistUrl);
@@ -42,6 +48,7 @@ public class PlaylistInfoService : IPlaylistInfoService
             {
                 FlatPlaylist = true
             };
+            VpnRoutes.Apply(options, _settings?.VpnGateways, vpnRoute);
 
             var result = await _ytdl.RunVideoDataFetch(playlistUrl, ct: cancellationToken, overrideOptions: options);
 
@@ -82,7 +89,10 @@ public class PlaylistInfoService : IPlaylistInfoService
     }
 
     /// <inheritdoc/>
-    public async Task<List<PlaylistVideoEntry>> GetPlaylistVideosAsync(string playlistUrl, CancellationToken cancellationToken = default)
+    public Task<List<PlaylistVideoEntry>> GetPlaylistVideosAsync(string playlistUrl, CancellationToken cancellationToken = default)
+        => GetPlaylistVideosAsync(playlistUrl, null, cancellationToken);
+
+    public async Task<List<PlaylistVideoEntry>> GetPlaylistVideosAsync(string playlistUrl, string? vpnRoute, CancellationToken cancellationToken = default)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogInformation("Fetching playlist videos: URL={Url}", playlistUrl);
@@ -94,6 +104,7 @@ public class PlaylistInfoService : IPlaylistInfoService
             {
                 FlatPlaylist = true
             };
+            VpnRoutes.Apply(options, _settings?.VpnGateways, vpnRoute);
 
             var result = await _ytdl.RunVideoDataFetch(playlistUrl, ct: cancellationToken, overrideOptions: options);
 
