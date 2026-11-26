@@ -357,6 +357,13 @@
                       Padding="10"
                       Height="94"
                       RenderOptions.BitmapInterpolationMode="LowQuality">
+                <Border.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="Open in default player" Click="OpenInDefaultPlayer"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  </ContextMenu>
+                </Border.ContextMenu>
                 <Grid ColumnDefinitions="Auto,128,*,Auto">
                   <!-- Selection Checkbox (visible in selection mode) -->
                   <CheckBox Grid.Column="0"
@@ -414,8 +421,7 @@
                       <!-- Hover overlay with play button -->
                       <Border Background="{DynamicResource OverlayBackgroundBrush}"
                               IsVisible="{Binding #ListThumbnailPanel.IsPointerOver}">
-                        <Button Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenVideoFileCommand}"
-                                CommandParameter="{Binding}"
+                        <Button Click="PlayVideo"
                                 Background="Transparent"
                                 BorderThickness="0"
                                 HorizontalAlignment="Center"
@@ -567,6 +573,13 @@
                         Padding="0"
                         Margin="0,0,12,12"
                         ClipToBounds="True">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Open in default player" Click="OpenInDefaultPlayer"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </ContextMenu>
+                  </Border.ContextMenu>
                   <Grid RowDefinitions="126,*">
                     <!-- Thumbnail Section with overlay trigger -->
                     <Panel Grid.Row="0">
@@ -616,8 +629,7 @@
                                   IsVisible="{Binding #ThumbnailPanel.IsPointerOver}">
                             <Grid>
                               <!-- Center play button -->
-                              <Button Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenVideoFileCommand}"
-                                      CommandParameter="{Binding}"
+                              <Button Click="PlayVideo"
                                       Background="Transparent"
                                       BorderThickness="0"
                                       HorizontalAlignment="Center"

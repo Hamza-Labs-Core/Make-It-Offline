@@ -51,6 +51,10 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "Toggle between list and gallery view");
 
+        await DoAsync("contextmenu", "#VideoListBox >> row:1");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+
         await DoAsync("click", "#VideoListBox >> row:1 >> Remove from library");
         await LookAsync();
         await DoAsync("click", "button:Cancel");

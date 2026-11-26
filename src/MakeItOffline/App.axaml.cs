@@ -202,7 +202,7 @@ public partial class App : Application
         services.AddSingleton<IProfileRepository, ProfileRepository>();
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();
         services.AddSingleton<ICollectionRepository, CollectionRepository>();
-        services.AddSingleton<IWatchHistoryRepository, WatchHistoryRepository>();
+        services.AddScoped<IWatchHistoryRepository, WatchHistoryRepository>();
 
         // Register Import Services
         services.AddTransient<TartubeDataMapper>();
@@ -243,7 +243,7 @@ public partial class App : Application
         services.AddSingleton<INotificationService, NotificationService>();
         services.AddSingleton<IUpdateService, UpdateService>();
         services.AddSingleton<IProxyTestService, ProxyTestService>();
-        services.AddSingleton<IVideoPlayerService, VideoPlayerService>();
+        services.AddScoped<IVideoPlayerService, VideoPlayerService>();
         services.AddSingleton<NotificationHostViewModel>();
 
         // Register ViewModels

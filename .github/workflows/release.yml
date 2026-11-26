@@ -11,6 +11,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -65,7 +66,7 @@ jobs:
         if: runner.os != 'Linux'
         shell: bash
         run: |
-          find publish/${{ matrix.runtime }} \( -name libvlc.dll -o -name libvlc.dylib \) | grep .
+          find publish/${{ matrix.runtime }}/libvlc/${{ matrix.runtime }} \( -name libvlc.dll -o -name libvlc.dylib \) | grep .
 
       - name: Start the release build
         shell: bash
@@ -84,6 +85,23 @@ jobs:
           done
           tail -50 smoke-test/output.log
           exit 1
+
+      # In visible windows, because VLC draws into them
+      - name: Play videos with the release build
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          python3 tests/playback/check_playback.py \
+            publish/${{ matrix.runtime }}/MakeItOffline.Avalonia${{ runner.os == 'Windows' && '.exe' || '' }} \
+            src/MakeItOffline.Cli/bin/Release/net9.0/mio.dll playback-test
+
+      - name: Upload pictures of the playback
+        if: always() && runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playback-${{ matrix.runtime }}
+          path: playback-test/*.bmp
+          if-no-files-found: ignore
 
       - name: Create archive (Windows)
         if: matrix.os == 'windows-latest'
@@ -121,6 +139,7 @@ jobs:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: MakeItOffline-*
           path: artifacts
 
       - name: Create GitHub Release

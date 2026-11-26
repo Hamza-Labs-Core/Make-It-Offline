@@ -10,10 +10,10 @@
     <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
 
     <!-- Version Information -->
-    <Version>0.3.0-beta</Version>
-    <AssemblyVersion>0.3.0.0</AssemblyVersion>
-    <FileVersion>0.3.0.0</FileVersion>
-    <InformationalVersion>0.3.0-beta+$(SourceRevisionId)</InformationalVersion>
+    <Version>0.3.1-beta</Version>
+    <AssemblyVersion>0.3.1.0</AssemblyVersion>
+    <FileVersion>0.3.1.0</FileVersion>
+    <InformationalVersion>0.3.1-beta+$(SourceRevisionId)</InformationalVersion>
 
     <!-- Application Metadata -->
     <Product>Make-It-Offline</Product>
@@ -59,7 +59,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.1" />
     <PackageReference Include="DeepL.net" Version="1.15.0" />
     <PackageReference Include="FFMpegCore" Version="5.2.0" />
-    <PackageReference Include="LibVLCSharp" Version="3.9.4" />
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
     <PackageReference Include="LibVLCSharp.Avalonia" Version="3.9.4" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.9">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -82,7 +82,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
-    <PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.0.21" />
+    <PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.1.3.2" />
   </ItemGroup>
 
   <!-- On Linux, LibVLCSharp uses the system libvlc package (there is no VideoLAN.LibVLC.Linux NuGet package) -->

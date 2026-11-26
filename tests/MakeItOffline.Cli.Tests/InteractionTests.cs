@@ -38,7 +38,9 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         (await app.RunAsync("tree", List)).Should().Contain("\"Play video\" (on hover)");
 
         await app.RunAsync("click", $"{List} >> row:A seeded video 01 >> Play video");
-
+        (await app.RunAsync("windows")).Should().Contain("A seeded video 01");
+        await app.RunAsync("close", "A seeded video 01");
+        await app.RunAsync("menu", $"{List} >> row:A seeded video 01", "Open in default player");
         (await app.RunAsync("opened")).Should().EndWith("A seeded video 01.mp4");
     }
 
@@ -49,6 +51,9 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         try
         {
             await app.RunAsync("click", $"{Gallery} >> row:A seeded video 02 >> Play video");
+            (await app.RunAsync("windows")).Should().Contain("A seeded video 02");
+            await app.RunAsync("close", "A seeded video 02");
+            await app.RunAsync("menu", $"{Gallery} >> row:A seeded video 02", "Open in default player");
             (await app.RunAsync("opened")).Should().EndWith("A seeded video 02.mp4");
             await app.RunAsync("click", $"{Gallery} >> row:A seeded video 02 >> Open in browser");
             (await app.RunAsync("opened")).Should().Contain("seed0000002");
@@ -76,7 +81,7 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
     public async Task HoverAndLeave_ShouldShowAndHide()
     {
         await app.RunAsync("hover", $"{List} >> row:A seeded video 01 >> #ListThumbnailPanel");
-        (await app.RunAsync("tree", $"{List} >> row:A seeded video 01")).Should().Contain("\"Play video\"").And.NotContain("on hover");
+        (await app.RunAsync("tree", $"{List} >> row:A seeded video 01", "--all")).Should().Contain("\"Play video\"").And.NotContain("on hover");
 
         await app.RunAsync("leave");
         (await app.RunAsync("tree", $"{List} >> row:A seeded video 01")).Should().Contain("on hover");
