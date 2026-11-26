@@ -63,11 +63,11 @@ public class AutoDownloadService
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var video in videos)
             {
-                if (!seen.Add(video.Url))
+                if (seen.Contains(video.Url))
                     continue;
 
                 var (enabled, route) = await GetDownloadRouteAsync(video);
-                if (enabled)
+                if (enabled && seen.Add(video.Url))
                 {
                     await _downloadQueue.AddToQueueAsync(video.Url, Models.DownloadPriority.Normal, route);
                     queuedCount++;

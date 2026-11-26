@@ -87,6 +87,16 @@ public class DownloadServiceTests : IDisposable
             runner ?? new FakeYtDlpRunner());
     }
 
+    [Fact]
+    public void VpnRoute_ShouldPreserveAudioOnlyFormatSelection()
+    {
+        var options = new OptionSet { ExtractAudio = true };
+
+        VpnRoutes.ApplyToDownload(options, "Office=socks5h://127.0.0.1:1080", "Office");
+
+        options.Format.Should().StartWith("(bestaudio/best)[protocol");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("Office=socks5h://192.0.2.1:1080")]

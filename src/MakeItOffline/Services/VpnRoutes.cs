@@ -57,7 +57,8 @@ internal static class VpnRoutes
         // can ignore a SOCKS proxy even when yt-dlp used it to fetch metadata.
         options.Downloader = "native";
         options.AddCustomOption("--match-filter", "!is_live");
-        var format = string.IsNullOrWhiteSpace(options.Format) ? "bestvideo+bestaudio/best" : options.Format;
+        var defaultFormat = options.ExtractAudio == true ? "bestaudio/best" : "bestvideo+bestaudio/best";
+        var format = string.IsNullOrWhiteSpace(options.Format) ? defaultFormat : options.Format;
         options.Format = $"({format})[protocol~='^(https?|http_dash_segments(_generator)?)$']";
     }
 

@@ -106,8 +106,11 @@ public class SubscriptionService : ISubscriptionService
                 {
                     _logger.LogInformation("Re-subscribing to existing channel: Name={Name}, ChannelId={ChannelId}",
                         existing.Name, existing.Id);
-                    existing.IsSubscribed = true;
-                    existing.AutoDownload = autoDownload;
+                    if (!existing.IsSubscribed)
+                    {
+                        existing.IsSubscribed = true;
+                        existing.AutoDownload = autoDownload;
+                    }
                     if (vpnRoute != null)
                         existing.VpnRoute = VpnRoutes.Selection(vpnRoute);
                     if (existing.VpnRoute != null)
@@ -247,8 +250,11 @@ public class SubscriptionService : ISubscriptionService
         {
             if (!existing.IsSubscribed || vpnRoute != null && VpnRoutes.Selection(vpnRoute) != existing.VpnRoute)
             {
-                existing.IsSubscribed = true;
-                existing.AutoDownload = autoDownload;
+                if (!existing.IsSubscribed)
+                {
+                    existing.IsSubscribed = true;
+                    existing.AutoDownload = autoDownload;
+                }
                 if (vpnRoute != null)
                 {
                     existing.VpnRoute = VpnRoutes.Selection(vpnRoute);
