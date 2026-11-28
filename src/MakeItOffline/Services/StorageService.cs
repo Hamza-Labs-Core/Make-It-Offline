@@ -18,7 +18,10 @@ public class StorageService : IStorageService
     private readonly IVideoRepository _videoRepository;
     private readonly AppSettings _settings;
     private readonly ILoggerService _logger;
-    private readonly string _downloadFolder;
+
+    private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
+        : _settings.DownloadFolder;
 
     public StorageService(
         IVideoRepository videoRepository,
@@ -28,9 +31,8 @@ public class StorageService : IStorageService
         _videoRepository = videoRepository ?? throw new ArgumentNullException(nameof(videoRepository));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _downloadFolder = settings.DownloadFolder;
 
-        _logger.LogInformation("StorageService initialized: DownloadFolder={DownloadFolder}", _downloadFolder);
+        _logger.LogInformation("StorageService initialized: DownloadFolder={DownloadFolder}", DownloadFolder);
     }
 
     /// <inheritdoc/>
@@ -43,7 +45,8 @@ public class StorageService : IStorageService
         try
         {
             // Get drive information
-            var driveInfo = new DriveInfo(Path.GetPathRoot(_downloadFolder) ?? _downloadFolder);
+            var downloadFolder = DownloadFolder;
+            var driveInfo = new DriveInfo(Path.GetPathRoot(downloadFolder) ?? downloadFolder);
             stats.TotalSpaceBytes = driveInfo.TotalSize;
             stats.FreeSpaceBytes = driveInfo.AvailableFreeSpace;
             stats.UsedSpaceBytes = stats.TotalSpaceBytes - stats.FreeSpaceBytes;
@@ -67,7 +70,7 @@ public class StorageService : IStorageService
                 stats.TotalVideoSizeBytes / 1024.0 / 1024.0);
 
             // Count thumbnail files
-            var thumbnailsFolder = Path.Combine(_downloadFolder, ".thumbs");
+            var thumbnailsFolder = Path.Combine(downloadFolder, ".thumbs");
             if (Directory.Exists(thumbnailsFolder))
             {
                 var thumbnailFiles = Directory.GetFiles(thumbnailsFolder, "*.*", SearchOption.AllDirectories);
@@ -130,8 +133,9 @@ public class StorageService : IStorageService
                 .Where(v => !string.IsNullOrEmpty(v.FilePath) && v.FileSizeBytes.HasValue)
                 .ToList();
 
+            var downloadFolder = DownloadFolder;
             var result = videosWithFiles
-                .GroupBy(v => Path.GetDirectoryName(v.FilePath!) ?? _downloadFolder)
+                .GroupBy(v => Path.GetDirectoryName(v.FilePath!) ?? downloadFolder)
                 .ToDictionary(
                     g => g.Key,
                     g => g.Sum(v => v.FileSizeBytes ?? 0)
@@ -354,7 +358,8 @@ public class StorageService : IStorageService
     {
         return await Task.Run(() =>
         {
-            if (!Directory.Exists(_downloadFolder))
+            var downloadFolder = DownloadFolder;
+            if (!Directory.Exists(downloadFolder))
             {
                 return new List<string>();
             }
@@ -394,7 +399,7 @@ public class StorageService : IStorageService
             }
 
             // Get all files in download folder
-            var allFiles = Directory.GetFiles(_downloadFolder, "*.*", SearchOption.TopDirectoryOnly)
+            var allFiles = Directory.GetFiles(downloadFolder, "*.*", SearchOption.TopDirectoryOnly)
                 .Where(f =>
                 {
                     var ext = Path.GetExtension(f).ToLowerInvariant();

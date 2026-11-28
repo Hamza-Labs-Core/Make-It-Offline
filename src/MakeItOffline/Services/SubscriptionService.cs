@@ -25,8 +25,11 @@ public class SubscriptionService : ISubscriptionService
     private readonly IYtDlpRunner _ytdl;
     private readonly ILoggerService _logger;
     private readonly HttpClient _httpClient;
-    private readonly string _downloadFolder;
     private readonly AppSettings _settings;
+
+    private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
+        : _settings.DownloadFolder;
 
     /// <summary>
     /// Maximum number of videos to fetch when checking a channel for new videos
@@ -57,7 +60,6 @@ public class SubscriptionService : ISubscriptionService
         _playlistRepository = playlistRepository;
         _videoRepository = videoRepository;
         _settings = settings;
-        _downloadFolder = settings.DownloadFolder;
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
         _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
@@ -1392,7 +1394,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Create .thumbs folder in download directory
-            var thumbsFolder = Path.Combine(_downloadFolder, ".thumbs");
+            var thumbsFolder = Path.Combine(DownloadFolder, ".thumbs");
             if (!string.IsNullOrEmpty(channelName))
             {
                 // Organize thumbnails by channel

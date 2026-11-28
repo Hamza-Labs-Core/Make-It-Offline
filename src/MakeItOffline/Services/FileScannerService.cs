@@ -63,15 +63,27 @@ public class FileScannerService
 
             // Load ALL videos - we need to check thumbnails for videos with paths too
             var allVideos = await _context.Videos.ToListAsync(cancellationToken);
-            var videosNeedingFiles = allVideos.Where(v => string.IsNullOrEmpty(v.FilePath)).ToList();
+
+            bool HasExistingFile(Video video)
+            {
+                if (string.IsNullOrWhiteSpace(video.FilePath))
+                    return false;
+
+                var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, downloadsPath) ?? video.FilePath;
+                return File.Exists(resolvedPath);
+            }
+
+            // Include videos whose stored FilePath is missing or points to a non-existent file
+            // (e.g. moved files or previously-corrupted non-ASCII/Arabic paths) so the scanner can repair them.
+            var videosNeedingFiles = allVideos.Where(v => !HasExistingFile(v)).ToList();
             var videosNeedingThumbnails = allVideos.Where(v =>
-                !string.IsNullOrEmpty(v.FilePath) &&
+                HasExistingFile(v) &&
                 string.IsNullOrEmpty(v.ThumbnailFilePath)).ToList();
 
             result.TotalVideosWithoutPaths = videosNeedingFiles.Count;
             result.VideosWithMissingThumbnails = videosNeedingThumbnails.Count;
 
-            _logger?.LogInformation("Found {FileCount} videos without file paths, {ThumbCount} videos with paths but missing thumbnails",
+            _logger?.LogInformation("Found {FileCount} videos with missing or broken file paths, {ThumbCount} videos with existing files but missing thumbnails",
                 result.TotalVideosWithoutPaths, videosNeedingThumbnails.Count);
 
             if (cancellationToken.IsCancellationRequested)
@@ -238,6 +250,7 @@ public class FileScannerService
 
                     if (matchingFile != null)
                     {
+                        var previousPath = video.FilePath;
                         video.FilePath = matchingFile;
                         video.Status = DownloadStatus.Complete;
                         matchedCount++;
@@ -260,8 +273,8 @@ public class FileScannerService
                         matchLog = $"✓ MATCHED{thumbInfo}: \"{shortTitle}\" → {Path.GetFileName(matchingFile)} ({fileInfo.Length / 1024 / 1024}MB)";
 
                         _logger?.LogInformation(
-                            "File matched | VideoId={VideoId} | Title=\"{Title}\" | FilePath=\"{Path}\" | Thumbnail=\"{Thumb}\"",
-                            video.Id, video.Title, matchingFile, video.ThumbnailFilePath ?? "(none)");
+                            "File matched | VideoId={VideoId} | Title=\"{Title}\" | PreviousPath=\"{PreviousPath}\" | FilePath=\"{Path}\" | Thumbnail=\"{Thumb}\"",
+                            video.Id, video.Title, previousPath ?? "(none)", matchingFile, video.ThumbnailFilePath ?? "(none)");
                     }
                     else
                     {
@@ -307,8 +320,9 @@ public class FileScannerService
 
                 try
                 {
-                    var dir = Path.GetDirectoryName(video.FilePath) ?? "";
-                    var baseName = Path.GetFileNameWithoutExtension(video.FilePath);
+                    var resolvedFilePath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, downloadsPath) ?? video.FilePath!;
+                    var dir = Path.GetDirectoryName(resolvedFilePath) ?? "";
+                    var baseName = Path.GetFileNameWithoutExtension(resolvedFilePath);
                     var lookupKey = Path.Combine(dir, baseName);
 
                     if (thumbnailLookup.TryGetValue(lookupKey, out var thumbnailPath))

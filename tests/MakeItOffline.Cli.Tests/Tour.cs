@@ -231,6 +231,11 @@ internal sealed class Tour(AppFixture app)
     {
         await DoAsync("open", "settings");
         await LookAsync();
+        await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "true");
+        await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "true");
+        await LookAsync();
+        await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "false");
+        await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "false");
         await DoAsync("click", "button:Close");
         await DoAsync("open", "settings-window");
         await DoAsync("set", "Enable bandwidth limiting", "on");
@@ -259,6 +264,9 @@ internal sealed class Tour(AppFixture app)
             else if (screen == "update-settings")
             {
                 await DoAsync("vm", "set", "UpdateSettings.YtDlpUpdateAvailable", "true");
+                await DoAsync("vm", "set", "UpdateSettings.AppUpdateAvailable", "true");
+                await DoAsync("vm", "set", "UpdateSettings.AppUpdateReadyToRestart", "true");
+                await DoAsync("vm", "set", "UpdateSettings.AppReleasePageUrl", "https://github.com/Hamza-Labs-Core/Make-It-Offline/releases");
                 await LookAsync();
             }
 

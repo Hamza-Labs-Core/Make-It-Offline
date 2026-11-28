@@ -16,6 +16,7 @@ namespace MakeItOffline.Avalonia.Views;
 public partial class VideoPlayerView : UserControl
 {
     private bool _isDraggingSlider;
+    private VideoPlayerViewModel? _subscribedViewModel;
 
     public VideoPlayerView()
     {
@@ -24,26 +25,71 @@ public partial class VideoPlayerView : UserControl
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
         this.AttachedToLogicalTree += OnLoaded;
+        this.DataContextChanged += OnDataContextChanged;
+        this.DetachedFromLogicalTree += OnDetached;
     }
 
     private void OnLoaded(object? sender, LogicalTreeAttachmentEventArgs e)
     {
-        if (DataContext is VideoPlayerViewModel viewModel)
+        AttachViewModel();
+    }
+
+    private void OnDataContextChanged(object? sender, EventArgs e)
+    {
+        AttachViewModel();
+    }
+
+    private void OnDetached(object? sender, LogicalTreeAttachmentEventArgs e)
+    {
+        UnsubscribeViewModel();
+    }
+
+    private void AttachViewModel()
+    {
+        if (DataContext is not VideoPlayerViewModel viewModel)
         {
-            var videoView = this.FindControl<VideoView>("VideoView");
-            if (videoView != null && viewModel.PlayerService != null)
+            UnsubscribeViewModel();
+            return;
+        }
+
+        if (!ReferenceEquals(_subscribedViewModel, viewModel))
+        {
+            UnsubscribeViewModel();
+            _subscribedViewModel = viewModel;
+            _subscribedViewModel.CloseRequested += OnCloseRequested;
+        }
+
+        var videoView = this.FindControl<VideoView>("VideoView");
+        if (videoView != null && viewModel.PlayerService != null)
+        {
+            var mediaPlayer = viewModel.PlayerService.GetNativePlayer() as MediaPlayer;
+            if (mediaPlayer != null && !ReferenceEquals(videoView.MediaPlayer, mediaPlayer))
             {
-                var mediaPlayer = viewModel.PlayerService.GetNativePlayer() as MediaPlayer;
-                if (mediaPlayer != null)
-                {
-                    videoView.MediaPlayer = mediaPlayer;
-                }
+                videoView.MediaPlayer = mediaPlayer;
             }
+        }
+    }
+
+    private void UnsubscribeViewModel()
+    {
+        if (_subscribedViewModel != null)
+        {
+            _subscribedViewModel.CloseRequested -= OnCloseRequested;
+            _subscribedViewModel = null;
+        }
+    }
+
+    private void OnCloseRequested(object? sender, EventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window window)
+        {
+            window.Close();
         }
     }
 
     public void DetachPlayer()
     {
+        UnsubscribeViewModel();
         // NativeControlHost can destroy its handle after the window has closed.
         VideoView.MediaPlayer = null;
     }

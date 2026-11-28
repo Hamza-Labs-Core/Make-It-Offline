@@ -242,6 +242,7 @@ public partial class App : Application
         // Register notification and update services
         services.AddSingleton<INotificationService, NotificationService>();
         services.AddSingleton<IUpdateService, UpdateService>();
+        services.AddSingleton<IAppUpdateService, AppUpdateService>();
         services.AddSingleton<IProxyTestService, ProxyTestService>();
         services.AddScoped<IVideoPlayerService, VideoPlayerService>();
         services.AddSingleton<NotificationHostViewModel>();

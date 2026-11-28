@@ -6,8 +6,10 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 
@@ -21,6 +23,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private readonly IVideoPlayerService _playerService;
     private readonly IWatchHistoryRepository _watchHistoryRepository;
     private readonly ILogger<VideoPlayerViewModel> _logger;
+    private readonly AppSettings? _settings;
     private readonly DispatcherTimer _watchHistoryUpdateTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly SemaphoreSlim _watchHistoryLock = new(1, 1);
     private Video? _currentVideo;
@@ -29,6 +32,9 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private bool _isDisposed;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPlaying))]
+    [NotifyPropertyChangedFor(nameof(IsPaused))]
+    [NotifyPropertyChangedFor(nameof(IsVideoSurfaceVisible))]
     private PlayerState _playerState = PlayerState.Idle;
 
     [ObservableProperty]
@@ -68,7 +74,12 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private string _errorMessage = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsVideoSurfaceVisible))]
     private bool _hasError;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsVideoSurfaceVisible))]
+    private bool _isLoading;
 
     [ObservableProperty]
     private List<string> _availableAudioTracks = new();
@@ -84,21 +95,30 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
     public bool IsPlaying => PlayerState == PlayerState.Playing;
     public bool IsPaused => PlayerState == PlayerState.Paused;
-    public bool IsLoading => PlayerState == PlayerState.Loading;
+    public bool IsVideoSurfaceVisible => !HasError && !IsLoading;
+
+    public event EventHandler? CloseRequested;
 
     public IVideoPlayerService PlayerService => _playerService;
 
     public VideoPlayerViewModel(
         IVideoPlayerService playerService,
         IWatchHistoryRepository watchHistoryRepository,
-        ILogger<VideoPlayerViewModel> logger)
+        ILogger<VideoPlayerViewModel> logger,
+        AppSettings? settings = null)
     {
         _playerService = playerService;
         _watchHistoryRepository = watchHistoryRepository;
         _logger = logger;
+        _settings = settings;
 
         AttachPlayerEvents();
         _watchHistoryUpdateTimer.Tick += async (_, _) => await UpdateWatchHistoryAsync();
+    }
+
+    partial void OnPlayerStateChanged(PlayerState value)
+    {
+        IsLoading = value == PlayerState.Loading;
     }
 
     private void AttachPlayerEvents()
@@ -112,9 +132,15 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
     public async Task LoadVideoAsync(Video video, bool autoplay = false)
     {
-        if (video.FilePath == null || !System.IO.File.Exists(video.FilePath))
+        var downloadFolder = (_settings ?? App.ServiceProvider?.GetService<AppSettings>())?.DownloadFolder;
+        var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, downloadFolder);
+
+        if (string.IsNullOrWhiteSpace(resolvedPath) || !System.IO.File.Exists(resolvedPath))
         {
-            _logger.LogError("Cannot load video: file path is null or file does not exist - {FilePath}", video.FilePath);
+            _logger.LogError(
+                "Cannot load video: file path is null or file does not exist - RawPath={RawPath}, ResolvedPath={ResolvedPath}",
+                video.FilePath, resolvedPath);
+            VideoTitle = video.Title;
             HasError = true;
             ErrorMessage = "Video file not found. The file may have been moved or deleted.";
             return;
@@ -122,7 +148,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
         try
         {
-            _logger.LogInformation("Loading video: {Title} ({FilePath})", video.Title, video.FilePath);
+            _logger.LogInformation("Loading video: {Title} ({FilePath})", video.Title, resolvedPath);
 
             _currentVideo = video;
             VideoTitle = video.Title;
@@ -134,7 +160,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
                 return;
 
             _resumePosition = watchHistory is { PercentComplete: < 100 } ? watchHistory.LastPositionSeconds : 0;
-            _playerService.LoadMedia(video.FilePath);
+            _playerService.LoadMedia(resolvedPath);
             _watchHistoryUpdateTimer.Start();
             if (autoplay)
                 _playerService.Play();
@@ -145,6 +171,13 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             HasError = true;
             ErrorMessage = $"Failed to load video: {ex.Message}";
         }
+    }
+
+    [RelayCommand]
+    private void Close()
+    {
+        _logger.LogDebug("Close command requested");
+        CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
@@ -273,9 +306,6 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         => DispatchPlayerEvent(() =>
     {
         PlayerState = e.NewState;
-        OnPropertyChanged(nameof(IsPlaying));
-        OnPropertyChanged(nameof(IsPaused));
-        OnPropertyChanged(nameof(IsLoading));
     });
 
     private void OnPositionChanged(object? sender, PositionChangedEventArgs e)

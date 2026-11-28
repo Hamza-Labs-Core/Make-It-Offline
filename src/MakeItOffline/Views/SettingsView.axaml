@@ -192,6 +192,12 @@
             <CheckBox Content="Keep partial files (.part)"
                      IsChecked="{Binding Settings.KeepPartialDownloads}"
                      FontSize="12"/>
+            <CheckBox Content="Save thumbnail files (.jpg/.webp)"
+                     IsChecked="{Binding Settings.Download.WriteThumbnail}"
+                     FontSize="12"/>
+            <CheckBox Content="Save metadata files (.info.json)"
+                     IsChecked="{Binding Settings.Download.WriteInfoJson}"
+                     FontSize="12"/>
             <Grid ColumnDefinitions="*,80" Margin="0,4,0,0">
                 <TextBlock Text="Per-domain limit" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 <NumericUpDown Grid.Column="1"
@@ -244,6 +250,71 @@
         <!-- Updates -->
         <StackPanel Spacing="8">
             <TextBlock Text="Updates" Classes="SectionHeader"/>
+
+            <!-- Application Self-Update -->
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="10">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="Make-It-Offline:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding AppVersion}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Content="Check for App Updates"
+                                Command="{Binding CheckForAppUpdatesCommand}"
+                                IsEnabled="{Binding IsAppUpdateNotBusy}"
+                                Classes="SecondaryButton"
+                                Padding="10,4"
+                                FontSize="12"/>
+                    </Grid>
+
+                    <ProgressBar Minimum="0"
+                                 Maximum="100"
+                                 Value="{Binding AppUpdateProgress}"
+                                 IsVisible="{Binding IsDownloadingAppUpdate}"
+                                 Height="4"/>
+
+                    <TextBlock Text="{Binding AppUpdateStatusText}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding AppUpdateStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Download Update"
+                                Command="{Binding DownloadAppUpdateCommand}"
+                                IsVisible="{Binding IsAppUpdateAvailable}"
+                                IsEnabled="{Binding IsAppUpdateNotBusy}"
+                                Classes="PrimaryButton"
+                                Padding="12,4"
+                                FontSize="12"/>
+                        <Button Content="Restart &amp; Update"
+                                Command="{Binding RestartAndApplyAppUpdateCommand}"
+                                IsVisible="{Binding IsAppUpdateReadyToRestart}"
+                                Classes="PrimaryButton"
+                                Padding="12,4"
+                                FontSize="12"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Check for app updates on startup"
+                              IsChecked="{Binding Settings.Update.CheckForAppUpdatesOnStartup}"
+                              FontSize="12"/>
+                    <CheckBox Content="Include beta releases"
+                              IsChecked="{Binding Settings.Update.IncludePrereleases}"
+                              FontSize="12"
+                              Margin="20,0,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- yt-dlp Updates -->
             <CheckBox Content="Check for yt-dlp updates on startup"
                      IsChecked="{Binding Settings.Update.CheckForUpdatesOnStartup}"
                      FontSize="12"/>

@@ -75,6 +75,8 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("set", "Per-domain limit", "3");
         await app.RunAsync("set", "Subscription Check", "120");
         await app.RunAsync("type", "FFmpeg Path", "/somewhere/ffmpeg");
+        await app.RunAsync("check", "Check for app updates on startup");
+        await app.RunAsync("uncheck", "Include beta releases");
         await app.RunAsync("check", "Check for yt-dlp updates on startup");
         await app.RunAsync("check", "Auto-update yt-dlp");
         await SaveAsync();
@@ -93,6 +95,8 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         settings.PerDomainConcurrentLimit.Should().Be(3);
         settings.SubscriptionPollingIntervalMinutes.Should().Be(120);
         settings.FFmpegPath.Should().Be("/somewhere/ffmpeg");
+        settings.Update.CheckForAppUpdatesOnStartup.Should().BeTrue();
+        settings.Update.IncludePrereleases.Should().BeFalse();
         settings.Update.CheckForUpdatesOnStartup.Should().BeTrue();
 
         // Back to how the other tests need it
@@ -100,6 +104,8 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("uncheck", "Enable bandwidth limiting");
         await app.RunAsync("uncheck", "Auto-download subtitles");
         await app.RunAsync("set", "Concurrent Downloads", "3");
+        await app.RunAsync("uncheck", "Check for app updates on startup");
+        await app.RunAsync("check", "Include beta releases");
         await app.RunAsync("uncheck", "Auto-update yt-dlp");
         await SaveAsync();
     }
