@@ -39,27 +39,27 @@
                 <!-- Main Navigation Tabs -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="20,0">
                     <Button Classes="NavTabButton"
-                            Classes.Active="{Binding IsLibraryActive}"
                             AutomationProperties.Name="Library"
-                            Command="{Binding NavigateToLibraryCommand}">
+                            Command="{Binding NavigateToLibraryCommand}"
+                            IsEnabled="{Binding !IsLibraryActive}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="{StaticResource IconLibrary}" Width="16" Height="16"/>
                             <TextBlock Text="Library" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="NavTabButton"
-                            Classes.Active="{Binding IsQueueActive}"
                             AutomationProperties.Name="Queue"
-                            Command="{Binding NavigateToQueueCommand}">
+                            Command="{Binding NavigateToQueueCommand}"
+                            IsEnabled="{Binding !IsQueueActive}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="{StaticResource IconQueue}" Width="16" Height="16"/>
                             <TextBlock Text="Queue" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="NavTabButton"
-                            Classes.Active="{Binding IsSubscriptionsActive}"
                             AutomationProperties.Name="Subscriptions"
-                            Command="{Binding NavigateToSubscriptionsCommand}">
+                            Command="{Binding NavigateToSubscriptionsCommand}"
+                            IsEnabled="{Binding !IsSubscriptionsActive}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="{StaticResource IconSubscriptions}" Width="16" Height="16"/>
                             <TextBlock Text="Subscriptions" FontSize="14" VerticalAlignment="Center"/>

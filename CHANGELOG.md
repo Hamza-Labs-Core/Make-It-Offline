@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Failed `yt-dlp` updates now capture output in a dedicated `yt-dlp update` terminal session and offer a **View update output** action directly from the error toast.
-- Active top-level navigation tabs use semantic active styling instead of disabled state, and `Import from Tartube` uses an import icon rather than a download-tray glyph.
+- `Import from Tartube` now uses a file-import icon rather than a download-tray glyph.
 
 ## [0.3.2-beta] - 2026-11-26
 
