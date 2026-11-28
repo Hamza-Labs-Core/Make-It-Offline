@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3-beta] - 2026-11-28
+
+### Changed
+- Replaced unlabeled Queue toolbar icons with compact labeled buttons, distinct icons, and reactive enabled states.
+- Scoped download controls, concurrency selector, and queue stats footer to the Downloads tab so Operations and Terminal have full height.
+- Switched Terminal to on-demand multi-tab sessions showing only active and finished tool runs with meaningful video titles, **Wrap lines**, and **Copy output** controls.
+- Styled notification toasts with per-severity accent strips and tinted icon badges (`Error`, `Warning`, `Success`, `Info`) and raised toast clearance above the queue footer.
+
+### Fixed
+- Failed `yt-dlp` updates now capture output in a dedicated `yt-dlp update` terminal session and offer a **View update output** action directly from the error toast.
+- Active top-level navigation tabs use semantic active styling instead of disabled state, and `Import from Tartube` uses an import icon rather than a download-tray glyph.
+
 ## [0.3.2-beta] - 2026-11-26
 
 ### Added
