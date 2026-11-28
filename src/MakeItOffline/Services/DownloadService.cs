@@ -252,10 +252,11 @@ public class DownloadService
 
         // Use provided terminal or acquire one from pool
         var ownTerminal = terminal == null;
-        terminal ??= await TerminalService.Instance.AcquireTerminalAsync(item.Title ?? item.Url)
-                     ?? TerminalService.Instance.CreateTerminal(item.Title ?? item.Url);
+        var initialTitle = GetInitialTerminalTitle(item);
+        terminal ??= await TerminalService.Instance.AcquireTerminalAsync(initialTitle)
+                     ?? TerminalService.Instance.CreateTerminal(initialTitle);
 
-        terminal.AppendLine($"Starting download: {item.Title ?? item.Url}");
+        terminal.AppendLine($"Starting download: {initialTitle}");
         terminal.AppendLine($"URL: {item.Url}");
         terminal.AppendLine($"Profile: {profile?.Name ?? "Default"}");
         terminal.AppendLine(new string('-', 50));
@@ -441,11 +442,16 @@ public class DownloadService
                 _logger.LogInformation("Metadata fetched: Title={Title}, Duration={Duration}s",
                     videoData.Title, videoData.Duration);
 
+                if (!string.IsNullOrWhiteSpace(videoData.Title))
+                {
+                    item.Title = videoData.Title;
+                    terminal.SetTitle(videoData.Title);
+                }
+
                 // Track expected partial file path for resume capability
                 if (!isResuming && videoEntity != null)
                 {
                     // Predict the partial file path based on yt-dlp's naming convention
-                    item.Title = videoData.Title ?? item.Title;
                     var sanitizedTitle = videoData.Title ?? item.Title ?? "video";
                     var extension = videoData.Extension ?? "mp4";
                     var expectedFileName = $"{sanitizedTitle}.{extension}";
@@ -1431,6 +1437,38 @@ public class DownloadService
                 _ytdl.YoutubeDLPath, stopwatch.ElapsedMilliseconds, ex.GetType().Name, ex.Message);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Computes an informative initial terminal tab title before metadata is fetched.
+    /// </summary>
+    internal static string GetInitialTerminalTitle(DownloadItem item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.Title) &&
+            !item.Title.Equals("Loading...", StringComparison.OrdinalIgnoreCase) &&
+            !item.Title.Equals("Fetching video info...", StringComparison.OrdinalIgnoreCase))
+        {
+            return item.Title;
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.Url) && Uri.TryCreate(item.Url, UriKind.Absolute, out var uri))
+        {
+            var query = uri.Query;
+            var vIndex = query.IndexOf("v=", StringComparison.OrdinalIgnoreCase);
+            if (vIndex >= 0)
+            {
+                var id = query[(vIndex + 2)..];
+                var amp = id.IndexOf('&');
+                if (amp >= 0) id = id[..amp];
+                if (!string.IsNullOrWhiteSpace(id))
+                    return $"{uri.Host}/{id}";
+            }
+
+            var path = uri.AbsolutePath.Trim('/');
+            return string.IsNullOrEmpty(path) ? uri.Host : $"{uri.Host}/{path}";
+        }
+
+        return string.IsNullOrWhiteSpace(item.Url) ? "Download" : item.Url;
     }
 
     /// <summary>

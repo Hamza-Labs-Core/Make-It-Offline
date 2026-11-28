@@ -866,6 +866,17 @@ public class DownloadServiceTests : IDisposable
         DownloadService.ParseYtDlpError(Array.Empty<string>()).Should().Be(YtDlpErrorType.Unknown);
     }
 
+    [Theory]
+    [InlineData("My Video", "https://www.youtube.com/watch?v=abc123", "My Video")]
+    [InlineData("Loading...", "https://www.youtube.com/watch?v=abc123&list=PL1", "www.youtube.com/abc123")]
+    [InlineData("Fetching video info...", "https://vimeo.com/123456", "vimeo.com/123456")]
+    [InlineData("", "", "Download")]
+    public void GetInitialTerminalTitle_ShouldAvoidLoadingPlaceholder(string title, string url, string expected)
+    {
+        var item = new DownloadItem { Title = title, Url = url };
+        DownloadService.GetInitialTerminalTitle(item).Should().Be(expected);
+    }
+
     #endregion
 
     #region Resume Capability Tests

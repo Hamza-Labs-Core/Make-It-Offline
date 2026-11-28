@@ -6,7 +6,10 @@ using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.ViewModels;
 using Serilog;
 
 namespace MakeItOffline.Avalonia.Services;
@@ -162,8 +165,52 @@ public class UpdateService : IUpdateService
         }
     }
 
-    /// <inheritdoc />
+    private TerminalInstance? LastUpdateTerminal { get; set; }
+
     public async Task<bool> UpdateYtDlpAsync(IProgress<double>? progress = null)
+    {
+        var terminal = TerminalService.Instance.CreateStandaloneTerminal("yt-dlp update");
+        LastUpdateTerminal = terminal;
+        var success = false;
+        try
+        {
+            success = await RunYtDlpUpdateAsync(progress, terminal);
+            return success;
+        }
+        finally
+        {
+            terminal.AppendLine(success ? "Update completed." : "Update failed.");
+            terminal.Complete(success);
+        }
+    }
+
+    internal static void ShowUpdateFailure(INotificationService? notifications, IUpdateService updater, bool automatic = false)
+    {
+        if (updater is not UpdateService { LastUpdateTerminal: { } terminal })
+        {
+            if (automatic)
+                notifications?.ShowWarning("Update Failed", "Failed to auto-update yt-dlp. You can try updating manually in Settings.");
+            else
+                notifications?.ShowError("Update Failed", "Failed to update yt-dlp. Check logs for details.");
+            return;
+        }
+
+        notifications?.Show(new AppNotification
+        {
+            Type = NotificationType.Error,
+            Title = "yt-dlp update failed",
+            Message = "Open the update output to see what went wrong.",
+            ActionText = "View update output",
+            OnAction = () => Dispatcher.UIThread.Post(() =>
+            {
+                if (App.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime
+                    { MainWindow.DataContext: MainWindowViewModel main })
+                    main.ShowTerminal(terminal);
+            })
+        });
+    }
+
+    private async Task<bool> RunYtDlpUpdateAsync(IProgress<double>? progress, TerminalInstance terminal)
     {
         try
         {
@@ -189,6 +236,7 @@ public class UpdateService : IUpdateService
             using var process = Process.Start(startInfo);
             if (process == null)
             {
+                terminal.AppendLine("Could not start yt-dlp.");
                 Log.Error("Failed to start yt-dlp update process");
                 return false;
             }
@@ -196,8 +244,11 @@ public class UpdateService : IUpdateService
             progress?.Report(25);
 
             // Read output for progress indication
-            var output = await process.StandardOutput.ReadToEndAsync();
-            var error = await process.StandardError.ReadToEndAsync();
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            var output = await outputTask;
+            var error = await errorTask;
+            AppendOutput(terminal, output, error);
 
             progress?.Report(75);
 
@@ -209,7 +260,7 @@ public class UpdateService : IUpdateService
             {
                 if ((output + error).Contains("with pip", StringComparison.OrdinalIgnoreCase))
                 {
-                    return await UpdateWithPipAsync(ytDlpPath);
+                    return await UpdateWithPipAsync(ytDlpPath, terminal);
                 }
 
                 Log.Error("yt-dlp update failed with exit code {ExitCode}: {Error}", process.ExitCode, error);
@@ -246,6 +297,7 @@ public class UpdateService : IUpdateService
         }
         catch (Exception ex)
         {
+            terminal.AppendLine(ex.Message);
             Log.Error(ex, "Error updating yt-dlp");
             return false;
         }
@@ -254,16 +306,26 @@ public class UpdateService : IUpdateService
     /// <summary>
     /// yt-dlp refuses to replace itself when pip installed it.
     /// </summary>
-    private async Task<bool> UpdateWithPipAsync(string ytDlpPath)
+    private static void AppendOutput(TerminalInstance terminal, string output, string error)
+    {
+        if (!string.IsNullOrWhiteSpace(output))
+            terminal.AppendLine(output.TrimEnd());
+        if (!string.IsNullOrWhiteSpace(error))
+            terminal.AppendLine(error.TrimEnd());
+    }
+
+    private async Task<bool> UpdateWithPipAsync(string ytDlpPath, TerminalInstance terminal)
     {
         var python = FindPython(ytDlpPath);
         if (python == null)
         {
+            terminal.AppendLine("Could not find the Python installation that owns yt-dlp.");
             Log.Error("yt-dlp was installed with pip, but its Python was not found: YtDlpPath={YtDlpPath}", ytDlpPath);
             return false;
         }
 
         Log.Information("Updating yt-dlp with pip: Python={Python}", python);
+        terminal.AppendLine("Trying the update through pip.");
         var startInfo = new ProcessStartInfo(python)
         {
             RedirectStandardOutput = true,
@@ -279,6 +341,7 @@ public class UpdateService : IUpdateService
         using var process = Process.Start(startInfo);
         if (process == null)
         {
+            terminal.AppendLine("Could not start pip.");
             Log.Error("Failed to start pip: Python={Python}", python);
             return false;
         }
@@ -286,6 +349,7 @@ public class UpdateService : IUpdateService
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
+        AppendOutput(terminal, await output, await error);
         if (process.ExitCode != 0)
         {
             Log.Error("pip failed to update yt-dlp with exit code {ExitCode}: {Error}", process.ExitCode, await error);

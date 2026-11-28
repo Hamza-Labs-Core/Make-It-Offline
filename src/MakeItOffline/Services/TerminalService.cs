@@ -2,7 +2,6 @@ using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -21,13 +20,37 @@ public partial class TerminalService : ObservableObject
     public static TerminalService Instance => _instance ??= new TerminalService();
 
     private readonly ILoggerService _logger;
-    private readonly SemaphoreSlim _poolLock = new(1, 1);
 
     [ObservableProperty]
     private ObservableCollection<TerminalInstance> _terminals = new();
 
     [ObservableProperty]
     private TerminalInstance? _selectedTerminal;
+
+    public ObservableCollection<TerminalInstance> Sessions { get; } = new();
+
+    [ObservableProperty]
+    private int _runningSessionCount;
+
+    private void ShowSession(TerminalInstance terminal)
+    {
+        if (!Sessions.Contains(terminal))
+        {
+            terminal.PropertyChanged += OnSessionChanged;
+            Sessions.Add(terminal);
+        }
+        SelectedTerminal = terminal;
+        UpdateRunningCount();
+    }
+
+    private void OnSessionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TerminalInstance.Status))
+            UpdateRunningCount();
+    }
+
+    private void UpdateRunningCount() =>
+        RunningSessionCount = Sessions.Count(terminal => terminal.Status == TerminalStatus.Running);
 
     [ObservableProperty]
     private int _maxTerminals = 3;
@@ -58,7 +81,8 @@ public partial class TerminalService : ObservableObject
 
         Dispatcher.UIThread.Post(() =>
         {
-            Terminals.Clear();
+            foreach (var terminal in Terminals.Where(t => t.SlotIndex >= 0).ToList())
+                Terminals.Remove(terminal);
             for (int i = 0; i < maxConcurrent; i++)
             {
                 var terminal = new TerminalInstance
@@ -69,11 +93,6 @@ public partial class TerminalService : ObservableObject
                     SlotIndex = i
                 };
                 Terminals.Add(terminal);
-            }
-
-            if (Terminals.Count > 0)
-            {
-                SelectedTerminal = Terminals[0];
             }
 
             IsPoolInitialized = true;
@@ -89,38 +108,30 @@ public partial class TerminalService : ObservableObject
     /// </summary>
     public async Task<TerminalInstance?> AcquireTerminalAsync(string operationTitle)
     {
-        await _poolLock.WaitAsync();
-        try
-        {
-            // The status changes later, on the UI thread, so it cannot tell whether a terminal is taken
-            var available = Terminals.FirstOrDefault(t => !t.IsTaken);
-
-            if (available != null)
-            {
-                available.IsTaken = true;
-                _logger.LogDebug("Event: {Event}, Data: {@Data}", "TerminalSlotAcquired",
-                    new { SlotIndex = available.SlotIndex, Title = operationTitle });
-
-                Dispatcher.UIThread.Post(() =>
-                {
-                    available.Clear();
-                    available.Title = operationTitle;
-                    available.Status = TerminalStatus.Running;
-                    SelectedTerminal = available;
-                });
-
-                return available;
-            }
-
-            _logger.LogDebug("Event: {Event}, Data: {@Data}", "TerminalSlotUnavailable",
-                new { RequestedTitle = operationTitle, BusySlots = Terminals.Count });
-
+        if (global::Avalonia.Application.Current == null)
             return null;
-        }
-        finally
-        {
-            _poolLock.Release();
-        }
+
+        return Dispatcher.UIThread.CheckAccess()
+            ? AcquireTerminal(operationTitle)
+            : await Dispatcher.UIThread.InvokeAsync(() => AcquireTerminal(operationTitle));
+    }
+
+    private TerminalInstance? AcquireTerminal(string operationTitle)
+    {
+        var available = Terminals.FirstOrDefault(t => t.SlotIndex >= 0 && !t.IsTaken && !Sessions.Contains(t))
+                        ?? Terminals.FirstOrDefault(t => t.SlotIndex >= 0 && !t.IsTaken);
+        if (available == null)
+            return null;
+
+        available.IsTaken = true;
+        available.Clear();
+        available.Title = operationTitle;
+        available.Status = TerminalStatus.Running;
+        ShowSession(available);
+
+        _logger.LogDebug("Event: {Event}, Data: {@Data}", "TerminalSlotAcquired",
+            new { SlotIndex = available.SlotIndex, Title = operationTitle });
+        return available;
     }
 
     /// <summary>
@@ -136,22 +147,6 @@ public partial class TerminalService : ObservableObject
 
         // Complete gives it back, marks it as Completed/Failed and updates UI
         terminal.Complete(success);
-
-        // After a brief delay, mark as Idle so it can be reused
-        // The output stays visible until next operation acquires it
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(500); // Brief pause to show completion status
-            Dispatcher.UIThread.Post(() =>
-            {
-                // Only set to Idle if still in completed/failed state (not already acquired)
-                if (terminal.Status == TerminalStatus.Completed || terminal.Status == TerminalStatus.Failed)
-                {
-                    terminal.Status = TerminalStatus.Idle;
-                    // StatusBrush notification is handled automatically by OnStatusChanged
-                }
-            });
-        });
     }
 
     /// <summary>
@@ -202,6 +197,11 @@ public partial class TerminalService : ObservableObject
         _logger.LogWarning("Event: {Event}, Data: {@Data}", "TerminalCreatedOutsidePool",
             new { Title = title, PoolSize = Terminals.Count });
 
+        return CreateStandaloneTerminal(title);
+    }
+
+    public TerminalInstance CreateStandaloneTerminal(string title)
+    {
         var newTerminal = new TerminalInstance
         {
             Id = Guid.NewGuid().ToString(),
@@ -214,44 +214,27 @@ public partial class TerminalService : ObservableObject
         Dispatcher.UIThread.Post(() =>
         {
             Terminals.Add(newTerminal);
-            SelectedTerminal = newTerminal;
+            ShowSession(newTerminal);
         });
 
         return newTerminal;
     }
 
     /// <summary>
-    /// Closes a terminal (removes from collection).
-    /// Only works for non-pooled terminals (SlotIndex == -1).
-    /// Pooled terminals are never removed, only released.
+    /// Closes a finished session and keeps the download slot available for future work.
     /// </summary>
     public void CloseTerminal(TerminalInstance terminal)
     {
-        if (terminal.SlotIndex >= 0)
-        {
-            // Pooled terminal - just release it, unless something still writes to it
-            if (!terminal.IsTaken)
-            {
-                ReleaseTerminal(terminal, terminal.Status == TerminalStatus.Completed);
-            }
-
+        if (!terminal.CanClose)
             return;
-        }
 
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalClosed,
             new { TerminalId = terminal.Id, Title = terminal.Title, Status = terminal.Status.ToString() });
 
         Dispatcher.UIThread.Post(() =>
         {
-            Terminals.Remove(terminal);
-            if (SelectedTerminal == terminal && Terminals.Count > 0)
-            {
-                SelectedTerminal = Terminals[^1];
-            }
-            else if (Terminals.Count == 0)
-            {
-                SelectedTerminal = null;
-            }
+            if (terminal.CanClose && !terminal.IsTaken)
+                RemoveSession(terminal);
         });
     }
 
@@ -261,38 +244,25 @@ public partial class TerminalService : ObservableObject
     /// </summary>
     public void ClearCompleted()
     {
-        var clearedCount = 0;
-
         Dispatcher.UIThread.Post(() =>
         {
-            foreach (var terminal in Terminals.Where(t => t.Status != TerminalStatus.Running))
-            {
-                terminal.Clear();
-                terminal.Title = $"Terminal {terminal.SlotIndex + 1}";
-                clearedCount++;
-            }
+            foreach (var terminal in Sessions.Where(t => !t.IsTaken && t.Status != TerminalStatus.Running).ToList())
+                RemoveSession(terminal);
         });
-
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", "TerminalsClearCompleted",
-            new { ClearedCount = clearedCount });
     }
 
-    /// <summary>
-    /// Clears output from all terminals (including running ones).
-    /// </summary>
-    public void ClearAll()
+    private void RemoveSession(TerminalInstance terminal)
     {
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", "TerminalsClearAll",
-            new { TerminalCount = Terminals.Count });
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            foreach (var terminal in Terminals)
-            {
-                terminal.Clear();
-                terminal.Title = $"Terminal {terminal.SlotIndex + 1}";
-            }
-        });
+        var wasSelected = SelectedTerminal == terminal;
+        terminal.PropertyChanged -= OnSessionChanged;
+        Sessions.Remove(terminal);
+        if (terminal.SlotIndex < 0)
+            Terminals.Remove(terminal);
+        else
+            terminal.Clear();
+        if (wasSelected)
+            SelectedTerminal = Sessions.LastOrDefault();
+        UpdateRunningCount();
     }
 }
 
@@ -319,7 +289,10 @@ public partial class TerminalInstance : ObservableObject
     private string _title = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanClose))]
     private TerminalStatus _status = TerminalStatus.Idle;
+
+    public bool CanClose => Status is TerminalStatus.Completed or TerminalStatus.Failed;
 
     /// <summary>
     /// Called when Status changes - notifies that StatusBrush also changed
@@ -344,6 +317,24 @@ public partial class TerminalInstance : ObservableObject
     };
 
     /// <summary>
+    /// Updates the terminal tab title (thread-safe)
+    /// </summary>
+    public void SetTitle(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return;
+
+        if (global::Avalonia.Application.Current == null || Dispatcher.UIThread.CheckAccess())
+        {
+            Title = title;
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() => Title = title);
+        }
+    }
+
+    /// <summary>
     /// Appends a line to the terminal output (thread-safe)
     /// </summary>
     public void AppendLine(string line)
@@ -360,7 +351,6 @@ public partial class TerminalInstance : ObservableObject
     /// </summary>
     public void Complete(bool success)
     {
-        IsTaken = false;
         var newStatus = success ? TerminalStatus.Completed : TerminalStatus.Failed;
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalCompleted,
             new { TerminalId = Id, Title = Title, Success = success, Status = newStatus.ToString() });
@@ -368,6 +358,7 @@ public partial class TerminalInstance : ObservableObject
         Dispatcher.UIThread.Post(() =>
         {
             Status = newStatus;
+            IsTaken = false;
             // StatusBrush notification is handled automatically by OnStatusChanged
         });
     }
@@ -377,11 +368,9 @@ public partial class TerminalInstance : ObservableObject
     /// </summary>
     public void Clear()
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            _outputBuilder.Clear();
-            Output = string.Empty;
-        });
+        Dispatcher.UIThread.VerifyAccess();
+        _outputBuilder.Clear();
+        Output = string.Empty;
     }
 }
 

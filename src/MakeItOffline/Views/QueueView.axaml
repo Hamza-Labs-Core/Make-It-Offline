@@ -22,8 +22,9 @@
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <TextBlock Text="Queue &amp; Operations" Classes="PageTitle"/>
             </StackPanel>
-            <!-- Concurrent Downloads Control -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <!-- Concurrent Downloads Control (Downloads tab only) -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                        IsVisible="{Binding IsDownloadsTabSelected}">
                 <TextBlock Text="Concurrent downloads"
                           VerticalAlignment="Center"
                           Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -36,92 +37,137 @@
             </StackPanel>
         </Grid>
 
-        <!-- Toolbar - Compact -->
-        <Border Grid.Row="1" Classes="Panel" Padding="8" Margin="0,0,0,8">
+        <!-- Toolbar - Scoped to Downloads tab, with explicit labels & honest enabled states -->
+        <Border Grid.Row="1" Classes="Panel" Padding="8,6" Margin="0,0,0,8"
+                IsVisible="{Binding IsDownloadsTabSelected}">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <!-- Left: Add Actions -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
                     <Button x:Name="AddUrlButton"
-                           Classes="SmallIconButton"
+                           Classes="ToolbarButton Accent"
                            Command="{Binding ShowAddUrlDialogCommand}"
-                           ToolTip.Tip="Add URL">
-                        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
-                                  Width="16" Height="16"/>
+                           ToolTip.Tip="Add URL"
+                           AutomationProperties.Name="Add URL">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
+                                      Width="14" Height="14"/>
+                            <TextBlock Text="Add URL" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
-                    <Button Classes="SmallIconButton"
+                    <Button Classes="ToolbarButton"
                            Command="{Binding ShowAddMultipleDialogCommand}"
-                           ToolTip.Tip="Add multiple URLs">
-                        <PathIcon Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
-                                  Width="16" Height="16"/>
+                           ToolTip.Tip="Add multiple URLs"
+                           AutomationProperties.Name="Add multiple URLs">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+                                      Width="14" Height="14"/>
+                            <TextBlock Text="Add Multiple" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
-                    <Button Classes="SmallIconButton"
+                    <Button Classes="ToolbarButton"
                            Command="{Binding ImportUrlsFromFileCommand}"
-                           ToolTip.Tip="Import URLs from file">
-                        <PathIcon Data="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
-                                  Width="16" Height="16"/>
+                           ToolTip.Tip="Import URLs from file"
+                           AutomationProperties.Name="Import URLs from file">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Data="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-6-2l4-4h-3v-3h-2v3H8l4 4z"
+                                      Width="14" Height="14"/>
+                            <TextBlock Text="Import File" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
                 </StackPanel>
 
                 <!-- Center: Queue Controls -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
                     <Button x:Name="StartQueueButton"
-                           Classes="SmallIconButton"
+                           Classes="ToolbarButton"
                            Command="{Binding StartQueueCommand}"
-                           ToolTip.Tip="Start queue">
-                        <PathIcon Data="M8 5v14l11-7z"
-                                  Width="16" Height="16"/>
+                           ToolTip.Tip="Start queue"
+                           AutomationProperties.Name="Start queue">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <PathIcon Data="M8 5v14l11-7z"
+                                      Width="14" Height="14"
+                                      Foreground="{DynamicResource SuccessBrush}"/>
+                            <TextBlock Text="Start" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
-                    <Button Classes="SmallIconButton"
+                    <Button Classes="ToolbarButton"
                            Command="{Binding StopQueueCommand}"
-                           ToolTip.Tip="Stop queue">
-                        <PathIcon Data="M6 6h12v12H6z"
-                                  Width="16" Height="16"/>
+                           ToolTip.Tip="Stop queue"
+                           AutomationProperties.Name="Stop queue">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <PathIcon Data="M6 6h12v12H6z"
+                                      Width="12" Height="12"/>
+                            <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
-                    <Rectangle Width="1" Fill="{DynamicResource BorderBrush}" Margin="4,2"/>
-                    <Button Classes="SmallIconButton"
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrush}" Margin="6,0" VerticalAlignment="Center"/>
+                    <Button Classes="ToolbarButton"
                            Command="{Binding PauseAllCommand}"
-                           ToolTip.Tip="Pause all">
-                        <PathIcon Data="M6 19h4V5H6v14zm8-14v14h4V5h-4z"
-                                  Width="16" Height="16"/>
+                           IsEnabled="{Binding HasActiveDownloads}"
+                           ToolTip.Tip="Pause all"
+                           AutomationProperties.Name="Pause all">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <PathIcon Data="M6 19h4V5H6v14zm8-14v14h4V5h-4z"
+                                      Width="13" Height="13"/>
+                            <TextBlock Text="Pause All" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
-                    <Button Classes="SmallIconButton"
+                    <Button Classes="ToolbarButton"
                            Command="{Binding ResumeAllCommand}"
-                           ToolTip.Tip="Resume all">
-                        <PathIcon Data="M8 5v14l11-7z"
-                                  Width="16" Height="16"
-                                  Foreground="{DynamicResource SuccessBrush}"/>
+                           IsEnabled="{Binding HasPausedDownloads}"
+                           ToolTip.Tip="Resume all"
+                           AutomationProperties.Name="Resume all">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <PathIcon Data="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"
+                                      Width="14" Height="14"
+                                      Foreground="{DynamicResource SuccessBrush}"/>
+                            <TextBlock Text="Resume All" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
                 </StackPanel>
 
-                <!-- Right: Cleanup -->
+                <!-- Right: Cleanup & Retry -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
-                    <Button Classes="SmallIconButton"
-                           Command="{Binding ClearCompletedCommand}"
-                           ToolTip.Tip="Clear completed">
-                        <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
-                                  Width="16" Height="16"
-                                  Foreground="{DynamicResource SuccessBrush}"/>
-                    </Button>
-                    <Button Classes="SmallIconButton"
-                           Command="{Binding ShowClearAllConfirmDialogCommand}"
-                           ToolTip.Tip="Clear entire queue">
-                        <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                                  Width="16" Height="16"
-                                  Foreground="{DynamicResource ErrorBrush}"/>
-                    </Button>
-                    <Button Classes="SmallIconButton"
+                    <Button Classes="ToolbarButton"
                            Command="{Binding RetryAllFailedCommand}"
-                           ToolTip.Tip="Retry all failed">
-                        <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
-                                  Width="16" Height="16"
-                                  Foreground="{DynamicResource WarningBrush}"/>
+                           IsEnabled="{Binding HasFailedDownloads}"
+                           ToolTip.Tip="Retry all failed"
+                           AutomationProperties.Name="Retry all failed">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
+                                      Width="14" Height="14"
+                                      Foreground="{DynamicResource WarningBrush}"/>
+                            <TextBlock Text="Retry Failed" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="ToolbarButton"
+                           Command="{Binding ClearCompletedCommand}"
+                           IsEnabled="{Binding HasCompletedDownloads}"
+                           ToolTip.Tip="Clear completed"
+                           AutomationProperties.Name="Clear completed">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <PathIcon Data="M5 13h14v-2H5v2zm-2 4h14v-2H3v2zM7 7v2h14V7H7z"
+                                      Width="14" Height="14"/>
+                            <TextBlock Text="Clear Done" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="ToolbarButton Danger"
+                           Command="{Binding ShowClearAllConfirmDialogCommand}"
+                           IsEnabled="{Binding HasQueueItems}"
+                           ToolTip.Tip="Clear entire queue"
+                           AutomationProperties.Name="Clear entire queue">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
+                                      Width="14" Height="14"/>
+                            <TextBlock Text="Clear Queue" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- Tabbed Content: Downloads and Operations -->
-        <TabControl Grid.Row="2" Padding="0">
+        <TabControl Grid.Row="2" Padding="0" SelectedIndex="{Binding SelectedTabIndex}">
             <!-- Downloads Tab -->
             <TabItem>
                 <TabItem.Header>
@@ -420,22 +466,33 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Terminal"/>
-                        <Border Classes="Badge" Background="{DynamicResource WarningBrush}" IsVisible="{Binding Terminals.Count}">
-                            <TextBlock Text="{Binding Terminals.Count}"/>
+                        <Border Classes="Badge" Background="{DynamicResource WarningBrush}" IsVisible="{Binding TerminalState.RunningSessionCount}">
+                            <TextBlock Text="{Binding TerminalState.RunningSessionCount}"/>
                         </Border>
                     </StackPanel>
                 </TabItem.Header>
                 <Border Background="{DynamicResource TerminalBackgroundBrush}" CornerRadius="4">
                     <Grid RowDefinitions="Auto,*">
                         <!-- Terminal Header with controls -->
-                        <Border Grid.Row="0" Background="{DynamicResource SecondaryBackgroundBrush}" Padding="6,4">
+                        <Border Grid.Row="0" Background="{DynamicResource SecondaryBackgroundBrush}" Padding="10,6"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Grid.Column="0" Text="Tool Output Terminals"
-                                           FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                                    <Button Content="Clear Done" Command="{Binding ClearCompletedTerminalsCommand}"
+                                           FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <ToggleButton Content="Wrap lines"
+                                                  IsChecked="{Binding WrapTerminalOutput}"
+                                                  ToolTip.Tip="Wrap long lines in terminal output"
+                                                  AutomationProperties.Name="Wrap lines"
+                                                  Padding="10,4" FontSize="12"/>
+                                    <Button x:Name="CopyTerminalOutputButton"
+                                            Content="Copy output"
+                                            Click="CopyTerminalOutput_Click"
+                                            IsEnabled="{Binding TerminalState.SelectedTerminal, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                            ToolTip.Tip="Copy selected terminal output"
+                                            AutomationProperties.Name="Copy output"
                                             Padding="10,4" FontSize="12"/>
-                                    <Button Content="Clear All" Command="{Binding ClearAllTerminalsCommand}"
+                                    <Button Content="Clear finished" Command="{Binding ClearCompletedTerminalsCommand}"
                                             Padding="10,4" FontSize="12"/>
                                 </StackPanel>
                             </Grid>
@@ -443,26 +500,31 @@
 
                         <!-- Terminal Tabs -->
                         <Grid Grid.Row="1">
-                            <TabControl ItemsSource="{Binding Terminals}"
-                                        SelectedItem="{Binding SelectedTerminal}"
-                                        IsVisible="{Binding Terminals.Count}">
+                            <TabControl ItemsSource="{Binding TerminalState.Sessions}"
+                                        SelectedItem="{Binding TerminalState.SelectedTerminal}"
+                                        IsVisible="{Binding TerminalState.Sessions.Count}">
                                 <TabControl.ItemTemplate>
                                     <DataTemplate x:DataType="services:TerminalInstance">
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                             <Ellipse Width="8" Height="8" VerticalAlignment="Center"
                                                      Fill="{Binding StatusBrush}"/>
-                                            <TextBlock Text="{Binding Title}" FontSize="11"
-                                                       MaxWidth="120" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Title}" FontSize="12"
+                                                       VerticalAlignment="Center"
+                                                       MaxWidth="180" TextTrimming="CharacterEllipsis"/>
                                             <Button Content="×" Tag="{Binding}"
-                                                    Click="CloseTerminal_Click"
-                                                    Padding="4,0" FontSize="11"
+                                                    Click="CloseTerminal_Click" ToolTip.Tip="Close terminal"
+                                                    AutomationProperties.Name="Close terminal"
+                                                    IsVisible="{Binding CanClose}"
+                                                    VerticalAlignment="Center"
+                                                    Padding="4,0" MinHeight="20" MinWidth="20" Margin="2,0,0,0"
+                                                    BorderThickness="0" FontSize="13"
                                                     Background="Transparent"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </TabControl.ItemTemplate>
                                 <TabControl.ContentTemplate>
                                     <DataTemplate x:DataType="services:TerminalInstance">
-                                        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                        <ScrollViewer HorizontalScrollBarVisibility="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).TerminalHorizontalScrollBarVisibility}"
                                                       VerticalScrollBarVisibility="Auto"
                                                       behaviors:AutoScrollBehavior.AutoScroll="True">
                                             <SelectableTextBlock Text="{Binding Output}"
@@ -470,26 +532,38 @@
                                                        FontSize="12"
                                                        Foreground="{DynamicResource TerminalTextBrush}"
                                                        Background="{DynamicResource TerminalBackgroundBrush}"
-                                                       TextWrapping="NoWrap"
-                                                       Padding="8"/>
+                                                       TextWrapping="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).TerminalTextWrapping}"
+                                                       Padding="10"/>
                                         </ScrollViewer>
                                     </DataTemplate>
                                 </TabControl.ContentTemplate>
                             </TabControl>
 
                             <!-- Empty state -->
-                            <TextBlock Text="No active terminals"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
-                                       IsVisible="{Binding !Terminals.Count}"/>
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8"
+                                        IsVisible="{Binding !TerminalState.Sessions.Count}">
+                                <PathIcon Data="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zM7 11l3 2.5L7 16v-5zm5 4h5v1.5h-5V15z"
+                                          Width="32" Height="32"
+                                          Foreground="{DynamicResource TextTertiaryBrush}"
+                                          Opacity="0.6"/>
+                                <TextBlock Text="No tool output yet"
+                                           HorizontalAlignment="Center"
+                                           FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="Live output from downloads, yt-dlp updates, and imports will appear here."
+                                           HorizontalAlignment="Center"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextTertiaryBrush}"/>
+                            </StackPanel>
                         </Grid>
                     </Grid>
                 </Border>
             </TabItem>
         </TabControl>
 
-        <!-- Statistics Bar - Compact Horizontal -->
-        <Border Grid.Row="3" Classes="Panel" Padding="10" Margin="0,8,0,0">
+        <!-- Statistics Bar - Compact Horizontal (Downloads tab only) -->
+        <Border Grid.Row="3" Classes="Panel" Padding="10" Margin="0,8,0,0"
+                IsVisible="{Binding IsDownloadsTabSelected}">
             <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
                 <!-- Total -->
                 <StackPanel Orientation="Horizontal" Spacing="4">

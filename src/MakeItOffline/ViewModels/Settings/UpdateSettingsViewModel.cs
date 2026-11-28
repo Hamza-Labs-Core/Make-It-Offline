@@ -236,9 +236,9 @@ public partial class UpdateSettingsViewModel : ViewModelBase
             }
             else
             {
-                StatusMessage = "Update failed. Check logs for details.";
+                StatusMessage = "Update failed. See the update output in Queue → Terminal.";
                 _logger?.LogError("yt-dlp update failed");
-                _notificationService?.ShowError("Update Failed", "Failed to update yt-dlp. Check logs for details.");
+                UpdateService.ShowUpdateFailure(_notificationService, _updateService);
             }
         }
         catch (Exception ex)

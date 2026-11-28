@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -42,7 +46,18 @@ public partial class QueueViewModel : ViewModelBase
     private int _maxConcurrentDownloads;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasQueueItems))]
+    [NotifyPropertyChangedFor(nameof(HasActiveDownloads))]
+    [NotifyPropertyChangedFor(nameof(HasPausedDownloads))]
+    [NotifyPropertyChangedFor(nameof(HasCompletedDownloads))]
+    [NotifyPropertyChangedFor(nameof(HasFailedDownloads))]
     private DownloadQueueStatistics _statistics = new();
+
+    public bool HasQueueItems => QueueItems.Count > 0 || Statistics.TotalItems > 0;
+    public bool HasActiveDownloads => Statistics.ActiveItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Downloading);
+    public bool HasPausedDownloads => Statistics.PausedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Paused);
+    public bool HasCompletedDownloads => Statistics.CompletedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Complete);
+    public bool HasFailedDownloads => Statistics.FailedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Failed);
 
     [ObservableProperty]
     private string _formattedAverageSpeed = "0 B/s";
@@ -90,12 +105,23 @@ public partial class QueueViewModel : ViewModelBase
     public ObservableCollection<OperationHistoryEntry> OperationsHistory => OperationsHistoryService.Instance.Operations;
 
     // Terminal - shared service for live tool output (multiple terminals)
-    public ObservableCollection<TerminalInstance> Terminals => TerminalService.Instance.Terminals;
-    public TerminalInstance? SelectedTerminal
-    {
-        get => TerminalService.Instance.SelectedTerminal;
-        set => TerminalService.Instance.SelectedTerminal = value;
-    }
+    public TerminalService TerminalState => TerminalService.Instance;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDownloadsTabSelected))]
+    private int _selectedTabIndex;
+
+    public bool IsDownloadsTabSelected => SelectedTabIndex == 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TerminalTextWrapping))]
+    [NotifyPropertyChangedFor(nameof(TerminalHorizontalScrollBarVisibility))]
+    private bool _wrapTerminalOutput = true;
+
+    public TextWrapping TerminalTextWrapping => WrapTerminalOutput ? TextWrapping.Wrap : TextWrapping.NoWrap;
+
+    public ScrollBarVisibility TerminalHorizontalScrollBarVisibility =>
+        WrapTerminalOutput ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
 
     public QueueViewModel(
         IDownloadQueueManager queueManager,
@@ -114,6 +140,10 @@ public partial class QueueViewModel : ViewModelBase
         _queueItems = _queueManager.QueueItems;
         _maxConcurrentDownloads = _queueManager.MaxConcurrentDownloads;
 
+        _queueItems.CollectionChanged += OnQueueItemsCollectionChanged;
+        foreach (var item in _queueItems)
+            item.PropertyChanged += OnQueueItemPropertyChanged;
+
         // Setup statistics timer
         _statisticsTimer = new DispatcherTimer
         {
@@ -126,6 +156,36 @@ public partial class QueueViewModel : ViewModelBase
         _ = UpdateStatisticsAsync();
 
         _logger.LogDebug("QueueViewModel initialized with {Count} items", _queueItems.Count);
+    }
+
+    private void OnQueueItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems != null)
+        {
+            foreach (DownloadItem item in e.OldItems)
+                item.PropertyChanged -= OnQueueItemPropertyChanged;
+        }
+        if (e.NewItems != null)
+        {
+            foreach (DownloadItem item in e.NewItems)
+                item.PropertyChanged += OnQueueItemPropertyChanged;
+        }
+        NotifyQueueActionStates();
+    }
+
+    private void OnQueueItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DownloadItem.Status))
+            NotifyQueueActionStates();
+    }
+
+    private void NotifyQueueActionStates()
+    {
+        OnPropertyChanged(nameof(HasQueueItems));
+        OnPropertyChanged(nameof(HasActiveDownloads));
+        OnPropertyChanged(nameof(HasPausedDownloads));
+        OnPropertyChanged(nameof(HasCompletedDownloads));
+        OnPropertyChanged(nameof(HasFailedDownloads));
     }
 
     private async Task UpdateStatisticsAsync()
@@ -880,12 +940,6 @@ public partial class QueueViewModel : ViewModelBase
     private void ClearCompletedTerminals()
     {
         TerminalService.Instance.ClearCompleted();
-    }
-
-    [RelayCommand]
-    private void ClearAllTerminals()
-    {
-        TerminalService.Instance.ClearAll();
     }
 
     [RelayCommand]

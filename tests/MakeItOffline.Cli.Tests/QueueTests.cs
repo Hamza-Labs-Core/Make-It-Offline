@@ -282,8 +282,10 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
 
         await app.RunAsync("click", "tab:Terminal");
         (await app.RunAsync("text")).Should().Contain("Tool Output Terminals");
-        await app.RunAsync("click", "button:Clear Done");
-        await app.RunAsync("click", "button:Clear All");
+        await app.RunAsync("wait", "button:Close terminal[1]");
+        await app.RunAsync("click", "button:Close terminal[1]");
+        await app.RunAsync("click", "button:Clear finished");
+        await app.RunAsync("wait", "text:No tool output yet");
 
         await app.RunAsync("open", "subscriptions");
         await app.RunAsync("click", "row:Seeded channel >> Check for new videos");
