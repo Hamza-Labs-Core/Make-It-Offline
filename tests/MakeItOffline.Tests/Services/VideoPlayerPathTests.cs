@@ -224,4 +224,29 @@ public class VideoPlayerPathTests
             }
         }
     }
+
+    [Fact]
+    public void FindBundledLibVlcDirectory_ShouldLocateWindowsAndMacOsLayouts()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"mio-libvlc-layout-{Guid.NewGuid():N}");
+        try
+        {
+            var winDir = Directory.CreateDirectory(Path.Combine(tempDir, "libvlc", "win-x64")).FullName;
+            File.WriteAllText(Path.Combine(winDir, "libvlc.dll"), string.Empty);
+
+            var macLibDir = Directory.CreateDirectory(Path.Combine(tempDir, "libvlc", "osx-arm64", "lib")).FullName;
+            File.WriteAllText(Path.Combine(macLibDir, "libvlc.dylib"), string.Empty);
+
+            VideoPlayerService.FindBundledLibVlcDirectory(tempDir, "win-x64", "libvlc.dll").Should().Be(winDir);
+            VideoPlayerService.FindBundledLibVlcDirectory(tempDir, "osx-arm64", "libvlc.dylib").Should().Be(macLibDir);
+            VideoPlayerService.FindBundledLibVlcDirectory(tempDir, "osx-x64", "libvlc.dylib").Should().BeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, true); } catch { /* best effort */ }
+            }
+        }
+    }
 }
