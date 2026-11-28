@@ -237,6 +237,23 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FailedUpdate_ShouldOpenTheTerminalOutput()
+    {
+        await using var other = await app.StartOtherAsync(settings =>
+            settings.YtDlpPath = Path.Combine(app.Root, "missing-yt-dlp"));
+        await other.RunAsync("open", "update-settings");
+        await other.RunAsync("vm", "set", "UpdateSettings.YtDlpUpdateAvailable", "true");
+        await other.RunAsync("click", "button:Update Now");
+        await other.RunAsync("close");
+
+        await other.RunAsync("click", "button:View update output");
+        var text = await other.RunAsync("text");
+        text.Should().Contain("yt-dlp update").And.Contain("missing-yt-dlp").And.Contain("Update failed.");
+        await other.RunAsync("click", "button:Close terminal");
+        await other.RunAsync("wait", "text:No tool output yet");
+    }
+
+    [Fact]
     public async Task Downloads_ShouldBeShownInTheStatusBar()
     {
         await app.RunAsync("open", "queue");

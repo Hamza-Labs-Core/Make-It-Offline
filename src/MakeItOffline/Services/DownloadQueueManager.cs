@@ -825,7 +825,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             item.QueueId, item.Url, item.Priority);
 
         // Acquire terminal slot for this download
-        var terminal = await TerminalService.Instance.AcquireTerminalAsync(item.Title ?? item.Url);
+        var terminal = await TerminalService.Instance.AcquireTerminalAsync(DownloadService.GetInitialTerminalTitle(item));
         if (terminal == null)
         {
             // No terminal available - apply exponential backoff to prevent spam

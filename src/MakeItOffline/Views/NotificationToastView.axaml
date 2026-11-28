@@ -14,73 +14,136 @@
             BorderThickness="1"
             CornerRadius="8"
             BoxShadow="0 4 12 2 #40000000"
-            Padding="12"
+            ClipToBounds="True"
             MinWidth="300"
             MaxWidth="400">
-
-        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto">
-
-            <!-- Icon -->
-            <Border Grid.Row="0" Grid.Column="0" Grid.RowSpan="2"
-                    Width="36"
-                    Height="36"
-                    CornerRadius="18"
-                    Margin="0,0,12,0"
-                    VerticalAlignment="Top">
-                <Border.Background>
-                    <SolidColorBrush Color="{DynamicResource PrimaryAccentColor}" Opacity="0.15"/>
-                </Border.Background>
-                <PathIcon Data="{Binding IconPath}"
-                          Width="18"
-                          Height="18"
-                          Foreground="{DynamicResource AccentBrush}"/>
+        <Grid ColumnDefinitions="3,*">
+            <!-- Severity Accent Strip -->
+            <Border Grid.Column="0"
+                    Classes="ToastAccent"
+                    Classes.Error="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Error}}"
+                    Classes.Warning="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Warning}}"
+                    Classes.Success="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Success}}">
+                <Border.Styles>
+                    <Style Selector="Border.ToastAccent">
+                        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+                    </Style>
+                    <Style Selector="Border.ToastAccent.Error">
+                        <Setter Property="Background" Value="{DynamicResource ErrorBrush}"/>
+                    </Style>
+                    <Style Selector="Border.ToastAccent.Warning">
+                        <Setter Property="Background" Value="{DynamicResource WarningBrush}"/>
+                    </Style>
+                    <Style Selector="Border.ToastAccent.Success">
+                        <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+                    </Style>
+                </Border.Styles>
             </Border>
 
-            <!-- Title -->
-            <TextBlock Grid.Row="0" Grid.Column="1"
-                       Text="{Binding Title}"
-                       FontSize="13"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextPrimaryBrush}"
-                       TextTrimming="CharacterEllipsis"
-                       VerticalAlignment="Center"/>
+            <Grid Grid.Column="1" Margin="12" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto">
 
-            <!-- Close Button -->
-            <Button Grid.Row="0" Grid.Column="2"
-                    Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).DismissCommand}"
-                    CommandParameter="{Binding}"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Padding="4"
-                    VerticalAlignment="Top"
-                    ToolTip.Tip="Dismiss">
-                <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                          Width="12"
-                          Height="12"
-                          Foreground="{DynamicResource TextTertiaryBrush}"/>
-            </Button>
+                <!-- Icon -->
+                <Border Grid.Row="0" Grid.Column="0" Grid.RowSpan="2"
+                        Width="36"
+                        Height="36"
+                        CornerRadius="18"
+                        Margin="0,0,12,0"
+                        VerticalAlignment="Top"
+                        Classes="ToastIconBadge"
+                        Classes.Error="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Error}}"
+                        Classes.Warning="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Warning}}"
+                        Classes.Success="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Success}}">
+                    <Border.Styles>
+                        <Style Selector="Border.ToastIconBadge">
+                            <Setter Property="Background">
+                                <SolidColorBrush Color="{DynamicResource PrimaryAccentColor}" Opacity="0.16"/>
+                            </Setter>
+                        </Style>
+                        <Style Selector="Border.ToastIconBadge.Error">
+                            <Setter Property="Background">
+                                <SolidColorBrush Color="{DynamicResource ErrorColor}" Opacity="0.18"/>
+                            </Setter>
+                        </Style>
+                        <Style Selector="Border.ToastIconBadge.Warning">
+                            <Setter Property="Background">
+                                <SolidColorBrush Color="{DynamicResource WarningColor}" Opacity="0.18"/>
+                            </Setter>
+                        </Style>
+                        <Style Selector="Border.ToastIconBadge.Success">
+                            <Setter Property="Background">
+                                <SolidColorBrush Color="{DynamicResource SuccessColor}" Opacity="0.18"/>
+                            </Setter>
+                        </Style>
+                    </Border.Styles>
+                    <PathIcon Data="{Binding IconPath}"
+                              Width="18"
+                              Height="18"
+                              Classes.Error="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Error}}"
+                              Classes.Warning="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Warning}}"
+                              Classes.Success="{Binding Type, Converter={StaticResource EqualsConverter}, ConverterParameter={x:Static models:NotificationType.Success}}">
+                        <PathIcon.Styles>
+                            <Style Selector="PathIcon">
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                            </Style>
+                            <Style Selector="PathIcon.Error">
+                                <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                            </Style>
+                            <Style Selector="PathIcon.Warning">
+                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                            </Style>
+                            <Style Selector="PathIcon.Success">
+                                <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                            </Style>
+                        </PathIcon.Styles>
+                    </PathIcon>
+                </Border>
 
-            <!-- Message -->
-            <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
-                       Text="{Binding Message}"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextSecondaryBrush}"
-                       TextWrapping="Wrap"
-                       MaxLines="3"
-                       TextTrimming="CharacterEllipsis"
-                       Margin="0,4,0,0"/>
+                <!-- Title -->
+                <TextBlock Grid.Row="0" Grid.Column="1"
+                           Text="{Binding Title}"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"/>
 
-            <!-- Action Button (if present) -->
-            <Button Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
-                    Content="{Binding ActionText}"
-                    Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteActionCommand}"
-                    CommandParameter="{Binding}"
-                    IsVisible="{Binding HasAction}"
-                    Classes="PrimaryButton"
-                    HorizontalAlignment="Right"
-                    Padding="12,6"
-                    FontSize="12"
-                    Margin="0,8,0,0"/>
+                <!-- Close Button -->
+                <Button Grid.Row="0" Grid.Column="2"
+                        Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).DismissCommand}"
+                        CommandParameter="{Binding}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="4"
+                        VerticalAlignment="Top"
+                        ToolTip.Tip="Dismiss">
+                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                              Width="12"
+                              Height="12"
+                              Foreground="{DynamicResource TextTertiaryBrush}"/>
+                </Button>
+
+                <!-- Message -->
+                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                           Text="{Binding Message}"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           MaxLines="3"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="0,4,0,0"/>
+
+                <!-- Action Button (if present) -->
+                <Button Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                        Content="{Binding ActionText}"
+                        Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteActionCommand}"
+                        CommandParameter="{Binding}"
+                        IsVisible="{Binding HasAction}"
+                        Classes="PrimaryButton"
+                        HorizontalAlignment="Right"
+                        Padding="12,6"
+                        FontSize="12"
+                        Margin="0,8,0,0"/>
+            </Grid>
         </Grid>
     </Border>
 </UserControl>

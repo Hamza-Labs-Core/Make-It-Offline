@@ -244,4 +244,68 @@ public class QueueViewModelTests
         _viewModel.IsClearAllConfirmDialogOpen.Should().BeFalse();
         _mockQueueManager.Verify(q => q.ClearAllAsync(), Times.Once);
     }
+
+    [Fact]
+    public void SelectedTabIndex_ShouldScopeDownloadsTabVisibility()
+    {
+        _viewModel.SelectedTabIndex = 0;
+        _viewModel.IsDownloadsTabSelected.Should().BeTrue();
+
+        _viewModel.SelectedTabIndex = 1;
+        _viewModel.IsDownloadsTabSelected.Should().BeFalse();
+
+        _viewModel.SelectedTabIndex = 2;
+        _viewModel.IsDownloadsTabSelected.Should().BeFalse();
+    }
+
+    [Fact]
+    public void WrapTerminalOutput_ShouldDefaultToWrapAndToggleToNoWrap()
+    {
+        _viewModel.WrapTerminalOutput.Should().BeTrue();
+        _viewModel.TerminalTextWrapping.Should().Be(global::Avalonia.Media.TextWrapping.Wrap);
+        _viewModel.TerminalHorizontalScrollBarVisibility.Should().Be(global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+
+        _viewModel.WrapTerminalOutput = false;
+        _viewModel.TerminalTextWrapping.Should().Be(global::Avalonia.Media.TextWrapping.NoWrap);
+        _viewModel.TerminalHorizontalScrollBarVisibility.Should().Be(global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+    }
+
+    [Fact]
+    public void QueueActionAvailability_ShouldTrackQueueItemStatusesImmediately()
+    {
+        var emptyMock = new Mock<IDownloadQueueManager>();
+        var items = new ObservableCollection<DownloadItem>();
+        emptyMock.SetupGet(q => q.QueueItems).Returns(items);
+        emptyMock.SetupProperty(q => q.MaxConcurrentDownloads, 3);
+        emptyMock.Setup(q => q.GetStatisticsAsync()).ReturnsAsync(new DownloadQueueStatistics());
+
+        var vm = new QueueViewModel(emptyMock.Object, _mockLogger.Object, _mockBatchImportService.Object);
+
+        vm.HasQueueItems.Should().BeFalse();
+        vm.HasActiveDownloads.Should().BeFalse();
+        vm.HasPausedDownloads.Should().BeFalse();
+        vm.HasCompletedDownloads.Should().BeFalse();
+        vm.HasFailedDownloads.Should().BeFalse();
+
+        var item = new DownloadItem { Url = "https://example.com/1", Status = DownloadStatus.Downloading };
+        items.Add(item);
+        vm.HasQueueItems.Should().BeTrue();
+        vm.HasActiveDownloads.Should().BeTrue();
+
+        item.Status = DownloadStatus.Paused;
+        vm.HasActiveDownloads.Should().BeFalse();
+        vm.HasPausedDownloads.Should().BeTrue();
+
+        item.Status = DownloadStatus.Failed;
+        vm.HasPausedDownloads.Should().BeFalse();
+        vm.HasFailedDownloads.Should().BeTrue();
+
+        item.Status = DownloadStatus.Complete;
+        vm.HasFailedDownloads.Should().BeFalse();
+        vm.HasCompletedDownloads.Should().BeTrue();
+
+        items.Clear();
+        vm.HasQueueItems.Should().BeFalse();
+        vm.HasCompletedDownloads.Should().BeFalse();
+    }
 }

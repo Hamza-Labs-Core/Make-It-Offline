@@ -252,7 +252,7 @@ public class InitializationService
                     else
                     {
                         Log.Warning("yt-dlp auto-update failed");
-                        notificationService?.ShowWarning("Update Failed", "Failed to auto-update yt-dlp. You can try updating manually in Settings.");
+                        UpdateService.ShowUpdateFailure(notificationService, updateService, automatic: true);
                     }
                 }
                 else
@@ -271,7 +271,7 @@ public class InitializationService
                             }
                             else
                             {
-                                notificationService?.ShowError("Update Failed", "Failed to update yt-dlp. Check logs for details.");
+                                UpdateService.ShowUpdateFailure(notificationService, updateService);
                             }
                         },
                         "Update Now"

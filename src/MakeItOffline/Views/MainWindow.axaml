@@ -39,27 +39,27 @@
                 <!-- Main Navigation Tabs -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="20,0">
                     <Button Classes="NavTabButton"
+                            Classes.Active="{Binding IsLibraryActive}"
                             AutomationProperties.Name="Library"
-                            Command="{Binding NavigateToLibraryCommand}"
-                            IsEnabled="{Binding !IsLibraryActive}">
+                            Command="{Binding NavigateToLibraryCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="{StaticResource IconLibrary}" Width="16" Height="16"/>
                             <TextBlock Text="Library" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="NavTabButton"
+                            Classes.Active="{Binding IsQueueActive}"
                             AutomationProperties.Name="Queue"
-                            Command="{Binding NavigateToQueueCommand}"
-                            IsEnabled="{Binding !IsQueueActive}">
+                            Command="{Binding NavigateToQueueCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="{StaticResource IconQueue}" Width="16" Height="16"/>
                             <TextBlock Text="Queue" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="NavTabButton"
+                            Classes.Active="{Binding IsSubscriptionsActive}"
                             AutomationProperties.Name="Subscriptions"
-                            Command="{Binding NavigateToSubscriptionsCommand}"
-                            IsEnabled="{Binding !IsSubscriptionsActive}">
+                            Command="{Binding NavigateToSubscriptionsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <PathIcon Data="{StaticResource IconSubscriptions}" Width="16" Height="16"/>
                             <TextBlock Text="Subscriptions" FontSize="14" VerticalAlignment="Center"/>
@@ -76,7 +76,7 @@
 
                     <Button Classes="IconButton" ToolTip.Tip="Import from Tartube"
                             Click="ImportFromTartube_Click">
-                        <PathIcon Data="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z" Width="18" Height="18"/>
+                        <PathIcon Data="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-6-2l4-4h-3v-3h-2v3H8l4 4z" Width="18" Height="18"/>
                     </Button>
 
                     <Button Classes="IconButton" ToolTip.Tip="Settings"
@@ -249,12 +249,12 @@
                                              IsVisible="{Binding $parent[Window].DataContext.IsClipboardNotificationVisible, FallbackValue=False}"/>
         </Grid>
 
-        <!-- App Notifications Host (Bottom-Right, above status bar) -->
+        <!-- App Notifications Host (Bottom-Right, clear of status bar and queue footer) -->
         <Grid Grid.RowSpan="3"
               IsHitTestVisible="{Binding NotificationHostViewModel.HasNotifications, FallbackValue=False}"
               VerticalAlignment="Bottom"
               HorizontalAlignment="Right"
-              Margin="0,0,20,80"
+              Margin="0,0,20,96"
               ZIndex="99">
             <views:NotificationHostView DataContext="{Binding NotificationHostViewModel}"/>
         </Grid>

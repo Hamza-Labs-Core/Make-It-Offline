@@ -600,6 +600,18 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    internal void ShowTerminal(TerminalInstance terminal)
+    {
+        if (_queueViewModel == null)
+            return;
+
+        IsSettingsOverlayVisible = false;
+        NavigateToQueue();
+        _queueViewModel.SelectedTabIndex = 2;
+        if (_queueViewModel.TerminalState.Sessions.Contains(terminal))
+            _queueViewModel.TerminalState.SelectedTerminal = terminal;
+    }
+
     [RelayCommand]
     private void NavigateToLibrary()
     {
