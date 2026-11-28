@@ -1361,4 +1361,136 @@ public class DownloadServiceTests : IDisposable
     }
 
     #endregion
+
+    #region Live DownloadFolder Sync, Encoding & Sidecar Tests
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenDownloadFolderChangesAfterConstruction_ShouldRouteToNewFolderAndUpdateRunner()
+    {
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(runner: runner);
+
+        var updatedFolder = Path.Combine(_testDownloadFolder, "moved-library");
+        _testSettings.DownloadFolder = updatedFolder;
+        _testSettings.YtDlpPath = "/updated/yt-dlp";
+        _testSettings.FFmpegPath = "/updated/ffmpeg";
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://example.com/moved", Title = "Moved Video" });
+
+        Directory.Exists(updatedFolder).Should().BeTrue();
+        runner.OutputFolder.Should().Be(updatedFolder);
+        runner.YoutubeDLPath.Should().Be("/updated/yt-dlp");
+        runner.FFmpegPath.Should().Be("/updated/ffmpeg");
+        runner.DownloadCalls.Should().ContainSingle();
+        runner.DownloadCalls[0].Options!.Output.Should().Be(Path.Combine(updatedFolder, "%(title)s.%(ext)s"));
+    }
+
+    [Fact]
+    public async Task DownloadAndFetchOptions_ByDefault_ShouldIncludeSidecarsAndUtf8Encoding()
+    {
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(runner: runner);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://example.com/defaults", Title = "Defaults" });
+
+        runner.FetchCalls.Should().ContainSingle();
+        runner.FetchCalls[0].Options!.ToString().Should().Contain("--encoding \"utf-8\"");
+
+        runner.DownloadCalls.Should().ContainSingle();
+        var downloadOptions = runner.DownloadCalls[0].Options!;
+        downloadOptions.WriteThumbnail.Should().BeTrue();
+        downloadOptions.WriteInfoJson.Should().BeTrue();
+        downloadOptions.ToString().Should().Contain("--encoding \"utf-8\"");
+    }
+
+    [Fact]
+    public async Task DownloadOptions_WhenSidecarsDisabledInSettings_ShouldOmitWriteThumbnailAndWriteInfoJson()
+    {
+        _testSettings.Download.WriteThumbnail = false;
+        _testSettings.Download.WriteInfoJson = false;
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(runner: runner);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://example.com/no-sidecars", Title = "No Sidecars" });
+
+        runner.DownloadCalls.Should().ContainSingle();
+        var downloadOptions = runner.DownloadCalls[0].Options!;
+        downloadOptions.WriteThumbnail.Should().BeFalse();
+        downloadOptions.WriteInfoJson.Should().BeFalse();
+        downloadOptions.ToString().Should().NotContain("--write-thumbnail");
+        downloadOptions.ToString().Should().NotContain("--write-info-json");
+        downloadOptions.ToString().Should().Contain("--encoding \"utf-8\"");
+    }
+
+    [Theory]
+    [InlineData(".webp")]
+    [InlineData(".jpg")]
+    public async Task DownloadVideoAsync_OnCompletion_ShouldPopulateThumbnailFilePathAndInfoJsonPath(string thumbExt)
+    {
+        var baseName = "Sidecar Video";
+        var videoPath = Path.Combine(_testDownloadFolder, $"{baseName}.mp4");
+        var thumbPath = Path.Combine(_testDownloadFolder, $"{baseName}{thumbExt}");
+        var infoJsonPath = Path.Combine(_testDownloadFolder, $"{baseName}.info.json");
+        await File.WriteAllBytesAsync(videoPath, new byte[1024]);
+        await File.WriteAllBytesAsync(thumbPath, new byte[128]);
+        await File.WriteAllTextAsync(infoJsonPath, "{\"id\":\"abc\"}");
+
+        Video? savedVideo = null;
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        mockRepo.Setup(x => x.UpdateAsync(It.IsAny<Video>()))
+            .Callback<Video>(v => savedVideo = v)
+            .ReturnsAsync((Video v) => v);
+
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(true, Array.Empty<string>(), videoPath))
+        };
+
+        var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
+        var success = await service.DownloadVideoAsync(new DownloadItem { Url = $"https://example.com/sidecar-{thumbExt}", Title = baseName });
+
+        success.Should().BeTrue();
+        savedVideo.Should().NotBeNull();
+        savedVideo!.FilePath.Should().Be(videoPath);
+        savedVideo.ThumbnailFilePath.Should().Be(thumbPath);
+        savedVideo.InfoJsonPath.Should().Be(infoJsonPath);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenReportedOutputPathMissingOnDisk_ShouldRecoverRealUnicodeFileAndSidecars()
+    {
+        var realVideoPath = Path.Combine(_testDownloadFolder, "فيديو عربي.mp4");
+        var realThumbPath = Path.Combine(_testDownloadFolder, "فيديو عربي.webp");
+        var realInfoJsonPath = Path.Combine(_testDownloadFolder, "فيديو عربي.info.json");
+        var mangledPath = Path.Combine(_testDownloadFolder, "_____ _____.mp4");
+
+        Video? savedVideo = null;
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        mockRepo.Setup(x => x.UpdateAsync(It.IsAny<Video>()))
+            .Callback<Video>(v => savedVideo = v)
+            .ReturnsAsync((Video v) => v);
+
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = async (_, _, _, _, _) =>
+            {
+                await File.WriteAllBytesAsync(realVideoPath, new byte[4096]);
+                await File.WriteAllBytesAsync(realThumbPath, new byte[256]);
+                await File.WriteAllTextAsync(realInfoJsonPath, "{\"title\":\"فيديو عربي\"}");
+                return new RunResult<string>(true, Array.Empty<string>(), mangledPath);
+            }
+        };
+
+        var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
+        var success = await service.DownloadVideoAsync(new DownloadItem { Url = "https://example.com/arabic", Title = "فيديو عربي" });
+
+        success.Should().BeTrue();
+        savedVideo.Should().NotBeNull();
+        savedVideo!.FilePath.Should().Be(realVideoPath);
+        savedVideo.FileSizeBytes.Should().Be(4096);
+        savedVideo.ThumbnailFilePath.Should().Be(realThumbPath);
+        savedVideo.InfoJsonPath.Should().Be(realInfoJsonPath);
+    }
+
+    #endregion
 }

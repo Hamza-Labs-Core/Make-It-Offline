@@ -39,4 +39,36 @@ public partial class UpdateSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private string? _latestYtDlpVersion;
+
+    /// <summary>
+    /// Whether to automatically check for Make-It-Offline application updates on startup.
+    /// Default: true
+    /// </summary>
+    [ObservableProperty]
+    private bool _checkForAppUpdatesOnStartup = true;
+
+    /// <summary>
+    /// Whether to include prerelease (beta/alpha/rc) builds when checking for application updates.
+    /// Default: true while Make-It-Offline is in beta.
+    /// </summary>
+    [ObservableProperty]
+    private bool _includePrereleases = true;
+
+    /// <summary>
+    /// Last time an application update check was performed.
+    /// </summary>
+    [ObservableProperty]
+    private DateTime? _lastAppUpdateCheck;
+
+    /// <summary>
+    /// Latest known available Make-It-Offline application version.
+    /// </summary>
+    [ObservableProperty]
+    private string? _latestAppVersion;
+
+    /// <summary>
+    /// Optional version the user chose to skip for startup notifications.
+    /// </summary>
+    [ObservableProperty]
+    private string? _skippedAppVersion;
 }

@@ -23,6 +23,18 @@ public class DownloadSettings
     public string? BrowserProfile { get; set; }
 
     /// <summary>
+    /// Save thumbnail image sidecar files (.jpg/.webp) alongside downloaded videos.
+    /// Default: true
+    /// </summary>
+    public bool WriteThumbnail { get; set; } = true;
+
+    /// <summary>
+    /// Save yt-dlp metadata sidecar files (.info.json) alongside downloaded videos.
+    /// Default: true
+    /// </summary>
+    public bool WriteInfoJson { get; set; } = true;
+
+    /// <summary>
     /// Build yt-dlp cookie authentication options
     /// </summary>
     /// <returns>yt-dlp command line options for cookie authentication</returns>
@@ -107,7 +119,9 @@ public class DownloadSettings
         return new DownloadSettings
         {
             CookiesFromBrowser = CookiesFromBrowser,
-            BrowserProfile = BrowserProfile
+            BrowserProfile = BrowserProfile,
+            WriteThumbnail = WriteThumbnail,
+            WriteInfoJson = WriteInfoJson
         };
     }
 }

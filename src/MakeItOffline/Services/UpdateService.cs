@@ -389,18 +389,7 @@ public class UpdateService : IUpdateService
     }
 
     /// <inheritdoc />
-    public string GetAppVersion()
-    {
-        try
-        {
-            var version = Assembly.GetExecutingAssembly().GetName().Version;
-            return version?.ToString() ?? "0.1.0";
-        }
-        catch
-        {
-            return "0.1.0";
-        }
-    }
+    public string GetAppVersion() => AppUpdateService.GetInformationalAppVersion();
 
     /// <summary>
     /// Normalizes a version string by removing common prefixes

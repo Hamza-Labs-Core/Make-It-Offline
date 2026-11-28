@@ -29,6 +29,9 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly ILoggerService _logger;
     private readonly IClipboardMonitorService? _clipboardMonitorService;
     private readonly IDownloadQueueManager? _downloadQueueManager;
+    private readonly IAppUpdateService? _appUpdateService;
+    private readonly INotificationService? _notificationService;
+    private AppUpdateCheckResult? _latestAppUpdateCheck;
     private IThemeService? _themeService;
 
     [ObservableProperty]
@@ -182,6 +185,36 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private NotificationHostViewModel? _notificationHostViewModel;
 
+    // ===== Application Self-Update State (Settings overlay) =====
+    [ObservableProperty]
+    private string _appVersion = AppUpdateService.GetInformationalAppVersion();
+
+    [ObservableProperty]
+    private string _appUpdateStatusText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAppUpdateNotBusy))]
+    [NotifyCanExecuteChangedFor(nameof(CheckForAppUpdatesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadAppUpdateCommand))]
+    private bool _isCheckingAppUpdate;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAppUpdateNotBusy))]
+    [NotifyCanExecuteChangedFor(nameof(CheckForAppUpdatesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadAppUpdateCommand))]
+    private bool _isDownloadingAppUpdate;
+
+    [ObservableProperty]
+    private double _appUpdateProgress;
+
+    [ObservableProperty]
+    private bool _isAppUpdateAvailable;
+
+    [ObservableProperty]
+    private bool _isAppUpdateReadyToRestart;
+
+    public bool IsAppUpdateNotBusy => !IsCheckingAppUpdate && !IsDownloadingAppUpdate;
+
     /// <summary>
     /// Constructor for DI - uses injected services
     /// </summary>
@@ -192,7 +225,9 @@ public partial class MainWindowViewModel : ViewModelBase
         IChannelRepository channelRepository,
         IPlaylistRepository playlistRepository,
         IDownloadQueueManager downloadQueueManager,
-        BackgroundJobService backgroundJobService)
+        BackgroundJobService backgroundJobService,
+        IAppUpdateService? appUpdateService = null,
+        INotificationService? notificationService = null)
         : this(
             contextFactory,
             videoRepository,
@@ -201,7 +236,9 @@ public partial class MainWindowViewModel : ViewModelBase
             playlistRepository,
             downloadQueueManager,
             backgroundJobService,
-            ytDlpRunner: null)
+            ytDlpRunner: null,
+            appUpdateService: appUpdateService,
+            notificationService: notificationService)
     {
     }
 
@@ -213,7 +250,9 @@ public partial class MainWindowViewModel : ViewModelBase
         IPlaylistRepository playlistRepository,
         IDownloadQueueManager downloadQueueManager,
         BackgroundJobService backgroundJobService,
-        IYtDlpRunner? ytDlpRunner)
+        IYtDlpRunner? ytDlpRunner,
+        IAppUpdateService? appUpdateService = null,
+        INotificationService? notificationService = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _settingsService = settingsService;
@@ -221,9 +260,13 @@ public partial class MainWindowViewModel : ViewModelBase
         _videoRepository = videoRepository;
         _downloadQueueManager = downloadQueueManager;
         _ytDlpRunner = ytDlpRunner;
+        _appUpdateService = appUpdateService;
+        _notificationService = notificationService;
 
         // Load settings
         Settings = _settingsService.Settings;
+        AppVersion = _appUpdateService?.GetCurrentVersion() ?? AppUpdateService.GetInformationalAppVersion();
+        SyncStagedAppUpdateState();
 
         // Initialize download service
         _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner);
@@ -248,7 +291,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();
         var importService = new TartubeImportService(dbContext, channelRepository, playlistRepository, _videoRepository, new TartubeDataMapper());
-        var importCoordinator = new TartubeImportCoordinator(importService);
+        var importCoordinator = new TartubeImportCoordinator(importService, settingsService: _settingsService);
         _backgroundImportService = new BackgroundImportService(importCoordinator);
         _backgroundImportService.ImportCompleted += OnImportCompleted;
 
@@ -318,7 +361,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize background import service (TartubeImportService uses DbContext directly)
         var dbContext = _contextFactory.CreateDbContext();
         var importService = new TartubeImportService(dbContext, channelRepo, playlistRepo, _videoRepository, new TartubeDataMapper());
-        var importCoordinator = new TartubeImportCoordinator(importService);
+        var importCoordinator = new TartubeImportCoordinator(importService, settingsService: _settingsService);
         _backgroundImportService = new BackgroundImportService(importCoordinator);
 
         // Subscribe to import completion events
@@ -667,6 +710,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void NavigateToSettings()
     {
+        SyncStagedAppUpdateState();
         IsSettingsOverlayVisible = true;
     }
 
@@ -903,5 +947,150 @@ public partial class MainWindowViewModel : ViewModelBase
 
         fileScannerWindow.Show();
         _logger.LogInformation("Opened file scanner window");
+    }
+
+    private void SyncStagedAppUpdateState()
+    {
+        if (_appUpdateService?.StagedUpdate is { } staged)
+        {
+            IsAppUpdateAvailable = false;
+            IsAppUpdateReadyToRestart = true;
+            AppUpdateStatusText = $"Ready to install v{staged.Version}. Restart to apply.";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(IsAppUpdateNotBusy))]
+    private async Task CheckForAppUpdatesAsync()
+    {
+        var updater = _appUpdateService ?? App.ServiceProvider?.GetService(typeof(IAppUpdateService)) as IAppUpdateService;
+        if (updater == null)
+        {
+            AppUpdateStatusText = "Update service is unavailable.";
+            return;
+        }
+
+        try
+        {
+            IsCheckingAppUpdate = true;
+            AppUpdateStatusText = "Checking for Make-It-Offline updates...";
+
+            var result = await updater.CheckForUpdatesAsync();
+            _latestAppUpdateCheck = result;
+
+            if (!result.Success)
+            {
+                AppUpdateStatusText = result.ErrorMessage ?? "Failed to check for app updates.";
+                _notificationService?.ShowWarning("App Update Check Failed", AppUpdateStatusText);
+                return;
+            }
+
+            await _settingsService.SaveSettingsAsync(Settings);
+
+            if (updater.StagedUpdate != null &&
+                string.Equals(updater.StagedUpdate.Version, result.LatestVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                SyncStagedAppUpdateState();
+                return;
+            }
+
+            if (result.UpdateAvailable)
+            {
+                IsAppUpdateAvailable = result.CanDownloadInApp;
+                IsAppUpdateReadyToRestart = false;
+                AppUpdateStatusText = result.CanDownloadInApp
+                    ? $"Update available: v{result.LatestVersion}"
+                    : $"Update v{result.LatestVersion} is available on GitHub.";
+            }
+            else
+            {
+                IsAppUpdateAvailable = false;
+                IsAppUpdateReadyToRestart = false;
+                AppUpdateStatusText = $"You're up to date (v{result.CurrentVersion}).";
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking for app updates");
+            AppUpdateStatusText = $"Error checking for updates: {ex.Message}";
+        }
+        finally
+        {
+            IsCheckingAppUpdate = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(IsAppUpdateNotBusy))]
+    private async Task DownloadAppUpdateAsync()
+    {
+        var updater = _appUpdateService ?? App.ServiceProvider?.GetService(typeof(IAppUpdateService)) as IAppUpdateService;
+        if (updater == null)
+            return;
+
+        if (_latestAppUpdateCheck == null || !_latestAppUpdateCheck.UpdateAvailable)
+        {
+            await CheckForAppUpdatesAsync();
+            if (_latestAppUpdateCheck == null || !_latestAppUpdateCheck.UpdateAvailable)
+                return;
+        }
+
+        try
+        {
+            IsDownloadingAppUpdate = true;
+            AppUpdateProgress = 0;
+            AppUpdateStatusText = $"Downloading v{_latestAppUpdateCheck.LatestVersion}...";
+
+            using var progress = new Common.OperationProgress<AppUpdateDownloadProgress>(p =>
+            {
+                AppUpdateProgress = p.Percentage;
+                AppUpdateStatusText = $"{p.Stage} ({p.Percentage:F0}%)";
+            });
+
+            var staged = await updater.DownloadAndStageUpdateAsync(_latestAppUpdateCheck, progress);
+            if (staged != null)
+            {
+                IsAppUpdateAvailable = false;
+                IsAppUpdateReadyToRestart = true;
+                AppUpdateStatusText = $"Update v{staged.Version} verified and ready. Restart to apply.";
+                _notificationService?.ShowSuccess(
+                    "Update Ready",
+                    $"Make-It-Offline v{staged.Version} is staged. Click Restart & Update to install.");
+            }
+            else
+            {
+                AppUpdateStatusText = updater.LastErrorMessage ?? "Update failed. See Queue → Terminal for output.";
+                AppUpdateService.ShowAppUpdateFailure(_notificationService, updater);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error downloading app update");
+            AppUpdateStatusText = $"Update failed: {ex.Message}";
+            AppUpdateService.ShowAppUpdateFailure(_notificationService, updater, ex.Message);
+        }
+        finally
+        {
+            IsDownloadingAppUpdate = false;
+        }
+    }
+
+    [RelayCommand]
+    private void RestartAndApplyAppUpdate()
+    {
+        var updater = _appUpdateService ?? App.ServiceProvider?.GetService(typeof(IAppUpdateService)) as IAppUpdateService;
+        if (updater?.StagedUpdate is not { } staged)
+        {
+            AppUpdateStatusText = "No downloaded update is ready to install.";
+            IsAppUpdateReadyToRestart = false;
+            return;
+        }
+
+        if (global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            if (!updater.LaunchUpdateAndShutdown(staged, () => desktop.Shutdown(), out var error))
+            {
+                AppUpdateStatusText = error ?? "Could not start the updater.";
+                AppUpdateService.ShowAppUpdateFailure(_notificationService, updater, AppUpdateStatusText);
+            }
+        }
     }
 }

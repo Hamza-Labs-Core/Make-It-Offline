@@ -104,6 +104,12 @@ public class InitializationService
             },
             new InitializationTask
             {
+                StatusMessage = "Checking for application updates...",
+                Action = async () => await CheckAppUpdatesAsync(),
+                IsCritical = false
+            },
+            new InitializationTask
+            {
                 StatusMessage = "Verifying FFmpeg installation...",
                 Action = async () => await VerifyFFmpegAsync(),
                 IsCritical = false
@@ -286,6 +292,163 @@ public class InitializationService
         catch (Exception ex)
         {
             Log.Warning(ex, "Error during yt-dlp update check");
+        }
+    }
+
+    private async Task CheckAppUpdatesAsync()
+    {
+        try
+        {
+            var appUpdateService = _serviceProvider.GetService<IAppUpdateService>();
+            var notificationService = _serviceProvider.GetService<INotificationService>();
+            if (appUpdateService == null)
+            {
+                Log.Debug("AppUpdateService not registered; skipping application update check");
+                return;
+            }
+
+            // First, report any pending result from an out-of-process self-update and clean old staging folders
+            var pendingResult = appUpdateService.ConsumePendingUpdateResult();
+            if (pendingResult != null)
+            {
+                if (pendingResult.Success)
+                {
+                    notificationService?.ShowSuccess(
+                        "Make-It-Offline Updated",
+                        $"Successfully updated to version {pendingResult.TargetVersion}.",
+                        autoDismissSeconds: 10);
+                }
+                else
+                {
+                    var logDir = !string.IsNullOrWhiteSpace(pendingResult.LogPath)
+                        ? System.IO.Path.GetDirectoryName(pendingResult.LogPath)
+                        : System.IO.Path.Combine(AppPaths.LocalRoot, "Make-It-Offline", "logs");
+                    notificationService?.Show(new Models.AppNotification
+                    {
+                        Type = Models.NotificationType.Error,
+                        Title = "App Update Failed",
+                        Message = $"Update to {pendingResult.TargetVersion} failed and was rolled back. {pendingResult.ErrorMessage}",
+                        ActionText = "View update logs",
+                        OnAction = () =>
+                        {
+                            if (!string.IsNullOrWhiteSpace(logDir) && System.IO.Directory.Exists(logDir))
+                            {
+                                SystemShell.Start(new System.Diagnostics.ProcessStartInfo
+                                {
+                                    FileName = logDir,
+                                    UseShellExecute = true
+                                });
+                            }
+                        }
+                    });
+                }
+            }
+
+            var settings = _serviceProvider.GetService<Models.AppSettings>();
+            if (settings == null || !settings.Update.CheckForAppUpdatesOnStartup)
+            {
+                Log.Debug("Application update check skipped (disabled in settings)");
+                return;
+            }
+
+            // Run the network check in the background so offline startup never stalls the splash screen
+            var settingsService = _serviceProvider.GetService<SettingsService>();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var timeoutCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    var result = await appUpdateService.CheckForUpdatesAsync(timeoutCts.Token);
+                    if (!result.Success)
+                    {
+                        Log.Warning("Application update check failed: {Error}", result.ErrorMessage);
+                        return;
+                    }
+
+                    if (settingsService != null)
+                    {
+                        await settingsService.SaveSettingsAsync(settings);
+                    }
+
+                    if (!result.UpdateAvailable)
+                        return;
+
+                    if (string.Equals(settings.Update.SkippedAppVersion, result.LatestVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Log.Information("Skipping startup notification for skipped version {Version}", result.LatestVersion);
+                        return;
+                    }
+
+                    if (result.CanDownloadInApp)
+                    {
+                        notificationService?.ShowUpdate(
+                            "Make-It-Offline Update Available",
+                            $"Version {result.LatestVersion} is available (you have {result.CurrentVersion}).",
+                            () => _ = DownloadAndNotifyAppUpdateAsync(appUpdateService, notificationService, result),
+                            "Download Update");
+                    }
+                    else if (AppUpdateService.IsSafeReleaseUrl(result.ReleasePageUrl))
+                    {
+                        notificationService?.ShowUpdate(
+                            "Make-It-Offline Update Available",
+                            $"Version {result.LatestVersion} is available on GitHub.",
+                            () => SystemShell.Start(new System.Diagnostics.ProcessStartInfo
+                            {
+                                FileName = result.ReleasePageUrl!,
+                                UseShellExecute = true
+                            }),
+                            "Open Release Page");
+                    }
+                }
+                catch (Exception bgEx)
+                {
+                    Log.Warning(bgEx, "Background application update check failed");
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Error during application update check");
+        }
+    }
+
+    private static async Task DownloadAndNotifyAppUpdateAsync(
+        IAppUpdateService appUpdateService,
+        INotificationService? notificationService,
+        Models.AppUpdateCheckResult checkResult)
+    {
+        try
+        {
+            notificationService?.ShowInfo(
+                "Downloading Update",
+                $"Downloading Make-It-Offline {checkResult.LatestVersion}...");
+
+            var staged = await appUpdateService.DownloadAndStageUpdateAsync(checkResult);
+            if (staged == null)
+            {
+                AppUpdateService.ShowAppUpdateFailure(notificationService, appUpdateService);
+                return;
+            }
+
+            notificationService?.ShowUpdate(
+                "Update Ready to Install",
+                $"Make-It-Offline {staged.Version} has been verified and staged. Restart to finish updating.",
+                () => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                    {
+                        if (!appUpdateService.LaunchUpdateAndShutdown(staged, () => desktop.Shutdown(), out var err))
+                        {
+                            AppUpdateService.ShowAppUpdateFailure(notificationService, appUpdateService, err);
+                        }
+                    }
+                }),
+                "Restart & Update");
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Error downloading staged application update");
+            AppUpdateService.ShowAppUpdateFailure(notificationService, appUpdateService, ex.Message);
         }
     }
 

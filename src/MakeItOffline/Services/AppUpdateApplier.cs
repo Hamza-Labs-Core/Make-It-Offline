@@ -1,0 +1,509 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Options passed to the out-of-process self-updater (--apply-update).
+/// </summary>
+public sealed class AppUpdateApplyOptions
+{
+    public int ParentPid { get; init; } = -1;
+    public required string SourceDirectory { get; init; }
+    public required string TargetDirectory { get; init; }
+    public required string ExecutableName { get; init; }
+    public required string TargetVersion { get; init; }
+    public string FromVersion { get; init; } = "unknown";
+    public required string ResultFilePath { get; init; }
+    public required string LogFilePath { get; init; }
+    public bool NoRelaunch { get; init; }
+    public int WaitTimeoutMs { get; init; } = 30_000;
+    public int CopyRetryCount { get; init; } = 15;
+    public int RetryDelayMs { get; init; } = 200;
+
+    internal Action<string, string>? CopyFileOverride { get; init; }
+
+    public string[] ToArguments()
+    {
+        var args = new List<string>
+        {
+            "--apply-update",
+            "--pid", ParentPid.ToString(),
+            "--source", SourceDirectory,
+            "--target", TargetDirectory,
+            "--exe", ExecutableName,
+            "--version", TargetVersion,
+            "--from-version", FromVersion,
+            "--result-file", ResultFilePath,
+            "--log", LogFilePath
+        };
+
+        if (NoRelaunch)
+            args.Add("--no-relaunch");
+
+        return args.ToArray();
+    }
+
+    public static bool TryParse(string[] args, out AppUpdateApplyOptions? options)
+    {
+        options = null;
+        if (args.Length == 0 || !string.Equals(args[0], "--apply-update", StringComparison.Ordinal))
+            return false;
+
+        int pid = -1;
+        string? source = null;
+        string? target = null;
+        string? exe = null;
+        string? version = null;
+        string fromVersion = "unknown";
+        string? resultFile = null;
+        string? logFile = null;
+        bool noRelaunch = false;
+
+        for (var i = 1; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--pid" when i + 1 < args.Length && int.TryParse(args[i + 1], out var parsedPid):
+                    pid = parsedPid;
+                    i++;
+                    break;
+                case "--source" when i + 1 < args.Length:
+                    source = args[++i];
+                    break;
+                case "--target" when i + 1 < args.Length:
+                    target = args[++i];
+                    break;
+                case "--exe" when i + 1 < args.Length:
+                    exe = args[++i];
+                    break;
+                case "--version" when i + 1 < args.Length:
+                    version = args[++i];
+                    break;
+                case "--from-version" when i + 1 < args.Length:
+                    fromVersion = args[++i];
+                    break;
+                case "--result-file" when i + 1 < args.Length:
+                    resultFile = args[++i];
+                    break;
+                case "--log" when i + 1 < args.Length:
+                    logFile = args[++i];
+                    break;
+                case "--no-relaunch":
+                    noRelaunch = true;
+                    break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(source) ||
+            string.IsNullOrWhiteSpace(target) ||
+            !IsSafeExecutableFileName(exe) ||
+            string.IsNullOrWhiteSpace(version) ||
+            string.IsNullOrWhiteSpace(resultFile) ||
+            string.IsNullOrWhiteSpace(logFile))
+        {
+            return false;
+        }
+
+        options = new AppUpdateApplyOptions
+        {
+            ParentPid = pid,
+            SourceDirectory = source,
+            TargetDirectory = target,
+            ExecutableName = exe!,
+            TargetVersion = version,
+            FromVersion = fromVersion,
+            ResultFilePath = resultFile,
+            LogFilePath = logFile,
+            NoRelaunch = noRelaunch
+        };
+        return true;
+    }
+
+    internal static bool IsSafeExecutableFileName(string? executableName)
+    {
+        if (string.IsNullOrWhiteSpace(executableName))
+            return false;
+
+        if (Path.IsPathRooted(executableName))
+            return false;
+
+        if (executableName.Contains('/') || executableName.Contains('\\') || executableName.Contains(".."))
+            return false;
+
+        return string.Equals(Path.GetFileName(executableName), executableName, StringComparison.Ordinal);
+    }
+}
+
+/// <summary>
+/// Performs transactional file replacement with atomic swap (safe for macOS arm64 code signing and Linux ETXTBSY),
+/// backup, automatic rollback on error, file logging, and app relaunch.
+/// </summary>
+public static class AppUpdateApplier
+{
+    public static async Task<int> ApplyAsync(AppUpdateApplyOptions options)
+    {
+        var log = new UpdaterLog(options.LogFilePath);
+        log.Write("=== Make-It-Offline self-updater started ===");
+        log.Write($"FromVersion={options.FromVersion}, TargetVersion={options.TargetVersion}, ParentPid={options.ParentPid}");
+        log.Write($"Source={options.SourceDirectory}");
+        log.Write($"Target={options.TargetDirectory}");
+
+        if (!AppUpdateApplyOptions.IsSafeExecutableFileName(options.ExecutableName))
+        {
+            var err = $"Invalid executable name '{options.ExecutableName}'.";
+            log.Write($"ERROR: {err}");
+            WriteResultMarker(options.ResultFilePath, new AppUpdateApplyResult
+            {
+                Success = false,
+                TargetVersion = options.TargetVersion,
+                FromVersion = options.FromVersion,
+                ErrorMessage = err,
+                LogPath = options.LogFilePath,
+                TimestampUtc = DateTime.UtcNow
+            }, log);
+            return 2;
+        }
+
+        var normalizedSource = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.SourceDirectory));
+        var normalizedTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.TargetDirectory));
+        var stagingDirectory = Directory.GetParent(normalizedSource)?.FullName ?? normalizedSource;
+        var backupDirectory = Path.Combine(stagingDirectory, "backup");
+        var backedUpFiles = new List<(string RelativePath, string BackupPath, string TargetPath)>();
+        var createdFiles = new List<string>();
+        var parentStillRunning = false;
+
+        try
+        {
+            if (!Directory.Exists(normalizedSource))
+                throw new DirectoryNotFoundException($"Staged source directory not found: {normalizedSource}");
+
+            if (options.ParentPid > 0)
+            {
+                var exited = await WaitForParentExitAsync(options.ParentPid, options.WaitTimeoutMs, log);
+                if (!exited)
+                {
+                    parentStillRunning = true;
+                    throw new TimeoutException($"Timed out waiting for Make-It-Offline (PID {options.ParentPid}) to exit.");
+                }
+            }
+
+            Directory.CreateDirectory(normalizedTarget);
+            if (Directory.Exists(backupDirectory))
+                Directory.Delete(backupDirectory, recursive: true);
+            Directory.CreateDirectory(backupDirectory);
+
+            var sourceFiles = Directory.GetFiles(normalizedSource, "*", SearchOption.AllDirectories)
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            log.Write($"Found {sourceFiles.Count} staged files to apply.");
+
+            foreach (var sourceFile in sourceFiles)
+            {
+                var relativePath = Path.GetRelativePath(normalizedSource, sourceFile);
+                var targetFile = Path.Combine(normalizedTarget, relativePath);
+                var targetParent = Path.GetDirectoryName(targetFile);
+                if (!string.IsNullOrEmpty(targetParent))
+                    Directory.CreateDirectory(targetParent);
+
+                if (File.Exists(targetFile))
+                {
+                    var backupFile = Path.Combine(backupDirectory, relativePath);
+                    var backupParent = Path.GetDirectoryName(backupFile);
+                    if (!string.IsNullOrEmpty(backupParent))
+                        Directory.CreateDirectory(backupParent);
+
+                    File.Copy(targetFile, backupFile, overwrite: true);
+                    PreserveUnixMode(targetFile, backupFile);
+                    backedUpFiles.Add((relativePath, backupFile, targetFile));
+                }
+                else
+                {
+                    createdFiles.Add(targetFile);
+                }
+
+                await ReplaceFileAtomicWithRetryAsync(sourceFile, targetFile, options, log);
+            }
+
+            var targetExecutable = Path.Combine(normalizedTarget, options.ExecutableName);
+            UpdateArchiveExtractor.EnsureExecutablePermissions(targetExecutable);
+
+            WriteResultMarker(options.ResultFilePath, new AppUpdateApplyResult
+            {
+                Success = true,
+                TargetVersion = options.TargetVersion,
+                FromVersion = options.FromVersion,
+                StagingDirectory = stagingDirectory,
+                LogPath = options.LogFilePath,
+                TimestampUtc = DateTime.UtcNow
+            }, log);
+
+            log.Write($"Update to {options.TargetVersion} succeeded.");
+
+            if (!options.NoRelaunch)
+            {
+                Relaunch(targetExecutable, normalizedTarget, log);
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            log.Write($"ERROR applying update: {ex}");
+
+            if (!parentStillRunning && (backedUpFiles.Count > 0 || createdFiles.Count > 0))
+            {
+                await RollbackAsync(backedUpFiles, createdFiles, options, log);
+            }
+
+            WriteResultMarker(options.ResultFilePath, new AppUpdateApplyResult
+            {
+                Success = false,
+                TargetVersion = options.TargetVersion,
+                FromVersion = options.FromVersion,
+                StagingDirectory = stagingDirectory,
+                ErrorMessage = ex.Message,
+                LogPath = options.LogFilePath,
+                TimestampUtc = DateTime.UtcNow
+            }, log);
+
+            // Never relaunch a duplicate instance if the parent process is still running
+            if (!parentStillRunning && !options.NoRelaunch)
+            {
+                var restoredExecutable = Path.Combine(normalizedTarget, options.ExecutableName);
+                if (File.Exists(restoredExecutable))
+                {
+                    UpdateArchiveExtractor.EnsureExecutablePermissions(restoredExecutable);
+                    Relaunch(restoredExecutable, normalizedTarget, log);
+                }
+            }
+
+            return 1;
+        }
+    }
+
+    private static async Task<bool> WaitForParentExitAsync(int pid, int timeoutMs, UpdaterLog log)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                if (process.HasExited)
+                {
+                    log.Write($"Parent process {pid} exited after {sw.ElapsedMilliseconds}ms.");
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+            {
+                log.Write($"Parent process {pid} is no longer accessible ({ex.GetType().Name}) after {sw.ElapsedMilliseconds}ms.");
+                return true;
+            }
+
+            await Task.Delay(150);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Replaces a target file via sibling temporary file + File.Move(overwrite: true) so POSIX rename(2)
+    /// creates a fresh inode (preventing macOS arm64 SIGKILL code-signature invalidation and Linux ETXTBSY).
+    /// </summary>
+    private static async Task ReplaceFileAtomicWithRetryAsync(string sourceFile, string targetFile, AppUpdateApplyOptions options, UpdaterLog log)
+    {
+        Exception? lastException = null;
+        var retries = Math.Max(1, options.CopyRetryCount);
+
+        for (var attempt = 1; attempt <= retries; attempt++)
+        {
+            var tempFile = $"{targetFile}.mio-tmp-{Guid.NewGuid():N}";
+            try
+            {
+                if (options.CopyFileOverride != null)
+                {
+                    options.CopyFileOverride(sourceFile, targetFile);
+                }
+                else
+                {
+                    File.Copy(sourceFile, tempFile, overwrite: true);
+                    PreserveUnixMode(sourceFile, tempFile);
+                    File.Move(tempFile, targetFile, overwrite: true);
+                }
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                TryDelete(tempFile);
+                lastException = ex;
+                log.Write($"Replace retry {attempt}/{retries} failed for {Path.GetFileName(targetFile)}: {ex.Message}");
+                if (attempt < retries)
+                    await Task.Delay(options.RetryDelayMs);
+            }
+            catch
+            {
+                TryDelete(tempFile);
+                throw;
+            }
+        }
+
+        throw lastException ?? new IOException($"Failed to replace {targetFile} from {sourceFile}.");
+    }
+
+    private static async Task RollbackAsync(
+        List<(string RelativePath, string BackupPath, string TargetPath)> backedUpFiles,
+        List<string> createdFiles,
+        AppUpdateApplyOptions options,
+        UpdaterLog log)
+    {
+        log.Write($"Rollback started: restoring {backedUpFiles.Count} files and removing {createdFiles.Count} new files.");
+
+        foreach (var created in createdFiles)
+        {
+            try
+            {
+                if (File.Exists(created))
+                    File.Delete(created);
+            }
+            catch (Exception ex)
+            {
+                log.Write($"Rollback warning: failed to remove created file {created}: {ex.Message}");
+            }
+        }
+
+        foreach (var (_, backupPath, targetPath) in backedUpFiles)
+        {
+            if (!File.Exists(backupPath))
+                continue;
+
+            var restored = false;
+            for (var attempt = 1; attempt <= 5 && !restored; attempt++)
+            {
+                var tempFile = $"{targetPath}.mio-rb-{Guid.NewGuid():N}";
+                try
+                {
+                    File.Copy(backupPath, tempFile, overwrite: true);
+                    PreserveUnixMode(backupPath, tempFile);
+                    File.Move(tempFile, targetPath, overwrite: true);
+                    restored = true;
+                }
+                catch (Exception ex)
+                {
+                    TryDelete(tempFile);
+                    log.Write($"Rollback attempt {attempt}/5 failed for {targetPath}: {ex.Message}");
+                    if (attempt < 5)
+                        await Task.Delay(Math.Max(1, options.RetryDelayMs));
+                }
+            }
+        }
+
+        log.Write("Rollback finished.");
+    }
+
+    private static void PreserveUnixMode(string sourceFile, string targetFile)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            var mode = File.GetUnixFileMode(sourceFile) & (UnixFileMode)0x1FF;
+            if (mode != UnixFileMode.None)
+                File.SetUnixFileMode(targetFile, mode);
+        }
+        catch
+        {
+            // Ignore on filesystems without Unix permissions
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch { }
+    }
+
+    private static void WriteResultMarker(string resultFilePath, AppUpdateApplyResult result, UpdaterLog log)
+    {
+        try
+        {
+            var parent = Path.GetDirectoryName(resultFilePath);
+            if (!string.IsNullOrEmpty(parent))
+                Directory.CreateDirectory(parent);
+
+            var json = JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(resultFilePath, json);
+            log.Write($"Wrote update result marker: {resultFilePath} (Success={result.Success})");
+        }
+        catch (Exception ex)
+        {
+            log.Write($"WARNING: Failed to write update result marker: {ex.Message}");
+        }
+    }
+
+    private static void Relaunch(string executablePath, string workingDirectory, UpdaterLog log)
+    {
+        try
+        {
+            log.Write($"Relaunching application: {executablePath}");
+            var psi = new ProcessStartInfo
+            {
+                FileName = executablePath,
+                WorkingDirectory = workingDirectory,
+                UseShellExecute = false
+            };
+            Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            log.Write($"WARNING: Failed to relaunch application: {ex}");
+        }
+    }
+
+    private sealed class UpdaterLog
+    {
+        private readonly string _path;
+
+        public UpdaterLog(string path)
+        {
+            _path = path;
+            try
+            {
+                var parent = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(parent))
+                    Directory.CreateDirectory(parent);
+            }
+            catch
+            {
+                // Best effort
+            }
+        }
+
+        public void Write(string message)
+        {
+            try
+            {
+                var line = $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff}Z {message}{Environment.NewLine}";
+                File.AppendAllText(_path, line);
+            }
+            catch
+            {
+                // Best effort
+            }
+        }
+    }
+}

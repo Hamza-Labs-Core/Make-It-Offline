@@ -19,6 +19,28 @@ class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Ensure Python / yt-dlp child processes always emit UTF-8 (fixes non-ASCII filenames on Windows)
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PYTHONUTF8")))
+        {
+            Environment.SetEnvironmentVariable("PYTHONUTF8", "1");
+        }
+
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PYTHONIOENCODING")))
+        {
+            Environment.SetEnvironmentVariable("PYTHONIOENCODING", "utf-8");
+        }
+
+        // Handle self-update apply mode before starting Serilog/Avalonia so the updater does not lock app log files
+        if (args.Length > 0 && args[0] == "--apply-update")
+        {
+            if (Services.AppUpdateApplyOptions.TryParse(args, out var applyOptions) && applyOptions != null)
+            {
+                var exitCode = Services.AppUpdateApplier.ApplyAsync(applyOptions).GetAwaiter().GetResult();
+                Environment.Exit(exitCode);
+            }
+            Environment.Exit(2);
+        }
+
         // Initialize Serilog BEFORE anything else
         ConfigureSerilog();
 

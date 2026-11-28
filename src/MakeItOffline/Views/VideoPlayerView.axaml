@@ -12,13 +12,25 @@
     <vm:VideoPlayerViewModel />
   </Design.DataContext>
 
-  <Grid RowDefinitions="*,Auto">
+  <Grid RowDefinitions="Auto,*,Auto">
+
+    <!-- Video Info Bar (Row 0 so it is never covered by the native LibVLC HWND) -->
+    <Border Grid.Row="0"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            Padding="15,10"
+            IsVisible="{Binding ShowControls}">
+      <TextBlock Text="{Binding VideoTitle}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 FontSize="16"
+                 FontWeight="SemiBold" />
+    </Border>
 
     <!-- Video Display Area -->
-    <Grid Grid.Row="0" Background="{DynamicResource SecondaryBackgroundBrush}">
+    <Grid Grid.Row="1" Background="{DynamicResource SecondaryBackgroundBrush}">
 
-      <!-- LibVLC Video View -->
-      <vlc:VideoView x:Name="VideoView" />
+      <!-- LibVLC Video View (hidden when loading or showing error to prevent Win32 HWND airspace obscuring overlays) -->
+      <vlc:VideoView x:Name="VideoView"
+                     IsVisible="{Binding IsVideoSurfaceVisible}" />
 
       <!-- Loading Indicator -->
       <Border IsVisible="{Binding IsLoading}"
@@ -54,26 +66,15 @@
                      TextWrapping="Wrap"
                      HorizontalAlignment="Center" />
           <Button Content="Close"
-                  Command="{Binding StopCommand}"
+                  Command="{Binding CloseCommand}"
                   HorizontalAlignment="Center" />
         </StackPanel>
-      </Border>
-
-      <!-- Video Info Overlay (Top) -->
-      <Border Background="{DynamicResource OverlayBackgroundBrush}"
-              VerticalAlignment="Top"
-              Padding="15,10"
-              IsVisible="{Binding ShowControls}">
-        <TextBlock Text="{Binding VideoTitle}"
-                   Foreground="{DynamicResource TextPrimaryBrush}"
-                   FontSize="16"
-                   FontWeight="SemiBold" />
       </Border>
 
     </Grid>
 
     <!-- Player Controls -->
-    <Border Grid.Row="1"
+    <Border Grid.Row="2"
             Background="{DynamicResource SurfaceBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="0,1,0,0"

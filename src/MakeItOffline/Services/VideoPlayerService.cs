@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using LibVLCSharp.Shared;
 
 namespace MakeItOffline.Avalonia.Services;
@@ -11,6 +13,11 @@ namespace MakeItOffline.Avalonia.Services;
 /// </summary>
 public class VideoPlayerService : IVideoPlayerService
 {
+    private static readonly object SharedLibVlcLock = new();
+    private static LibVLC? _sharedLibVLC;
+    private static string? _sharedInitializationError;
+    private static bool _sharedInitAttempted;
+
     private readonly ILoggerService? _logger;
     private LibVLC? _libVLC;
     private MediaPlayer? _mediaPlayer;
@@ -21,6 +28,24 @@ public class VideoPlayerService : IVideoPlayerService
     private double _lastReportedPosition;
     private bool _libVLCAvailable;
     private string? _initializationError;
+
+    /// <summary>
+    /// Resolves a stored video file path against the configured download folder when relative.
+    /// Returns null when the input path is null or whitespace.
+    /// </summary>
+    public static string? ResolveVideoFilePath(string? filePath, string? downloadFolder)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return null;
+
+        if (Path.IsPathRooted(filePath))
+            return filePath;
+
+        if (!string.IsNullOrWhiteSpace(downloadFolder))
+            return Path.Combine(downloadFolder, filePath);
+
+        return filePath;
+    }
 
     public PlayerState State
     {
@@ -163,13 +188,13 @@ public class VideoPlayerService : IVideoPlayerService
 
         try
         {
-            Core.Initialize();
-            _libVLC = new LibVLC(enableDebugLogs: false, new[]
+            _libVLC = GetOrCreateSharedLibVLC(_logger, out var initError);
+            if (_libVLC == null)
             {
-                "--no-xlib",
-                "--file-caching=2000",
-                "--network-caching=2000"
-            });
+                _libVLCAvailable = false;
+                _initializationError = initError;
+                return;
+            }
 
             _mediaPlayer = new MediaPlayer(_libVLC);
 
@@ -189,6 +214,91 @@ public class VideoPlayerService : IVideoPlayerService
             // Don't throw - allow the service to be created but in a non-functional state
             // The UI can check IsLibVLCAvailable and show appropriate messaging
         }
+    }
+
+    private static LibVLC? GetOrCreateSharedLibVLC(ILoggerService? logger, out string? initError)
+    {
+        lock (SharedLibVlcLock)
+        {
+            if (_sharedLibVLC != null)
+            {
+                initError = null;
+                return _sharedLibVLC;
+            }
+
+            if (_sharedInitAttempted)
+            {
+                initError = _sharedInitializationError;
+                return null;
+            }
+
+            _sharedInitAttempted = true;
+            try
+            {
+                var libvlcDir = GetBundledLibVlcDirectory();
+                if (libvlcDir != null)
+                {
+                    logger?.LogInformation("Initializing LibVLC from bundled directory: {LibVlcDirectory}", libvlcDir);
+                    Core.Initialize(libvlcDir);
+                }
+                else
+                {
+                    logger?.LogInformation("Initializing LibVLC with default library discovery");
+                    Core.Initialize();
+                }
+
+                var options = new List<string>
+                {
+                    "--file-caching=2000",
+                    "--network-caching=2000"
+                };
+
+                if (OperatingSystem.IsLinux())
+                {
+                    options.Insert(0, "--no-xlib");
+                }
+
+                _sharedLibVLC = new LibVLC(enableDebugLogs: false, options.ToArray());
+                _sharedInitializationError = null;
+                initError = null;
+
+                logger?.LogInformation("Shared LibVLC instance initialized. Version: {Version}", _sharedLibVLC.Version);
+                return _sharedLibVLC;
+            }
+            catch (Exception ex)
+            {
+                _sharedInitializationError = GetLibVLCInstallInstructions(ex);
+                initError = _sharedInitializationError;
+                logger?.LogError(ex, "Failed to initialize shared LibVLC instance: {Error}", _sharedInitializationError);
+                return null;
+            }
+        }
+    }
+
+    private static string? GetBundledLibVlcDirectory()
+    {
+        string? rid = null;
+        if (OperatingSystem.IsWindows())
+        {
+            rid = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.Arm64 => "win-arm64",
+                Architecture.X86 => "win-x86",
+                _ => "win-x64"
+            };
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            rid = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? "osx-arm64"
+                : "osx-x64";
+        }
+
+        if (rid == null)
+            return null;
+
+        var candidate = Path.Combine(AppContext.BaseDirectory, "libvlc", rid);
+        return Directory.Exists(candidate) ? candidate : null;
     }
 
     /// <summary>
@@ -313,7 +423,7 @@ public class VideoPlayerService : IVideoPlayerService
         if (_isDisposed)
             throw new ObjectDisposedException(nameof(VideoPlayerService));
 
-        if (!_libVLCAvailable)
+        if (!_libVLCAvailable || _libVLC == null)
         {
             var error = "Cannot load media - LibVLC is not available. " + (_initializationError ?? "");
             _logger?.LogError(error);
@@ -326,19 +436,20 @@ public class VideoPlayerService : IVideoPlayerService
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Video file not found: {filePath}", filePath);
 
-        _logger?.LogInformation("Loading media: {FilePath}", filePath);
+        var fullPath = Path.GetFullPath(filePath);
+        _logger?.LogInformation("Loading media: {FilePath}", fullPath);
 
         try
         {
             State = PlayerState.Loading;
 
             _currentMedia?.Dispose();
-            _currentMedia = new Media(_libVLC, new Uri(filePath));
+            _currentMedia = new Media(_libVLC, fullPath, FromType.FromPath);
 
             if (_mediaPlayer != null)
             {
                 _mediaPlayer.Media = _currentMedia;
-                _logger?.LogInformation("Media loaded successfully: {FilePath}", filePath);
+                _logger?.LogInformation("Media loaded successfully: {FilePath}", fullPath);
             }
         }
         catch (Exception ex)
@@ -480,7 +591,7 @@ public class VideoPlayerService : IVideoPlayerService
         _mediaPlayer?.Stop();
         _currentMedia?.Dispose();
         _mediaPlayer?.Dispose();
-        _libVLC?.Dispose();
+        // Do NOT dispose _libVLC: it is a shared process-wide instance reused across player windows.
 
         _currentMedia = null;
         _mediaPlayer = null;

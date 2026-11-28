@@ -82,7 +82,9 @@ public sealed class AppFixture : IAsyncLifetime
     /// <summary>
     /// Another application with new data of its own.
     /// </summary>
-    public async Task<OtherApp> StartOtherAsync(Action<AppSettings>? configure = null)
+    public async Task<OtherApp> StartOtherAsync(
+        Action<AppSettings>? configure = null,
+        IReadOnlyDictionary<string, string?>? environment = null)
     {
         var root = Path.Combine(Root, $"other-{Guid.NewGuid():N}");
         var settings = ReadSettings();
@@ -92,13 +94,13 @@ public sealed class AppFixture : IAsyncLifetime
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         await File.WriteAllTextAsync(file, JsonSerializer.Serialize(settings));
 
-        var other = new OtherApp(this, root);
+        var other = new OtherApp(this, root, environment);
         string[] start = IsVisible ? ["start"] : ["start", "--headless"];
         (await other.RunAsync(start)).Should().Contain("Started");
         return other;
     }
 
-    public sealed class OtherApp(AppFixture app, string root) : IAsyncDisposable
+    public sealed class OtherApp(AppFixture app, string root, IReadOnlyDictionary<string, string?>? environment = null) : IAsyncDisposable
     {
         public MakeItOfflineDbContext OpenDatabase()
         {
@@ -107,9 +109,9 @@ public sealed class AppFixture : IAsyncLifetime
             return new MakeItOfflineDbContext(options);
         }
 
-        public Task<string> RunAsync(params string[] args) => app.RunAsync(["--data", root, .. args]);
+        public Task<string> RunAsync(params string[] args) => app.RunWithEnvAsync(environment, ["--data", root, .. args]);
 
-        public Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args) => app.TryRunAsync(["--data", root, .. args]);
+        public Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args) => app.TryRunWithEnvAsync(environment, ["--data", root, .. args]);
 
         public async ValueTask DisposeAsync() => await TryRunAsync("stop");
     }
@@ -117,9 +119,11 @@ public sealed class AppFixture : IAsyncLifetime
     /// <summary>
     /// Run a command that must succeed, and return what it says.
     /// </summary>
-    public async Task<string> RunAsync(params string[] args)
+    public Task<string> RunAsync(params string[] args) => RunWithEnvAsync(null, args);
+
+    private async Task<string> RunWithEnvAsync(IReadOnlyDictionary<string, string?>? environment, params string[] args)
     {
-        var (code, output, error) = await TryRunAsync(args);
+        var (code, output, error) = await TryRunWithEnvAsync(environment, args);
         code.Should().Be(0, $"'mio {string.Join(' ', args)}' said: {error}");
         return output;
     }
@@ -134,7 +138,11 @@ public sealed class AppFixture : IAsyncLifetime
         return error;
     }
 
-    public async Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args)
+    public Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args) => TryRunWithEnvAsync(null, args);
+
+    private async Task<(int Code, string Output, string Error)> TryRunWithEnvAsync(
+        IReadOnlyDictionary<string, string?>? environment,
+        params string[] args)
     {
         var executable = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mio.exe" : "mio");
         var startInfo = new ProcessStartInfo(executable)
@@ -145,6 +153,16 @@ public sealed class AppFixture : IAsyncLifetime
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = Root
         };
+        if (environment != null)
+        {
+            foreach (var (key, value) in environment)
+            {
+                if (value == null)
+                    startInfo.Environment.Remove(key);
+                else
+                    startInfo.Environment[key] = value;
+            }
+        }
         foreach (var arg in args)
         {
             startInfo.ArgumentList.Add(arg);
@@ -232,6 +250,7 @@ public sealed class AppFixture : IAsyncLifetime
 
         // The only thing that would need the network
         settings.Update.CheckForUpdatesOnStartup = false;
+        settings.Update.CheckForAppUpdatesOnStartup = false;
         await File.WriteAllTextAsync(SettingsPath, JsonSerializer.Serialize(settings));
 
         await new DatabaseService().InitializeAsync();

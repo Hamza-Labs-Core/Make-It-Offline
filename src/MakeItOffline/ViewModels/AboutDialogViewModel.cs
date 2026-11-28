@@ -46,7 +46,7 @@ public partial class AboutDialogViewModel : ViewModelBase
     /// <summary>
     /// Avalonia version
     /// </summary>
-    public string AvaloniaVersion => "11.3.0";
+    public string AvaloniaVersion => typeof(global::Avalonia.Application).Assembly.GetName().Version?.ToString(3) ?? "11.3.7";
 
     /// <summary>
     /// Copyright text
@@ -66,7 +66,7 @@ public partial class AboutDialogViewModel : ViewModelBase
     /// <summary>
     /// GitHub repository URL
     /// </summary>
-    public string GitHubUrl => "https://github.com/axcore/tartube";
+    public string GitHubUrl => "https://github.com/Hamza-Labs-Core/Make-It-Offline";
 
     public AboutDialogViewModel()
     {

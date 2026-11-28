@@ -162,19 +162,22 @@ public partial class LibraryViewModel : ViewModelBase
 
     private CancellationTokenSource? _searchCts;
     private readonly IBatchOperationService? _batchOperationService;
+    private readonly AppSettings? _settings;
 
-    public LibraryViewModel() : this(null, null, null)
+    public LibraryViewModel() : this(null, null, null, null)
     {
     }
 
     public LibraryViewModel(
         IVideoRepository? videoRepository = null,
         IDbContextFactory<MakeItOfflineDbContext>? contextFactory = null,
-        IBatchOperationService? batchOperationService = null)
+        IBatchOperationService? batchOperationService = null,
+        AppSettings? settings = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
         _contextFactory = contextFactory ?? new SimpleDbContextFactory();
         _videoRepository = videoRepository ?? new VideoRepository(_contextFactory);
+        _settings = settings;
 
         // Initialize folder repository and folder tree view model
         var folderRepository = new FolderRepository(_contextFactory);
@@ -686,20 +689,24 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
+    private string? GetDownloadFolder()
+        => (_settings ?? App.ServiceProvider?.GetService<AppSettings>())?.DownloadFolder;
+
     [RelayCommand]
     private void OpenVideoFile(Video? video)
     {
         video ??= SelectedVideo;
-        if (video?.FilePath == null)
+        var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video?.FilePath, GetDownloadFolder());
+        if (resolvedPath == null)
         {
             _logger.LogDebug("OpenVideoFile: No video or file path");
             return;
         }
 
         // Check if file exists before trying to open it
-        if (!System.IO.File.Exists(video.FilePath))
+        if (!System.IO.File.Exists(resolvedPath))
         {
-            _logger.LogWarning("Video file not found at: {FilePath}", video.FilePath);
+            _logger.LogWarning("Video file not found at: {FilePath} (raw: {RawPath})", resolvedPath, video?.FilePath);
             return;
         }
 
@@ -707,14 +714,14 @@ public partial class LibraryViewModel : ViewModelBase
         {
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = video.FilePath,
+                FileName = resolvedPath,
                 UseShellExecute = true
             };
             SystemShell.Start(psi);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error opening video file: {FilePath}", video.FilePath);
+            _logger.LogError(ex, "Error opening video file: {FilePath}", resolvedPath);
         }
     }
 
@@ -722,12 +729,13 @@ public partial class LibraryViewModel : ViewModelBase
     private void OpenVideoFolder(Video? video)
     {
         video ??= SelectedVideo;
-        if (video?.FilePath == null)
+        var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video?.FilePath, GetDownloadFolder());
+        if (resolvedPath == null)
             return;
 
         try
         {
-            var directory = System.IO.Path.GetDirectoryName(video.FilePath);
+            var directory = System.IO.Path.GetDirectoryName(resolvedPath);
             if (directory == null)
                 return;
 
@@ -747,7 +755,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error opening folder for video: {VideoId}", video.Id);
+            _logger.LogError(ex, "Error opening folder for video: {VideoId}", video!.Id);
         }
     }
 

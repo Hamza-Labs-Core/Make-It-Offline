@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Common;
@@ -51,11 +53,14 @@ public class DownloadService
 {
     private readonly IYtDlpRunner _ytdl;
     private readonly SemaphoreSlim _throttle;
-    private readonly string _downloadFolder;
     private readonly IVideoRepository _videoRepository;
     private readonly ILoggerService _logger;
     private readonly AppSettings _settings;
     private readonly ICredentialService? _credentialService;
+
+    private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
+        : _settings.DownloadFolder;
 
     public DownloadService(
         AppSettings settings,
@@ -74,19 +79,19 @@ public class DownloadService
         IYtDlpRunner? ytDlpRunner)
     {
         _settings = settings;
-        _downloadFolder = settings.DownloadFolder;
         _videoRepository = videoRepository;
         _logger = logger;
         _credentialService = credentialService;
         _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
 
+        var downloadFolder = DownloadFolder;
         _logger.LogInformation("Initializing DownloadService with settings: DownloadFolder={DownloadFolder}, MaxConcurrentDownloads={MaxConcurrent}, YtDlpPath={YtDlpPath}",
-            _downloadFolder, settings.MaxConcurrentDownloads, settings.YtDlpPath);
+            downloadFolder, settings.MaxConcurrentDownloads, settings.YtDlpPath);
 
         // Configure yt-dlp path from settings
         _ytdl.YoutubeDLPath = settings.YtDlpPath;
         _ytdl.FFmpegPath = settings.FFmpegPath;
-        _ytdl.OutputFolder = _downloadFolder;
+        _ytdl.OutputFolder = downloadFolder;
         _ytdl.OutputFileTemplate = "%(title)s.%(ext)s";
 
         _throttle = new SemaphoreSlim(settings.MaxConcurrentDownloads);
@@ -94,16 +99,49 @@ public class DownloadService
         // Ensure download folder exists
         try
         {
-            Directory.CreateDirectory(_downloadFolder);
-            _logger.LogDebug("Download folder created/verified: {DownloadFolder}", _downloadFolder);
+            Directory.CreateDirectory(downloadFolder);
+            _logger.LogDebug("Download folder created/verified: {DownloadFolder}", downloadFolder);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to create download folder: {DownloadFolder}", _downloadFolder);
+            _logger.LogError(ex, "Failed to create download folder: {DownloadFolder}", downloadFolder);
             throw;
         }
 
         _logger.LogInformation("DownloadService initialized successfully");
+    }
+
+    /// <summary>
+    /// Synchronizes the yt-dlp runner paths and output folder with live AppSettings.
+    /// Ensures runtime changes to DownloadFolder, YtDlpPath, or FFmpegPath take effect immediately.
+    /// </summary>
+    private void SyncRunnerSettings()
+    {
+        var downloadFolder = DownloadFolder;
+        var folderChanged = !string.Equals(_ytdl.OutputFolder, downloadFolder, StringComparison.OrdinalIgnoreCase);
+
+        _ytdl.YoutubeDLPath = _settings.YtDlpPath;
+        _ytdl.FFmpegPath = _settings.FFmpegPath;
+        _ytdl.OutputFolder = downloadFolder;
+
+        try
+        {
+            Directory.CreateDirectory(downloadFolder);
+            if (folderChanged)
+            {
+                _logger.LogInformation("DownloadService runner synchronized with updated settings: DownloadFolder={DownloadFolder}, YtDlpPath={YtDlpPath}, FFmpegPath={FFmpegPath}",
+                    downloadFolder, _settings.YtDlpPath, _settings.FFmpegPath);
+            }
+            else
+            {
+                _logger.LogDebug("DownloadService runner settings synchronized: DownloadFolder={DownloadFolder}, YtDlpPath={YtDlpPath}",
+                    downloadFolder, _settings.YtDlpPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create/verify download folder during runner sync: {DownloadFolder}", downloadFolder);
+        }
     }
 
     /// <summary>
@@ -113,6 +151,7 @@ public class DownloadService
         DownloadItem item,
         CancellationToken cancellationToken = default)
     {
+        SyncRunnerSettings();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("FetchVideoInfoAsync started for URL: {Url}", item.Url);
 
@@ -247,6 +286,7 @@ public class DownloadService
         TerminalInstance? terminal = null,
         CancellationToken cancellationToken = default)
     {
+        SyncRunnerSettings();
         var stopwatch = Stopwatch.StartNew();
         var downloadId = Guid.NewGuid();
 
@@ -270,6 +310,7 @@ public class DownloadService
 
         Video? videoEntity = null;
         var output = new DownloadOutput(terminal);
+        var outputCapture = new OutputCaptureProgress(output);
         long? fileSizeBytes = null;
         double? durationSeconds = null;
 
@@ -391,6 +432,7 @@ public class DownloadService
             });
 
             // Build options from profile or use defaults
+            SyncRunnerSettings();
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
             var options = BuildOptionsFromProfile(profile, item.Url);
             var vpnGateways = _settings.VpnGateways;
@@ -401,13 +443,13 @@ public class DownloadService
             {
                 // Use channel name as subfolder (sanitize for filesystem)
                 var channelFolder = SanitizeFolderName(videoEntity.Channel.Name);
-                var currentOutput = options.Output ?? Path.Combine(_downloadFolder, "%(title)s.%(ext)s");
+                var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
 
                 // Only add channel folder if not already in a channel-organized path
                 if (!currentOutput.Contains("%(channel)s") && !currentOutput.Contains("%(uploader)s"))
                 {
                     // Insert channel folder after base download folder
-                    var baseFolder = Path.GetDirectoryName(currentOutput) ?? _downloadFolder;
+                    var baseFolder = Path.GetDirectoryName(currentOutput) ?? DownloadFolder;
                     var fileName = Path.GetFileName(currentOutput);
                     options.Output = Path.Combine(baseFolder, channelFolder, fileName);
 
@@ -455,7 +497,7 @@ public class DownloadService
                     var sanitizedTitle = videoData.Title ?? item.Title ?? "video";
                     var extension = videoData.Extension ?? "mp4";
                     var expectedFileName = $"{sanitizedTitle}.{extension}";
-                    var expectedPartialPath = Path.Combine(_downloadFolder, $"{expectedFileName}.part");
+                    var expectedPartialPath = Path.Combine(DownloadFolder, $"{expectedFileName}.part");
 
                     videoEntity.PartialFilePath = expectedPartialPath;
                     await _videoRepository.UpdateAsync(videoEntity);
@@ -465,13 +507,14 @@ public class DownloadService
                 }
             }
 
-            _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}",
-                downloadId, videoData?.Title ?? item.Title);
+            _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}, OutputFolder={OutputFolder}",
+                downloadId, videoData?.Title ?? item.Title, DownloadFolder);
 
+            var downloadStartUtc = DateTime.UtcNow;
             var result = await _ytdl.RunVideoDownloadAsync(
                 item.Url,
                 progress: progressReporter,
-                output: output,
+                output: outputCapture,
                 ct: cancellationToken,
                 overrideOptions: options);
 
@@ -493,10 +536,11 @@ public class DownloadService
                 fetchOptions.ExtractorArgs = FallbackExtractorArgs;
                 metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
                 videoData = metadataResult?.Data ?? videoData;
+                downloadStartUtc = DateTime.UtcNow;
                 result = await _ytdl.RunVideoDownloadAsync(
                     item.Url,
                     progress: progressReporter,
-                    output: output,
+                    output: outputCapture,
                     ct: cancellationToken,
                     overrideOptions: options);
             }
@@ -506,12 +550,15 @@ public class DownloadService
             if (result.Success && result.Data != null)
             {
                 // result.Data is the file path for RunVideoDownload
-                var outputPath = result.Data;
-                var fileInfo = new FileInfo(outputPath);
-                fileSizeBytes = fileInfo.Exists ? fileInfo.Length : null;
+                var outputPath = ResolveCompletedFilePath(result.Data, options.Output, outputCapture, downloadStartUtc);
+                fileSizeBytes = !string.IsNullOrWhiteSpace(outputPath) && File.Exists(outputPath)
+                    ? new FileInfo(outputPath).Length
+                    : null;
 
                 videoEntity.FilePath = outputPath;
                 videoEntity.FileSizeBytes = fileSizeBytes;
+
+                DiscoverSidecarFiles(videoEntity, outputPath);
 
                 // Use metadata if available
                 if (videoData != null)
@@ -742,6 +789,7 @@ public class DownloadService
     {
         var options = new OptionSet();
 
+        options.AddCustomOption("--encoding", "utf-8");
         ApplyCookieAuthenticationFromSettings(options);
         ApplyJavaScriptRuntime(options);
 
@@ -763,8 +811,20 @@ public class DownloadService
     {
         var options = new OptionSet
         {
-            Output = Path.Combine(_downloadFolder, "%(title)s.%(ext)s")
+            Output = Path.Combine(DownloadFolder, "%(title)s.%(ext)s")
         };
+
+        options.AddCustomOption("--encoding", "utf-8");
+
+        if (_settings.Download?.WriteThumbnail ?? true)
+        {
+            options.WriteThumbnail = true;
+        }
+
+        if (_settings.Download?.WriteInfoJson ?? true)
+        {
+            options.WriteInfoJson = true;
+        }
 
         if (profile == null)
         {
@@ -949,7 +1009,7 @@ public class DownloadService
         // Custom output template
         if (!string.IsNullOrEmpty(profile.OutputTemplate))
         {
-            options.Output = Path.Combine(_downloadFolder, profile.OutputTemplate);
+            options.Output = Path.Combine(DownloadFolder, profile.OutputTemplate);
         }
 
         // Apply subtitle options from settings (global or profile-specific)
@@ -1406,6 +1466,7 @@ public class DownloadService
     /// </summary>
     public async Task<bool> CheckYtDlpAvailableAsync()
     {
+        SyncRunnerSettings();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("CheckYtDlpAvailableAsync started: YtDlpPath={YtDlpPath}", _ytdl.YoutubeDLPath);
 
@@ -1508,5 +1569,240 @@ public class DownloadService
             result = result.Substring(0, 200);
 
         return result;
+    }
+
+    private static readonly HashSet<string> MediaFileExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".mkv", ".webm", ".m4v", ".mov", ".avi", ".flv",
+        ".mp3", ".m4a", ".opus", ".ogg", ".wav", ".flac"
+    };
+
+    private static readonly string[] ThumbnailSidecarExtensions = [".webp", ".jpg", ".jpeg", ".png"];
+
+    /// <summary>
+    /// Verifies that the completed output file reported by yt-dlp exists on disk.
+    /// If missing (e.g., Windows codepage mangling of Unicode filenames), attempts recovery
+    /// from captured yt-dlp output lines and the target output directory.
+    /// </summary>
+    private string ResolveCompletedFilePath(
+        string reportedPath,
+        string? targetOutputTemplate,
+        OutputCaptureProgress outputCapture,
+        DateTime downloadStartUtc)
+    {
+        if (!string.IsNullOrWhiteSpace(reportedPath) && File.Exists(reportedPath))
+        {
+            return reportedPath;
+        }
+
+        // 1. Check captured destination/merger paths from yt-dlp stdout (most recent first)
+        var capturedPaths = outputCapture.GetCapturedPaths();
+        for (var i = capturedPaths.Count - 1; i >= 0; i--)
+        {
+            var candidate = capturedPaths[i];
+            if (!string.IsNullOrWhiteSpace(candidate) &&
+                !candidate.EndsWith(".part", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(candidate))
+            {
+                _logger.LogInformation(
+                    "Recovered completed download path from yt-dlp output: ReportedPath={ReportedPath}, RecoveredPath={RecoveredPath}",
+                    reportedPath, candidate);
+                return candidate;
+            }
+        }
+
+        // 2. Fallback: scan the target output directory for the freshly written media file
+        var searchDirectory = ResolveTargetDirectory(reportedPath, targetOutputTemplate);
+        if (!string.IsNullOrEmpty(searchDirectory) && Directory.Exists(searchDirectory))
+        {
+            try
+            {
+                var cutoffUtc = downloadStartUtc.AddSeconds(-5);
+                var reportedExt = TryGetSafeExtension(reportedPath);
+                var recentMediaFiles = Directory.EnumerateFiles(searchDirectory, "*.*", SearchOption.TopDirectoryOnly)
+                    .Where(path =>
+                    {
+                        var ext = Path.GetExtension(path);
+                        return !string.IsNullOrEmpty(ext) &&
+                               !path.EndsWith(".part", StringComparison.OrdinalIgnoreCase) &&
+                               MediaFileExtensions.Contains(ext);
+                    })
+                    .Select(path => new FileInfo(path))
+                    .Where(fi => fi.Exists && fi.LastWriteTimeUtc >= cutoffUtc)
+                    .OrderByDescending(fi => !string.IsNullOrEmpty(reportedExt) &&
+                        string.Equals(fi.Extension, reportedExt, StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(fi => fi.LastWriteTimeUtc)
+                    .ToList();
+
+                if (recentMediaFiles.Count > 0)
+                {
+                    var recovered = recentMediaFiles[0].FullName;
+                    _logger.LogInformation(
+                        "Recovered completed download path on disk: ReportedPath={ReportedPath}, RecoveredPath={RecoveredPath}",
+                        reportedPath, recovered);
+                    return recovered;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Failed while scanning for completed download file in {SearchDirectory}: {Error}",
+                    searchDirectory, ex.Message);
+            }
+        }
+
+        _logger.LogWarning(
+            "Completed download output file not found on disk: ReportedPath={ReportedPath}, SearchDirectory={SearchDirectory}",
+            reportedPath, searchDirectory ?? "(unknown)");
+        return reportedPath;
+    }
+
+    private string? ResolveTargetDirectory(string? reportedPath, string? targetOutputTemplate)
+    {
+        if (!string.IsNullOrWhiteSpace(reportedPath))
+        {
+            var reportedDir = Path.GetDirectoryName(reportedPath);
+            if (!string.IsNullOrEmpty(reportedDir) && Directory.Exists(reportedDir))
+            {
+                return reportedDir;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(targetOutputTemplate))
+        {
+            var templateDir = Path.GetDirectoryName(targetOutputTemplate);
+            if (!string.IsNullOrEmpty(templateDir) &&
+                !templateDir.Contains("%(", StringComparison.Ordinal) &&
+                Directory.Exists(templateDir))
+            {
+                return templateDir;
+            }
+        }
+
+        return Directory.Exists(DownloadFolder) ? DownloadFolder : null;
+    }
+
+    private static string? TryGetSafeExtension(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Path.GetExtension(path);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Discovers thumbnail (.webp/.jpg/.jpeg/.png) and metadata (.info.json) sidecar files next to the downloaded video.
+    /// </summary>
+    private void DiscoverSidecarFiles(Video videoEntity, string outputPath)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(outputPath))
+            {
+                var directory = Path.GetDirectoryName(outputPath);
+                var baseName = Path.GetFileNameWithoutExtension(outputPath);
+
+                if (!string.IsNullOrEmpty(directory) && !string.IsNullOrEmpty(baseName) && Directory.Exists(directory))
+                {
+                    foreach (var ext in ThumbnailSidecarExtensions)
+                    {
+                        var thumbnailCandidate = Path.Combine(directory, baseName + ext);
+                        if (File.Exists(thumbnailCandidate))
+                        {
+                            videoEntity.ThumbnailFilePath = thumbnailCandidate;
+                            break;
+                        }
+                    }
+
+                    var infoJsonCandidate = Path.Combine(directory, baseName + ".info.json");
+                    if (File.Exists(infoJsonCandidate))
+                    {
+                        videoEntity.InfoJsonPath = infoJsonCandidate;
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Failed to discover sidecar files for {OutputPath}: {Error}", outputPath, ex.Message);
+        }
+
+        _logger.LogInformation(
+            "Resolved download artifacts: VideoId={VideoId}, FilePath={FilePath}, ThumbnailFilePath={ThumbnailFilePath}, InfoJsonPath={InfoJsonPath}",
+            videoEntity.Id,
+            videoEntity.FilePath ?? "(none)",
+            videoEntity.ThumbnailFilePath ?? "(none)",
+            videoEntity.InfoJsonPath ?? "(none)");
+    }
+
+    private sealed class OutputCaptureProgress : IProgress<string>
+    {
+        private static readonly Regex MergerPattern =
+            new(@"^\[Merger\] Merging formats into ""(?<path>.+)""$", RegexOptions.Compiled);
+        private static readonly Regex DestinationPattern =
+            new(@"^\[(?:download|ExtractAudio|VideoRemuxer|VideoConvertor|MoveFiles)\] Destination: (?<path>.+)$", RegexOptions.Compiled);
+        private static readonly Regex AlreadyDownloadedPattern =
+            new(@"^\[download\] (?<path>.+) has already been downloaded$", RegexOptions.Compiled);
+
+        private readonly IProgress<string> _inner;
+        private readonly object _lock = new();
+        private readonly List<string> _capturedPaths = new();
+
+        public OutputCaptureProgress(IProgress<string> inner) => _inner = inner;
+
+        public void Report(string value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                string? captured = null;
+                var mergerMatch = MergerPattern.Match(value);
+                if (mergerMatch.Success)
+                {
+                    captured = mergerMatch.Groups["path"].Value.Trim();
+                }
+                else
+                {
+                    var destMatch = DestinationPattern.Match(value);
+                    if (destMatch.Success)
+                    {
+                        captured = destMatch.Groups["path"].Value.Trim();
+                    }
+                    else
+                    {
+                        var alreadyMatch = AlreadyDownloadedPattern.Match(value);
+                        if (alreadyMatch.Success)
+                        {
+                            captured = alreadyMatch.Groups["path"].Value.Trim();
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(captured))
+                {
+                    lock (_lock)
+                    {
+                        _capturedPaths.Add(captured);
+                    }
+                }
+            }
+
+            _inner.Report(value);
+        }
+
+        public IReadOnlyList<string> GetCapturedPaths()
+        {
+            lock (_lock)
+            {
+                return _capturedPaths.ToList();
+            }
+        }
     }
 }

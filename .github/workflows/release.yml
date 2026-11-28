@@ -114,7 +114,7 @@ jobs:
         if: matrix.os != 'windows-latest'
         run: |
           cd publish/${{ matrix.runtime }}
-          tar -czf ../../${{ matrix.artifact-name }}.tar.gz *
+          COPYFILE_DISABLE=1 tar -czhf ../../${{ matrix.artifact-name }}.tar.gz *
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -142,14 +142,24 @@ jobs:
           pattern: MakeItOffline-*
           path: artifacts
 
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          mkdir -p release-files
+          find artifacts -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec cp {} release-files/ \;
+          cd release-files
+          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           draft: false
-          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') }}
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, '-rc') }}
           body_path: docs/releases/${{ github.ref_name }}.md
           files: |
-            artifacts/**/*.zip
-            artifacts/**/*.tar.gz
+            release-files/*.zip
+            release-files/*.tar.gz
+            release-files/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

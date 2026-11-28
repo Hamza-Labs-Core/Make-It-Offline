@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Import;
 using Microsoft.Extensions.Logging;
+using Serilog;
 
 namespace MakeItOffline.Avalonia.Services.Import;
 
@@ -16,13 +18,16 @@ public class TartubeImportCoordinator
 {
     private readonly ITartubeImportService _importService;
     private readonly ILogger<TartubeImportCoordinator>? _logger;
+    private readonly ISettingsService? _settingsService;
 
     public TartubeImportCoordinator(
         ITartubeImportService importService,
-        ILogger<TartubeImportCoordinator>? logger = null)
+        ILogger<TartubeImportCoordinator>? logger = null,
+        ISettingsService? settingsService = null)
     {
         _importService = importService;
         _logger = logger;
+        _settingsService = settingsService;
     }
 
     /// <summary>
@@ -173,12 +178,17 @@ public class TartubeImportCoordinator
                     stats.ImportedVideos, stats.SkippedVideos, stats.FailedVideos,
                     stats.FilesFound, stats.FilesMissing);
             }
-            else
+            else if (!importResult.Success)
             {
                 _logger?.LogError(
                     "Import failed. Duration={Duration}s, Error={Error}",
                     stopwatch.Elapsed.TotalSeconds,
                     importResult.ErrorMessage ?? "Unknown error");
+            }
+
+            if (importResult.Success)
+            {
+                await SyncDownloadFolderFromTartubeImportAsync(options.TartubeDownloadsPath);
             }
 
             return importResult;
@@ -201,6 +211,43 @@ public class TartubeImportCoordinator
             {
                 _logger?.LogDebug("Converted JSON retained at: {Path}", jsonPath);
             }
+        }
+    }
+
+    /// <summary>
+    /// Synchronizes AppSettings.DownloadFolder to the imported Tartube downloads folder so future downloads
+    /// land in the same library directory without requiring manual reconfiguration.
+    /// </summary>
+    private async Task SyncDownloadFolderFromTartubeImportAsync(string? tartubeDownloadsPath)
+    {
+        if (_settingsService == null ||
+            string.IsNullOrWhiteSpace(tartubeDownloadsPath) ||
+            !Directory.Exists(tartubeDownloadsPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var settings = _settingsService is SettingsService concreteSettingsService
+                ? concreteSettingsService.Settings
+                : await _settingsService.LoadSettingsAsync() ?? new AppSettings();
+
+            var previousFolder = settings.DownloadFolder;
+            settings.DownloadFolder = tartubeDownloadsPath;
+            await _settingsService.SaveSettingsAsync(settings);
+
+            Log.Information(
+                "Tartube import updated DownloadFolder from {PreviousDownloadFolder} to {DownloadFolder}",
+                previousFolder,
+                tartubeDownloadsPath);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(
+                ex,
+                "Failed to update DownloadFolder after Tartube import to {DownloadFolder}",
+                tartubeDownloadsPath);
         }
     }
 

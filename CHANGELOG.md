@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4-beta] - 2026-11-28
+
+### Added
+- **Application Self-Update** across Windows, macOS (Intel & Apple Silicon), and Linux:
+  - Semantic Versioning 2.0 release checker against GitHub Releases with optional beta/pre-release channel (`Include beta releases`) and non-blocking startup checks (`Check for app updates on startup`).
+  - Streamed in-app release download with strict HTTPS/host validation, fail-closed SHA-256 integrity verification (`SHA256SUMS.txt` and asset digests), and safe `.zip`/`.tar.gz` extraction with path-traversal and link protection.
+  - Out-of-process transactional applier (`--apply-update`) with parent-exit wait, atomic file replacement, pre-update backup, automatic rollback on error, post-restart result toast notifications, and full trace logging (`updater.log` + `Make-It-Offline update` terminal session).
+  - Settings slide-over and dedicated Update Settings controls for checking, downloading, and restarting into staged updates.
+- **Thumbnail & `.info.json` sidecar downloads:** Enabled `--write-thumbnail` and `--write-info-json` by default (configurable in **Settings → Download Behavior**) and saved discovered `ThumbnailFilePath` and `InfoJsonPath` to the library database.
+- Automated `SHA256SUMS.txt` generation and publication in the GitHub Release workflow.
+- Self-update specification and architecture documentation in `docs/features/self-update.md`.
+
+### Fixed
+- **Download Folder live updates & Tartube library sync:** `DownloadService`, `StorageService`, and `SubscriptionService` now read `DownloadFolder` dynamically instead of caching the startup folder, and importing a Tartube library automatically sets `DownloadFolder` to the imported library folder.
+- **Built-in Video Player & Unicode/Arabic filenames on Windows:**
+  - Enabled UTF-8 process codepage (`app.manifest`), `PYTHONUTF8=1`/`PYTHONIOENCODING=utf-8`, and `--encoding utf-8` for `yt-dlp` so non-ASCII/Arabic folder and video names are no longer stripped to spaces in saved paths; File Scanner now also repairs existing broken/corrupted `FilePath` records.
+  - Fixed `<vlc:VideoView>` Win32 HWND airspace hiding the playback error, loading, and title overlays; wired the error dialog **Close** button to close the player window.
+  - Resolved relative Tartube `FilePath`s against `DownloadFolder`, switched LibVLC loading to `FromType.FromPath`, added explicit single-file `libvlc` discovery, and shared a lazily-initialized `LibVLC` instance to eliminate repeated ~11s startup freezes.
+- **Settings slide-over backdrop:** Removed the FluentTheme hover highlight flash when hovering the dimmed area outside the Settings panel.
+- `UpdateService.GetAppVersion()` now reports the full informational semantic version (including `-beta`), and the About dialog links to `https://github.com/Hamza-Labs-Core/Make-It-Offline` with the live Avalonia version.
+
 ## [0.3.3-beta] - 2026-11-28
 
 ### Changed

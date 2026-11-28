@@ -133,4 +133,32 @@ public static class LogEvents
     public const string ConversionCompleted = "ConversionCompleted";
     /// <summary>Media conversion failed</summary>
     public const string ConversionFailed = "ConversionFailed";
+
+    // ===== Application Self-Update Events =====
+    /// <summary>Application update check started</summary>
+    public const string AppUpdateCheckStarted = "AppUpdateCheckStarted";
+    /// <summary>Application update check completed</summary>
+    public const string AppUpdateCheckCompleted = "AppUpdateCheckCompleted";
+    /// <summary>Application update check failed</summary>
+    public const string AppUpdateCheckFailed = "AppUpdateCheckFailed";
+    /// <summary>Application update download started</summary>
+    public const string AppUpdateDownloadStarted = "AppUpdateDownloadStarted";
+    /// <summary>Application update download completed</summary>
+    public const string AppUpdateDownloadCompleted = "AppUpdateDownloadCompleted";
+    /// <summary>Application update download failed</summary>
+    public const string AppUpdateDownloadFailed = "AppUpdateDownloadFailed";
+    /// <summary>Application update checksum verified</summary>
+    public const string AppUpdateVerified = "AppUpdateVerified";
+    /// <summary>Application update checksum verification failed</summary>
+    public const string AppUpdateVerificationFailed = "AppUpdateVerificationFailed";
+    /// <summary>Application update staged and ready to install</summary>
+    public const string AppUpdateStaged = "AppUpdateStaged";
+    /// <summary>Application update apply started</summary>
+    public const string AppUpdateApplyStarted = "AppUpdateApplyStarted";
+    /// <summary>Application update apply succeeded</summary>
+    public const string AppUpdateApplySucceeded = "AppUpdateApplySucceeded";
+    /// <summary>Application update apply failed</summary>
+    public const string AppUpdateApplyFailed = "AppUpdateApplyFailed";
+    /// <summary>Application update rolled back after failure</summary>
+    public const string AppUpdateRolledBack = "AppUpdateRolledBack";
 }
