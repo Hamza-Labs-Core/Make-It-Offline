@@ -239,7 +239,16 @@ public class VideoPlayerService : IVideoPlayerService
                 if (libvlcDir != null)
                 {
                     logger?.LogInformation("Initializing LibVLC from bundled directory: {LibVlcDirectory}", libvlcDir);
-                    Core.Initialize(libvlcDir);
+                    try
+                    {
+                        Core.Initialize(libvlcDir);
+                    }
+                    catch (Exception bundledEx)
+                    {
+                        logger?.LogWarning("Bundled LibVLC initialization from {LibVlcDirectory} failed ({Error}); falling back to default discovery",
+                            libvlcDir, bundledEx.Message);
+                        Core.Initialize();
+                    }
                 }
                 else
                 {
@@ -277,28 +286,47 @@ public class VideoPlayerService : IVideoPlayerService
 
     private static string? GetBundledLibVlcDirectory()
     {
-        string? rid = null;
         if (OperatingSystem.IsWindows())
         {
-            rid = RuntimeInformation.ProcessArchitecture switch
+            var rid = RuntimeInformation.ProcessArchitecture switch
             {
                 Architecture.Arm64 => "win-arm64",
                 Architecture.X86 => "win-x86",
                 _ => "win-x64"
             };
+            return FindBundledLibVlcDirectory(AppContext.BaseDirectory, rid, "libvlc.dll");
         }
-        else if (OperatingSystem.IsMacOS())
+
+        if (OperatingSystem.IsMacOS())
         {
-            rid = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            var rid = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
                 ? "osx-arm64"
                 : "osx-x64";
+            return FindBundledLibVlcDirectory(AppContext.BaseDirectory, rid, "libvlc.dylib");
         }
 
-        if (rid == null)
+        return null;
+    }
+
+    internal static string? FindBundledLibVlcDirectory(string baseDirectory, string rid, string libraryFileName)
+    {
+        if (string.IsNullOrWhiteSpace(baseDirectory) || string.IsNullOrWhiteSpace(rid) || string.IsNullOrWhiteSpace(libraryFileName))
             return null;
 
-        var candidate = Path.Combine(AppContext.BaseDirectory, "libvlc", rid);
-        return Directory.Exists(candidate) ? candidate : null;
+        var ridRoot = Path.Combine(baseDirectory, "libvlc", rid);
+        string[] candidates =
+        [
+            Path.Combine(ridRoot, "lib"),
+            ridRoot
+        ];
+
+        foreach (var candidate in candidates)
+        {
+            if (File.Exists(Path.Combine(candidate, libraryFileName)))
+                return candidate;
+        }
+
+        return null;
     }
 
     /// <summary>
