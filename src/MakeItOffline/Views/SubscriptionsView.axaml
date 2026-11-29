@@ -167,8 +167,7 @@
                                                     <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
-                                                           IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
                                                 <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
@@ -343,8 +342,7 @@
                                                     <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
-                                                           IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
                                                 <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
@@ -471,8 +469,12 @@
                              AcceptsReturn="False" />
 
                     <CheckBox Content="Auto-download new videos" IsChecked="{Binding NewSubscriptionAutoDownload}" />
-                    <ComboBox AutomationProperties.Name="VPN route"
-                              ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="VPN route" Classes="SectionHeader"/>
+                        <ComboBox AutomationProperties.Name="VPN route"
+                                  ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
+                        <TextBlock Text="App default automatically cycles imported servers for queued downloads." Classes="Meta" TextWrapping="Wrap"/>
+                    </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
                         <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" />

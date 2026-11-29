@@ -1,4 +1,5 @@
 using FluentAssertions;
+using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Cli.Tests;
 
@@ -41,7 +42,7 @@ public sealed class ToolTests(AppFixture app) : IAsyncLifetime
     {
         (await app.RunAsync("menu", "More options")).Should().Contain("View Logs").And.Contain("About").And.Contain("Exit");
         await app.RunAsync("menu", "More options", "About");
-        (await app.RunAsync("text")).Should().Contain("Version 0.3.4").And.Contain("yt-dlp");
+        (await app.RunAsync("text")).Should().Contain($"Version {AppUpdateService.GetInformationalAppVersion()}").And.Contain("yt-dlp");
 
         var link = (await app.RunAsync("tree")).Split('\n').First(l => l.Contains("GitHub")).Split('"')[1];
         await app.RunAsync("click", link);

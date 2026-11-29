@@ -141,6 +141,20 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task AddDownloadCommand_WithDirectRoute_ShouldPassTheSelectionToTheQueue()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.ShowAddDownloadDialogCommand.Execute(null);
+        viewModel.NewDownloadUrl = "https://www.youtube.com/watch?v=test123";
+        viewModel.SelectedVpnRoute = VpnRoutes.Direct;
+
+        await viewModel.AddDownloadCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(
+            q => q.AddToQueueAsync("https://www.youtube.com/watch?v=test123", DownloadPriority.Normal, VpnRoutes.Direct), Times.Once);
+    }
+
+    [Fact]
     public void AddDownloadCommand_WithEmptyUrl_ShouldNotAddItem()
     {
         // Arrange
@@ -164,7 +178,7 @@ public class MainWindowViewModelTests : IDisposable
         await viewModel.AddDownloadCommand.ExecuteAsync(null);
 
         _mockQueueManager.Verify(
-            q => q.AddToQueueAsync("https://www.youtube.com/watch?v=test123", It.IsAny<DownloadPriority>()), Times.Once);
+            q => q.AddToQueueAsync("https://www.youtube.com/watch?v=test123", It.IsAny<DownloadPriority>(), null), Times.Once);
         viewModel.IsAddDownloadDialogOpen.Should().BeFalse();
         viewModel.NewDownloadUrl.Should().BeEmpty();
         viewModel.CurrentView.Should().Be("Queue");

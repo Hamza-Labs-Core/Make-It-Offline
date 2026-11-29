@@ -48,6 +48,14 @@ internal static class Program
             "provider001" => "ERROR: [youtube] Unable to download video data: HTTP Error 503: Service Unavailable",
             _ => null
         };
+        var blockedProxyFile = Environment.GetEnvironmentVariable("FAKE_YTDLP_BLOCK_PROXY_FILE");
+        var blockedProxy = string.IsNullOrEmpty(blockedProxyFile) || !File.Exists(blockedProxyFile)
+            ? null
+            : File.ReadAllText(blockedProxyFile).Trim();
+        if (GetId(url) == "cycle0001" && !string.IsNullOrEmpty(blockedProxy) && GetOption(args, "--proxy") == blockedProxy)
+        {
+            error = "ERROR: [youtube] Unable to download video data: HTTP Error 403: Forbidden";
+        }
         if (error != null)
         {
             await Console.Error.WriteLineAsync(error);

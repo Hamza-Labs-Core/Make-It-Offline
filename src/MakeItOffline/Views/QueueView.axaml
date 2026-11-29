@@ -204,8 +204,7 @@
                                                 <TextBlock Text="{Binding Url}"
                                                           Classes="Meta"
                                                           TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
-                                                           IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
                                             </StackPanel>
 
                                             <!-- Progress Row -->
@@ -636,9 +635,12 @@
                                     Padding="8,6"
                                     FontSize="12"
                                     Margin="0,0,0,12"/>
-                            <ComboBox AutomationProperties.Name="VPN route"
-                                      ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"
-                                      IsEnabled="{Binding !IsPlaylistMode}" Margin="0,0,0,12"/>
+                            <StackPanel Margin="0,0,0,12" Spacing="4" IsEnabled="{Binding !IsPlaylistMode}">
+                                <TextBlock Text="VPN route" Classes="SectionHeader"/>
+                                <ComboBox AutomationProperties.Name="VPN route"
+                                          ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
+                                <TextBlock Text="App default automatically cycles imported servers when needed." Classes="Meta" TextWrapping="Wrap"/>
+                            </StackPanel>
 
                             <!-- Playlist Info Panel (Shown when playlist detected) -->
                             <Border IsVisible="{Binding IsPlaylistMode}"
@@ -728,8 +730,11 @@
                             TextWrapping="Wrap"
                             Padding="8,6"
                             FontSize="12"/>
-                    <ComboBox Grid.Row="1" AutomationProperties.Name="VPN route"
-                              ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
+                    <StackPanel Grid.Row="1" Spacing="4">
+                        <TextBlock Text="VPN route" Classes="SectionHeader"/>
+                        <ComboBox AutomationProperties.Name="VPN route"
+                                  ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
+                    </StackPanel>
                     </Grid>
 
                     <!-- Dialog Actions -->

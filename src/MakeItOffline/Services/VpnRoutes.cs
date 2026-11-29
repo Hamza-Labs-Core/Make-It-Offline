@@ -5,18 +5,39 @@ using YoutubeDLSharp.Options;
 
 namespace MakeItOffline.Avalonia.Services;
 
+internal sealed record VpnRouteEndpoint(string Name, string Endpoint);
+
 internal static class VpnRoutes
 {
     public const string Default = "App default";
+    public const string Direct = "Direct";
 
     public static List<string> Choices(string? configuration) =>
-        [Default, .. Read(configuration).Select(route => route.Name).Distinct(StringComparer.OrdinalIgnoreCase)];
+        [Default, Direct, .. Read(configuration).Select(route => route.Name).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     public static string? Selection(string? choice) => choice == Default ? null : choice;
 
+    public static bool IsDirect(string? route) => route?.Equals(Direct, StringComparison.OrdinalIgnoreCase) == true;
+
+    public static IReadOnlyList<VpnRouteEndpoint> Automatic(string? configuration, Guid queueId)
+    {
+        var routes = Read(configuration)
+            .Where(route => IsValidEndpoint(route.Endpoint))
+            .DistinctBy(route => route.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (routes.Count < 2)
+            return routes;
+
+        var start = (int)((uint)queueId.GetHashCode() % routes.Count);
+        return [.. routes.Skip(start), .. routes.Take(start)];
+    }
+
+    public static string? Endpoint(string? configuration, string? name) =>
+        Read(configuration).FirstOrDefault(route => route.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Endpoint;
+
     public static string DescribeError(string? route, string error)
     {
-        if (route != null &&
+        if (!string.IsNullOrWhiteSpace(route) && !IsDirect(route) &&
             (error.Contains("SOCKS", StringComparison.OrdinalIgnoreCase) ||
              error.Contains("ProxyError", StringComparison.OrdinalIgnoreCase) ||
              error.Contains("cannot connect to proxy", StringComparison.OrdinalIgnoreCase)))
@@ -29,14 +50,15 @@ internal static class VpnRoutes
 
     public static void Apply(OptionSet options, string? configuration, string? name)
     {
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name) || IsDirect(name))
+        {
+            if (IsDirect(name))
+                options.IgnoreConfig = true;
             return;
+        }
 
         var matches = Read(configuration).Where(route => route.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (matches.Count != 1 || !Uri.TryCreate(matches[0].Endpoint, UriKind.Absolute, out var endpoint) ||
-            endpoint.Scheme != "socks5h" || endpoint.Host is not ("127.0.0.1" or "[::1]") ||
-            endpoint.Port <= 0 || endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 ||
-            endpoint.Fragment.Length != 0 || endpoint.AbsolutePath is not ("" or "/"))
+        if (matches.Count != 1 || !IsValidEndpoint(matches[0].Endpoint))
         {
             throw new InvalidOperationException(
                 $"VPN route unavailable: '{name}' needs one SOCKS5 gateway bound to 127.0.0.1 or ::1.");
@@ -50,7 +72,7 @@ internal static class VpnRoutes
     public static void ApplyToDownload(OptionSet options, string? configuration, string? name)
     {
         Apply(options, configuration, name);
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name) || IsDirect(name))
             return;
 
         // Select protocols handled by yt-dlp itself. External media downloaders
@@ -62,13 +84,23 @@ internal static class VpnRoutes
         options.Format = $"({format})[protocol~='^(https?|http_dash_segments(_generator)?)$']";
     }
 
-    private static IEnumerable<(string Name, string Endpoint)> Read(string? configuration)
+    private static bool IsValidEndpoint(string endpoint) =>
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) &&
+        uri.Scheme == "socks5h" && (uri.Host is "127.0.0.1" or "[::1]") &&
+        uri.Port > 0 && uri.UserInfo.Length == 0 && uri.Query.Length == 0 &&
+        uri.Fragment.Length == 0 && (uri.AbsolutePath is "" or "/");
+
+    private static IEnumerable<VpnRouteEndpoint> Read(string? configuration)
     {
         foreach (var line in (configuration ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             var pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
-            if (pair.Length == 2 && pair[0].Length > 0 && !pair[0].Equals(Default, StringComparison.OrdinalIgnoreCase))
-                yield return (pair[0], pair[1]);
+            if (pair.Length == 2 && pair[0].Length > 0 &&
+                !pair[0].Equals(Default, StringComparison.OrdinalIgnoreCase) &&
+                !pair[0].Equals(Direct, StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new VpnRouteEndpoint(pair[0], pair[1]);
+            }
         }
     }
 }

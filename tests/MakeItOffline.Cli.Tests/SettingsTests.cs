@@ -126,6 +126,44 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task VpnConfigs_ShouldBeImportedFromOneFolderDialog()
+    {
+        var tools = Path.Combine(app.Root, "Local", "Make-It-Offline", "vpn", "tools");
+        Directory.CreateDirectory(tools);
+        var executable = OperatingSystem.IsWindows() ? "wireproxy.exe" : "wireproxy";
+        File.Copy(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp"),
+            Path.Combine(tools, executable), overwrite: true);
+        var source = Path.Combine(app.Root, "proton-configs");
+        Directory.CreateDirectory(source);
+        await File.WriteAllTextAsync(Path.Combine(source, "one.conf"), Config("private-one", "public-one"));
+        await File.WriteAllTextAsync(Path.Combine(source, "two.conf"), Config("private-two", "public-two"));
+
+        await app.RunAsync("pick", source);
+        await app.RunAsync("click", "button:Import folder");
+        await AppFixture.EventuallyAsync(
+            () => Task.FromResult(app.ReadSettings().ManagedVpnRoutes.Count == 2), "both VPN configs are imported");
+
+        var settings = app.ReadSettings();
+        settings.ManagedVpnRoutes.Select(route => route.Name).Should().BeEquivalentTo("one", "two");
+        settings.ManagedVpnRoutes.Select(route => route.Port).Should().OnlyHaveUniqueItems();
+        File.ReadAllText(app.SettingsPath).Should().NotContain("private-one").And.NotContain("public-one");
+
+        await app.RunAsync("click", "button:Remove one VPN server");
+        await AppFixture.EventuallyAsync(
+            () => Task.FromResult(app.ReadSettings().ManagedVpnRoutes.Count == 1), "the first imported route is removed");
+        await app.RunAsync("click", "button:Remove two VPN server");
+        await AppFixture.EventuallyAsync(
+            () => Task.FromResult(app.ReadSettings().ManagedVpnRoutes.Count == 0), "the second imported route is removed");
+    }
+
+    [Fact]
+    public async Task AutomaticProtonSetup_ShouldBeAvailableWithoutOpeningTheFolderDialog()
+    {
+        await app.RunAsync("wait", "button:Automatic Proton setup");
+        (await app.RunAsync("text")).Should().Contain("internal account API");
+    }
+
+    [Fact]
     public async Task ExportData_ShouldWriteTheFile()
     {
         var file = Path.Combine(app.Root, "export.json");
@@ -165,4 +203,15 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "Close settings");
         await app.RunAsync("wait", "button:Reset to Defaults", "--gone");
     }
+
+    private static string Config(string privateKey, string publicKey) => $"""
+        [Interface]
+        PrivateKey = {privateKey}
+        Address = 10.2.0.2/32
+
+        [Peer]
+        PublicKey = {publicKey}
+        Endpoint = 192.0.2.1:51820
+        AllowedIPs = 0.0.0.0/0
+        """;
 }

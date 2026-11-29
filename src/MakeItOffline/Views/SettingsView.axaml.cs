@@ -40,6 +40,21 @@ public partial class SettingsView : UserControl
         }
     }
 
+    private async void ImportVpnFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null || DataContext is not MainWindowViewModel viewModel)
+            return;
+
+        var folder = await FilePickers.PickFolderAsync(topLevel, new FolderPickerOpenOptions
+        {
+            Title = "Import all Proton WireGuard configs in a folder",
+            AllowMultiple = false
+        });
+        if (folder != null)
+            await viewModel.ImportVpnConfigsFromFolderAsync(folder);
+    }
+
     private async void ExportData_Click(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);

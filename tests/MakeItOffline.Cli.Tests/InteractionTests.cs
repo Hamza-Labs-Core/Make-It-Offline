@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
 using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
 namespace MakeItOffline.Cli.Tests;
@@ -319,6 +320,43 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         var invocations = (await File.ReadAllLinesAsync(app.YtDlpLog)).Where(line => line.Contains("resume00061")).ToList();
         invocations.Should().HaveCountGreaterThanOrEqualTo(4)
             .And.OnlyContain(line => line.Contains("socks5h://127.0.0.1:18101"));
+    }
+
+    [Fact]
+    public async Task VpnRoute_ShouldCycleWhenYouTubeBlocksTheFirstServer()
+    {
+        const string url = "https://www.youtube.com/watch?v=cycle0001";
+        const string gateways = "One=socks5h://127.0.0.1:18101\nTwo=socks5h://127.0.0.1:18102";
+        var blockedProxyFile = Path.Combine(app.Root, $"blocked-proxy-{Guid.NewGuid():N}.txt");
+        await using var other = await app.StartOtherAsync(
+            settings => settings.VpnGateways = gateways,
+            new Dictionary<string, string?> { ["FAKE_YTDLP_BLOCK_PROXY_FILE"] = blockedProxyFile });
+        await other.RunAsync("open", "queue");
+        await other.RunAsync("click", "#AddUrlButton");
+        await other.RunAsync("type", "textbox:URL", url);
+        await other.RunAsync("click", "button:Add");
+
+        IReadOnlyList<VpnRouteEndpoint> routes;
+        await using (var database = other.OpenDatabase())
+        {
+            var queued = database.DownloadQueue.Single(item => item.Url == url);
+            queued.VpnRoute.Should().BeNull("App default should use the automatic pool");
+            routes = VpnRoutes.Automatic(gateways, queued.QueueId);
+        }
+        await File.WriteAllTextAsync(blockedProxyFile, routes[0].Endpoint);
+
+        await other.RunAsync("click", "Start queue", "--no-wait");
+        await AppFixture.EventuallyAsync(async () =>
+        {
+            var rows = await other.RunAsync("rows", "#QueueItemsControl");
+            return rows.Split('\n').Any(row => row.Contains("cycle0001") && row.Contains("Complete"));
+        }, "the queued download completes through another VPN server");
+
+        var invocations = (await app.ReadYtDlpLogAsync()).Where(line => line.Contains("cycle0001") && line.Contains("--proxy")).ToList();
+        invocations.Should().Contain(line => line.Contains(routes[0].Endpoint));
+        invocations.Should().Contain(line => line.Contains(routes[1].Endpoint));
+        (await other.RunAsync("rows", "#QueueItemsControl")).Should().Contain($"VPN: {routes[1].Name}");
+        File.Exists(Path.Combine(app.Downloads, "Fake video cycle0001.mp4")).Should().BeTrue();
     }
 
     [Fact]

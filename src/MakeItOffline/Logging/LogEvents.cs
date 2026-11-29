@@ -161,4 +161,18 @@ public static class LogEvents
     public const string AppUpdateApplyFailed = "AppUpdateApplyFailed";
     /// <summary>Application update rolled back after failure</summary>
     public const string AppUpdateRolledBack = "AppUpdateRolledBack";
+
+    // ===== Managed VPN Gateway Events =====
+    /// <summary>WireGuard config imported as a managed VPN route</summary>
+    public const string VpnConfigImported = "VpnConfigImported";
+    /// <summary>Managed VPN route removed</summary>
+    public const string VpnRouteRemoved = "VpnRouteRemoved";
+    /// <summary>Managed WireProxy gateway started</summary>
+    public const string VpnGatewayStarted = "VpnGatewayStarted";
+    /// <summary>Managed WireProxy gateway stopped</summary>
+    public const string VpnGatewayStopped = "VpnGatewayStopped";
+    /// <summary>Managed WireProxy gateway failed to start or crashed</summary>
+    public const string VpnGatewayFailed = "VpnGatewayFailed";
+    /// <summary>WireProxy binary installed</summary>
+    public const string WireProxyInstalled = "WireProxyInstalled";
 }

@@ -10,6 +10,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.Services.Import;
+using MakeItOffline.Avalonia.Services.Proton;
 using MakeItOffline.Avalonia.ViewModels;
 using MakeItOffline.Avalonia.Views;
 using Microsoft.EntityFrameworkCore;
@@ -212,6 +213,8 @@ public partial class App : Application
         // Register other services
         services.AddSingleton<ILoggerService, LoggerService>();
         services.AddSingleton<DatabaseService>();
+        services.AddSingleton<IVpnGatewayManager, VpnGatewayManager>();
+        services.AddSingleton<IProtonVpnExportService, ProtonVpnExportService>();
         services.AddSingleton<DownloadService>();
         services.AddSingleton<IThemeService, ThemeService>();
         services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();

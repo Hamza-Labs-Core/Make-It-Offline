@@ -25,6 +25,19 @@ public partial class DownloadItem : ObservableObject
     public string? VpnRoute { get; init; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
+    private string? _activeVpnRoute;
+
+    public string VpnRouteDisplay => ActiveVpnRoute switch
+    {
+        VpnRoutes.Direct => VpnRoutes.Direct,
+        { Length: > 0 } route => $"VPN: {route}",
+        _ when VpnRoutes.IsDirect(VpnRoute) => VpnRoutes.Direct,
+        _ when !string.IsNullOrWhiteSpace(VpnRoute) => $"VPN: {VpnRoute}",
+        _ => "VPN: Automatic"
+    };
+
+    [ObservableProperty]
     private string _domain = string.Empty;
 
     [ObservableProperty]

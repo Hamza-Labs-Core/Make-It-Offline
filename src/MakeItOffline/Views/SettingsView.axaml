@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:models="using:MakeItOffline.Avalonia.Models"
              x:Class="MakeItOffline.Avalonia.Views.SettingsView"
              x:DataType="vm:MainWindowViewModel">
 
@@ -64,12 +65,43 @@
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 
-        <StackPanel Spacing="4">
-            <TextBlock Text="VPN gateways" Classes="SectionHeader"/>
-            <TextBlock Text="Add one local WireGuard gateway per line as Name=socks5h://127.0.0.1:port."
+        <StackPanel Spacing="8">
+            <TextBlock Text="Proton VPN servers" Classes="SectionHeader"/>
+            <TextBlock Text="Automatic setup opens Proton sign-in in a separate browser, then creates and imports three recommended WireGuard configs. This uses Proton's internal account API and is experimental. Only Make-It-Offline uses the tunnels; your system VPN is unchanged."
                        Classes="SectionDesc" TextWrapping="Wrap"/>
-            <TextBox AutomationProperties.Name="VPN gateways" Text="{Binding Settings.VpnGateways}"
-                     AcceptsReturn="True" MinHeight="60" Watermark="Switzerland=socks5h://127.0.0.1:1081"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Automatic Proton setup" Classes="PrimaryButton" Padding="12,4"
+                        Command="{Binding RunProtonAutomaticSetupCommand}" IsEnabled="{Binding !IsVpnImportBusy}"/>
+                <Button Content="Import folder" Classes="SecondaryButton" Padding="12,4"
+                        IsEnabled="{Binding !IsVpnImportBusy}" Click="ImportVpnFolder_Click"/>
+            </StackPanel>
+            <TextBlock Text="{Binding VpnImportStatus}" Classes="SectionDesc" TextWrapping="Wrap"/>
+            <Border Classes="Card" Padding="8" MaxHeight="180" IsVisible="{Binding HasManagedVpnRoutes}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding ManagedVpnRoutes}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:ManagedVpnRoute">
+                                <Grid ColumnDefinitions="*,*,Auto" Margin="0,3">
+                                    <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding StatusDisplayText}" Classes="Meta" TextTrimming="CharacterEllipsis"/>
+                                    <Button Grid.Column="2" Content="Remove" Classes="RowAction Danger"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} VPN server'}"
+                                            Command="{Binding $parent[ItemsControl].DataContext.RemoveVpnRouteCommand}"
+                                            CommandParameter="{Binding}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+            <Expander Header="Advanced: manual external gateways">
+                <StackPanel Spacing="4" Margin="0,8,0,0">
+                    <TextBlock Text="Optional external gateways, one per line as Name=socks5h://127.0.0.1:port. Imported servers are managed automatically."
+                               Classes="SectionDesc" TextWrapping="Wrap"/>
+                    <TextBox AutomationProperties.Name="VPN gateways" Text="{Binding Settings.VpnGateways}"
+                             AcceptsReturn="True" MinHeight="60" Watermark="Switzerland=socks5h://127.0.0.1:1081"/>
+                </StackPanel>
+            </Expander>
         </StackPanel>
 
         <Separator Background="{DynamicResource BorderBrush}"/>

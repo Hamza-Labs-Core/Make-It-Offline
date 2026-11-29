@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.5-beta] - 2026-11-28
+
+### Added
+- **Automatic Proton VPN setup (experimental):** A browser-assisted Proton sign-in uses the default Chromium-based browser and an app-owned profile, reads the account's VPN tier and server scores, creates up to three persistent WireGuard certificates, and imports them automatically. Proton passwords and browser cookies are not stored in Make-It-Offline settings. Folder import remains available as a fallback because Proton's internal account API may change.
+- **Bulk WireGuard import and managed app-only gateways:** Import every valid `.conf` from a folder in one action, skip duplicates, assign distinct loopback ports, install SHA-256-verified WireProxy automatically, and start/stop userspace tunnels on demand without changing system VPN or routing.
+- **Automatic queue gateway cycling:** Jobs using **App default** can try up to three gateways for tunnel/connectivity failures or YouTube access/IP blocks, bot checks, and rate limits. **Direct** bypasses the pool; selecting a named server pins the job.
+- VPN route selectors in the top-bar Add Download dialog, visibly labeled Queue and Subscription selectors, active-server route badges, and per-attempt proxy/switch diagnostics in the job terminal.
+- Unit coverage for bulk import, private-key exclusion, duplicate detection, WireProxy checksum/extraction, Proton server selection, certificate registration, key conversion, default-browser parsing, and failover; real-app CLI coverage for folder import/removal and queue server switching.
+
+### Changed
+- Updated the VPN route guide with automatic setup, bulk import, Direct/pinned routes, failover behavior, diagnostics, and private-key storage boundaries.
+
 ## [0.3.4-beta] - 2026-11-28
 
 ### Added
