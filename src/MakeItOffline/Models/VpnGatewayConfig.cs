@@ -1,0 +1,83 @@
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace MakeItOffline.Avalonia.Models;
+
+/// <summary>
+/// Persisted configuration and live runtime state for a managed WireGuard/WireProxy VPN route.
+/// The private WireGuard .conf file is stored separately under LocalAppData/Make-It-Offline/vpn/configs/
+/// so private keys are never written into settings.json or library exports.
+/// </summary>
+public partial class ManagedVpnRoute : ObservableObject
+{
+    [ObservableProperty]
+    private string _name = string.Empty;
+
+    [ObservableProperty]
+    private string _configFileName = string.Empty;
+
+    [ObservableProperty]
+    private int _port = 18120;
+
+    [ObservableProperty]
+    private bool _autoStart = true;
+
+    [JsonIgnore]
+    public string Endpoint => $"socks5h://127.0.0.1:{Port}";
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(ToggleButtonText))]
+    [NotifyPropertyChangedFor(nameof(StatusDisplayText))]
+    private bool _isRunning;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(StatusDisplayText))]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(StatusDisplayText))]
+    private string _statusMessage = "Stopped";
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private string? _lastExitIp;
+
+    [JsonIgnore]
+    public string ToggleButtonText => IsRunning ? "Stop" : "Start";
+
+    [JsonIgnore]
+    public string StatusDisplayText => IsBusy
+        ? StatusMessage
+        : IsRunning
+            ? (string.IsNullOrWhiteSpace(LastExitIp) ? $"Running (127.0.0.1:{Port})" : $"Running · {LastExitIp}")
+            : StatusMessage;
+}
+
+/// <summary>
+/// Result of importing a WireGuard .conf file into Make-It-Offline.
+/// </summary>
+public sealed record VpnImportResult(bool Success, ManagedVpnRoute? Route, string? ErrorMessage);
+
+public sealed record VpnBulkImportResult(
+    int Imported,
+    int Skipped,
+    int Failed,
+    IReadOnlyList<string> Errors)
+{
+    public bool Success => Failed == 0 && (Imported > 0 || Skipped > 0);
+
+    public string Message => Imported > 0
+        ? $"Imported {Imported} VPN {(Imported == 1 ? "server" : "servers")}. {Skipped} already existed; {Failed} failed."
+        : Skipped > 0 && Failed == 0
+            ? $"All {Skipped} VPN servers were already imported."
+            : $"No VPN servers imported. {Failed} failed.";
+}
+
+/// <summary>
+/// Result of testing a VPN route's SOCKS5 connectivity and exit IP.
+/// </summary>
+public sealed record VpnTestResult(bool Success, string? ExitIp, string Message);

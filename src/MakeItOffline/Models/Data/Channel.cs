@@ -38,6 +38,11 @@ public partial class Channel : ObservableObject
     [NotMapped]
     public int VideoCount { get; set; }
 
+    [NotMapped]
+    public string VpnRouteDisplay => string.IsNullOrWhiteSpace(VpnRoute)
+        ? "VPN: Automatic"
+        : VpnRoute == "Direct" ? "Direct" : $"VPN: {VpnRoute}";
+
     // Download profile
     public int? DownloadProfileId { get; set; }
     public DownloadProfile? DownloadProfile { get; set; }

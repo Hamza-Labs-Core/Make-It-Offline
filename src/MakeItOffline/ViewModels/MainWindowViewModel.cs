@@ -1,5 +1,6 @@
 ﻿using Avalonia.Threading;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -9,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.Services.Import;
+using MakeItOffline.Avalonia.Services.Proton;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Views;
@@ -31,6 +33,8 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly IDownloadQueueManager? _downloadQueueManager;
     private readonly IAppUpdateService? _appUpdateService;
     private readonly INotificationService? _notificationService;
+    private readonly IVpnGatewayManager? _vpnGatewayManager;
+    private readonly IProtonVpnExportService? _protonVpnExportService;
     private AppUpdateCheckResult? _latestAppUpdateCheck;
     private IThemeService? _themeService;
 
@@ -86,6 +90,21 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _newDownloadUrl = string.Empty;
+
+    public List<string> AvailableVpnRoutes => VpnRoutes.Choices(Settings.VpnGateways);
+
+    [ObservableProperty]
+    private string _selectedVpnRoute = VpnRoutes.Default;
+
+    public IReadOnlyList<ManagedVpnRoute> ManagedVpnRoutes => Settings.ManagedVpnRoutes;
+
+    public bool HasManagedVpnRoutes => Settings.ManagedVpnRoutes.Count > 0;
+
+    [ObservableProperty]
+    private bool _isVpnImportBusy;
+
+    [ObservableProperty]
+    private string _vpnImportStatus = "Select a folder to import all its Proton WireGuard configs.";
 
     [ObservableProperty]
     private bool _isSettingsSaveMessageVisible = false;
@@ -227,7 +246,9 @@ public partial class MainWindowViewModel : ViewModelBase
         IDownloadQueueManager downloadQueueManager,
         BackgroundJobService backgroundJobService,
         IAppUpdateService? appUpdateService = null,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        IVpnGatewayManager? vpnGatewayManager = null,
+        IProtonVpnExportService? protonVpnExportService = null)
         : this(
             contextFactory,
             videoRepository,
@@ -238,7 +259,9 @@ public partial class MainWindowViewModel : ViewModelBase
             backgroundJobService,
             ytDlpRunner: null,
             appUpdateService: appUpdateService,
-            notificationService: notificationService)
+            notificationService: notificationService,
+            vpnGatewayManager: vpnGatewayManager,
+            protonVpnExportService: protonVpnExportService)
     {
     }
 
@@ -252,7 +275,9 @@ public partial class MainWindowViewModel : ViewModelBase
         BackgroundJobService backgroundJobService,
         IYtDlpRunner? ytDlpRunner,
         IAppUpdateService? appUpdateService = null,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        IVpnGatewayManager? vpnGatewayManager = null,
+        IProtonVpnExportService? protonVpnExportService = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _settingsService = settingsService;
@@ -262,6 +287,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _ytDlpRunner = ytDlpRunner;
         _appUpdateService = appUpdateService;
         _notificationService = notificationService;
+        _vpnGatewayManager = vpnGatewayManager;
+        _protonVpnExportService = protonVpnExportService;
 
         // Load settings
         Settings = _settingsService.Settings;
@@ -269,7 +296,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SyncStagedAppUpdateState();
 
         // Initialize download service
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
@@ -505,7 +532,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private void RecreateDownloadService()
     {
         // Recreate download service with updated settings
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
     }
 
     /// <summary>
@@ -552,6 +579,8 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void ShowAddDownloadDialog()
     {
+        OnPropertyChanged(nameof(AvailableVpnRoutes));
+        SelectedVpnRoute = VpnRoutes.Default;
         IsAddDownloadDialogOpen = true;
         NewDownloadUrl = string.Empty;
     }
@@ -577,7 +606,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
             try
             {
-                await _downloadQueueManager.AddToQueueAsync(url);
+                await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute));
                 NavigateToQueue();
             }
             catch (Exception ex)
@@ -591,6 +620,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var downloadItem = new DownloadItem
         {
             Url = NewDownloadUrl,
+            VpnRoute = VpnRoutes.Selection(SelectedVpnRoute),
             Title = "Fetching video info...",
             Status = DownloadStatus.Queued,
             ProgressInfo = "Fetching info..."
@@ -718,6 +748,96 @@ public partial class MainWindowViewModel : ViewModelBase
     private void CloseSettingsOverlay()
     {
         IsSettingsOverlayVisible = false;
+    }
+
+    [RelayCommand]
+    private async Task RunProtonAutomaticSetup()
+    {
+        if (_protonVpnExportService == null)
+        {
+            VpnImportStatus = "Automatic Proton setup is unavailable. Use folder import instead.";
+            return;
+        }
+        if (IsVpnImportBusy)
+            return;
+
+        IsVpnImportBusy = true;
+        VpnImportStatus = "Preparing automatic Proton setup...";
+        try
+        {
+            var progress = new Progress<string>(message => VpnImportStatus = message);
+            var result = await _protonVpnExportService.ExportAndImportAsync(progress);
+            VpnImportStatus = result.Imported == 0 && result.Failed == 0 && result.Skipped == 0
+                ? "No new Proton servers were needed."
+                : result.Errors.Count > 0
+                    ? $"{result.Message} {string.Join(" ", result.Errors)}"
+                    : result.Message;
+            OnPropertyChanged(nameof(ManagedVpnRoutes));
+            OnPropertyChanged(nameof(HasManagedVpnRoutes));
+            OnPropertyChanged(nameof(AvailableVpnRoutes));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected failure during automatic Proton setup");
+            VpnImportStatus = $"Automatic setup failed: {ex.Message}. Use folder import instead.";
+        }
+        finally
+        {
+            IsVpnImportBusy = false;
+        }
+    }
+
+    public async Task ImportVpnConfigsFromFolderAsync(string folder)
+    {
+        if (_vpnGatewayManager == null)
+        {
+            VpnImportStatus = "The VPN gateway manager is unavailable.";
+            return;
+        }
+
+        IsVpnImportBusy = true;
+        VpnImportStatus = "Importing all WireGuard configs...";
+        try
+        {
+            var result = await _vpnGatewayManager.ImportWireGuardConfigsFromFolderAsync(folder);
+            VpnImportStatus = result.Errors.Count > 0
+                ? $"{result.Message} {string.Join(" ", result.Errors)}"
+                : result.Message;
+            OnPropertyChanged(nameof(ManagedVpnRoutes));
+            OnPropertyChanged(nameof(HasManagedVpnRoutes));
+            OnPropertyChanged(nameof(AvailableVpnRoutes));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to bulk import WireGuard configs");
+            VpnImportStatus = $"Import failed: {ex.Message}";
+        }
+        finally
+        {
+            IsVpnImportBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveVpnRoute(ManagedVpnRoute? route)
+    {
+        if (route == null || _vpnGatewayManager == null)
+            return;
+        try
+        {
+            if (await _vpnGatewayManager.RemoveRouteAsync(route.Name))
+            {
+                VpnImportStatus = $"Removed {route.Name}.";
+                OnPropertyChanged(nameof(ManagedVpnRoutes));
+                OnPropertyChanged(nameof(HasManagedVpnRoutes));
+                OnPropertyChanged(nameof(AvailableVpnRoutes));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove managed VPN route");
+            VpnImportStatus = $"Remove failed: {ex.Message}";
+        }
     }
 
     [RelayCommand]

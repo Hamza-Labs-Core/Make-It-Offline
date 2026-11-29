@@ -57,6 +57,7 @@ public class DownloadService
     private readonly ILoggerService _logger;
     private readonly AppSettings _settings;
     private readonly ICredentialService? _credentialService;
+    private readonly IVpnGatewayManager? _vpnGatewayManager;
 
     private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
@@ -66,8 +67,9 @@ public class DownloadService
         AppSettings settings,
         IVideoRepository videoRepository,
         ILoggerService logger,
-        ICredentialService? credentialService = null)
-        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null)
+        ICredentialService? credentialService = null,
+        IVpnGatewayManager? vpnGatewayManager = null)
+        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null, vpnGatewayManager)
     {
     }
 
@@ -76,12 +78,14 @@ public class DownloadService
         IVideoRepository videoRepository,
         ILoggerService logger,
         ICredentialService? credentialService,
-        IYtDlpRunner? ytDlpRunner)
+        IYtDlpRunner? ytDlpRunner,
+        IVpnGatewayManager? vpnGatewayManager = null)
     {
         _settings = settings;
         _videoRepository = videoRepository;
         _logger = logger;
         _credentialService = credentialService;
+        _vpnGatewayManager = vpnGatewayManager;
         _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
 
         var downloadFolder = DownloadFolder;
@@ -162,15 +166,23 @@ public class DownloadService
 
             _logger.LogInformation("Fetching video metadata: URL={Url}", item.Url);
 
+            var route = VpnRoutes.IsDirect(item.VpnRoute) ? null : item.VpnRoute;
+            if (route == null && item.VpnRoute == null)
+                route = VpnRoutes.Automatic(_settings.VpnGateways, item.QueueId).FirstOrDefault()?.Name;
+            item.ActiveVpnRoute = route ?? VpnRoutes.Direct;
+            var available = await EnsureRouteRunningAsync(route, cancellationToken);
+            if (!available.Success)
+                throw new InvalidOperationException($"VPN route unavailable: '{route ?? VpnRoutes.Direct}'. {available.ErrorMessage}");
+
             var fetchOptions = BuildFetchOptions();
-            VpnRoutes.Apply(fetchOptions, _settings.VpnGateways, item.VpnRoute);
+            VpnRoutes.Apply(fetchOptions, _settings.VpnGateways, route);
             var result = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
 
             if (result.Success && result.Data != null)
             {
                 // Update item with video info
                 item.Title = result.Data.Title ?? "Unknown Title";
-                item.ThumbnailUrl = item.VpnRoute == null ? result.Data.Thumbnail ?? "" : "";
+                item.ThumbnailUrl = route == null ? result.Data.Thumbnail ?? "" : "";
 
                 stopwatch.Stop();
                 _logger.LogPerformance("FetchVideoInfo", stopwatch.Elapsed, new
@@ -286,23 +298,89 @@ public class DownloadService
         TerminalInstance? terminal = null,
         CancellationToken cancellationToken = default)
     {
-        SyncRunnerSettings();
-        var stopwatch = Stopwatch.StartNew();
-        var downloadId = Guid.NewGuid();
-
-        // Use provided terminal or acquire one from pool
         var ownTerminal = terminal == null;
         var initialTitle = GetInitialTerminalTitle(item);
         terminal ??= await TerminalService.Instance.AcquireTerminalAsync(initialTitle)
                      ?? TerminalService.Instance.CreateTerminal(initialTitle);
+
+        try
+        {
+            var automaticRoutes = item.VpnRoute == null
+                ? VpnRoutes.Automatic(_settings.VpnGateways, item.QueueId)
+                : Array.Empty<VpnRouteEndpoint>();
+            if (automaticRoutes.Count == 0)
+            {
+                var route = VpnRoutes.IsDirect(item.VpnRoute) ? null : item.VpnRoute;
+                item.ActiveVpnRoute = route ?? VpnRoutes.Direct;
+                AppendRoute(terminal, route, switching: false);
+                var available = await EnsureRouteRunningAsync(route, cancellationToken);
+                if (!available.Success)
+                {
+                    SetRouteFailure(item, terminal, route, available.ErrorMessage);
+                    return false;
+                }
+                return await DownloadVideoOnceAsync(item, profile, terminal, route, cancellationToken);
+            }
+
+            var attempts = Math.Min(3, automaticRoutes.Count);
+            for (var attempt = 0; attempt < attempts; attempt++)
+            {
+                var route = automaticRoutes[attempt];
+                item.ActiveVpnRoute = route.Name;
+                AppendRoute(terminal, route.Name, switching: attempt > 0);
+                var available = await EnsureRouteRunningAsync(route.Name, cancellationToken);
+                var success = false;
+                if (available.Success)
+                {
+                    success = await DownloadVideoOnceAsync(item, profile, terminal, route.Name, cancellationToken);
+                    if (success)
+                        return true;
+                }
+                else
+                {
+                    SetRouteFailure(item, terminal, route.Name, available.ErrorMessage);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                if (attempt + 1 >= attempts || !ShouldCycleRoute(item.Url, item.ErrorType))
+                    return false;
+
+                var next = automaticRoutes[attempt + 1];
+                terminal.AppendLine($"Switching VPN server: {route.Name} -> {next.Name}");
+                item.Status = Models.DownloadStatus.Downloading;
+                item.ErrorMessage = string.Empty;
+                item.ErrorType = YtDlpErrorType.Unknown;
+                item.ProgressInfo = $"Switching from {route.Name} to {next.Name}...";
+            }
+
+            return false;
+        }
+        finally
+        {
+            if (ownTerminal)
+                TerminalService.Instance.ReleaseTerminal(terminal, item.Status == Models.DownloadStatus.Complete);
+        }
+    }
+
+    private async Task<bool> DownloadVideoOnceAsync(
+        DownloadItem item,
+        DownloadProfile? profile,
+        TerminalInstance terminal,
+        string? activeRoute,
+        CancellationToken cancellationToken)
+    {
+        SyncRunnerSettings();
+        var stopwatch = Stopwatch.StartNew();
+        var downloadId = Guid.NewGuid();
+        var initialTitle = GetInitialTerminalTitle(item);
 
         terminal.AppendLine($"Starting download: {initialTitle}");
         terminal.AppendLine($"URL: {item.Url}");
         terminal.AppendLine($"Profile: {profile?.Name ?? "Default"}");
         terminal.AppendLine(new string('-', 50));
 
-        _logger.LogInformation("Download started: DownloadId={DownloadId}, URL={Url}, Profile={ProfileName}",
-            downloadId, item.Url, profile?.Name ?? "Default");
+        _logger.LogInformation("Download started: DownloadId={DownloadId}, URL={Url}, Profile={ProfileName}, VpnRoute={VpnRoute}",
+            downloadId, item.Url, profile?.Name ?? "Default", activeRoute ?? VpnRoutes.Direct);
 
         await _throttle.WaitAsync(cancellationToken);
         _logger.LogDebug("Throttle acquired: DownloadId={DownloadId}, AvailableSlots={Available}",
@@ -332,7 +410,7 @@ public class DownloadService
                 {
                     Url = item.Url,
                     Title = item.Title ?? "Unknown Title",
-                    ThumbnailUrl = item.VpnRoute == null ? item.ThumbnailUrl : null,
+                    ThumbnailUrl = activeRoute == null ? item.ThumbnailUrl : null,
                     Status = Models.Data.DownloadStatus.Downloading,
                     DownloadProfileId = profile?.Id,
                     CreatedAt = DateTime.UtcNow
@@ -436,7 +514,7 @@ public class DownloadService
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
             var options = BuildOptionsFromProfile(profile, item.Url);
             var vpnGateways = _settings.VpnGateways;
-            VpnRoutes.ApplyToDownload(options, vpnGateways, item.VpnRoute);
+            VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
             // If video belongs to a channel, organize downloads into channel subfolder
             if (videoEntity.Channel != null && !string.IsNullOrEmpty(videoEntity.Channel.Name))
@@ -473,7 +551,7 @@ public class DownloadService
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
             var fetchOptions = BuildFetchOptions();
-            VpnRoutes.Apply(fetchOptions, vpnGateways, item.VpnRoute);
+            VpnRoutes.Apply(fetchOptions, vpnGateways, activeRoute);
             fetchOptions.Format = options.Format;
             var metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
@@ -616,10 +694,6 @@ public class DownloadService
                 terminal.AppendLine(new string('-', 50));
                 terminal.AppendLine($"Download completed successfully!");
                 terminal.AppendLine($"Output: {videoEntity.FilePath}");
-                if (ownTerminal)
-                {
-                    TerminalService.Instance.ReleaseTerminal(terminal, true);
-                }
 
                 return true;
             }
@@ -634,7 +708,7 @@ public class DownloadService
                     : "Download failed";
 
                 // Parse and classify the error type
-                errorMessage = VpnRoutes.DescribeError(item.VpnRoute, errorMessage);
+                errorMessage = VpnRoutes.DescribeError(activeRoute, errorMessage);
                 var errorType = ParseYtDlpError(errorMessage.Split('\n'), item.Url);
                 var isRetryable = IsRetryableError(errorType);
 
@@ -669,10 +743,6 @@ public class DownloadService
                 terminal.AppendLine(new string('-', 50));
                 terminal.AppendLine($"Download FAILED [{errorType}]: {errorMessage}");
                 terminal.AppendLine($"Retryable: {(isRetryable ? "Yes" : "No")}");
-                if (ownTerminal)
-                {
-                    TerminalService.Instance.ReleaseTerminal(terminal, false);
-                }
 
                 return false;
             }
@@ -721,10 +791,6 @@ public class DownloadService
 
             terminal.AppendLine(new string('-', 50));
             terminal.AppendLine("Download CANCELLED by user.");
-            if (ownTerminal)
-            {
-                TerminalService.Instance.ReleaseTerminal(terminal, false);
-            }
 
             return false;
         }
@@ -767,10 +833,6 @@ public class DownloadService
             terminal.AppendLine(new string('-', 50));
             terminal.AppendLine($"Download EXCEPTION: {ex.GetType().Name}");
             terminal.AppendLine(ex.Message);
-            if (ownTerminal)
-            {
-                TerminalService.Instance.ReleaseTerminal(terminal, false);
-            }
 
             return false;
         }
@@ -897,6 +959,48 @@ public class DownloadService
             options.AddCustomOption("--js-runtimes", "node");
         }
     }
+
+    private async Task<(bool Success, string? ErrorMessage)> EnsureRouteRunningAsync(
+        string? route,
+        CancellationToken cancellationToken)
+    {
+        return _vpnGatewayManager == null
+            ? (true, null)
+            : await _vpnGatewayManager.EnsureRouteRunningAsync(route, cancellationToken);
+    }
+
+    private void AppendRoute(TerminalInstance terminal, string? route, bool switching)
+    {
+        if (route == null)
+        {
+            terminal.AppendLine("Route: Direct");
+            return;
+        }
+        var endpoint = VpnRoutes.Endpoint(_settings.VpnGateways, route) ?? "endpoint unavailable";
+        terminal.AppendLine($"{(switching ? "Retrying with VPN server" : "VPN server")}: {route} ({endpoint})");
+    }
+
+    private static void SetRouteFailure(
+        DownloadItem item,
+        TerminalInstance terminal,
+        string? route,
+        string? error)
+    {
+        var message = $"VPN route unavailable: '{route ?? VpnRoutes.Direct}'. {error ?? "The gateway could not start."}";
+        item.Status = Models.DownloadStatus.Failed;
+        item.ErrorType = YtDlpErrorType.VpnRouteUnavailable;
+        item.ErrorMessage = message;
+        item.ProgressInfo = "Failed";
+        terminal.AppendLine(message);
+    }
+
+    internal static bool ShouldCycleRoute(string url, YtDlpErrorType errorType) => errorType switch
+    {
+        YtDlpErrorType.VpnRouteUnavailable or YtDlpErrorType.NetworkError => true,
+        YtDlpErrorType.AccessBlocked or YtDlpErrorType.BotDetection or YtDlpErrorType.RateLimited
+            when IsYouTube(url) => true,
+        _ => false
+    };
 
     private static bool IsYouTube(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&

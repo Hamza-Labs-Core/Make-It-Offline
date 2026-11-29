@@ -227,9 +227,37 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("close");
     }
 
+    private async Task ImportVpnForCoverageAsync()
+    {
+        var tools = Path.Combine(app.Root, "Local", "Make-It-Offline", "vpn", "tools");
+        Directory.CreateDirectory(tools);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp"),
+            Path.Combine(tools, OperatingSystem.IsWindows() ? "wireproxy.exe" : "wireproxy"), overwrite: true);
+        var source = Path.Combine(app.Root, "tour-proton");
+        Directory.CreateDirectory(source);
+        await File.WriteAllTextAsync(Path.Combine(source, "Proton-Test.conf"), """
+            [Interface]
+            PrivateKey = tour-private-test-key
+            Address = 10.2.0.2/32
+
+            [Peer]
+            PublicKey = tour-public-test-key
+            Endpoint = 192.0.2.1:51820
+            AllowedIPs = 0.0.0.0/0
+            """);
+        await DoAsync("pick", source);
+        await DoAsync("click", "button:Import folder");
+        await DoAsync("wait", "button:Remove Proton-Test VPN server");
+        await LookAsync();
+        await DoAsync("click", "button:Remove Proton-Test VPN server");
+    }
+
     private async Task SettingsAsync()
     {
         await DoAsync("open", "settings");
+        await LookAsync();
+        await ImportVpnForCoverageAsync();
+        await DoAsync("click", "expander:Advanced: manual external gateways");
         await LookAsync();
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "true");
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "true");

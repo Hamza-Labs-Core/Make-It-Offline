@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Manages imported WireGuard configurations (e.g. from Proton VPN) and local WireProxy SOCKS5 gateways.
+/// </summary>
+public interface IVpnGatewayManager : IDisposable
+{
+    /// <summary>
+    /// Raised whenever a managed route starts, stops, changes status, or is added/removed.
+    /// </summary>
+    event EventHandler? RoutesChanged;
+
+    /// <summary>
+    /// Returns the path to the wireproxy executable if installed locally or on PATH; otherwise null.
+    /// </summary>
+    string? FindWireProxyExecutable();
+
+    /// <summary>
+    /// Whether wireproxy is currently available to launch managed tunnels.
+    /// </summary>
+    bool IsWireProxyAvailable { get; }
+
+    /// <summary>
+    /// Returns the configured managed VPN routes with live runtime status.
+    /// </summary>
+    IReadOnlyList<ManagedVpnRoute> GetRoutes();
+
+    /// <summary>
+    /// Validates and imports a WireGuard .conf file, assigns a free local SOCKS5 port,
+    /// syncs Settings.VpnGateways, and persists settings.
+    /// </summary>
+    Task<VpnImportResult> ImportWireGuardConfigAsync(string sourceFilePath, string? customName = null);
+
+    Task<VpnBulkImportResult> ImportWireGuardConfigsAsync(
+        IEnumerable<string> sourceFilePaths,
+        CancellationToken cancellationToken = default);
+
+    Task<VpnBulkImportResult> ImportWireGuardConfigsFromFolderAsync(
+        string sourceFolder,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stops and removes a managed VPN route and its stored configuration file.
+    /// </summary>
+    Task<bool> RemoveRouteAsync(string routeName);
+
+    /// <summary>
+    /// Downloads, verifies SHA-256, and installs the official wireproxy binary for the current OS/architecture.
+    /// </summary>
+    Task<(bool Success, string Message)> InstallWireProxyAsync(IProgress<string>? progress = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ensures the named route's local WireProxy gateway is running (if it is a managed route).
+    /// Returns true if the route is running or is an external manual gateway; false with error if startup failed.
+    /// </summary>
+    Task<(bool Success, string? ErrorMessage)> EnsureRouteRunningAsync(string? routeName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stops a running managed VPN route gateway.
+    /// </summary>
+    void StopRoute(string routeName);
+
+    /// <summary>
+    /// Stops all managed VPN route gateways (called on app shutdown).
+    /// </summary>
+    void StopAll();
+
+    /// <summary>
+    /// Starts (if needed) and tests SOCKS5 connectivity and public exit IP for a managed route.
+    /// </summary>
+    Task<VpnTestResult> TestRouteAsync(string routeName, CancellationToken cancellationToken = default);
+}

@@ -123,6 +123,12 @@ public partial class AppSettings : ObservableObject
     private string _vpnGateways = string.Empty;
 
     /// <summary>
+    /// Managed WireGuard/WireProxy VPN routes imported via Settings (private .conf files are stored locally, not here).
+    /// </summary>
+    [ObservableProperty]
+    private System.Collections.Generic.List<ManagedVpnRoute> _managedVpnRoutes = new();
+
+    /// <summary>
     /// Clipboard monitoring settings for automatic URL detection
     /// </summary>
     [ObservableProperty]

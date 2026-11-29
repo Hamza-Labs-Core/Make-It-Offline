@@ -166,6 +166,16 @@
                                Height="32" FontSize="12" Padding="12,4"/>
                     </Grid>
 
+                    <StackPanel Spacing="4" Margin="0,8,0,0">
+                        <TextBlock Text="VPN route" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <ComboBox AutomationProperties.Name="VPN route"
+                                  ItemsSource="{Binding AvailableVpnRoutes}"
+                                  SelectedItem="{Binding SelectedVpnRoute}"
+                                  HorizontalAlignment="Stretch"/>
+                        <TextBlock Text="App default automatically cycles imported servers when needed. Direct bypasses the VPN."
+                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+
                     <!-- Dialog Actions -->
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
                         <Button Content="Cancel"

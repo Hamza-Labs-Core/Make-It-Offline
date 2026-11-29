@@ -77,14 +77,16 @@ public class DownloadServiceTests : IDisposable
         AppSettings? settings = null,
         IVideoRepository? videoRepository = null,
         ICredentialService? credentialService = null,
-        FakeYtDlpRunner? runner = null)
+        FakeYtDlpRunner? runner = null,
+        IVpnGatewayManager? vpnGatewayManager = null)
     {
         return new DownloadService(
             settings ?? _testSettings,
             videoRepository ?? CreateDefaultVideoRepositoryMock().Object,
             _mockLogger.Object,
             credentialService,
-            runner ?? new FakeYtDlpRunner());
+            runner ?? new FakeYtDlpRunner(),
+            vpnGatewayManager);
     }
 
     [Fact]
@@ -95,6 +97,114 @@ public class DownloadServiceTests : IDisposable
         VpnRoutes.ApplyToDownload(options, "Office=socks5h://127.0.0.1:1080", "Office");
 
         options.Format.Should().StartWith("(bestaudio/best)[protocol");
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenYouTubeBlocksRoute_ShouldCycleToAnotherGateway()
+    {
+        _testSettings.VpnGateways = "One=socks5h://127.0.0.1:18101\nTwo=socks5h://127.0.0.1:18102";
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=abc" };
+        var routes = VpnRoutes.Automatic(_testSettings.VpnGateways, item.QueueId);
+        var first = routes[0];
+        var second = routes[1];
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, options) => Task.FromResult(options!.Proxy == first.Endpoint
+                ? new RunResult<string>(false, ["ERROR: [youtube] Unable to download video data: HTTP Error 403: Forbidden"], null!)
+                : new RunResult<string>(true, [], "video.mp4"))
+        };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeTrue();
+
+        runner.DownloadCalls.Select(call => call.Options!.Proxy).Should().Equal(first.Endpoint, first.Endpoint, second.Endpoint);
+        item.ActiveVpnRoute.Should().Be(second.Name);
+        item.Status.Should().Be(UiDownloadStatus.Complete);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenManagedRouteCannotStart_ShouldTryTheNextRoute()
+    {
+        _testSettings.VpnGateways = "One=socks5h://127.0.0.1:18101\nTwo=socks5h://127.0.0.1:18102";
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=abc" };
+        var routes = VpnRoutes.Automatic(_testSettings.VpnGateways, item.QueueId);
+        var manager = new Mock<IVpnGatewayManager>();
+        manager.Setup(service => service.EnsureRouteRunningAsync(routes[0].Name, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((false, "Gateway is down"));
+        manager.Setup(service => service.EnsureRouteRunningAsync(routes[1].Name, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((true, null));
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(true, [], "video.mp4"))
+        };
+
+        (await CreateService(runner: runner, vpnGatewayManager: manager.Object).DownloadVideoAsync(item)).Should().BeTrue();
+
+        runner.DownloadCalls.Should().ContainSingle().Which.Options!.Proxy.Should().Be(routes[1].Endpoint);
+        item.ActiveVpnRoute.Should().Be(routes[1].Name);
+        manager.Verify(service => service.EnsureRouteRunningAsync(routes[0].Name, It.IsAny<CancellationToken>()), Times.Once);
+        manager.Verify(service => service.EnsureRouteRunningAsync(routes[1].Name, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenNamedRouteIsBlocked_ShouldKeepItPinned()
+    {
+        _testSettings.VpnGateways = "Pinned=socks5h://127.0.0.1:18101\nOther=socks5h://127.0.0.1:18102";
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(
+                false, ["ERROR: [youtube] Sign in to confirm you're not a bot"], null!))
+        };
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=abc", VpnRoute = "Pinned" };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeFalse();
+
+        runner.DownloadCalls.Should().ContainSingle().Which.Options!.Proxy.Should().Be("socks5h://127.0.0.1:18101");
+        item.ActiveVpnRoute.Should().Be("Pinned");
+        item.ErrorType.Should().Be(YtDlpErrorType.BotDetection);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenDirectIsSelected_ShouldNotUseTheAutomaticPool()
+    {
+        _testSettings.VpnGateways = "One=socks5h://127.0.0.1:18101";
+        var runner = new FakeYtDlpRunner();
+        var item = new DownloadItem { Url = "https://example.com/video", VpnRoute = VpnRoutes.Direct };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeFalse();
+
+        runner.DownloadCalls.Should().ContainSingle().Which.Options!.Proxy.Should().BeNullOrEmpty();
+        item.ActiveVpnRoute.Should().Be(VpnRoutes.Direct);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenAnotherSiteIsForbidden_ShouldNotCycleGateways()
+    {
+        _testSettings.VpnGateways = "One=socks5h://127.0.0.1:18101\nTwo=socks5h://127.0.0.1:18102";
+        var runner = CreateRunnerThatIsRefused();
+        var item = new DownloadItem { Url = "https://example.com/video" };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeFalse();
+
+        runner.DownloadCalls.Should().ContainSingle();
+        item.ErrorType.Should().Be(YtDlpErrorType.AccessBlocked);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenEveryAutomaticRouteIsBlocked_ShouldStopAfterThree()
+    {
+        _testSettings.VpnGateways = string.Join('\n', Enumerable.Range(1, 4)
+            .Select(index => $"Server {index}=socks5h://127.0.0.1:{18100 + index}"));
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(
+                false, ["ERROR: [youtube] Sign in to confirm you're not a bot"], null!))
+        };
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=abc" };
+
+        (await CreateService(runner: runner).DownloadVideoAsync(item)).Should().BeFalse();
+
+        runner.DownloadCalls.Should().HaveCount(3);
+        runner.DownloadCalls.Select(call => call.Options!.Proxy).Should().OnlyHaveUniqueItems();
     }
 
     [Theory]

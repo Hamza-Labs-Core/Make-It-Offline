@@ -308,6 +308,6 @@ For questions about versioning:
 
 ---
 
-**Last Updated**: 2025-10-10
-**Current Version**: 0.1.0-alpha
-**Next Release**: 0.1.0-alpha (Phase 1 MVP)
+**Last Updated**: 2026-11-28
+**Current Version**: 0.3.5-beta
+**Next Release**: 0.3.6-beta
