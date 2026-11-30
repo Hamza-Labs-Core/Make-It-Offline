@@ -504,7 +504,7 @@ Organize subscriptions into groups:
 - Try using full path to executable
 
 #### Downloads Failing
-- Update yt-dlp: `yt-dlp -U`
+- Update yt-dlp: Settings → Updates → **Update yt-dlp**
 - Check internet connection
 - Try different quality profile
 - Check if site needs authentication

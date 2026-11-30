@@ -95,6 +95,53 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateYtDlp_ShouldUpdateAndShowTheNewVersion()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.Settings.Update.InstalledYtDlpVersion = "2025.01.01";
+        var updater = new Mock<IUpdateService>();
+        updater.Setup(u => u.UpdateYtDlpAsync(It.IsAny<IProgress<double>?>())).ReturnsAsync(true);
+        updater.Setup(u => u.GetInstalledYtDlpVersionAsync()).ReturnsAsync("2026.11.20");
+        viewModel.YtDlpUpdater = updater.Object;
+
+        await viewModel.UpdateYtDlpCommand.ExecuteAsync(null);
+
+        updater.Verify(u => u.UpdateYtDlpAsync(It.IsAny<IProgress<double>?>()), Times.Once);
+        viewModel.Settings.Update.InstalledYtDlpVersion.Should().Be("2026.11.20");
+        viewModel.YtDlpUpdateStatusText.Should().Be("Updated yt-dlp from 2025.01.01 to 2026.11.20.");
+        viewModel.IsUpdatingYtDlp.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UpdateYtDlp_ShouldSayWhenItIsAlreadyTheLatest()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.Settings.Update.InstalledYtDlpVersion = "2026.11.20";
+        var updater = new Mock<IUpdateService>();
+        updater.Setup(u => u.UpdateYtDlpAsync(It.IsAny<IProgress<double>?>())).ReturnsAsync(true);
+        updater.Setup(u => u.GetInstalledYtDlpVersionAsync()).ReturnsAsync("2026.11.20");
+        viewModel.YtDlpUpdater = updater.Object;
+
+        await viewModel.UpdateYtDlpCommand.ExecuteAsync(null);
+
+        viewModel.YtDlpUpdateStatusText.Should().Be("yt-dlp 2026.11.20 is the latest version.");
+    }
+
+    [Fact]
+    public async Task UpdateYtDlp_ShouldSayWhenItFails()
+    {
+        var viewModel = CreateViewModel();
+        var updater = new Mock<IUpdateService>();
+        updater.Setup(u => u.UpdateYtDlpAsync(It.IsAny<IProgress<double>?>())).ReturnsAsync(false);
+        viewModel.YtDlpUpdater = updater.Object;
+
+        await viewModel.UpdateYtDlpCommand.ExecuteAsync(null);
+
+        viewModel.YtDlpUpdateStatusText.Should().Contain("failed");
+        viewModel.IsUpdatingYtDlp.Should().BeFalse();
+    }
+
+    [Fact]
     public void Constructor_ShouldInitializeWithDefaultValues()
     {
         // Act
