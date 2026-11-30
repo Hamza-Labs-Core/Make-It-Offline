@@ -214,6 +214,34 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CheckAll_ShouldGiveEachChannelItsOwnCheckToDownloadFrom()
+    {
+        await SubscribeAsync("https://www.youtube.com/@checkall", "Fake checkall");
+
+        await app.RunAsync("click", "button:Check All", "--no-wait");
+        await AppFixture.EventuallyAsync(
+            async () => await app.RunAsync("get", "button:Check All", "enabled") == "yes", "the check is done", seconds: 60);
+
+        // Nothing is queued by the check
+        await using (var context = app.OpenDatabase())
+            context.DownloadQueue.Count(q => q.Url.Contains("checkall")).Should().Be(0);
+
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Terminal");
+        await app.RunAsync("wait", "text:Check: Fake checkall", "--timeout", "30");
+
+        await app.RunAsync("click", "tab:Operations");
+        var operations = await app.RunAsync("text");
+        operations.Should().Contain("Check Fake checkall").And.Contain("Check Seeded channel").And.NotContain("Check All Subscriptions");
+        await app.RunAsync("click", "row:Check Fake checkall >> Download All");
+        await app.RunAsync("click", "tab:Downloads");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync("#QueueItemsControl")).Count(r => r.Contains("checkall")) == 3,
+            "the videos found on the channel are queued from its check");
+        await app.RunAsync("open", "subscriptions");
+    }
+
+    [Fact]
     public async Task Playlist_ShouldRememberItsVideos()
     {
         await SubscribeAsync("https://www.youtube.com/playlist?list=mylist", "Fake mylist", "Playlists");

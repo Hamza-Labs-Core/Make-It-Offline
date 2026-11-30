@@ -468,7 +468,7 @@
                                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                                                 <TextBlock FontSize="12" Foreground="{DynamicResource SuccessBrush}">
                                                                     <Run Text="{Binding FoundVideos.Count}"/>
-                                                                    <Run Text=" new video(s) found"/>
+                                                                    <Run Text=" video(s) to download"/>
                                                                 </TextBlock>
                                                             </StackPanel>
                                                             <Button Grid.Column="1"

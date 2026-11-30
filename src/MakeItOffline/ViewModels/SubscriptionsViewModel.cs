@@ -437,7 +437,25 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
         IsCheckingChannel = true;
         CheckingChannelId = channel.Id;
+        try
+        {
+            await RunChannelCheckAsync(channel);
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+        }
+        finally
+        {
+            IsCheckingChannel = false;
+            CheckingChannelId = null;
+        }
+    }
 
+    /// <summary>
+    /// Checks one channel as its own operation, with its live output in a terminal and a download button for what it finds.
+    /// </summary>
+    /// <returns>The number of videos found that are not downloaded.</returns>
+    private async Task<int> RunChannelCheckAsync(Channel channel)
+    {
         // Create terminal for live output
         var terminal = TerminalService.Instance.CreateTerminal($"Check: {channel.Name}");
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalCreated,
@@ -494,10 +512,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             historyService.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
                 result.Success ? null : result.ErrorMessage);
             TerminalService.Instance.ReleaseTerminal(terminal, result.Success);
-
-            // Refresh the channel data to show updated video count
-            await LoadSubscriptionsAsync();
-            await LoadStatsAsync();
+            return newVideoCount;
         }
         catch (Exception ex)
         {
@@ -508,11 +523,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             operation.AppendOutput(errorMsg);
             historyService.Complete(operation, OperationStatus.Failed, ex.Message);
             TerminalService.Instance.ReleaseTerminal(terminal, false);
-        }
-        finally
-        {
-            IsCheckingChannel = false;
-            CheckingChannelId = null;
+            return 0;
         }
     }
 
@@ -527,7 +538,25 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
         IsCheckingPlaylist = true;
         CheckingPlaylistId = playlist.Id;
+        try
+        {
+            await RunPlaylistCheckAsync(playlist);
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+        }
+        finally
+        {
+            IsCheckingPlaylist = false;
+            CheckingPlaylistId = null;
+        }
+    }
 
+    /// <summary>
+    /// Checks one playlist as its own operation, with its live output in a terminal and a download button for what it finds.
+    /// </summary>
+    /// <returns>The number of videos found that are not downloaded.</returns>
+    private async Task<int> RunPlaylistCheckAsync(Playlist playlist)
+    {
         // Create terminal for live output
         var terminal = TerminalService.Instance.CreateTerminal($"Check: {playlist.Name}");
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalCreated,
@@ -584,10 +613,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             historyService.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
                 result.Success ? null : result.ErrorMessage);
             TerminalService.Instance.ReleaseTerminal(terminal, result.Success);
-
-            // Refresh the playlist data to show updated video count
-            await LoadSubscriptionsAsync();
-            await LoadStatsAsync();
+            return newVideoCount;
         }
         catch (Exception ex)
         {
@@ -598,11 +624,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             operation.AppendOutput(errorMsg);
             historyService.Complete(operation, OperationStatus.Failed, ex.Message);
             TerminalService.Instance.ReleaseTerminal(terminal, false);
-        }
-        finally
-        {
-            IsCheckingPlaylist = false;
-            CheckingPlaylistId = null;
+            return 0;
         }
     }
 
@@ -678,69 +700,40 @@ public partial class SubscriptionsViewModel : ViewModelBase
         IsCheckingSubscriptions = true;
         IsCheckingInProgress = true;
 
-        // Add to operations history
-        var historyService = OperationsHistoryService.Instance;
-        var operation = historyService.AddOperation(
-            OperationType.Check,
-            "Check All Subscriptions",
-            "Starting subscription check...");
-
+        // Each channel and playlist is its own operation with its own terminal (the pool reuses the oldest
+        // finished one) and its own download button for what it finds. The check itself queues nothing.
         try
         {
             var channelsList = Channels.ToList();
             var playlistsList = Playlists.ToList();
             CheckProgressTotal = channelsList.Count + playlistsList.Count;
             CheckProgressCurrent = 0;
+            _logger.LogInformation("Checking all subscriptions: Channels={Channels}, Playlists={Playlists}",
+                channelsList.Count, playlistsList.Count);
 
-            int totalNewVideos = 0;
-
-            // Run in background thread
-            await Task.Run(async () =>
+            var totalFound = 0;
+            foreach (var channel in channelsList)
             {
-                // Check channels
-                foreach (var channel in channelsList)
-                {
-                    CheckProgressMessage = $"Checking {channel.Name}...";
-                    historyService.UpdateProgress(operation, CheckProgressCurrent, CheckProgressTotal, $"Checking {channel.Name}...");
+                CheckProgressMessage = $"Checking {channel.Name}...";
+                CheckingChannelId = channel.Id;
+                totalFound += await RunChannelCheckAsync(channel);
+                CheckProgressCurrent++;
+            }
+            CheckingChannelId = null;
 
-                    try
-                    {
-                        var newVideos = await _subscriptionService.CheckChannelForNewVideosAsync(channel.Id);
-                        totalNewVideos += newVideos.Count();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error checking channel {ChannelId}", channel.Id);
-                    }
-                    CheckProgressCurrent++;
-                }
+            foreach (var playlist in playlistsList)
+            {
+                CheckProgressMessage = $"Checking {playlist.Name}...";
+                CheckingPlaylistId = playlist.Id;
+                totalFound += await RunPlaylistCheckAsync(playlist);
+                CheckProgressCurrent++;
+            }
+            CheckingPlaylistId = null;
 
-                // Check playlists
-                foreach (var playlist in playlistsList)
-                {
-                    CheckProgressMessage = $"Checking {playlist.Name}...";
-                    historyService.UpdateProgress(operation, CheckProgressCurrent, CheckProgressTotal, $"Checking {playlist.Name}...");
-
-                    try
-                    {
-                        var newVideos = await _subscriptionService.CheckPlaylistForNewVideosAsync(playlist.Id);
-                        totalNewVideos += newVideos.Count();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error checking playlist {PlaylistId}", playlist.Id);
-                    }
-                    CheckProgressCurrent++;
-                }
-            });
-
-            var resultMessage = totalNewVideos > 0
-                ? $"Found {totalNewVideos} new video(s)!"
+            CheckProgressMessage = totalFound > 0
+                ? $"Found {totalFound} video(s) to download, listed per channel in the Queue"
                 : "No new videos found";
-
-            CheckProgressMessage = resultMessage;
-            historyService.Complete(operation, OperationStatus.Completed);
-            operation.Description = resultMessage;
+            _logger.LogInformation("Checked all subscriptions: Found={Found}", totalFound);
 
             await LoadSubscriptionsAsync();
             await LoadStatsAsync();
@@ -752,10 +745,11 @@ public partial class SubscriptionsViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Error checking all subscriptions");
             CheckProgressMessage = "Error during check";
-            historyService.Complete(operation, OperationStatus.Failed, ex.Message);
         }
         finally
         {
+            CheckingChannelId = null;
+            CheckingPlaylistId = null;
             IsCheckingSubscriptions = false;
             IsCheckingInProgress = false;
             CheckProgressMessage = string.Empty;

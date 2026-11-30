@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.11-beta] - 2026-11-30
+
+### Fixed
+- **Check all gave no way to download what it found.** It ran as one operation with no terminal and only reported a total. Each channel and playlist is now checked as its own operation, with its yt-dlp output live in its own terminal (the oldest finished terminal is reused once there are as many as the limit), and each one that finds videos shows how many there are to download and a **Download All** button that queues them on the channel's VPN connection. The check itself queues nothing.
+- Terminals are given back as soon as an operation ends, so the next one reuses them instead of opening a new tab.
+
 ## [0.3.10-beta] - 2026-11-30
 
 ### Added
