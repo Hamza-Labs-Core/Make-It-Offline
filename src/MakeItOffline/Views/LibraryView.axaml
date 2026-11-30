@@ -68,7 +68,14 @@
                  Padding="0">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="models:Channel">
-              <Grid ColumnDefinitions="Auto,*" Margin="4,4">
+              <Grid ColumnDefinitions="Auto,*" Margin="4,4" Background="Transparent">
+                <Grid.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="Remove from library…"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestRemoveChannelCommand}"
+                              CommandParameter="{Binding}" />
+                  </ContextMenu>
+                </Grid.ContextMenu>
                 <!-- Channel Thumbnail - simplified to avoid icon change issues -->
                 <Border Grid.Column="0"
                         Width="32"
@@ -892,6 +899,40 @@
             <Button Content="Remove"
                     Classes="DangerButton"
                     Command="{Binding ConfirmDeleteVideoCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Remove Channel Confirmation Dialog -->
+    <Border Grid.Row="0" Grid.RowSpan="4"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsRemoveChannelConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="14">
+          <TextBlock Text="Remove channel from library?"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding ChannelPendingRemoval.Name}"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="This removes the channel and all its videos from the library and stops checking it. It cannot be undone. Downloaded files stay on disk."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8"
+                      Margin="0,6,0,0">
+            <Button Content="Cancel"
+                    Command="{Binding CancelRemoveChannelCommand}" />
+            <Button Content="Remove"
+                    Classes="DangerButton"
+                    Command="{Binding ConfirmRemoveChannelCommand}" />
           </StackPanel>
         </StackPanel>
       </Border>

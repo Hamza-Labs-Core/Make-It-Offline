@@ -277,6 +277,20 @@
                                                            <PathIcon Data="{StaticResource IconClose}" Width="16" Height="16"/>
                                                 </Button>
                                                     <!-- Retry (Failed only) -->
+                                                    <Button Classes="RowAction"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ShowDetailsCommand}"
+                                                           CommandParameter="{Binding}"
+                                                           ToolTip.Tip="Details: full error and tool output"
+                                                           AutomationProperties.Name="Download details">
+                                                        <PathIcon Data="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" Width="14" Height="14"/>
+                                                    </Button>
+                                                    <Button Classes="RowAction"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).OpenUrlCommand}"
+                                                           CommandParameter="{Binding}"
+                                                           ToolTip.Tip="Open the video page in the browser"
+                                                           AutomationProperties.Name="Open video page">
+                                                        <PathIcon Data="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z" Width="14" Height="14"/>
+                                                    </Button>
                                                     <Button Classes="RowAction Add"
                                                            Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).RetryCommand}"
                                                            CommandParameter="{Binding QueueId}"
@@ -791,6 +805,41 @@
                                FontSize="12"/>
                     </StackPanel>
                 </StackPanel>
+            </Border>
+        </Border>
+        <!-- Download Details Dialog: full error and the download's own tool output -->
+        <Border Grid.Row="0" Grid.RowSpan="4"
+                Background="{DynamicResource OverlayBackgroundBrush}"
+                IsVisible="{Binding IsDetailsOpen}">
+            <Border Classes="Dialog" Width="760" MaxHeight="600" VerticalAlignment="Center">
+                <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
+                    <SelectableTextBlock Grid.Row="0" Text="{Binding DetailsItem.Title}" FontSize="16" FontWeight="SemiBold"
+                                         TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <SelectableTextBlock Text="{Binding DetailsItem.Url}" Classes="Meta" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Open in browser" Classes="SecondaryButton" Padding="10,3"
+                                Command="{Binding OpenUrlCommand}" CommandParameter="{Binding DetailsItem}"/>
+                    </Grid>
+                    <StackPanel Grid.Row="2" Spacing="4">
+                        <TextBlock Classes="Meta">
+                            <Run Text="Status:"/>
+                            <Run Text="{Binding DetailsItem.Status}"/>
+                            <Run Text="  ·  "/>
+                            <Run Text="{Binding DetailsItem.VpnRouteDisplay}"/>
+                        </TextBlock>
+                        <SelectableTextBlock Text="{Binding DetailsItem.ErrorMessage}" TextWrapping="Wrap"
+                                             Foreground="{DynamicResource ErrorBrush}"
+                                             IsVisible="{Binding DetailsItem.ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
+                    <Border Grid.Row="3" Classes="Card" Padding="8">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                            <SelectableTextBlock Text="{Binding DetailsOutput}" FontFamily="Consolas,Menlo,monospace" FontSize="12"
+                                                 AutomationProperties.Name="Download output"/>
+                        </ScrollViewer>
+                    </Border>
+                    <Button Grid.Row="4" Content="Close" HorizontalAlignment="Right" Padding="14,4"
+                            Command="{Binding CloseDetailsCommand}"/>
+                </Grid>
             </Border>
         </Border>
     </Grid>

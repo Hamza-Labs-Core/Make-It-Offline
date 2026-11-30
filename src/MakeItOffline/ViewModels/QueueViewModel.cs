@@ -717,6 +717,53 @@ public partial class QueueViewModel : ViewModelBase
         }
     }
 
+    // Download details dialog: full error and the download's own tool output
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDetailsOpen))]
+    private DownloadItem? _detailsItem;
+
+    [ObservableProperty]
+    private string _detailsOutput = string.Empty;
+
+    public bool IsDetailsOpen => DetailsItem != null;
+
+    [RelayCommand]
+    private void ShowDetails(DownloadItem? item)
+    {
+        if (item == null)
+            return;
+        DetailsOutput = item.GetOutput() is { Length: > 0 } output
+            ? output
+            : "No tool output yet. It appears here once the download starts.";
+        DetailsItem = item;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ShowDownloadDetails", item.QueueId, item.Status });
+    }
+
+    [RelayCommand]
+    private void CloseDetails() => DetailsItem = null;
+
+    /// <summary>Opens the download's web page in the default browser.</summary>
+    [RelayCommand]
+    private void OpenUrl(DownloadItem? item)
+    {
+        if (item == null || !Uri.TryCreate(item.Url, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+        {
+            return;
+        }
+
+        try
+        {
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+            _logger.LogInformation("Opened download URL in browser: {Url}", uri.AbsoluteUri);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open download URL: {Url}", item.Url);
+        }
+    }
+
     [RelayCommand]
     private async Task RetryAsync(Guid queueId)
     {

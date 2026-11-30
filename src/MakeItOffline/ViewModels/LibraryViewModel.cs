@@ -931,6 +931,51 @@ public partial class LibraryViewModel : ViewModelBase
         await DeleteVideoAsync(video);
     }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRemoveChannelConfirmOpen))]
+    private Channel? _channelPendingRemoval;
+
+    public bool IsRemoveChannelConfirmOpen => ChannelPendingRemoval != null;
+
+    /// <summary>Ask before removing a channel from the library: it cannot be undone.</summary>
+    [RelayCommand]
+    private void RequestRemoveChannel(Channel? channel)
+    {
+        ChannelPendingRemoval = channel;
+    }
+
+    [RelayCommand]
+    private void CancelRemoveChannel()
+    {
+        ChannelPendingRemoval = null;
+    }
+
+    /// <summary>
+    /// Removes the channel and its video entries from the library. Files on disk are kept.
+    /// </summary>
+    [RelayCommand]
+    private async Task ConfirmRemoveChannelAsync()
+    {
+        var channel = ChannelPendingRemoval;
+        ChannelPendingRemoval = null;
+        if (channel == null)
+            return;
+
+        _logger.LogInformation("Removing channel from library: {ChannelId} {Name}", channel.Id, channel.Name);
+        try
+        {
+            await new LibraryRemoval(_contextFactory, _logger).RemoveChannelAsync(channel.Id);
+            if (SelectedChannel?.Id == channel.Id)
+                SelectedChannel = null;
+            Channels.Remove(channel);
+            await LoadPageAsync(1);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove channel {ChannelId} from library", channel.Id);
+        }
+    }
+
     partial void OnSelectedVideoChanged(Video? value)
     {
         // Update command states when selection changes

@@ -26,6 +26,7 @@ public class SubscriptionService : ISubscriptionService
     private readonly ILoggerService _logger;
     private readonly HttpClient _httpClient;
     private readonly AppSettings _settings;
+    private readonly IVpnGatewayManager? _vpnGatewayManager;
 
     private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
@@ -40,8 +41,9 @@ public class SubscriptionService : ISubscriptionService
         IChannelRepository channelRepository,
         IPlaylistRepository playlistRepository,
         IVideoRepository videoRepository,
-        AppSettings settings)
-        : this(channelRepository, playlistRepository, videoRepository, settings, ytDlpRunner: null)
+        AppSettings settings,
+        IVpnGatewayManager? vpnGatewayManager = null)
+        : this(channelRepository, playlistRepository, videoRepository, settings, ytDlpRunner: null, vpnGatewayManager)
     {
     }
 
@@ -53,8 +55,10 @@ public class SubscriptionService : ISubscriptionService
         IPlaylistRepository playlistRepository,
         IVideoRepository videoRepository,
         AppSettings settings,
-        IYtDlpRunner? ytDlpRunner)
+        IYtDlpRunner? ytDlpRunner,
+        IVpnGatewayManager? vpnGatewayManager = null)
     {
+        _vpnGatewayManager = vpnGatewayManager;
         _logger = LoggerService.ForContext<SubscriptionService>();
         _channelRepository = channelRepository;
         _playlistRepository = playlistRepository;
@@ -86,6 +90,67 @@ public class SubscriptionService : ISubscriptionService
         };
         VpnRoutes.Apply(options, _settings.VpnGateways, vpnRoute);
         return options;
+    }
+
+    private OptionSet CreateMetadataOptions(string? vpnRoute)
+    {
+        var options = new OptionSet();
+        VpnRoutes.Apply(options, _settings.VpnGateways, vpnRoute);
+        return options;
+    }
+
+    /// <summary>
+    /// Routes to try for a check, in order. App default (null) uses up to three gateways of the VPN pool,
+    /// like downloads; a pinned server or Direct is used as chosen. Without gateways, App default is direct.
+    /// </summary>
+    internal static IReadOnlyList<string?> CheckRoutes(string? vpnRoute, string? gateways)
+    {
+        if (vpnRoute != null)
+            return [vpnRoute];
+        var pool = VpnRoutes.Automatic(gateways, Guid.NewGuid());
+        return pool.Count == 0 ? [null] : pool.Take(3).Select(route => (string?)route.Name).ToList();
+    }
+
+    /// <summary>
+    /// Runs a check fetch through the channel's route. Starts the gateway first; when YouTube blocks the
+    /// server or the tunnel fails, moves that pool connection to another server (a YouTube block marks the
+    /// server blocked for good) and tries the next gateway.
+    /// </summary>
+    private async Task<RunResult<VideoData>> FetchThroughRouteAsync(
+        string url,
+        string? vpnRoute,
+        Func<string?, OptionSet> createOptions)
+    {
+        RunResult<VideoData>? last = null;
+        foreach (var route in CheckRoutes(vpnRoute, _settings.VpnGateways))
+        {
+            if (_vpnGatewayManager != null && route != null && !VpnRoutes.IsDirect(route))
+            {
+                var started = await _vpnGatewayManager.EnsureRouteRunningAsync(route);
+                if (!started.Success)
+                {
+                    _logger.LogWarning("Check route unavailable: Route={Route}, URL={Url}, Error={Error}", route, url, started.ErrorMessage ?? "");
+                    last = new RunResult<VideoData>(false, [$"ERROR: VPN route unavailable: '{route}'. {started.ErrorMessage}"], null!);
+                    await _vpnGatewayManager.RotateRouteAsync(route, blocked: false, nameof(YtDlpErrorType.VpnRouteUnavailable));
+                    continue;
+                }
+            }
+
+            _logger.LogInformation("Checking through route: Route={Route}, URL={Url}", route ?? VpnRoutes.Direct, url);
+            var result = await _ytdl.RunVideoDataFetchAsync(url, overrideOptions: createOptions(route));
+            if (result.Success && result.Data != null)
+                return result;
+
+            last = result;
+            var errorType = DownloadService.ParseYtDlpError(result.ErrorOutput, url);
+            if (route == null || VpnRoutes.IsDirect(route) || !DownloadService.ShouldCycleRoute(url, errorType))
+                return result;
+            if (_vpnGatewayManager != null)
+                await _vpnGatewayManager.RotateRouteAsync(route, DownloadService.IsServerBlock(url, errorType), errorType.ToString());
+            _logger.LogWarning("Check failed on route {Route} ({ErrorType}); trying another VPN server", route, errorType);
+        }
+
+        return last ?? new RunResult<VideoData>(false, ["ERROR: No route available for the check."], null!);
     }
 
     #region Channel Operations
@@ -347,9 +412,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch channel/playlist metadata (yt-dlp treats channels as playlists)
-            var options = new OptionSet();
-            VpnRoutes.Apply(options, _settings.VpnGateways, channel.VpnRoute);
-            var result = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
+            var result = await FetchThroughRouteAsync(channel.Url, channel.VpnRoute, CreateMetadataOptions);
 
             if (result.Success && result.Data != null)
             {
@@ -389,9 +452,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Fetch playlist metadata
-            var options = new OptionSet();
-            VpnRoutes.Apply(options, _settings.VpnGateways, playlist.VpnRoute);
-            var result = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
+            var result = await FetchThroughRouteAsync(playlist.Url, playlist.VpnRoute, CreateMetadataOptions);
 
             if (result.Success && result.Data != null)
             {
@@ -451,8 +512,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions(channel.VpnRoute);
-            var result = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
+            var result = await FetchThroughRouteAsync(channel.Url, channel.VpnRoute, CreateFetchOptions);
             _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
                 channelId, result.Success);
 
@@ -550,8 +610,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions(channel.VpnRoute);
-            var fetchResult = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
+            var fetchResult = await FetchThroughRouteAsync(channel.Url, channel.VpnRoute, CreateFetchOptions);
 
             // Log yt-dlp output
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -688,8 +747,7 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            var options = CreateFetchOptions(channel.VpnRoute);
-            var fetchResult = await _ytdl.RunVideoDataFetchAsync(channel.Url, overrideOptions: options);
+            var fetchResult = await FetchThroughRouteAsync(channel.Url, channel.VpnRoute, CreateFetchOptions);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -807,8 +865,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from playlist using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions(playlist.VpnRoute);
-            var result = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
+            var result = await FetchThroughRouteAsync(playlist.Url, playlist.VpnRoute, CreateFetchOptions);
 
             error = result.Success && result.Data != null ? null : VpnRoutes.DescribeError(playlist.VpnRoute, GetCheckError(result.ErrorOutput));
 
@@ -915,8 +972,7 @@ public class SubscriptionService : ISubscriptionService
         try
         {
             // Use options to fetch more than the first page
-            var options = CreateFetchOptions(playlist.VpnRoute);
-            var fetchResult = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
+            var fetchResult = await FetchThroughRouteAsync(playlist.Url, playlist.VpnRoute, CreateFetchOptions);
 
             // Log yt-dlp output
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -1087,8 +1143,7 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            var options = CreateFetchOptions(playlist.VpnRoute);
-            var fetchResult = await _ytdl.RunVideoDataFetchAsync(playlist.Url, overrideOptions: options);
+            var fetchResult = await FetchThroughRouteAsync(playlist.Url, playlist.VpnRoute, CreateFetchOptions);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {

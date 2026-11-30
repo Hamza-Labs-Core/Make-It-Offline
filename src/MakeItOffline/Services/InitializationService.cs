@@ -181,6 +181,14 @@ public class InitializationService
             Log.Information("Database initialized at: {Path}", dbService.GetDatabasePath());
         }
 
+        // Load the video player engine in the background once startup is done, so the first video opens instantly
+        var playerLogger = _serviceProvider.GetService<ILoggerService>();
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            await VideoPlayerService.WarmUpAsync(playerLogger);
+        });
+
         // Channels imported before download folders were stored get the folder their videos live in
         var contextFactory = _serviceProvider.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<Data.MakeItOfflineDbContext>>();
         var logger = _serviceProvider.GetService<ILoggerService>();

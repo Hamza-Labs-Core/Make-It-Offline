@@ -12,6 +12,7 @@ using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -288,6 +289,73 @@ public partial class SubscriptionsViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.SubscriptionRemoved,
                 new { Type = "Playlist", Id = playlist.Id, Success = false, Error = ex.Message });
+        }
+    }
+
+    // Pending "remove from library": one channel or one playlist
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRemoveConfirmOpen), nameof(PendingRemovalName), nameof(RemoveConfirmTitle))]
+    private object? _pendingRemoval;
+
+    public bool IsRemoveConfirmOpen => PendingRemoval != null;
+
+    public string? PendingRemovalName => PendingRemoval switch
+    {
+        Channel channel => channel.Name,
+        Playlist playlist => playlist.Name,
+        _ => null
+    };
+
+    public string RemoveConfirmTitle => PendingRemoval is Playlist
+        ? "Remove playlist from library?"
+        : "Remove channel from library?";
+
+    [RelayCommand]
+    private void RequestRemoveChannel(Channel? channel) => PendingRemoval = channel;
+
+    [RelayCommand]
+    private void RequestRemovePlaylist(Playlist? playlist) => PendingRemoval = playlist;
+
+    [RelayCommand]
+    private void CancelRemove() => PendingRemoval = null;
+
+    /// <summary>
+    /// Removes the channel or playlist and its video entries from the library. Files on disk are kept.
+    /// </summary>
+    [RelayCommand]
+    private async Task ConfirmRemoveAsync()
+    {
+        var pending = PendingRemoval;
+        PendingRemoval = null;
+        var removal = new LibraryRemoval(
+            App.ServiceProvider?.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>>() ?? new SimpleDbContextFactory(),
+            _logger);
+        try
+        {
+            switch (pending)
+            {
+                case Channel channel:
+                    _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+                        new { Action = "RemoveChannelFromLibrary", ChannelId = channel.Id, ChannelName = channel.Name });
+                    await removal.RemoveChannelAsync(channel.Id);
+                    Channels.Remove(channel);
+                    break;
+                case Playlist playlist:
+                    _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+                        new { Action = "RemovePlaylistFromLibrary", PlaylistId = playlist.Id, PlaylistName = playlist.Name });
+                    await removal.RemovePlaylistAsync(playlist.Id);
+                    Playlists.Remove(playlist);
+                    break;
+                default:
+                    return;
+            }
+
+            ApplySearchFilter();
+            await LoadStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove {Name} from the library", PendingRemovalName ?? pending?.ToString() ?? "");
         }
     }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using LibVLCSharp.Shared;
 
 namespace MakeItOffline.Avalonia.Services;
@@ -17,6 +18,8 @@ public class VideoPlayerService : IVideoPlayerService
     private static LibVLC? _sharedLibVLC;
     private static string? _sharedInitializationError;
     private static bool _sharedInitAttempted;
+    private static readonly object WarmUpLock = new();
+    private static Task? _warmUp;
 
     private readonly ILoggerService? _logger;
     private LibVLC? _libVLC;
@@ -216,6 +219,25 @@ public class VideoPlayerService : IVideoPlayerService
         }
     }
 
+    /// <summary>
+    /// Loads LibVLC on a background thread. Without a plugin cache, LibVLC scans its ~300 plugins on first
+    /// use, which took 15 s; on the UI thread that froze the window. Await this before creating the player.
+    /// Repeated calls share one load.
+    /// </summary>
+    public static Task WarmUpAsync(ILoggerService? logger)
+    {
+        lock (WarmUpLock)
+        {
+            return _warmUp ??= Task.Run(() =>
+            {
+                var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                var libVlc = GetOrCreateSharedLibVLC(logger, out _);
+                logger?.LogInformation("LibVLC warm-up finished in {Elapsed} ms (available: {Available})",
+                    stopwatch.ElapsedMilliseconds, libVlc != null);
+            });
+        }
+    }
+
     private static LibVLC? GetOrCreateSharedLibVLC(ILoggerService? logger, out string? initError)
     {
         lock (SharedLibVlcLock)
@@ -259,7 +281,10 @@ public class VideoPlayerService : IVideoPlayerService
                 var options = new List<string>
                 {
                     "--file-caching=2000",
-                    "--network-caching=2000"
+                    "--network-caching=2000",
+                    // LibVLC matches subtitle files by name using only Latin letters, so in a folder of Arabic
+                    // titles every subtitle "matches" every video. Subtitles are attached explicitly instead.
+                    "--no-sub-autodetect-file"
                 };
 
                 if (OperatingSystem.IsLinux())
@@ -473,6 +498,11 @@ public class VideoPlayerService : IVideoPlayerService
 
             _currentMedia?.Dispose();
             _currentMedia = new Media(_libVLC, fullPath, FromType.FromPath);
+            foreach (var subtitle in FindSubtitleFiles(fullPath))
+            {
+                _currentMedia.AddSlave(MediaSlaveType.Subtitle, 4, new Uri(subtitle).AbsoluteUri);
+                _logger?.LogDebug("Attached subtitle {Subtitle}", Path.GetFileName(subtitle));
+            }
 
             if (_mediaPlayer != null)
             {
@@ -491,6 +521,41 @@ public class VideoPlayerService : IVideoPlayerService
             });
             throw;
         }
+    }
+
+    private static readonly string[] SubtitleExtensions = [".srt", ".vtt", ".ass", ".ssa", ".sub"];
+
+    /// <summary>
+    /// Subtitle files that belong to this video: "Title.srt" or "Title.lang.vtt" next to it (yt-dlp and
+    /// Tartube naming). Only an exact title match counts, so other videos' subtitles are never attached.
+    /// When both .srt and .vtt exist for a language, one is enough.
+    /// </summary>
+    internal static IReadOnlyList<string> FindSubtitleFiles(string videoPath)
+    {
+        var folder = Path.GetDirectoryName(videoPath);
+        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+            return [];
+        var stem = Path.GetFileNameWithoutExtension(videoPath);
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(folder, stem + ".*"))
+        {
+            var extension = Path.GetExtension(file);
+            if (!SubtitleExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+                continue;
+            var middle = Path.GetFileNameWithoutExtension(file);
+            if (!middle.Equals(stem, StringComparison.Ordinal) && !middle.StartsWith(stem + ".", StringComparison.Ordinal))
+                continue;
+            var language = middle.Length > stem.Length ? middle[(stem.Length + 1)..] : string.Empty;
+            // A language tag is short ("ar", "en-US", "ar-orig"); a longer remainder is another video's title
+            if (language.Length > 12 || language.Contains(' '))
+                continue;
+            if (!found.TryGetValue(language, out var existing) ||
+                Array.IndexOf(SubtitleExtensions, extension.ToLowerInvariant()) < Array.IndexOf(SubtitleExtensions, Path.GetExtension(existing).ToLowerInvariant()))
+            {
+                found[language] = file;
+            }
+        }
+        return found.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => pair.Value).ToList();
     }
 
     public void Play()

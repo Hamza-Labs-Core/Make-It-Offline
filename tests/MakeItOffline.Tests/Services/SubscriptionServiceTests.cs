@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
@@ -478,6 +480,46 @@ public class SubscriptionServiceTests : IDisposable
 
         return new SubscriptionService(
             _channelRepository, _playlistRepository, _videoRepository, _settings, runner);
+    }
+
+    [Fact]
+    public void CheckRoutes_ShouldUseTheVpnPoolForAppDefault()
+    {
+        var gateways = "Proton 1=socks5h://127.0.0.1:18120\nProton 2=socks5h://127.0.0.1:18121\nProton 3=socks5h://127.0.0.1:18122\nProton 4=socks5h://127.0.0.1:18123";
+
+        SubscriptionService.CheckRoutes(null, gateways).Should().HaveCount(3).And.OnlyContain(route => route!.StartsWith("Proton "));
+        SubscriptionService.CheckRoutes(null, "").Should().Equal([null], "without gateways a check is direct");
+        SubscriptionService.CheckRoutes("Proton 2", gateways).Should().Equal("Proton 2");
+        SubscriptionService.CheckRoutes(VpnRoutes.Direct, gateways).Should().Equal(VpnRoutes.Direct);
+    }
+
+    [Fact]
+    public async Task Check_ShouldGoThroughTheVpnPoolAndMoveOnWhenYouTubeBlocksAServer()
+    {
+        _settings.VpnGateways = "Proton 1=socks5h://127.0.0.1:18120\nProton 2=socks5h://127.0.0.1:18121";
+        var channel = await AddChannelAsync();
+        var vpn = new Mock<IVpnGatewayManager>();
+        vpn.Setup(manager => manager.EnsureRouteRunningAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((true, (string?)null));
+        var proxies = new List<string?>();
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (_, options, _) =>
+            {
+                proxies.Add(options?.Proxy);
+                return Task.FromResult(proxies.Count == 1
+                    ? new RunResult<VideoData>(false, ["ERROR: [youtube] Sign in to confirm you're not a bot"], null!)
+                    : new RunResult<VideoData>(true, [], new VideoData { Title = "Channel", Entries = [new VideoData { ID = "abc12345678", Title = "New" }] }));
+            }
+        };
+        var service = new SubscriptionService(_channelRepository, _playlistRepository, _videoRepository, _settings, runner, vpn.Object);
+
+        var videos = (await service.CheckChannelForNewVideosAsync(channel.Id)).ToList();
+
+        videos.Should().ContainSingle();
+        proxies.Should().HaveCount(2).And.OnlyContain(proxy => proxy != null && proxy.StartsWith("socks5h://127.0.0.1:1812"));
+        proxies.Should().OnlyHaveUniqueItems("the blocked server's gateway is not tried twice");
+        vpn.Verify(manager => manager.RotateRouteAsync(It.IsAny<string>(), true, nameof(YtDlpErrorType.BotDetection), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private async Task<Channel> AddChannelAsync()

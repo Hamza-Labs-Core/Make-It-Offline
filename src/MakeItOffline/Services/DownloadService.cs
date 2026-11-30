@@ -302,6 +302,7 @@ public class DownloadService
         var initialTitle = GetInitialTerminalTitle(item);
         terminal ??= await TerminalService.Instance.AcquireTerminalAsync(initialTitle)
                      ?? TerminalService.Instance.CreateTerminal(initialTitle);
+        terminal.Mirror = item.AppendOutput;
 
         try
         {
@@ -320,6 +321,7 @@ public class DownloadService
                     await RotateRouteAfterFailureAsync(route, item, cancellationToken);
                     return false;
                 }
+                ShowActiveServer(item, terminal, route);
                 var downloaded = await DownloadVideoOnceAsync(item, profile, terminal, route, cancellationToken);
                 if (!downloaded)
                     await RotateRouteAfterFailureAsync(route, item, cancellationToken);
@@ -336,6 +338,7 @@ public class DownloadService
                 var success = false;
                 if (available.Success)
                 {
+                    ShowActiveServer(item, terminal, route.Name);
                     success = await DownloadVideoOnceAsync(item, profile, terminal, route.Name, cancellationToken);
                     if (success)
                         return true;
@@ -362,6 +365,7 @@ public class DownloadService
         }
         finally
         {
+            terminal.Mirror = null;
             if (ownTerminal)
                 TerminalService.Instance.ReleaseTerminal(terminal, item.Status == Models.DownloadStatus.Complete);
         }
@@ -995,6 +999,18 @@ public class DownloadService
         {
             options.AddCustomOption("--js-runtimes", "node");
         }
+    }
+
+    /// <summary>Shows on the download card which server the route is using right now.</summary>
+    private void ShowActiveServer(DownloadItem item, TerminalInstance terminal, string? route)
+    {
+        var server = string.IsNullOrWhiteSpace(route) || VpnRoutes.IsDirect(route)
+            ? null
+            : (_vpnGatewayManager?.GetRoutes() ?? [])
+                .FirstOrDefault(candidate => candidate.Name.Equals(route, StringComparison.OrdinalIgnoreCase))?.CurrentServer;
+        item.ActiveVpnServer = server;
+        if (server != null)
+            terminal.AppendLine($"VPN server: {server}");
     }
 
     private async Task<(bool Success, string? ErrorMessage)> EnsureRouteRunningAsync(

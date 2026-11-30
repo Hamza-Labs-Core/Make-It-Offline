@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -38,6 +39,8 @@ public partial class LibraryView : UserControl
         _isPlayerOpen = true;
         try
         {
+            // LibVLC's first load is slow; load it off the UI thread so the window stays responsive
+            await VideoPlayerService.WarmUpAsync(services.GetService<ILoggerService>());
             using var scope = services.CreateScope();
             using var player = ActivatorUtilities.CreateInstance<VideoPlayerViewModel>(scope.ServiceProvider);
             var view = new VideoPlayerView { DataContext = player };
