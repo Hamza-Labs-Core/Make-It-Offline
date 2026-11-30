@@ -33,8 +33,8 @@
 3. Run `MakeItOffline.exe`
 4. Optional: Create desktop shortcut
 
-#### macOS
-1. Download `MakeItOffline-osx-x64.tar.gz` from Releases
+#### macOS (Apple Silicon)
+1. Download `MakeItOffline-macOS-arm64.tar.gz` from Releases (Intel Macs are not supported)
 2. Extract the archive
 3. Move `MakeItOffline.app` to Applications folder
 4. Right-click and select "Open" (first time only)

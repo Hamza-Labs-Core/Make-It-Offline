@@ -21,9 +21,6 @@ jobs:
             runtime: linux-x64
             artifact-name: MakeItOffline-Linux-x64
           - os: macos-latest
-            runtime: osx-x64
-            artifact-name: MakeItOffline-macOS-x64
-          - os: macos-latest
             runtime: osx-arm64
             artifact-name: MakeItOffline-macOS-arm64
 

@@ -123,15 +123,9 @@ public class AppUpdateService : IAppUpdateService
         if (OperatingSystem.IsLinux())
             return RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "MakeItOffline-Linux-x64.tar.gz" : null;
 
+        // Macs with Apple Silicon only: Intel Macs are no longer built
         if (OperatingSystem.IsMacOS())
-        {
-            return RuntimeInformation.ProcessArchitecture switch
-            {
-                Architecture.Arm64 => "MakeItOffline-macOS-arm64.tar.gz",
-                Architecture.X64 => "MakeItOffline-macOS-x64.tar.gz",
-                _ => null
-            };
-        }
+            return RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "MakeItOffline-macOS-arm64.tar.gz" : null;
 
         return null;
     }

@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Includes all changes listed under 0.3.7-beta, which was tagged but never published (its macOS Intel build failed the playback check).
 
 ### Changed
+- **No more builds for Intel Macs.** Releases are made for Windows, Linux and Macs with Apple Silicon.
 - **One download per VPN connection.** Each VPN connection serves one job at a time (downloads, their metadata fetch and subscription checks), so every job has its own server and IP. When all connections are busy the next download waits for one. With connections configured, the per-site limit no longer caps VPN downloads.
 
 ### Added
