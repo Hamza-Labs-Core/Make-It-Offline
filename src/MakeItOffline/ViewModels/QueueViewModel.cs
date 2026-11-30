@@ -60,7 +60,7 @@ public partial class QueueViewModel : ViewModelBase
     public bool HasFailedDownloads => Statistics.FailedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Failed);
 
     [ObservableProperty]
-    private string _formattedAverageSpeed = "0 B/s";
+    private string _formattedTotalSpeed = "0 B/s";
 
     [ObservableProperty]
     private string _newUrl = string.Empty;
@@ -177,6 +177,20 @@ public partial class QueueViewModel : ViewModelBase
     {
         if (e.PropertyName == nameof(DownloadItem.Status))
             NotifyQueueActionStates();
+        if (e.PropertyName is nameof(DownloadItem.Status) or nameof(DownloadItem.DownloadSpeedBytesPerSecond))
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                ShowTotalSpeed();
+            else
+                Dispatcher.UIThread.Post(ShowTotalSpeed);
+        }
+    }
+
+    /// <summary>The sum of the speeds on the running downloads, updated with them so the two always agree.</summary>
+    private void ShowTotalSpeed()
+    {
+        var total = QueueItems.Where(i => i.Status == DownloadStatus.Downloading).Sum(i => i.DownloadSpeedBytesPerSecond);
+        FormattedTotalSpeed = FormatBytes((long)total) + "/s";
     }
 
     private void NotifyQueueActionStates()
@@ -193,7 +207,7 @@ public partial class QueueViewModel : ViewModelBase
         try
         {
             Statistics = await _queueManager.GetStatisticsAsync();
-            FormattedAverageSpeed = FormatBytes((long)Statistics.AverageSpeed) + "/s";
+            ShowTotalSpeed();
         }
         catch (Exception ex)
         {

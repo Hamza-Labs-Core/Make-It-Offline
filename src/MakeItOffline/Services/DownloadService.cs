@@ -514,6 +514,30 @@ public class DownloadService
             item.ProgressInfo = isResuming ? "Resuming download..." : "Starting download...";
 
             var lastProgressLog = DateTime.UtcNow;
+            // The speed shown is measured from the bytes that arrived, so the speeds of all downloads add up to the total
+            var speed = new SpeedMeter();
+            var fileSize = 0L;
+            var fraction = 0.0;
+            void ShowSpeed()
+            {
+                if (item.Status != Models.DownloadStatus.Downloading)
+                {
+                    return;
+                }
+
+                item.DownloadSpeedBytesPerSecond = speed.BytesPerSecond(DateTime.UtcNow);
+                item.EstimatedTimeRemaining = SpeedMeter.Remaining(fraction, fileSize, item.DownloadSpeedBytesPerSecond);
+            }
+
+            // Also while yt-dlp is silent, so a stalled download drops to 0; on the same thread as the progress reports
+            var progressContext = SynchronizationContext.Current;
+            using var speedRefresh = new Timer(_ =>
+            {
+                if (progressContext == null)
+                    ShowSpeed();
+                else
+                    progressContext.Post(_ => ShowSpeed(), null);
+            }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
             using var progressReporter = new OperationProgress<DownloadProgress>(p =>
             {
                 // Update download item with progress
@@ -527,15 +551,17 @@ public class DownloadService
                     item.ProgressInfo = $"Downloading... {item.Progress:F1}%";
                     item.TotalBytes = YtDlpOutput.ParseSize(p.TotalDownloadSize) ?? item.TotalBytes;
                     item.DownloadedBytes = (long)(item.TotalBytes * p.Progress);
-                    item.DownloadSpeedBytesPerSecond = YtDlpOutput.ParseSize(p.DownloadSpeed) ?? 0;
-                    item.EstimatedTimeRemaining = YtDlpOutput.ParseTime(p.ETA);
+                    fraction = p.Progress;
+                    fileSize = item.TotalBytes;
+                    speed.Report(fraction, fileSize, DateTime.UtcNow);
+                    ShowSpeed();
 
                     // Log progress every 10% or every 10 seconds
                     var now = DateTime.UtcNow;
                     if (item.Progress % 10 < 1 || (now - lastProgressLog).TotalSeconds > 10)
                     {
-                        _logger.LogDebug("Download progress: DownloadId={DownloadId}, Progress={Progress}%, Speed={Speed}",
-                            downloadId, item.Progress, p.DownloadSpeed ?? "Unknown");
+                        _logger.LogDebug("Download progress: DownloadId={DownloadId}, Progress={Progress}%, Speed={Speed} B/s (yt-dlp reports {YtDlpSpeed})",
+                            downloadId, item.Progress, (long)item.DownloadSpeedBytesPerSecond, p.DownloadSpeed ?? "Unknown");
                         lastProgressLog = now;
                     }
                 }
@@ -669,6 +695,7 @@ public class DownloadService
             }
 
             progressReporter.Dispose();
+            await speedRefresh.DisposeAsync();
 
             if (result.Success && result.Data != null)
             {

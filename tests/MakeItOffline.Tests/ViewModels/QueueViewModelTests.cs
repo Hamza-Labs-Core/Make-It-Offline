@@ -33,7 +33,7 @@ public class QueueViewModelTests
             CompletedItems = 1,
             FailedItems = 1,
             PausedItems = 1,
-            AverageSpeed = 1024
+            TotalSpeed = 1024
         });
 
         _mockLogger = new Mock<ILoggerService>();
@@ -43,6 +43,25 @@ public class QueueViewModelTests
             _mockQueueManager.Object,
             _mockLogger.Object,
             _mockBatchImportService.Object);
+    }
+
+    [Fact]
+    public void TotalSpeed_ShouldBeTheSumOfTheSpeedsShownOnTheDownloads()
+    {
+        var first = new DownloadItem { Url = "a", Status = DownloadStatus.Downloading };
+        var second = new DownloadItem { Url = "b", Status = DownloadStatus.Downloading };
+        var loading = new DownloadItem { Url = "c", Status = DownloadStatus.Downloading };
+        _items.Add(first);
+        _items.Add(second);
+        _items.Add(loading);
+
+        first.DownloadSpeedBytesPerSecond = 3 * 1024 * 1024;
+        second.DownloadSpeedBytesPerSecond = 1.5 * 1024 * 1024;
+
+        _viewModel.FormattedTotalSpeed.Should().Be("4.5 MB/s", "a download still loading adds nothing, it does not lower an average");
+
+        second.Status = DownloadStatus.Paused;
+        _viewModel.FormattedTotalSpeed.Should().Be("3 MB/s");
     }
 
     [Fact]

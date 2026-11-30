@@ -632,8 +632,8 @@
                 <Rectangle Width="1" Height="16" Fill="{DynamicResource BorderStrongBrush}" VerticalAlignment="Center"/>
                 <!-- Speed -->
                 <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="Speed:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding FormattedAverageSpeed}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="Total speed:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding FormattedTotalSpeed}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
             </StackPanel>
         </Border>

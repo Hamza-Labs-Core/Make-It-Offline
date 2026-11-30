@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.9-beta] - 2026-11-30
+
+### Fixed
+- **Download speeds that did not add up.** Each download showed yt-dlp's average speed since its file started, which stays high long after a fast start, and the Downloads page showed the average of those instead of their sum (with downloads that were still starting counted as 0). Each download's speed is now measured from the data that arrived in the last 3 seconds, drops to 0 when it stalls, and its time left follows from it. The "Total speed" of the Downloads page and the status bar is the sum of the speeds shown on the downloads, with the same rounding. The status bar's total was never filled in before.
+
 ## [0.3.8-beta] - 2026-11-30
 
 Includes all changes listed under 0.3.7-beta, which was tagged but never published (its macOS Intel build failed the playback check).

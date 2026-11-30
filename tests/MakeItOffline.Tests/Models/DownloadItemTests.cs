@@ -75,7 +75,7 @@ public class DownloadItemTests
             Progress = 75.5,
             DownloadedBytes = 7500000, // 7.5 MB
             TotalBytes = 10000000,      // 10 MB
-            DownloadSpeed = 500000      // 500 KB/s
+            DownloadSpeedBytesPerSecond = 500000 // 500 KB/s
         };
 
         // Act

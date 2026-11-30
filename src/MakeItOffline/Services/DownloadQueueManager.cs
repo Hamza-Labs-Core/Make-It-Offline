@@ -721,9 +721,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             PausedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Paused),
             TotalDownloadedBytes = QueueItems.Sum(q => q.DownloadedBytes),
             TotalFileSizeBytes = QueueItems.Sum(q => q.FileSizeBytes),
-            AverageSpeed = _activeDownloads.Values.Any()
-                ? _activeDownloads.Values.Average(q => q.DownloadSpeedBytesPerSecond)
-                : 0.0,
+            TotalSpeed = QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading).Sum(q => q.DownloadSpeedBytesPerSecond),
             DomainStatistics = _throttleService.GetDomainStatistics(),
             ActiveDomains = _throttleService.GetActiveDownloadDomains(),
             DomainQueueCounts = domainQueueCounts
