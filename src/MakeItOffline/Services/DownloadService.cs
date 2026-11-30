@@ -170,8 +170,13 @@ public class DownloadService
             _logger.LogInformation("Fetching video metadata: URL={Url}", item.Url);
 
             var route = VpnRoutes.IsDirect(item.VpnRoute) ? null : item.VpnRoute;
-            if (route == null && item.VpnRoute == null)
-                route = VpnRoutes.Automatic(_settings.VpnGateways, item.QueueId).FirstOrDefault()?.Name;
+            var pool = item.VpnRoute == null
+                ? VpnRoutes.Automatic(_settings.VpnGateways, item.QueueId).Select(candidate => candidate.Name).ToList()
+                : [];
+            if (route == null && pool.Count > 0)
+                route = pool[0];
+            using var lease = route == null ? null : await LeaseConnectionAsync(item, pool.Count > 0 ? pool : [route], cancellationToken);
+            route = lease?.Route ?? route;
             item.ActiveVpnRoute = route ?? VpnRoutes.Direct;
             var available = await EnsureRouteRunningAsync(route, cancellationToken);
             if (!available.Success)
@@ -315,6 +320,8 @@ public class DownloadService
             if (automaticRoutes.Count == 0)
             {
                 var route = VpnRoutes.IsDirect(item.VpnRoute) ? null : item.VpnRoute;
+                // A pinned connection is still one job at a time
+                using var pinnedLease = route == null ? null : await LeaseConnectionAsync(item, [route], cancellationToken);
                 item.ActiveVpnRoute = route ?? VpnRoutes.Direct;
                 AppendRoute(terminal, route, switching: false);
                 var available = await EnsureRouteRunningAsync(route, cancellationToken);
@@ -331,10 +338,24 @@ public class DownloadService
                 return downloaded;
             }
 
-            var attempts = Math.Min(3, automaticRoutes.Count);
+            // One download per connection: each attempt takes a free connection, a retry takes another one
+            var connections = automaticRoutes.Select(candidate => candidate.Name).ToList();
+            var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var attempts = Math.Min(3, connections.Count);
+            string? previousRoute = null;
             for (var attempt = 0; attempt < attempts; attempt++)
             {
-                var route = automaticRoutes[attempt];
+                var candidates = connections.Where(name => !tried.Contains(name)).ToList();
+                if (candidates.Count == 0)
+                    return false;
+                using var lease = await LeaseConnectionAsync(item, candidates, cancellationToken);
+                var route = new { Name = lease?.Route ?? candidates[0] };
+                tried.Add(route.Name);
+                if (previousRoute != null)
+                {
+                    terminal.AppendLine($"Switching VPN server: {previousRoute} -> {route.Name}");
+                    item.ProgressInfo = $"Switching from {previousRoute} to {route.Name}...";
+                }
                 item.ActiveVpnRoute = route.Name;
                 AppendRoute(terminal, route.Name, switching: attempt > 0);
                 var available = await EnsureRouteRunningAsync(route.Name, cancellationToken);
@@ -356,12 +377,10 @@ public class DownloadService
                 if (attempt + 1 >= attempts || !ShouldCycleRoute(item.Url, item.ErrorType))
                     return false;
 
-                var next = automaticRoutes[attempt + 1];
-                terminal.AppendLine($"Switching VPN server: {route.Name} -> {next.Name}");
+                previousRoute = route.Name;
                 item.Status = Models.DownloadStatus.Downloading;
                 item.ErrorMessage = string.Empty;
                 item.ErrorType = YtDlpErrorType.Unknown;
-                item.ProgressInfo = $"Switching from {route.Name} to {next.Name}...";
             }
 
             return false;
@@ -1033,6 +1052,19 @@ public class DownloadService
                 });
             }
         }
+    }
+
+    /// <summary>
+    /// Takes one of <paramref name="candidates"/> for this download alone, waiting while all are busy.
+    /// Null without a gateway manager (manual gateways only), where connections are not tracked.
+    /// </summary>
+    private async Task<RouteLease?> LeaseConnectionAsync(DownloadItem item, IReadOnlyList<string> candidates, CancellationToken cancellationToken)
+    {
+        if (_vpnGatewayManager == null || candidates.Count == 0)
+            return null;
+        if (_vpnGatewayManager.LeasedRouteCount >= candidates.Count)
+            item.ProgressInfo = "Waiting for a free VPN connection...";
+        return await _vpnGatewayManager.LeaseRouteAsync(candidates, cancellationToken);
     }
 
     /// <summary>Shows on the download card which server the route is using right now.</summary>

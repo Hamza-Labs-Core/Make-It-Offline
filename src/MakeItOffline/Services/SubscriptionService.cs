@@ -122,8 +122,26 @@ public class SubscriptionService : ISubscriptionService
         Func<string?, OptionSet> createOptions)
     {
         RunResult<VideoData>? last = null;
-        foreach (var route in CheckRoutes(vpnRoute, _settings.VpnGateways))
+        var routes = CheckRoutes(vpnRoute, _settings.VpnGateways);
+        var pool = vpnRoute == null ? VpnRoutes.Automatic(_settings.VpnGateways, Guid.NewGuid()).Select(r => r.Name).ToList() : [];
+        var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var attempt = 0; attempt < routes.Count; attempt++)
         {
+            var route = routes[attempt];
+            // One job per connection: a check takes a free connection like a download does
+            RouteLease? lease = null;
+            if (_vpnGatewayManager != null && route != null && !VpnRoutes.IsDirect(route))
+            {
+                var candidates = pool.Count > 0 ? pool.Where(name => !tried.Contains(name)).ToList() : [route];
+                if (candidates.Count == 0)
+                    break;
+                lease = await _vpnGatewayManager.LeaseRouteAsync(candidates);
+                route = lease?.Route ?? candidates[0];
+            }
+            using var held = lease;
+            if (route != null)
+                tried.Add(route);
+
             if (_vpnGatewayManager != null && route != null && !VpnRoutes.IsDirect(route))
             {
                 var started = await _vpnGatewayManager.EnsureRouteRunningAsync(route);

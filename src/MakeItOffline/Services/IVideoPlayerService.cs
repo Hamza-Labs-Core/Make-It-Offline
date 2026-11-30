@@ -99,6 +99,11 @@ public interface IVideoPlayerService : IDisposable
     event EventHandler? EndReached;
 
     /// <summary>
+    /// Raised when audio or subtitle tracks appear (they become known only after playback starts).
+    /// </summary>
+    event EventHandler? TracksChanged;
+
+    /// <summary>
     /// Load and prepare a video file for playback
     /// </summary>
     /// <param name="filePath">Path to the video file</param>

@@ -102,6 +102,15 @@ public interface IVpnGatewayManager : IDisposable
 
     Task<VpnServerCounts> GetProtonServerCountsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Takes the first of <paramref name="candidates"/> that no other job is using, waiting until one is free.
+    /// One job per connection: each connection is one server and one IP.
+    /// </summary>
+    Task<RouteLease> LeaseRouteAsync(IReadOnlyList<string> candidates, CancellationToken cancellationToken = default);
+
+    /// <summary>Connections currently in use by a job.</summary>
+    int LeasedRouteCount { get; }
+
     /// <summary>Clears every blocked mark so those servers can be picked again. Returns how many were cleared.</summary>
     Task<int> UnblockProtonServersAsync(CancellationToken cancellationToken = default);
 }

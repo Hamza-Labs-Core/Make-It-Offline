@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -47,7 +48,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private double _percentComplete;
 
     [ObservableProperty]
-    private double _volume = 0.5;
+    private double _volume = 1.0;
 
     [ObservableProperty]
     private bool _isMuted;
@@ -128,6 +129,38 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         _playerService.ErrorOccurred += OnErrorOccurred;
         _playerService.MediaLoaded += OnMediaLoaded;
         _playerService.EndReached += OnEndReached;
+        _playerService.TracksChanged += OnTracksChanged;
+    }
+
+    /// <summary>Raised when the window should enter or leave fullscreen.</summary>
+    public event EventHandler<bool>? FullscreenRequested;
+
+    /// <summary>File checks on a disconnected drive can hang for a long time; give up after this.</summary>
+    internal static TimeSpan FileCheckTimeout { get; set; } = TimeSpan.FromSeconds(8);
+
+    private double _lastKnownPosition;
+
+    /// <summary>
+    /// Checks the video file off the UI thread. Returns null when it can be played, otherwise the message
+    /// to show: a missing drive is told apart from a missing file.
+    /// </summary>
+    internal static async Task<string?> CheckVideoFileAsync(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return "This video has no downloaded file.";
+        var check = Task.Run(() =>
+        {
+            if (File.Exists(path))
+                return null;
+            var root = Path.GetPathRoot(path);
+            return !string.IsNullOrEmpty(root) && !Directory.Exists(root)
+                ? $"The drive {root} that holds this video is not connected. Connect it and try again.\n{path}"
+                : $"The video file was not found. It may have been moved or deleted.\n{path}";
+        });
+        var finished = await Task.WhenAny(check, Task.Delay(FileCheckTimeout));
+        return finished == check
+            ? await check
+            : $"The drive holding this video is not responding. Check that it is connected.\n{path}";
     }
 
     public async Task LoadVideoAsync(Video video, bool autoplay = false)
@@ -135,16 +168,18 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         var downloadFolder = (_settings ?? App.ServiceProvider?.GetService<AppSettings>())?.DownloadFolder;
         var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, downloadFolder);
 
-        if (string.IsNullOrWhiteSpace(resolvedPath) || !System.IO.File.Exists(resolvedPath))
+        VideoTitle = video.Title;
+        var problem = await CheckVideoFileAsync(resolvedPath);
+        if (problem != null)
         {
-            _logger.LogError(
-                "Cannot load video: file path is null or file does not exist - RawPath={RawPath}, ResolvedPath={ResolvedPath}",
-                video.FilePath, resolvedPath);
-            VideoTitle = video.Title;
+            _logger.LogError("Cannot load video: {Problem} - RawPath={RawPath}, ResolvedPath={ResolvedPath}",
+                problem, video.FilePath, resolvedPath);
             HasError = true;
-            ErrorMessage = "Video file not found. The file may have been moved or deleted.";
+            ErrorMessage = problem;
             return;
         }
+        if (_isClosing || _isDisposed)
+            return;
 
         try
         {
@@ -159,8 +194,17 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             if (_isClosing || _isDisposed)
                 return;
 
-            _resumePosition = watchHistory is { PercentComplete: < 100 } ? watchHistory.LastPositionSeconds : 0;
-            _playerService.LoadMedia(resolvedPath);
+            // Resume unless the video was nearly finished or barely started
+            _resumePosition = watchHistory is { PercentComplete: < 95 } && watchHistory.LastPositionSeconds >= 5
+                ? watchHistory.LastPositionSeconds
+                : 0;
+            _lastKnownPosition = 0;
+            // Opening the file touches the disk (and subtitle/dub scans); keep it off the UI thread
+            await Task.Run(() => _playerService.LoadMedia(resolvedPath));
+            if (_isClosing || _isDisposed)
+                return;
+            _playerService.Volume = Volume;
+            IsMuted = _playerService.IsMuted;
             _watchHistoryUpdateTimer.Start();
             if (autoplay)
                 _playerService.Play();
@@ -199,7 +243,17 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     {
         _logger.LogDebug("Stop command");
         var save = UpdateWatchHistoryAsync();
-        _playerService.Stop();
+        // Stopping blocks while LibVLC waits on the file; on a dropped drive that can take long
+        await Task.Run(() =>
+        {
+            try
+            {
+                _playerService.Stop();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        });
         await save;
     }
 
@@ -224,12 +278,15 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private void ToggleMute()
     {
         _playerService.ToggleMute();
+        IsMuted = _playerService.IsMuted;
     }
 
     [RelayCommand]
     private void ToggleFullscreen()
     {
-        _playerService.ToggleFullscreen();
+        IsFullscreen = !IsFullscreen;
+        _playerService.IsFullscreen = IsFullscreen;
+        FullscreenRequested?.Invoke(this, IsFullscreen);
     }
 
     [RelayCommand]
@@ -250,6 +307,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private void SeekToPosition(double position)
     {
         _logger.LogDebug("Seek to position: {Position:F2}", position);
+        _resumePosition = 0; // the user chose where to be
         _playerService.Seek(position);
     }
 
@@ -294,19 +352,44 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedAudioTrackChanged(int value)
     {
-        _playerService.SelectedAudioTrack = value;
+        if (!_suppressTrackChange && value >= 0)
+            _playerService.SelectedAudioTrack = value;
     }
 
     partial void OnSelectedSubtitleTrackChanged(int value)
     {
-        _playerService.SelectedSubtitleTrack = value;
+        if (!_suppressTrackChange && value >= 0)
+            _playerService.SelectedSubtitleTrack = value;
     }
+
+    partial void OnAvailableAudioTracksChanged(List<string> value) => OnPropertyChanged(nameof(HasAudioTrackChoice));
+
+    partial void OnAvailableSubtitleTracksChanged(List<string> value) => OnPropertyChanged(nameof(HasSubtitleChoice));
 
     private void OnPlayerStateChanged(object? sender, PlayerStateChangedEventArgs e)
         => DispatchPlayerEvent(() =>
     {
         PlayerState = e.NewState;
+        if (e.NewState == PlayerState.Playing)
+            TryResume();
     });
+
+    /// <summary>
+    /// Jumps to the saved position once playback runs. Kept until the player is there, because a seek sent
+    /// before the video is seekable is applied later or not at all.
+    /// </summary>
+    private void TryResume()
+    {
+        if (_resumePosition <= 0)
+            return;
+        var duration = _playerService.Duration;
+        if (duration > 0 && _resumePosition >= duration - 1)
+        {
+            _resumePosition = 0;
+            return;
+        }
+        _playerService.Seek(_resumePosition);
+    }
 
     /// <summary>
     /// True while the user drags the progress bar; playback updates then leave the bar alone so it does not
@@ -317,17 +400,15 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private void OnPositionChanged(object? sender, PositionChangedEventArgs e)
         => DispatchPlayerEvent(() =>
     {
-        if (_resumePosition > 0 && e.DurationSeconds > 0 && _playerService.State == PlayerState.Playing)
+        if (_resumePosition > 0)
         {
-            var resumePosition = _resumePosition;
-            _resumePosition = 0;
-            if (resumePosition < e.DurationSeconds)
-            {
-                _playerService.Seek(resumePosition);
-                return;
-            }
+            if (Math.Abs(e.PositionSeconds - _resumePosition) <= 2)
+                _resumePosition = 0;
+            else if (_playerService.State == PlayerState.Playing)
+                TryResume();
         }
 
+        _lastKnownPosition = e.PositionSeconds;
         if (!IsScrubbing)
             Position = e.PositionSeconds;
         Duration = e.DurationSeconds;
@@ -353,16 +434,42 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         Duration = e.DurationSeconds;
         DurationText = FormatTime(Duration);
 
-        AvailableAudioTracks = _playerService.AudioTracks.ToList();
-        AvailableSubtitleTracks = _playerService.SubtitleTracks.ToList();
+        RefreshTracks();
+        if (_playerService.State == PlayerState.Playing)
+            TryResume();
     });
+
+    private void OnTracksChanged(object? sender, EventArgs e) => DispatchPlayerEvent(RefreshTracks);
+
+    /// <summary>Refreshes the audio and subtitle track lists, keeping the current choices selected.</summary>
+    private void RefreshTracks()
+    {
+        var audio = _playerService.AudioTracks.ToList();
+        var subtitles = _playerService.SubtitleTracks.ToList();
+        if (!audio.SequenceEqual(AvailableAudioTracks))
+            AvailableAudioTracks = audio;
+        if (!subtitles.SequenceEqual(AvailableSubtitleTracks))
+            AvailableSubtitleTracks = subtitles;
+        _suppressTrackChange = true;
+        SelectedAudioTrack = _playerService.SelectedAudioTrack;
+        SelectedSubtitleTrack = _playerService.SelectedSubtitleTrack;
+        _suppressTrackChange = false;
+    }
+
+    private bool _suppressTrackChange;
+
+    public bool HasAudioTrackChoice => AvailableAudioTracks.Count > 2;
+
+    public bool HasSubtitleChoice => AvailableSubtitleTracks.Count > 1;
 
     private void OnEndReached(object? sender, EventArgs e)
         => DispatchPlayerEvent(async () =>
     {
         _logger.LogInformation("Playback ended for video: {Title}", _currentVideo?.Title);
 
-        if (_currentVideo != null)
+        // Only a video that really played to its end counts as watched
+        var duration = Duration > 0 ? Duration : _playerService.Duration;
+        if (_currentVideo != null && duration > 0 && _lastKnownPosition >= duration * 0.9)
         {
             await WriteWatchHistoryAsync(_currentVideo.Id, id => _watchHistoryRepository.SetWatchedAsync(id, true));
         }
@@ -432,6 +539,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         _playerService.ErrorOccurred -= OnErrorOccurred;
         _playerService.MediaLoaded -= OnMediaLoaded;
         _playerService.EndReached -= OnEndReached;
+        _playerService.TracksChanged -= OnTracksChanged;
 
         _isDisposed = true;
     }

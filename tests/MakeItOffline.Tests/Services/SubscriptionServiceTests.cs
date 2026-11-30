@@ -501,6 +501,13 @@ public class SubscriptionServiceTests : IDisposable
         var vpn = new Mock<IVpnGatewayManager>();
         vpn.Setup(manager => manager.EnsureRouteRunningAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((true, (string?)null));
+        var leased = new List<string>();
+        vpn.Setup(manager => manager.LeaseRouteAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<string> candidates, CancellationToken _) =>
+            {
+                leased.Add(candidates[0]);
+                return new RouteLease(candidates[0], () => { });
+            });
         var proxies = new List<string?>();
         var runner = new FakeYtDlpRunner
         {
@@ -519,6 +526,7 @@ public class SubscriptionServiceTests : IDisposable
         videos.Should().ContainSingle();
         proxies.Should().HaveCount(2).And.OnlyContain(proxy => proxy != null && proxy.StartsWith("socks5h://127.0.0.1:1812"));
         proxies.Should().OnlyHaveUniqueItems("the blocked server's gateway is not tried twice");
+        leased.Should().HaveCount(2).And.OnlyHaveUniqueItems("each attempt takes its own connection");
         vpn.Verify(manager => manager.RotateRouteAsync(It.IsAny<string>(), true, nameof(YtDlpErrorType.BotDetection), It.IsAny<CancellationToken>()), Times.Once);
     }
 

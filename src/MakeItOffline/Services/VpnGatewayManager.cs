@@ -544,6 +544,60 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
             LogEvents.VpnServerRotated, route.Name, server, blocked, reason);
     }
 
+    private readonly HashSet<string> _leasedRoutes = new(StringComparer.OrdinalIgnoreCase);
+    private TaskCompletionSource _routeReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public int LeasedRouteCount
+    {
+        get
+        {
+            lock (_leasedRoutes)
+                return _leasedRoutes.Count;
+        }
+    }
+
+    public async Task<RouteLease> LeaseRouteAsync(IReadOnlyList<string> candidates, CancellationToken cancellationToken = default)
+    {
+        if (candidates.Count == 0)
+            throw new ArgumentException("No connection to choose from.", nameof(candidates));
+        var logged = false;
+        while (true)
+        {
+            Task released;
+            lock (_leasedRoutes)
+            {
+                var free = candidates.FirstOrDefault(route => !_leasedRoutes.Contains(route));
+                if (free != null)
+                {
+                    _leasedRoutes.Add(free);
+                    _logger.LogDebug("Connection {Route} taken ({InUse} in use)", free, _leasedRoutes.Count);
+                    return new RouteLease(free, () => ReleaseRoute(free));
+                }
+                released = _routeReleased.Task;
+            }
+
+            if (!logged)
+            {
+                _logger.LogInformation("All {Count} candidate connections are busy; waiting for one to free up", candidates.Count);
+                logged = true;
+            }
+            await released.WaitAsync(cancellationToken);
+        }
+    }
+
+    private void ReleaseRoute(string route)
+    {
+        TaskCompletionSource released;
+        lock (_leasedRoutes)
+        {
+            _leasedRoutes.Remove(route);
+            released = _routeReleased;
+            _routeReleased = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        _logger.LogDebug("Connection {Route} freed", route);
+        released.TrySetResult();
+    }
+
     public Task<VpnServerCounts> GetProtonServerCountsAsync(CancellationToken cancellationToken = default) =>
         _servers?.GetCountsAsync(ProtonProvider, cancellationToken) ?? Task.FromResult(new VpnServerCounts(0, 0));
 

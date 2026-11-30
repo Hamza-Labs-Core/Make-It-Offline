@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.8-beta] - 2026-11-30
+
+Includes all changes listed under 0.3.7-beta, which was tagged but never published (its macOS Intel build failed the playback check).
+
+### Changed
+- **No more builds for Intel Macs.** Releases are made for Windows, Linux and Macs with Apple Silicon.
+- **One download per VPN connection.** Each VPN connection serves one job at a time (downloads, their metadata fetch and subscription checks), so every job has its own server and IP. When all connections are busy the next download waits for one. With connections configured, the per-site limit no longer caps VPN downloads.
+
+### Added
+- **Audio and subtitle pickers in the player.** Dubbed audio saved next to a video (`Title.<lang>.m4a`/`.webm`) is offered as an audio track.
+
+### Fixed
+- **Pause all let the queue start other downloads.** Pausing freed the slots and queued downloads started at once. Pause all now holds the queue (including videos added by subscription checks) until Resume all, Start queue, or resuming or retrying a download.
+- **The player window appears at once** with "Loading video player…" instead of after the engine's first load, and that first load writes LibVLC's plugin cache so later starts are fast (the first load took 15 s on Windows and over a minute on Intel Macs).
+- **Player robustness:** errors in player events can no longer crash the app; stopping and closing no longer freeze the window when the video's drive drops; damaged or incomplete files show a message instead of loading forever, and a disconnected drive is told apart from a missing file; seeks before the length is known are applied once possible, and the position updates right after seeking while paused; resume is applied once playback runs and retried until it lands (not near the start or end); a video counts as watched only when played to the end; volume starts at 100% and the mute state is shown correctly; fullscreen works; keyboard shortcuts leave text boxes, drop-downs and modifier keys alone; the progress bar recovers from a lost drag and seeks from the keyboard; paths over 260 characters open; a failed player engine load is retried.
+
 ## [0.3.7-beta] - 2026-11-30
 
 ### Added

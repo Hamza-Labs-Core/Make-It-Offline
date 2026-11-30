@@ -237,6 +237,18 @@
 
         </Grid>
 
+        <!-- Audio (dubs) and subtitle choice, enabled when there is more than one -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+          <ComboBox AutomationProperties.Name="Audio track" MinWidth="120" Height="28"
+                    ToolTip.Tip="Audio track (dubbed languages)"
+                    ItemsSource="{Binding AvailableAudioTracks}" SelectedIndex="{Binding SelectedAudioTrack}"
+                    IsEnabled="{Binding HasAudioTrackChoice}" />
+          <ComboBox AutomationProperties.Name="Subtitle track" MinWidth="120" Height="28"
+                    ToolTip.Tip="Subtitle track"
+                    ItemsSource="{Binding AvailableSubtitleTracks}" SelectedIndex="{Binding SelectedSubtitleTrack}"
+                    IsEnabled="{Binding HasSubtitleChoice}" />
+        </StackPanel>
+
       </Grid>
     </Border>
 

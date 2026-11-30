@@ -111,6 +111,17 @@ def main() -> int:
             print("The application did not start")
             return 1
 
+        # The player engine loads in the background after startup; its first load builds the plugin cache
+        # and can take minutes on slow runners (Intel macOS under Rosetta). Playback is tested after that.
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            logs = "".join(log.read_text(errors="replace") for log in data.rglob("makeitoffline-*.log"))
+            if "LibVLC warm-up finished" in logs:
+                break
+            time.sleep(2)
+        else:
+            print("The video player engine did not finish loading within 4 minutes")
+
         database = next(data.rglob("makeitoffline.db"))
         with sqlite3.connect(database, timeout=30) as connection:
             for clip in CLIPS:

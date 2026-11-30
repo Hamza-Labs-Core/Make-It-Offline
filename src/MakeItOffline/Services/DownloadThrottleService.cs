@@ -25,8 +25,19 @@ public class DownloadThrottleService : IDownloadThrottleService
 
     private readonly AppSettings _settings;
 
-    /// <summary>Read live from settings, so changing the limit takes effect without a restart.</summary>
-    public int PerDomainLimit => Math.Max(1, _settings.PerDomainConcurrentLimit);
+    /// <summary>
+    /// Read live from settings. With VPN connections the cap is one download per connection (enforced by the
+    /// connection leases), so a site may use every connection at once; without them the setting applies.
+    /// </summary>
+    public int PerDomainLimit
+    {
+        get
+        {
+            var connections = VpnRoutes.Automatic(_settings.VpnGateways, Guid.Empty).Count;
+            var configured = Math.Max(1, _settings.PerDomainConcurrentLimit);
+            return connections > 0 ? Math.Max(configured, connections) : configured;
+        }
+    }
 
     public int DelayBetweenDownloadsMs => Math.Max(0, _settings.DelayBetweenDownloadsMs);
 

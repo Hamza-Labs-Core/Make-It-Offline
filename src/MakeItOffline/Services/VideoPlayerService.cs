@@ -17,7 +17,6 @@ public class VideoPlayerService : IVideoPlayerService
     private static readonly object SharedLibVlcLock = new();
     private static LibVLC? _sharedLibVLC;
     private static string? _sharedInitializationError;
-    private static bool _sharedInitAttempted;
     private static readonly object WarmUpLock = new();
     private static Task? _warmUp;
 
@@ -26,9 +25,15 @@ public class VideoPlayerService : IVideoPlayerService
     private MediaPlayer? _mediaPlayer;
     private Media? _currentMedia;
     private PlayerState _state = PlayerState.Idle;
-    private bool _isDisposed;
-    private System.Timers.Timer? _positionTimer;
-    private double _lastReportedPosition;
+    private volatile bool _isDisposed;
+    private long _lastReportedTimeMs = -1;
+    private DateTime _lastPositionReport = DateTime.MinValue;
+    private double? _pendingSeekSeconds;
+    private string? _currentPath;
+    private System.Threading.CancellationTokenSource? _loadWatchdog;
+
+    /// <summary>A file that has not started playing after this long is reported as unplayable.</summary>
+    internal static TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(20);
     private bool _libVLCAvailable;
     private string? _initializationError;
 
@@ -69,9 +74,23 @@ public class VideoPlayerService : IVideoPlayerService
         }
     }
 
-    public double Position => _mediaPlayer?.Position * Duration ?? 0;
+    public double Position => SafeGet(() => Math.Max(0, _mediaPlayer?.Time ?? 0) / 1000.0);
 
-    public double Duration => _mediaPlayer?.Length / 1000.0 ?? 0;
+    public double Duration => SafeGet(() => Math.Max(0, _mediaPlayer?.Length ?? 0) / 1000.0);
+
+    private double SafeGet(Func<double> read)
+    {
+        if (_isDisposed)
+            return 0;
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or NullReferenceException)
+        {
+            return 0;
+        }
+    }
 
     public double Volume
     {
@@ -113,69 +132,47 @@ public class VideoPlayerService : IVideoPlayerService
         }
     }
 
-    public bool IsFullscreen
-    {
-        get => _mediaPlayer?.Fullscreen ?? false;
-        set
-        {
-            if (_mediaPlayer != null)
-            {
-                _mediaPlayer.Fullscreen = value;
-                _logger?.LogDebug("Fullscreen set to {IsFullscreen}", value);
-            }
-        }
-    }
+    /// <summary>Tracked here; the player window applies it (an embedded video surface cannot go fullscreen itself).</summary>
+    public bool IsFullscreen { get; set; }
 
-    public string[] AudioTracks
-    {
-        get
-        {
-            if (_mediaPlayer?.AudioTrackDescription == null)
-                return Array.Empty<string>();
+    public string[] AudioTracks => TrackNames(_mediaPlayer?.AudioTrackDescription, "Track");
 
-            return _mediaPlayer.AudioTrackDescription
-                .Select(t => t.Name ?? $"Track {t.Id}")
-                .ToArray();
-        }
-    }
+    public string[] SubtitleTracks => TrackNames(_mediaPlayer?.SpuDescription, "Subtitle");
 
-    public string[] SubtitleTracks
-    {
-        get
-        {
-            if (_mediaPlayer?.SpuDescription == null)
-                return Array.Empty<string>();
-
-            return _mediaPlayer.SpuDescription
-                .Select(t => t.Name ?? $"Subtitle {t.Id}")
-                .ToArray();
-        }
-    }
-
+    /// <summary>Index into <see cref="AudioTracks"/> (VLC's own ids are not list positions).</summary>
     public int SelectedAudioTrack
     {
-        get => _mediaPlayer?.AudioTrack ?? -1;
-        set
-        {
-            if (_mediaPlayer != null)
-            {
-                _mediaPlayer.SetAudioTrack(value);
-                _logger?.LogDebug("Audio track set to {TrackId}", value);
-            }
-        }
+        get => IndexOfTrack(_mediaPlayer?.AudioTrackDescription, _mediaPlayer?.AudioTrack);
+        set => SetTrackByIndex(_mediaPlayer?.AudioTrackDescription, value, id => _mediaPlayer?.SetAudioTrack(id), "Audio");
     }
 
+    /// <summary>Index into <see cref="SubtitleTracks"/>; entry 0 is VLC's "Disable".</summary>
     public int SelectedSubtitleTrack
     {
-        get => _mediaPlayer?.Spu ?? -1;
-        set
-        {
-            if (_mediaPlayer != null)
-            {
-                _mediaPlayer.SetSpu(value);
-                _logger?.LogDebug("Subtitle track set to {TrackId}", value);
-            }
-        }
+        get => IndexOfTrack(_mediaPlayer?.SpuDescription, _mediaPlayer?.Spu);
+        set => SetTrackByIndex(_mediaPlayer?.SpuDescription, value, id => _mediaPlayer?.SetSpu(id), "Subtitle");
+    }
+
+    private string[] TrackNames(LibVLCSharp.Shared.Structures.TrackDescription[]? tracks, string fallback)
+    {
+        if (_isDisposed || tracks == null)
+            return [];
+        return tracks.Select(track => string.IsNullOrWhiteSpace(track.Name) ? $"{fallback} {track.Id}" : track.Name).ToArray();
+    }
+
+    private int IndexOfTrack(LibVLCSharp.Shared.Structures.TrackDescription[]? tracks, int? id)
+    {
+        if (_isDisposed || tracks == null || id == null)
+            return -1;
+        return Array.FindIndex(tracks, track => track.Id == id);
+    }
+
+    private void SetTrackByIndex(LibVLCSharp.Shared.Structures.TrackDescription[]? tracks, int index, Func<int, bool?> select, string kind)
+    {
+        if (_isDisposed || tracks == null || index < 0 || index >= tracks.Length)
+            return;
+        select(tracks[index].Id);
+        _logger?.LogDebug("{Kind} track set to {Name} (id {Id})", kind, tracks[index].Name ?? "", tracks[index].Id);
     }
 
     public event EventHandler<PlayerStateChangedEventArgs>? StateChanged;
@@ -183,6 +180,7 @@ public class VideoPlayerService : IVideoPlayerService
     public event EventHandler<PlayerErrorEventArgs>? ErrorOccurred;
     public event EventHandler<MediaLoadedEventArgs>? MediaLoaded;
     public event EventHandler? EndReached;
+    public event EventHandler? TracksChanged;
 
     public VideoPlayerService(ILoggerService? logger = null)
     {
@@ -202,7 +200,6 @@ public class VideoPlayerService : IVideoPlayerService
             _mediaPlayer = new MediaPlayer(_libVLC);
 
             AttachEventHandlers();
-            InitializePositionTimer();
 
             _libVLCAvailable = true;
             _logger?.LogInformation("VideoPlayerService initialized successfully. LibVLC version: {Version}",
@@ -248,13 +245,8 @@ public class VideoPlayerService : IVideoPlayerService
                 return _sharedLibVLC;
             }
 
-            if (_sharedInitAttempted)
-            {
-                initError = _sharedInitializationError;
-                return null;
-            }
+            // A failed load is not remembered: the next open tries again
 
-            _sharedInitAttempted = true;
             try
             {
                 var libvlcDir = GetBundledLibVlcDirectory();
@@ -292,6 +284,14 @@ public class VideoPlayerService : IVideoPlayerService
                     options.Insert(0, "--no-xlib");
                 }
 
+                // Without plugins.dat LibVLC scans all ~300 plugins on every start (15 s on Windows, over a minute
+                // on Intel Macs under Rosetta). The first start writes the cache so later starts are fast.
+                if (NeedsPluginCache(libvlcDir, out var pluginFolder))
+                {
+                    options.Add("--reset-plugins-cache");
+                    logger?.LogInformation("Building the LibVLC plugin cache in {PluginFolder} (one-time, slower start)", pluginFolder);
+                }
+
                 _sharedLibVLC = new LibVLC(enableDebugLogs: false, options.ToArray());
                 _sharedInitializationError = null;
                 initError = null;
@@ -306,6 +306,32 @@ public class VideoPlayerService : IVideoPlayerService
                 logger?.LogError(ex, "Failed to initialize shared LibVLC instance: {Error}", _sharedInitializationError);
                 return null;
             }
+        }
+    }
+
+    /// <summary>
+    /// True when the bundled plugin folder has no plugins.dat yet and the app may write it there.
+    /// </summary>
+    internal static bool NeedsPluginCache(string? libvlcDir, out string? pluginFolder)
+    {
+        pluginFolder = null;
+        if (string.IsNullOrEmpty(libvlcDir))
+            return false;
+        // Windows bundles plugins next to libvlc.dll; macOS and Linux one level up from lib/
+        var candidates = new[] { Path.Combine(libvlcDir, "plugins"), Path.Combine(Path.GetDirectoryName(libvlcDir) ?? libvlcDir, "plugins") };
+        pluginFolder = candidates.FirstOrDefault(Directory.Exists);
+        if (pluginFolder == null || File.Exists(Path.Combine(pluginFolder, "plugins.dat")))
+            return false;
+        try
+        {
+            var probe = Path.Combine(pluginFolder, $".write-test-{Guid.NewGuid():N}");
+            File.WriteAllText(probe, string.Empty);
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
@@ -401,74 +427,142 @@ public class VideoPlayerService : IVideoPlayerService
     private void AttachEventHandlers()
     {
         if (_mediaPlayer == null) return;
-
-        _mediaPlayer.Playing += (sender, e) =>
-        {
-            _logger?.LogDebug("MediaPlayer event: Playing");
-            State = PlayerState.Playing;
-            _positionTimer?.Start();
-        };
-
-        _mediaPlayer.Paused += (sender, e) =>
-        {
-            _logger?.LogDebug("MediaPlayer event: Paused");
-            State = PlayerState.Paused;
-            _positionTimer?.Stop();
-        };
-
-        _mediaPlayer.Stopped += (sender, e) =>
-        {
-            _logger?.LogDebug("MediaPlayer event: Stopped");
-            State = PlayerState.Stopped;
-            _positionTimer?.Stop();
-        };
-
-        _mediaPlayer.EndReached += (sender, e) =>
-        {
-            _logger?.LogDebug("MediaPlayer event: EndReached");
-            State = PlayerState.Stopped;
-            _positionTimer?.Stop();
-            EndReached?.Invoke(this, EventArgs.Empty);
-        };
-
-        _mediaPlayer.EncounteredError += (sender, e) =>
-        {
-            _logger?.LogError("MediaPlayer encountered an error");
-            State = PlayerState.Error;
-            _positionTimer?.Stop();
-            ErrorOccurred?.Invoke(this, new PlayerErrorEventArgs
-            {
-                Message = "An error occurred during playback"
-            });
-        };
-
-        _mediaPlayer.LengthChanged += (sender, e) =>
-        {
-            _logger?.LogDebug("MediaPlayer event: LengthChanged - {Length}ms", e.Length);
-            OnMediaLoaded();
-        };
+        _mediaPlayer.Playing += OnPlaying;
+        _mediaPlayer.Paused += OnPaused;
+        _mediaPlayer.Stopped += OnStopped;
+        _mediaPlayer.EndReached += OnEndReached;
+        _mediaPlayer.EncounteredError += OnEncounteredError;
+        _mediaPlayer.LengthChanged += OnLengthChanged;
+        _mediaPlayer.TimeChanged += OnTimeChanged;
+        _mediaPlayer.SeekableChanged += OnSeekableChanged;
+        _mediaPlayer.ESAdded += OnElementaryStreamAdded;
     }
 
-    private void InitializePositionTimer()
+    private void DetachEventHandlers()
     {
-        _positionTimer = new System.Timers.Timer(500);
-        _positionTimer.Elapsed += (sender, e) =>
-        {
-            if (_mediaPlayer == null || State != PlayerState.Playing)
-                return;
+        if (_mediaPlayer == null) return;
+        _mediaPlayer.Playing -= OnPlaying;
+        _mediaPlayer.Paused -= OnPaused;
+        _mediaPlayer.Stopped -= OnStopped;
+        _mediaPlayer.EndReached -= OnEndReached;
+        _mediaPlayer.EncounteredError -= OnEncounteredError;
+        _mediaPlayer.LengthChanged -= OnLengthChanged;
+        _mediaPlayer.TimeChanged -= OnTimeChanged;
+        _mediaPlayer.SeekableChanged -= OnSeekableChanged;
+        _mediaPlayer.ESAdded -= OnElementaryStreamAdded;
+    }
 
-            var currentPosition = Position;
-            if (Math.Abs(currentPosition - _lastReportedPosition) >= 0.5)
-            {
-                _lastReportedPosition = currentPosition;
-                PositionChanged?.Invoke(this, new PositionChangedEventArgs
-                {
-                    PositionSeconds = currentPosition,
-                    DurationSeconds = Duration,
-                    PercentComplete = Duration > 0 ? (currentPosition / Duration) * 100 : 0
-                });
-            }
-        };
+    /// <summary>
+    /// Runs a LibVLC event handler safely. These run on LibVLC's own thread: an exception there would end the
+    /// app, and events can still arrive while the player is being disposed. Never call Stop/Dispose from here.
+    /// </summary>
+    private void Guarded(string name, Action handler)
+    {
+        if (_isDisposed)
+            return;
+        try
+        {
+            handler();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Player event {Event} failed", name);
+        }
+    }
+
+    private void OnPlaying(object? sender, EventArgs e) => Guarded("Playing", () =>
+    {
+        _loadWatchdog?.Cancel();
+        State = PlayerState.Playing;
+        ApplyPendingSeek();
+    });
+
+    private void OnPaused(object? sender, EventArgs e) => Guarded("Paused", () => State = PlayerState.Paused);
+
+    private void OnStopped(object? sender, EventArgs e) => Guarded("Stopped", () =>
+    {
+        if (State == PlayerState.Loading && Duration <= 0)
+        {
+            ReportUnplayable("it stopped before playing");
+            return;
+        }
+        State = PlayerState.Stopped;
+    });
+
+    private void OnEndReached(object? sender, EventArgs e) => Guarded("EndReached", () =>
+    {
+        // A file that failed to demux can "end" at once; that is a failure, not a finished video
+        if (State == PlayerState.Loading || Duration <= 0)
+        {
+            ReportUnplayable("it ended before playing");
+            return;
+        }
+        State = PlayerState.Stopped;
+        EndReached?.Invoke(this, EventArgs.Empty);
+    });
+
+    private void OnEncounteredError(object? sender, EventArgs e) => Guarded("EncounteredError", () =>
+        ReportUnplayable("the player reported an error"));
+
+    private void OnLengthChanged(object? sender, MediaPlayerLengthChangedEventArgs e) => Guarded("LengthChanged", () =>
+    {
+        _logger?.LogDebug("MediaPlayer event: LengthChanged - {Length}ms", e.Length);
+        OnMediaLoaded();
+        ApplyPendingSeek();
+    });
+
+    private void OnSeekableChanged(object? sender, MediaPlayerSeekableChangedEventArgs e) => Guarded("SeekableChanged", ApplyPendingSeek);
+
+    private void OnElementaryStreamAdded(object? sender, MediaPlayerESAddedEventArgs e) => Guarded("ESAdded", () =>
+        TracksChanged?.Invoke(this, EventArgs.Empty));
+
+    private void OnTimeChanged(object? sender, MediaPlayerTimeChangedEventArgs e) => Guarded("TimeChanged", () =>
+    {
+        // Report at most 4 times a second, and every change after a seek
+        var now = DateTime.UtcNow;
+        if (e.Time == _lastReportedTimeMs || now - _lastPositionReport < TimeSpan.FromMilliseconds(250))
+            return;
+        ReportPosition(e.Time / 1000.0);
+    });
+
+    private void ReportPosition(double positionSeconds)
+    {
+        _lastReportedTimeMs = (long)(positionSeconds * 1000);
+        _lastPositionReport = DateTime.UtcNow;
+        var duration = Duration;
+        PositionChanged?.Invoke(this, new PositionChangedEventArgs
+        {
+            PositionSeconds = positionSeconds,
+            DurationSeconds = duration,
+            PercentComplete = duration > 0 ? Math.Clamp(positionSeconds / duration * 100, 0, 100) : 0
+        });
+    }
+
+    private void ReportUnplayable(string reason)
+    {
+        _loadWatchdog?.Cancel();
+        if (State == PlayerState.Error)
+            return;
+        var name = Path.GetFileName(_currentPath ?? "");
+        _logger?.LogError("Cannot play {Path}: {Reason}", _currentPath ?? "", reason);
+        State = PlayerState.Error;
+        ErrorOccurred?.Invoke(this, new PlayerErrorEventArgs
+        {
+            Message = $"This video could not be played: {name}. The file may be incomplete or damaged; try downloading it again."
+        });
+    }
+
+    /// <summary>Reports the file as unplayable if it has not started within <see cref="LoadTimeout"/>.</summary>
+    private void StartLoadWatchdog()
+    {
+        _loadWatchdog?.Cancel();
+        var watchdog = new System.Threading.CancellationTokenSource();
+        _loadWatchdog = watchdog;
+        _ = Task.Delay(LoadTimeout, watchdog.Token).ContinueWith(task =>
+        {
+            if (!task.IsCanceled && State == PlayerState.Loading)
+                Guarded("LoadTimeout", () => ReportUnplayable($"it did not start within {LoadTimeout.TotalSeconds:F0} seconds"));
+        }, TaskScheduler.Default);
     }
 
     public void LoadMedia(string filePath)
@@ -486,22 +580,31 @@ public class VideoPlayerService : IVideoPlayerService
         if (string.IsNullOrWhiteSpace(filePath))
             throw new ArgumentNullException(nameof(filePath));
 
-        if (!File.Exists(filePath))
-            throw new FileNotFoundException($"Video file not found: {filePath}", filePath);
-
         var fullPath = Path.GetFullPath(filePath);
+        _currentPath = fullPath;
         _logger?.LogInformation("Loading media: {FilePath}", fullPath);
 
         try
         {
-            State = PlayerState.Loading;
+            if (!File.Exists(fullPath))
+                throw new FileNotFoundException($"Video file not found: {fullPath}", fullPath);
 
-            _currentMedia?.Dispose();
-            _currentMedia = new Media(_libVLC, fullPath, FromType.FromPath);
+            _pendingSeekSeconds = null;
+            _lastReportedTimeMs = -1;
+            // Ready, not loading: VLC only opens the file when playback starts (see Play)
+            State = PlayerState.Stopped;
+
+            var previous = _currentMedia;
+            _currentMedia = new Media(_libVLC, ToVlcPath(fullPath), FromType.FromPath);
             foreach (var subtitle in FindSubtitleFiles(fullPath))
             {
                 _currentMedia.AddSlave(MediaSlaveType.Subtitle, 4, new Uri(subtitle).AbsoluteUri);
                 _logger?.LogDebug("Attached subtitle {Subtitle}", Path.GetFileName(subtitle));
+            }
+            foreach (var dub in FindDubbedAudioFiles(fullPath))
+            {
+                _currentMedia.AddSlave(MediaSlaveType.Audio, 4, new Uri(dub).AbsoluteUri);
+                _logger?.LogDebug("Attached dubbed audio {Audio}", Path.GetFileName(dub));
             }
 
             if (_mediaPlayer != null)
@@ -509,19 +612,37 @@ public class VideoPlayerService : IVideoPlayerService
                 _mediaPlayer.Media = _currentMedia;
                 _logger?.LogInformation("Media loaded successfully: {FilePath}", fullPath);
             }
+            previous?.Dispose();
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "Failed to load media: {FilePath}", filePath);
+            _logger?.LogError(ex, "Failed to load media: {FilePath}", fullPath);
             State = PlayerState.Error;
             ErrorOccurred?.Invoke(this, new PlayerErrorEventArgs
             {
-                Message = $"Failed to load media: {Path.GetFileName(filePath)}",
+                Message = $"Failed to load media: {Path.GetFileName(fullPath)}",
                 Exception = ex
             });
             throw;
         }
     }
+
+    /// <summary>
+    /// Paths of 260 characters or more (common with long Arabic titles) only open with the \\?\ prefix.
+    /// </summary>
+    internal static string ToVlcPath(string fullPath) =>
+        OperatingSystem.IsWindows() && fullPath.Length >= 260 && !fullPath.StartsWith(@"\\?\", StringComparison.Ordinal)
+            ? (fullPath.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + fullPath[2..] : @"\\?\" + fullPath)
+            : fullPath;
+
+    private static readonly string[] AudioExtensions = [".m4a", ".webm", ".opus", ".ogg", ".mp3", ".aac", ".mka", ".flac", ".wav"];
+
+    /// <summary>
+    /// Dubbed audio saved next to the video as "Title.lang.ext" (e.g. Title.es.webm), offered as extra
+    /// audio tracks. Leftover download parts (Title.f251.webm, Title.temp.webm) are not dubs.
+    /// </summary>
+    internal static IReadOnlyList<string> FindDubbedAudioFiles(string videoPath) =>
+        FindCompanionFiles(videoPath, AudioExtensions, requireLanguage: true);
 
     private static readonly string[] SubtitleExtensions = [".srt", ".vtt", ".ass", ".ssa", ".sub"];
 
@@ -530,7 +651,13 @@ public class VideoPlayerService : IVideoPlayerService
     /// Tartube naming). Only an exact title match counts, so other videos' subtitles are never attached.
     /// When both .srt and .vtt exist for a language, one is enough.
     /// </summary>
-    internal static IReadOnlyList<string> FindSubtitleFiles(string videoPath)
+    internal static IReadOnlyList<string> FindSubtitleFiles(string videoPath) =>
+        FindCompanionFiles(videoPath, SubtitleExtensions, requireLanguage: false);
+
+    private static readonly System.Text.RegularExpressions.Regex LanguageTag =
+        new(@"^[a-z]{2,3}(-[A-Za-z0-9]{1,8}){0,2}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static IReadOnlyList<string> FindCompanionFiles(string videoPath, string[] extensions, bool requireLanguage)
     {
         var folder = Path.GetDirectoryName(videoPath);
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
@@ -539,18 +666,21 @@ public class VideoPlayerService : IVideoPlayerService
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Directory.EnumerateFiles(folder, stem + ".*"))
         {
+            if (string.Equals(file, videoPath, StringComparison.OrdinalIgnoreCase))
+                continue;
             var extension = Path.GetExtension(file);
-            if (!SubtitleExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            var rank = Array.FindIndex(extensions, candidate => candidate.Equals(extension, StringComparison.OrdinalIgnoreCase));
+            if (rank < 0)
                 continue;
             var middle = Path.GetFileNameWithoutExtension(file);
             if (!middle.Equals(stem, StringComparison.Ordinal) && !middle.StartsWith(stem + ".", StringComparison.Ordinal))
                 continue;
             var language = middle.Length > stem.Length ? middle[(stem.Length + 1)..] : string.Empty;
-            // A language tag is short ("ar", "en-US", "ar-orig"); a longer remainder is another video's title
-            if (language.Length > 12 || language.Contains(' '))
+            // "ar", "en-US", "ar-orig"; anything else is another video's title or a download part like f251
+            if (language.Length == 0 ? requireLanguage : !LanguageTag.IsMatch(language))
                 continue;
             if (!found.TryGetValue(language, out var existing) ||
-                Array.IndexOf(SubtitleExtensions, extension.ToLowerInvariant()) < Array.IndexOf(SubtitleExtensions, Path.GetExtension(existing).ToLowerInvariant()))
+                rank < Array.FindIndex(extensions, candidate => candidate.Equals(Path.GetExtension(existing), StringComparison.OrdinalIgnoreCase)))
             {
                 found[language] = file;
             }
@@ -576,6 +706,12 @@ public class VideoPlayerService : IVideoPlayerService
         }
 
         _logger?.LogDebug("Starting playback");
+        // Opening happens now; a file that never starts is reported instead of spinning forever
+        if (_mediaPlayer.State is VLCState.NothingSpecial or VLCState.Stopped or VLCState.Ended or VLCState.Error)
+        {
+            State = PlayerState.Loading;
+            StartLoadWatchdog();
+        }
         _mediaPlayer.Play();
     }
 
@@ -608,14 +744,31 @@ public class VideoPlayerService : IVideoPlayerService
         if (_isDisposed)
             throw new ObjectDisposedException(nameof(VideoPlayerService));
 
-        if (_mediaPlayer == null || Duration <= 0)
+        if (_mediaPlayer == null)
             return;
 
-        var clampedPosition = Math.Clamp(positionSeconds, 0, Duration);
-        var position = (float)(clampedPosition / Duration);
+        var duration = Duration;
+        if (duration <= 0 || !_mediaPlayer.IsSeekable)
+        {
+            // Many downloaded files report their length only after playback starts; apply the seek then
+            _pendingSeekSeconds = Math.Max(0, positionSeconds);
+            _logger?.LogDebug("Seek to {Position:F2}s queued until the video is seekable", positionSeconds);
+            return;
+        }
 
-        _logger?.LogDebug("Seeking to {Position:F2}s ({Percent:F1}%)", clampedPosition, position * 100);
-        _mediaPlayer.Position = position;
+        var target = Math.Clamp(positionSeconds, 0, Math.Max(0, duration - 0.5));
+        _logger?.LogDebug("Seeking to {Position:F2}s of {Duration:F2}s", target, duration);
+        _mediaPlayer.Time = (long)(target * 1000);
+        // Update the position at once: while paused no time events arrive
+        ReportPosition(target);
+    }
+
+    private void ApplyPendingSeek()
+    {
+        if (_pendingSeekSeconds is not { } pending || _mediaPlayer == null || Duration <= 0 || !_mediaPlayer.IsSeekable)
+            return;
+        _pendingSeekSeconds = null;
+        Seek(pending);
     }
 
     public void SeekRelative(double deltaSeconds)
@@ -666,8 +819,20 @@ public class VideoPlayerService : IVideoPlayerService
             DurationSeconds = duration,
             Width = 0,
             Height = 0,
-            Title = _currentMedia?.Meta(MetadataType.Title)
+            Title = SafeTitle()
         });
+    }
+
+    private string? SafeTitle()
+    {
+        try
+        {
+            return _currentMedia?.Meta(MetadataType.Title);
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
     }
 
     public void Dispose()
@@ -676,21 +841,32 @@ public class VideoPlayerService : IVideoPlayerService
             return;
 
         _logger?.LogInformation("Disposing VideoPlayerService");
+        _isDisposed = true;
+        _loadWatchdog?.Cancel();
+        DetachEventHandlers();
 
-        _positionTimer?.Stop();
-        _positionTimer?.Dispose();
-        _positionTimer = null;
-
-        _mediaPlayer?.Stop();
-        _currentMedia?.Dispose();
-        _mediaPlayer?.Dispose();
-        // Do NOT dispose _libVLC: it is a shared process-wide instance reused across player windows.
-
+        var player = _mediaPlayer;
+        var media = _currentMedia;
         _currentMedia = null;
         _mediaPlayer = null;
         _libVLC = null;
+        // Do NOT dispose the shared LibVLC instance: it is reused across player windows.
 
-        _isDisposed = true;
-        _logger?.LogInformation("VideoPlayerService disposed");
+        // Stopping can block for a long time when the file's drive has gone away; never on the UI thread
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                player?.Stop();
+                player?.Dispose();
+                media?.Dispose();
+                _logger?.LogInformation("VideoPlayerService disposed");
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Failed to release the video player");
+            }
+        });
     }
+
 }

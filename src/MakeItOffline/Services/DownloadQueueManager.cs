@@ -138,7 +138,7 @@ public class DownloadQueueManager : IDownloadQueueManager
                 QueueItems.Count, stopwatch.ElapsedMilliseconds);
 
             // Auto-start queue if there are queued items
-            if (QueueItems.Any(q => q.Status == Models.DownloadStatus.Queued))
+            if (!_pausedByUser && QueueItems.Any(q => q.Status == Models.DownloadStatus.Queued))
             {
                 _logger.LogInformation("Auto-starting queue processor for {Count} queued items",
                     QueueItems.Count(q => q.Status == Models.DownloadStatus.Queued));
@@ -209,8 +209,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                 dbItem.QueuePosition,
                 stopwatch.ElapsedMilliseconds);
 
-            // Start processing if not already running
-            if (!_isProcessing)
+            // Start processing if not already running, unless the user paused everything
+            if (!_isProcessing && !_pausedByUser)
             {
                 _logger.LogDebug("Starting queue processor");
                 await StartQueueAsync();
@@ -352,8 +352,17 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
     }
 
+    /// <summary>
+    /// Set by Pause all: new and queued downloads wait until the user resumes, instead of taking the slots the
+    /// paused downloads freed. Cleared by Resume all, Start queue, or resuming or retrying a download.
+    /// </summary>
+    private volatile bool _pausedByUser;
+
+    public bool IsPausedByUser => _pausedByUser;
+
     public async Task StartQueueAsync()
     {
+        _pausedByUser = false;
         if (_isProcessing)
         {
             _logger.LogDebug("Queue already processing");
@@ -461,7 +470,12 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     public async Task PauseAllAsync()
     {
-        _logger.LogInformation("Pausing all active downloads");
+        _logger.LogInformation("Pausing all active downloads and holding the queue");
+
+        // Stop starting new downloads first; otherwise each paused download frees a slot for the next one
+        _pausedByUser = true;
+        _queueCts?.Cancel();
+        _isProcessing = false;
 
         var activeItems = QueueItems
             .Where(q => q.Status == Models.DownloadStatus.Downloading)
@@ -478,6 +492,7 @@ public class DownloadQueueManager : IDownloadQueueManager
     public async Task ResumeAllAsync()
     {
         _logger.LogInformation("Resuming all paused downloads");
+        _pausedByUser = false;
 
         var pausedItems = QueueItems
             .Where(q => q.Status == Models.DownloadStatus.Paused)
@@ -489,6 +504,10 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
 
         _logger.LogInformation("Resumed {Count} downloads", pausedItems.Count);
+
+        // Queued downloads held by Pause all start again too
+        if (!_isProcessing && QueueItems.Any(q => q.Status == Models.DownloadStatus.Queued))
+            await StartQueueAsync();
     }
 
     public async Task CancelDownloadAsync(Guid queueId)
