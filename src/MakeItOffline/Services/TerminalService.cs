@@ -118,20 +118,49 @@ public partial class TerminalService : ObservableObject
 
     private TerminalInstance? AcquireTerminal(string operationTitle)
     {
+        // An unused slot first, then the free one that was used longest ago
         var available = Terminals.FirstOrDefault(t => t.SlotIndex >= 0 && !t.IsTaken && !Sessions.Contains(t))
-                        ?? Terminals.FirstOrDefault(t => t.SlotIndex >= 0 && !t.IsTaken);
+                        ?? Terminals.Where(t => t.SlotIndex >= 0 && !t.IsTaken).OrderBy(t => t.LastUsed).FirstOrDefault();
         if (available == null)
             return null;
 
-        available.IsTaken = true;
-        available.Clear();
-        available.Title = operationTitle;
-        available.Status = TerminalStatus.Running;
-        ShowSession(available);
+        Reuse(available, operationTitle);
 
         _logger.LogDebug("Event: {Event}, Data: {@Data}", "TerminalSlotAcquired",
             new { SlotIndex = available.SlotIndex, Title = operationTitle });
         return available;
+    }
+
+    private void Reuse(TerminalInstance terminal, string title)
+    {
+        terminal.IsTaken = true;
+        terminal.LastUsed = DateTime.UtcNow;
+        terminal.Clear();
+        terminal.Title = title;
+        terminal.Status = TerminalStatus.Running;
+        ShowSession(terminal);
+    }
+
+    /// <summary>
+    /// When every pool slot is busy, a finished terminal outside the pool is reused once there are as many of them
+    /// as pool slots, the one used longest ago first, so one check after another does not open a tab each.
+    /// </summary>
+    private TerminalInstance? ReuseFinishedStandalone(string title)
+    {
+        if (global::Avalonia.Application.Current == null)
+            return null;
+
+        TerminalInstance? Pick()
+        {
+            var finished = Sessions.Where(t => t.SlotIndex < 0 && !t.IsTaken && t.Status != TerminalStatus.Running).ToList();
+            if (finished.Count < MaxTerminals)
+                return null;
+            var oldest = finished.OrderBy(t => t.LastUsed).First();
+            Reuse(oldest, title);
+            return oldest;
+        }
+
+        return Dispatcher.UIThread.CheckAccess() ? Pick() : Dispatcher.UIThread.InvokeAsync(Pick).GetAwaiter().GetResult();
     }
 
     /// <summary>
@@ -193,7 +222,13 @@ public partial class TerminalService : ObservableObject
             return terminal;
         }
 
-        // Fallback: create a non-pooled terminal (will accumulate)
+        terminal = ReuseFinishedStandalone(title);
+        if (terminal != null)
+        {
+            return terminal;
+        }
+
+        // Fallback: create a non-pooled terminal (reused once there are enough of them)
         _logger.LogWarning("Event: {Event}, Data: {@Data}", "TerminalCreatedOutsidePool",
             new { Title = title, PoolSize = Terminals.Count });
 
@@ -208,6 +243,7 @@ public partial class TerminalService : ObservableObject
             Title = title,
             Status = TerminalStatus.Running,
             IsTaken = true,
+            LastUsed = DateTime.UtcNow,
             SlotIndex = -1 // Not in pool
         };
 
@@ -279,6 +315,11 @@ public partial class TerminalInstance : ObservableObject
     /// Whether an operation is using this terminal.
     /// </summary>
     public bool IsTaken { get; set; }
+
+    /// <summary>
+    /// When an operation last took this terminal; the one used longest ago is reused first.
+    /// </summary>
+    public DateTime LastUsed { get; set; }
 
     /// <summary>
     /// Index in the terminal pool (0-based). -1 if not in pool.
@@ -362,12 +403,18 @@ public partial class TerminalInstance : ObservableObject
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.TerminalCompleted,
             new { TerminalId = Id, Title = Title, Success = success, Status = newStatus.ToString() });
 
-        Dispatcher.UIThread.Post(() =>
+        void Finish()
         {
             Status = newStatus;
             IsTaken = false;
             // StatusBrush notification is handled automatically by OnStatusChanged
-        });
+        }
+
+        // At once on the UI thread, so the next operation started right after can take this terminal
+        if (global::Avalonia.Application.Current == null || Dispatcher.UIThread.CheckAccess())
+            Finish();
+        else
+            Dispatcher.UIThread.Post(Finish);
     }
 
     /// <summary>
