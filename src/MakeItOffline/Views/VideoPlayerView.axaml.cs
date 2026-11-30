@@ -30,6 +30,8 @@ public partial class VideoPlayerView : UserControl
         ProgressSlider.AddHandler(PointerReleasedEvent, OnProgressSliderReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         // Alt-Tab or a lost capture mid-drag must not leave the bar frozen
         ProgressSlider.AddHandler(PointerCaptureLostEvent, OnProgressSliderCaptureLost, RoutingStrategies.Bubble, handledEventsToo: true);
+        // Arrow, Page and Home/End keys on the focused bar change its value without a pointer; seek to it
+        ProgressSlider.AddHandler(KeyUpEvent, OnProgressSliderKeyUp, RoutingStrategies.Bubble, handledEventsToo: true);
 
         this.AttachedToLogicalTree += OnLoaded;
         this.DataContextChanged += OnDataContextChanged;
@@ -238,6 +240,15 @@ public partial class VideoPlayerView : UserControl
     {
         var position = (percent / 100.0) * viewModel.Duration;
         viewModel.SeekToPositionCommand.Execute(position);
+    }
+
+    private void OnProgressSliderKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End &&
+            DataContext is VideoPlayerViewModel viewModel)
+        {
+            viewModel.SeekToPositionCommand.Execute(ProgressSlider.Value);
+        }
     }
 
     private void OnProgressSliderCaptureLost(object? sender, PointerCaptureLostEventArgs e)
