@@ -24,32 +24,52 @@ public static class PlayerWindow
         _isOpen = true;
         try
         {
-            // LibVLC's first load is slow; load it off the UI thread so the window stays responsive
-            await VideoPlayerService.WarmUpAsync(services.GetService<ILoggerService>());
-            using var scope = services.CreateScope();
-            using var player = ActivatorUtilities.CreateInstance<VideoPlayerViewModel>(scope.ServiceProvider);
-            var view = new VideoPlayerView { DataContext = player };
+            // Open the window at once; the player engine's first load can take a minute (no plugin cache yet,
+            // or Rosetta on Intel Macs), and the window should not wait for it
             var window = new Window
             {
                 Title = video.Title,
                 Width = 1000,
                 Height = 700,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = view
+                Content = new TextBlock
+                {
+                    Text = "Loading video player…",
+                    HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center
+                }
             };
-
+            var closed = false;
             var startup = Task.CompletedTask;
             var stop = Task.CompletedTask;
-            window.Loaded += (_, _) => startup = player.LoadVideoAsync(video, autoplay: true);
+            VideoPlayerViewModel? player = null;
+            VideoPlayerView? view = null;
             window.Closing += (_, _) =>
             {
-                stop = player.StopAndSaveAsync();
-                view.DetachPlayer();
+                closed = true;
+                if (player != null)
+                    stop = player.StopAndSaveAsync();
+                view?.DetachPlayer();
             };
 
-            await window.ShowDialog(owner);
+            var shown = window.ShowDialog(owner);
+            await VideoPlayerService.WarmUpAsync(services.GetService<ILoggerService>());
+
+            using var scope = services.CreateScope();
+            if (!closed)
+            {
+                player = ActivatorUtilities.CreateInstance<VideoPlayerViewModel>(scope.ServiceProvider);
+                view = new VideoPlayerView { DataContext = player };
+                var loading = player;
+                // Play only once the video surface is in the window; otherwise LibVLC opens its own window
+                view.Loaded += (_, _) => startup = loading.LoadVideoAsync(video, autoplay: true);
+                window.Content = view;
+            }
+
+            await shown;
             await startup;
             await stop;
+            player?.Dispose();
         }
         finally
         {

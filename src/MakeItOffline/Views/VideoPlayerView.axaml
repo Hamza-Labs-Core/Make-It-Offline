@@ -203,11 +203,11 @@
             <ComboBox AutomationProperties.Name="Audio track" MinWidth="120" Height="28" Margin="12,0,0,0"
                       ToolTip.Tip="Audio track (dubbed languages)"
                       ItemsSource="{Binding AvailableAudioTracks}" SelectedIndex="{Binding SelectedAudioTrack}"
-                      IsVisible="{Binding HasAudioTrackChoice}" />
+                      IsEnabled="{Binding HasAudioTrackChoice}" />
             <ComboBox AutomationProperties.Name="Subtitles" MinWidth="120" Height="28"
                       ToolTip.Tip="Subtitles"
                       ItemsSource="{Binding AvailableSubtitleTracks}" SelectedIndex="{Binding SelectedSubtitleTrack}"
-                      IsVisible="{Binding HasSubtitleChoice}" />
+                      IsEnabled="{Binding HasSubtitleChoice}" />
           </StackPanel>
 
           <!-- Right: Volume & Fullscreen -->

@@ -284,6 +284,14 @@ public class VideoPlayerService : IVideoPlayerService
                     options.Insert(0, "--no-xlib");
                 }
 
+                // Without plugins.dat LibVLC scans all ~300 plugins on every start (15 s on Windows, over a minute
+                // on Intel Macs under Rosetta). The first start writes the cache so later starts are fast.
+                if (NeedsPluginCache(libvlcDir, out var pluginFolder))
+                {
+                    options.Add("--reset-plugins-cache");
+                    logger?.LogInformation("Building the LibVLC plugin cache in {PluginFolder} (one-time, slower start)", pluginFolder);
+                }
+
                 _sharedLibVLC = new LibVLC(enableDebugLogs: false, options.ToArray());
                 _sharedInitializationError = null;
                 initError = null;
@@ -298,6 +306,32 @@ public class VideoPlayerService : IVideoPlayerService
                 logger?.LogError(ex, "Failed to initialize shared LibVLC instance: {Error}", _sharedInitializationError);
                 return null;
             }
+        }
+    }
+
+    /// <summary>
+    /// True when the bundled plugin folder has no plugins.dat yet and the app may write it there.
+    /// </summary>
+    internal static bool NeedsPluginCache(string? libvlcDir, out string? pluginFolder)
+    {
+        pluginFolder = null;
+        if (string.IsNullOrEmpty(libvlcDir))
+            return false;
+        // Windows bundles plugins next to libvlc.dll; macOS and Linux one level up from lib/
+        var candidates = new[] { Path.Combine(libvlcDir, "plugins"), Path.Combine(Path.GetDirectoryName(libvlcDir) ?? libvlcDir, "plugins") };
+        pluginFolder = candidates.FirstOrDefault(Directory.Exists);
+        if (pluginFolder == null || File.Exists(Path.Combine(pluginFolder, "plugins.dat")))
+            return false;
+        try
+        {
+            var probe = Path.Combine(pluginFolder, $".write-test-{Guid.NewGuid():N}");
+            File.WriteAllText(probe, string.Empty);
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
