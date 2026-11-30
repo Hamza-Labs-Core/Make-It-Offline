@@ -564,34 +564,37 @@ public class DownloadServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DownloadVideoAsync_ShouldShowSizeSpeedAndRemainingTime()
+    public async Task DownloadVideoAsync_ShouldShowSizeAndTheMeasuredSpeedAndRemainingTime()
     {
         var item = new DownloadItem { Url = "https://example.com/video" };
-        var isShown = new TaskCompletionSource();
-        item.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(DownloadItem.FormattedETA))
-            {
-                isShown.TrySetResult();
-            }
-        };
+        var shown = new List<(double Speed, TimeSpan? Remaining)>();
+        var elapsed = TimeSpan.Zero;
         var runner = new FakeYtDlpRunner
         {
             DownloadHandler = async (_, progress, _, _, _) =>
             {
-                progress!.Report(new DownloadProgress(DownloadState.Downloading, 0.25f, "40.00MiB", "2.00MiB/s", "00:15"));
-                await isShown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                // yt-dlp claims 50 MiB/s (its average since the start), but 2 MiB arrive in about half a second
+                progress!.Report(new DownloadProgress(DownloadState.Downloading, 0.25f, "40.00MiB", "50.00MiB/s", "00:01"));
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await Task.Delay(500);
+                progress.Report(new DownloadProgress(DownloadState.Downloading, 0.30f, "40.00MiB", "50.00MiB/s", "00:01"));
+                elapsed = watch.Elapsed;
+                await Task.Delay(200);
+                lock (shown)
+                    shown.Add((item.DownloadSpeedBytesPerSecond, item.EstimatedTimeRemaining));
                 return new RunResult<string>(false, ["ERROR: stop"], null!);
             }
         };
 
         await CreateService(runner: runner).DownloadVideoAsync(item);
 
-        item.Progress.Should().Be(25);
         item.TotalBytes.Should().Be(40 * 1024 * 1024);
-        item.DownloadedBytes.Should().Be(10 * 1024 * 1024);
-        item.FormattedSpeed.Should().Be("2 MB/s");
-        item.FormattedETA.Should().Be("00:15");
+        var (speed, remaining) = shown.Should().ContainSingle().Subject;
+        var arrived = 0.05 * 40 * 1024 * 1024;
+        speed.Should().BeInRange(arrived / (elapsed.TotalSeconds + 0.5), arrived / 0.45, "it is what arrived, not what yt-dlp claims");
+        remaining.Should().NotBeNull();
+        remaining!.Value.TotalSeconds.Should().BeApproximately(0.70 * 40 * 1024 * 1024 / speed, 1);
+        item.DownloadSpeedBytesPerSecond.Should().Be(0, "a download that ended receives nothing");
     }
 
     [Fact]

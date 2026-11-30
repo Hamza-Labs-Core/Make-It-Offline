@@ -61,7 +61,8 @@ public class DownloadQueueStatistics
     public int PausedItems { get; set; }
     public long TotalDownloadedBytes { get; set; }
     public long TotalFileSizeBytes { get; set; }
-    public double AverageSpeed { get; set; }
+    /// <summary>Bytes per second of all running downloads together: the sum of the speeds each one shows.</summary>
+    public double TotalSpeed { get; set; }
 
     /// <summary>
     /// Per-domain download statistics (domain -> count of active downloads)

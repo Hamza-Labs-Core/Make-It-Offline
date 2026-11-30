@@ -107,6 +107,8 @@ public class BackgroundJobService : IBackgroundJobService
 
                 job!.Title = item.Title;
                 job.Progress = item.Progress;
+                job.DownloadSpeedBytesPerSecond = (long)item.DownloadSpeedBytesPerSecond;
+                job.EstimatedTimeRemaining = item.EstimatedTimeRemaining;
                 job.Status = BackgroundJobStatus.Running;
             }
             else if (isKnown)
@@ -146,7 +148,8 @@ public class BackgroundJobService : IBackgroundJobService
         {
             item.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName is nameof(DownloadItem.Status) or nameof(DownloadItem.Progress) or nameof(DownloadItem.Title))
+                if (e.PropertyName is nameof(DownloadItem.Status) or nameof(DownloadItem.Progress) or nameof(DownloadItem.Title)
+                    or nameof(DownloadItem.DownloadSpeedBytesPerSecond) or nameof(DownloadItem.EstimatedTimeRemaining))
                 {
                     runOnUiThread(() => Update(item));
                 }

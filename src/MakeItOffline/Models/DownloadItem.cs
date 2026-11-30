@@ -152,12 +152,22 @@ public partial class DownloadItem : ObservableObject
     public string ProgressText =>
         Status switch
         {
-            DownloadStatus.Downloading => $"{Progress:F1}% - {FormatBytes(DownloadedBytes)} / {FormatBytes(TotalBytes)} - {FormatBytes((long)DownloadSpeed)}/s",
+            DownloadStatus.Downloading => $"{Progress:F1}% - {FormatBytes(DownloadedBytes)} / {FormatBytes(TotalBytes)} - {FormatBytes((long)DownloadSpeedBytesPerSecond)}/s",
             DownloadStatus.Complete => $"Complete - {FormatBytes(TotalBytes)}",
             DownloadStatus.Failed => $"Failed: {ErrorMessage}",
             DownloadStatus.Cancelled => "Cancelled",
             _ => ProgressInfo
         };
+
+    /// <summary>A download that is not running receives nothing: no speed or time left is shown.</summary>
+    partial void OnStatusChanged(DownloadStatus value)
+    {
+        if (value != DownloadStatus.Downloading)
+        {
+            DownloadSpeedBytesPerSecond = 0;
+            EstimatedTimeRemaining = null;
+        }
+    }
 
     // Calculated properties
     public string FormattedFileSize => FormatBytes(FileSizeBytes);

@@ -49,6 +49,25 @@ public class BackgroundJobServiceTests
         _service.StatusBarViewModel.StatusSummary.Should().NotBe("Ready");
     }
 
+    [Fact]
+    public void TotalSpeed_ShouldBeTheSumOfTheSpeedsOfTheDownloads()
+    {
+        var first = AddRunning();
+        var second = AddRunning();
+
+        first.DownloadSpeedBytesPerSecond = 3 * 1024 * 1024;
+        second.DownloadSpeedBytesPerSecond = 1.5 * 1024 * 1024;
+        second.EstimatedTimeRemaining = System.TimeSpan.FromSeconds(30);
+
+        var bar = _service.StatusBarViewModel;
+        bar.ActiveJobs.Select(j => j.FormattedSpeed).Should().BeEquivalentTo(first.FormattedSpeed, second.FormattedSpeed);
+        bar.ActiveJobs.Should().Contain(j => j.EstimatedTimeRemaining == System.TimeSpan.FromSeconds(30));
+        bar.FormattedTotalSpeed.Should().Be("4.5 MB/s");
+
+        second.Status = DownloadStatus.Paused;
+        bar.FormattedTotalSpeed.Should().Be("3 MB/s");
+    }
+
     [Theory]
     [InlineData(DownloadStatus.Complete, BackgroundJobStatus.Complete)]
     [InlineData(DownloadStatus.Failed, BackgroundJobStatus.Failed)]

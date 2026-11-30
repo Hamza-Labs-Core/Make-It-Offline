@@ -68,7 +68,8 @@ public partial class StatusBarViewModel : ViewModelBase
                 unitIndex++;
             }
 
-            return $"{bytes:F1} {units[unitIndex]}";
+            // The same rounding as the speed on each download, so the sum can be checked
+            return $"{bytes:0.##} {units[unitIndex]}";
         }
     }
 
@@ -117,7 +118,11 @@ public partial class StatusBarViewModel : ViewModelBase
         ActiveJobs.Add(job);
         job.PropertyChanged += (s, e) =>
         {
-            if (e.PropertyName == nameof(BackgroundJob.Status))
+            if (e.PropertyName == nameof(BackgroundJob.DownloadSpeedBytesPerSecond))
+            {
+                UpdateStatusSummary();
+            }
+            else if (e.PropertyName == nameof(BackgroundJob.Status))
             {
                 UpdateStatusSummary();
 

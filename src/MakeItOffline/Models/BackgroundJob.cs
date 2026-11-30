@@ -54,9 +54,11 @@ public partial class BackgroundJob : ObservableObject
     private int _itemsFailed = 0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormattedSpeed))]
     private long _downloadSpeedBytesPerSecond = 0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormattedETA))]
     private TimeSpan? _estimatedTimeRemaining = null;
 
     /// <summary>
@@ -79,7 +81,7 @@ public partial class BackgroundJob : ObservableObject
                 unitIndex++;
             }
 
-            return $"{bytes:F1} {units[unitIndex]}";
+            return $"{bytes:0.##} {units[unitIndex]}";
         }
     }
 
