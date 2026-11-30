@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.7-beta] - 2026-11-30
 
+### Added
+- **Tartube-style companion files.** Every download now saves, next to the video, the `.info.json`, a `.description` file, a `.jpg` thumbnail, and every creator-made subtitle in any language (no auto-generated or live-chat tracks). Each can be turned off in Settings → Download Behavior; subtitle languages set in subtitle settings or a download profile still take precedence.
+- **Dubbed audio tracks.** When a video has dubbed audio in other languages, each dub is saved as its own audio file next to the video (for example `Title.es.webm`). A failed dub never fails the video. Can be turned off in Settings.
+
 ### Fixed
 - **Channels and playlists imported from Tartube downloaded into the wrong folder.** Channels had no folder of their own, so new videos went to `<download folder>\<channel>` instead of the folder Tartube used (for example `O:\Youtube\ChannelName`). Channels and playlists now store a download folder: a Tartube import saves `<Tartube downloads folder>\<name>` for each, re-importing fills it in for existing ones, and at startup libraries imported earlier get it from where each channel's videos already live (playlists and channels without videos use the existing folder named after them). Downloads go straight into that folder; a channel whose folder is on a disconnected drive fails with a clear message instead of saving elsewhere.
+- **Subtitle settings were never applied.** The subtitle options were built and logged but not passed to yt-dlp, so no download saved subtitles.
 - **Downloaded file paths lost Arabic and other non-Latin characters**, so the library could not find those files and their size showed as unknown. yt-dlp now writes the final path to a UTF-8 file that the app reads, and the fallback folder scan finds new files by creation time (yt-dlp sets the modified time to the upload date).
 
 ## [0.3.6-beta] - 2026-11-29

@@ -657,6 +657,8 @@ public class DownloadService
                 videoEntity.FileSizeBytes = fileSizeBytes;
 
                 DiscoverSidecarFiles(videoEntity, outputPath);
+                if (_settings.Download?.DownloadDubs ?? true)
+                    await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken);
 
                 // Use metadata if available
                 if (videoData != null)
@@ -898,15 +900,30 @@ public class DownloadService
 
         options.AddCustomOption("--encoding", "utf-8");
 
+        // Companion files next to the video, laid out like Tartube's: Title.info.json, Title.description,
+        // Title.jpg and Title.<lang>.vtt
         if (_settings.Download?.WriteThumbnail ?? true)
         {
             options.WriteThumbnail = true;
+            options.ConvertThumbnails = "jpg";
         }
 
         if (_settings.Download?.WriteInfoJson ?? true)
         {
             options.WriteInfoJson = true;
         }
+
+        if (_settings.Download?.WriteDescription ?? true)
+        {
+            options.WriteDescription = true;
+        }
+
+        var subtitleArgs = GetSubtitleOptionsFromSettings(profile);
+        if (subtitleArgs.Count == 0 && (_settings.Download?.WriteSubtitles ?? true))
+        {
+            subtitleArgs = [.. AllCreatorSubtitles];
+        }
+        ApplySubtitleArgs(options, subtitleArgs);
 
         if (profile == null)
         {
@@ -1164,30 +1181,6 @@ public class DownloadService
             options.Output = Path.Combine(DownloadFolder, profile.OutputTemplate);
         }
 
-        // Apply subtitle options from settings (global or profile-specific)
-        var subtitleOptions = GetSubtitleOptionsFromSettings(profile);
-        if (subtitleOptions.Count > 0)
-        {
-            _logger.LogDebug("Applying subtitle options to download: {SubtitleOptions}", string.Join(" ", subtitleOptions));
-
-            // YoutubeDLSharp OptionSet has limited exposure of subtitle options
-            // The subtitle download functionality is handled by applying these options through
-            // the yt-dlp command line when the download is executed
-            // For now, we'll use the EmbedSubs property if available and log the subtitle configuration
-
-            if (subtitleOptions.Contains("--embed-subs"))
-            {
-                options.EmbedSubs = true;
-            }
-
-            // Note: Full subtitle support (WriteSubtitles, WriteAutoSub, SubLang, SubFormat, ConvertSubs)
-            // is not directly exposed by YoutubeDLSharp's OptionSet class
-            // These options are applied at the yt-dlp command-line level when downloads execute
-            // The subtitle settings are stored in AppSettings and can be accessed by the download process
-            _logger.LogInformation("Subtitle settings configured: AutoDownload={AutoDownload}, Languages={Languages}",
-                _settings.Subtitle?.AutoDownload ?? false,
-                _settings.Subtitle != null ? string.Join(",", _settings.Subtitle.PreferredLanguages) : "none");
-        }
 
         // Apply bandwidth limiting options
         var bandwidthOptions = GetBandwidthOptionsFromSettings();
@@ -1286,6 +1279,130 @@ public class DownloadService
         {
             _logger.LogError(ex, "Failed to apply authentication options for URL: {URL}, Error={ErrorType}",
                 url, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Languages of dubbed audio tracks. YouTube marks the original track's format note "original"; every
+    /// other audio language is a dub. Without an original track the video has a single language: no dubs.
+    /// </summary>
+    internal static IReadOnlyList<string> FindDubLanguages(IEnumerable<FormatData>? formats)
+    {
+        var audio = (formats ?? [])
+            .Where(format => !string.IsNullOrWhiteSpace(format.Language) &&
+                             string.Equals(format.VideoCodec, "none", StringComparison.OrdinalIgnoreCase) &&
+                             !string.Equals(format.AudioCodec, "none", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var original = audio.FirstOrDefault(format =>
+            format.FormatNote?.Contains("original", StringComparison.OrdinalIgnoreCase) == true)?.Language;
+        if (original == null)
+            return [];
+        return audio
+            .Select(format => format.Language!)
+            .Where(language => !string.Equals(language, original, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Saves each dubbed audio track as Title.lang.ext next to the video. Uses the same route, cookies and
+    /// client settings as the main download. A failed dub never fails the video itself.
+    /// </summary>
+    private async Task DownloadDubsAsync(
+        string url,
+        VideoData? videoData,
+        OptionSet mainOptions,
+        string? videoPath,
+        TerminalInstance terminal,
+        CancellationToken cancellationToken)
+    {
+        var languages = FindDubLanguages(videoData?.Formats);
+        if (languages.Count == 0 || string.IsNullOrWhiteSpace(videoPath))
+            return;
+
+        var folder = Path.GetDirectoryName(videoPath)!;
+        var stem = Path.GetFileNameWithoutExtension(videoPath);
+        _logger.LogInformation("Downloading {Count} dubbed audio tracks: URL={Url}, Languages={Languages}",
+            languages.Count, url, string.Join(",", languages));
+        terminal.AppendLine($"Dubbed audio tracks: {string.Join(", ", languages)}");
+        foreach (var language in languages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var options = BuildDubOptions(mainOptions, language, Path.Combine(folder, $"{stem}.{language}.%(ext)s"));
+            ApplyJavaScriptRuntime(options);
+            var result = await _ytdl.RunVideoDownloadAsync(url, ct: cancellationToken, overrideOptions: options);
+            if (result.Success)
+            {
+                _logger.LogInformation("Saved dubbed audio: Language={Language}, Path={Path}", language, result.Data);
+                terminal.AppendLine($"Saved {language} audio");
+            }
+            else
+            {
+                var error = string.Join(" ", result.ErrorOutput ?? []);
+                _logger.LogWarning("Could not save dubbed audio: Language={Language}, URL={Url}, Error={Error}", language, url, error);
+                terminal.AppendLine($"Could not save {language} audio: {error}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Options for one dubbed audio track: best audio in that language, no companion files.
+    /// </summary>
+    internal static OptionSet BuildDubOptions(OptionSet mainOptions, string language, string outputTemplate)
+    {
+        var options = new OptionSet
+        {
+            Format = $"ba[language={language}]",
+            Output = outputTemplate,
+            Proxy = mainOptions.Proxy,
+            IgnoreConfig = mainOptions.IgnoreConfig,
+            CookiesFromBrowser = mainOptions.CookiesFromBrowser,
+            Cookies = mainOptions.Cookies,
+            ExtractorArgs = mainOptions.ExtractorArgs,
+            Downloader = mainOptions.Downloader
+        };
+        options.AddCustomOption("--encoding", "utf-8");
+        options.AddCustomOption("--no-playlist", true);
+        options.AddCustomOption("--no-quiet", true);
+        return options;
+    }
+
+    /// <summary>Every creator-made subtitle in any language; no auto-generated or live-chat tracks.</summary>
+    internal static readonly string[] AllCreatorSubtitles = ["--write-subs", "--sub-langs", "all,-live_chat"];
+
+    /// <summary>
+    /// Turns subtitle arguments (as built from settings or a profile) into yt-dlp options.
+    /// </summary>
+    internal static void ApplySubtitleArgs(OptionSet options, IReadOnlyList<string> args)
+    {
+        for (var index = 0; index < args.Count; index++)
+        {
+            var value = index + 1 < args.Count ? args[index + 1] : null;
+            switch (args[index])
+            {
+                case "--write-subs":
+                    options.WriteSubs = true;
+                    break;
+                case "--write-auto-subs":
+                    options.WriteAutoSubs = true;
+                    break;
+                case "--embed-subs":
+                    options.EmbedSubs = true;
+                    break;
+                case "--sub-langs" when value != null:
+                    options.SubLangs = value;
+                    index++;
+                    break;
+                case "--sub-format" when value != null:
+                    options.SubFormat = value;
+                    index++;
+                    break;
+                case "--convert-subs" when value != null:
+                    options.ConvertSubs = value;
+                    index++;
+                    break;
+            }
         }
     }
 
