@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -22,6 +23,19 @@ public partial class ManagedVpnRoute : ObservableObject
 
     [ObservableProperty]
     private bool _autoStart = true;
+
+    /// <summary>
+    /// True for a Proton pool connection: it has no fixed server and picks one from the server
+    /// database each time it starts, moving on when a server is blocked or fails.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isProtonPool;
+
+    /// <summary>Server the pool connection currently points at (runtime only).</summary>
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(StatusDisplayText))]
+    private string? _currentServer;
 
     [JsonIgnore]
     public string Endpoint => $"socks5h://127.0.0.1:{Port}";
@@ -53,8 +67,23 @@ public partial class ManagedVpnRoute : ObservableObject
     public string StatusDisplayText => IsBusy
         ? StatusMessage
         : IsRunning
-            ? (string.IsNullOrWhiteSpace(LastExitIp) ? $"Running (127.0.0.1:{Port})" : $"Running · {LastExitIp}")
+            ? string.Join(" · ", new[]
+                {
+                    "Running",
+                    CurrentServer,
+                    string.IsNullOrWhiteSpace(LastExitIp) && CurrentServer == null ? $"127.0.0.1:{Port}" : LastExitIp
+                }.Where(part => !string.IsNullOrWhiteSpace(part)))
             : StatusMessage;
+}
+
+/// <summary>
+/// Result of storing the Proton server list and creating pool connections.
+/// </summary>
+public sealed record ProtonPoolResult(int Connections, int ServersAdded, int UsableServers, int BlockedServers)
+{
+    public string Message =>
+        $"{UsableServers} Proton servers ready ({ServersAdded} new, {BlockedServers} blocked). " +
+        $"Up to {Connections} {(Connections == 1 ? "connection" : "connections")} at once.";
 }
 
 /// <summary>

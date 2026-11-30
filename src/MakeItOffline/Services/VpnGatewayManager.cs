@@ -14,8 +14,11 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services.Proton;
 
 namespace MakeItOffline.Avalonia.Services;
 
@@ -24,6 +27,11 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
     private const int FirstPort = 18120;
     private const int MaxConfigBytes = 1024 * 1024;
     private const string ReleasesApiUrl = "https://api.github.com/repos/windtf/wireproxy/releases/latest";
+
+    /// <summary>Most tunnels the app keeps open at once; Proton Plus allows 10 devices, leaving one for the user.</summary>
+    internal const int MaxConnections = 9;
+    internal const string ProtonProvider = "Proton";
+    private const string ProtonKeyFileName = "proton.key";
 
     private readonly AppSettings _settings;
     private readonly SettingsService _settingsService;
@@ -40,12 +48,20 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
     private readonly HashSet<string> _knownManagedRouteNames;
     private readonly SemaphoreSlim _importGate = new(1, 1);
     private readonly SemaphoreSlim _installGate = new(1, 1);
+    private readonly SemaphoreSlim _assignGate = new(1, 1);
+    private readonly IVpnServerRepository? _servers;
+    // Servers whose tunnel failed this session. Not a block: outages are usually temporary.
+    private readonly HashSet<string> _sessionSkipped = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     public event EventHandler? RoutesChanged;
 
-    public VpnGatewayManager(AppSettings settings, SettingsService settingsService, ILoggerService logger)
-        : this(settings, settingsService, logger, null, null, null, null)
+    public VpnGatewayManager(
+        AppSettings settings,
+        SettingsService settingsService,
+        ILoggerService logger,
+        IVpnServerRepository servers)
+        : this(settings, settingsService, logger, null, null, null, null, true, servers)
     {
     }
 
@@ -57,8 +73,10 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
         string? storageRoot = null,
         string? wireProxyPath = null,
         Func<ProcessStartInfo, Process?>? processStarter = null,
-        bool searchSystemPath = true)
+        bool searchSystemPath = true,
+        IVpnServerRepository? servers = null)
     {
+        _servers = servers;
         _settings = settings;
         _settingsService = settingsService;
         _logger = logger;
@@ -404,6 +422,208 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
         _knownManagedRouteNames.UnionWith(_settings.ManagedVpnRoutes.Select(route => route.Name));
     }
 
+    public bool HasProtonKey => File.Exists(ProtonKeyPath);
+
+    private string ProtonKeyPath => Path.Combine(_configDirectory, ProtonKeyFileName);
+
+    public async Task<ProtonPoolResult> ConfigureProtonPoolAsync(
+        string? privateKey,
+        IReadOnlyList<ProtonServer> servers,
+        int planConnections,
+        CancellationToken cancellationToken = default)
+    {
+        if (_servers == null)
+            throw new InvalidOperationException("The VPN server database is unavailable.");
+
+        await _importGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (privateKey != null)
+            {
+                var temporaryPath = ProtonKeyPath + ".tmp";
+                await File.WriteAllTextAsync(temporaryPath, privateKey, new UTF8Encoding(false), cancellationToken);
+                File.Move(temporaryPath, ProtonKeyPath, overwrite: true);
+            }
+            else if (!HasProtonKey)
+            {
+                throw new InvalidOperationException("No Proton WireGuard key is stored. Run automatic setup again.");
+            }
+
+            var sync = await _servers.SyncAsync(ProtonProvider, servers.Select(server => new VpnServer
+            {
+                Provider = ProtonProvider,
+                Name = server.Name,
+                ExitCountry = server.ExitCountry,
+                City = server.City,
+                EntryIp = server.EntryIp,
+                PublicKey = server.PublicKey,
+                Tier = server.Tier,
+                Score = server.Score,
+                Load = server.Load
+            }).ToList(), cancellationToken);
+
+            var otherRoutes = _settings.ManagedVpnRoutes.Count(route => !route.IsProtonPool);
+            var target = Math.Clamp(Math.Min(MaxConnections, planConnections) - otherRoutes, 1, MaxConnections);
+            var pool = _settings.ManagedVpnRoutes.Where(route => route.IsProtonPool).ToList();
+            foreach (var extra in pool.Skip(target))
+            {
+                StopRoute(extra.Name);
+                _settings.ManagedVpnRoutes.Remove(extra);
+                DeleteRouteFiles(extra);
+            }
+
+            for (var number = pool.Count + 1; number <= target; number++)
+            {
+                var route = new ManagedVpnRoute
+                {
+                    Name = UniqueRouteName($"Proton {number}"),
+                    ConfigFileName = $"{Guid.NewGuid():N}.conf",
+                    Port = NextFreePort(),
+                    IsProtonPool = true,
+                    StatusMessage = "Stopped"
+                };
+                _settings.ManagedVpnRoutes.Add(route);
+                await WriteProxyConfigAsync(route, cancellationToken);
+            }
+
+            SyncVpnGateways();
+            await _settingsService.SaveSettingsAsync(_settings);
+            var counts = await _servers.GetCountsAsync(ProtonProvider, cancellationToken);
+            var connections = _settings.ManagedVpnRoutes.Count(route => route.IsProtonPool);
+            _logger.LogInformation(
+                "Event: {Event}, Connections={Connections}, Added={Added}, Updated={Updated}, Removed={Removed}, Usable={Usable}, Blocked={Blocked}",
+                LogEvents.VpnProtonPoolConfigured, connections, sync.Added, sync.Updated, sync.Removed, counts.Usable, counts.Blocked);
+            RoutesChanged?.Invoke(this, EventArgs.Empty);
+            return new ProtonPoolResult(connections, sync.Added, counts.Usable, counts.Blocked);
+        }
+        finally
+        {
+            _importGate.Release();
+        }
+    }
+
+    public async Task RotateRouteAsync(
+        string routeName,
+        bool blocked,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var route = _settings.ManagedVpnRoutes.FirstOrDefault(item => item.Name.Equals(routeName, StringComparison.OrdinalIgnoreCase));
+        var server = route?.CurrentServer;
+        if (route is not { IsProtonPool: true } || server == null)
+            return;
+
+        if (blocked && _servers != null)
+            await _servers.MarkBlockedAsync(ProtonProvider, server, reason, cancellationToken);
+        else
+            lock (_sessionSkipped)
+                _sessionSkipped.Add(server);
+
+        route.CurrentServer = null;
+        StopRoute(route.Name);
+        _logger.LogInformation("Event: {Event}, Route={Route}, Server={Server}, Blocked={Blocked}, Reason={Reason}",
+            LogEvents.VpnServerRotated, route.Name, server, blocked, reason);
+    }
+
+    public Task<VpnServerCounts> GetProtonServerCountsAsync(CancellationToken cancellationToken = default) =>
+        _servers?.GetCountsAsync(ProtonProvider, cancellationToken) ?? Task.FromResult(new VpnServerCounts(0, 0));
+
+    public async Task<int> UnblockProtonServersAsync(CancellationToken cancellationToken = default)
+    {
+        if (_servers == null)
+            return 0;
+        var count = await _servers.UnblockAllAsync(ProtonProvider, cancellationToken);
+        lock (_sessionSkipped)
+            _sessionSkipped.Clear();
+        _logger.LogInformation("Event: {Event}, Unblocked={Count}", LogEvents.VpnServersUnblocked, count);
+        return count;
+    }
+
+    /// <summary>
+    /// Points a pool connection at a server: keeps its current one while still usable, otherwise picks a
+    /// fresh unblocked server not used by another connection. Returns an error message, or null on success.
+    /// </summary>
+    private async Task<string?> AssignProtonServerAsync(ManagedVpnRoute route, CancellationToken cancellationToken)
+    {
+        if (_servers == null)
+            return "The VPN server database is unavailable.";
+        if (!HasProtonKey)
+            return "No Proton key is stored. Run automatic Proton setup.";
+
+        await _assignGate.WaitAsync(cancellationToken);
+        try
+        {
+            VpnServer? server = null;
+            bool skipped;
+            lock (_sessionSkipped)
+                skipped = route.CurrentServer != null && _sessionSkipped.Contains(route.CurrentServer);
+            if (route.CurrentServer != null && !skipped)
+            {
+                server = await _servers.GetAsync(ProtonProvider, route.CurrentServer, cancellationToken);
+                if (server is { IsBlocked: true } or { IsAvailable: false })
+                    server = null;
+            }
+
+            var countries = ParseCountries(_settings.VpnCountries);
+            if (server == null)
+            {
+                var inUse = _settings.ManagedVpnRoutes
+                    .Where(other => other != route && other.CurrentServer != null)
+                    .Select(other => other.CurrentServer!)
+                    .ToList();
+                List<string> excluded;
+                lock (_sessionSkipped)
+                    excluded = inUse.Concat(_sessionSkipped).ToList();
+                server = await _servers.PickAsync(ProtonProvider, countries, excluded, cancellationToken);
+                if (server == null && excluded.Count > inUse.Count)
+                {
+                    // Every candidate failed this session: give the failed ones another chance.
+                    lock (_sessionSkipped)
+                        _sessionSkipped.Clear();
+                    server = await _servers.PickAsync(ProtonProvider, countries, inUse, cancellationToken);
+                }
+            }
+
+            if (server == null)
+            {
+                return countries.Count > 0
+                    ? $"No unblocked Proton servers are left in {string.Join(", ", countries)}. Change the countries or clear blocked servers in Settings."
+                    : "No unblocked Proton servers are left. Clear blocked servers in Settings or run automatic setup again.";
+            }
+
+            var key = (await File.ReadAllTextAsync(ProtonKeyPath, cancellationToken)).Trim();
+            var configPath = Path.Combine(_configDirectory, route.ConfigFileName);
+            var temporaryPath = configPath + ".tmp";
+            await File.WriteAllTextAsync(temporaryPath,
+                ProtonWireGuardExporter.BuildConfig(key, server.Name, server.EntryIp, server.PublicKey),
+                new UTF8Encoding(false), cancellationToken);
+            File.Move(temporaryPath, configPath, overwrite: true);
+            if (!File.Exists(GetProxyConfigPath(route)))
+                await WriteProxyConfigAsync(route, cancellationToken);
+
+            route.CurrentServer = server.Name;
+            await _servers.MarkUsedAsync(ProtonProvider, server.Name, cancellationToken);
+            _logger.LogInformation("Event: {Event}, Route={Route}, Server={Server}, Country={Country}",
+                LogEvents.VpnServerAssigned, route.Name, server.Name, server.ExitCountry);
+            return null;
+        }
+        finally
+        {
+            _assignGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Reads a country filter such as "US, CA, GB". Proton labels the United Kingdom "UK", so GB maps to UK.
+    /// </summary>
+    internal static IReadOnlyList<string> ParseCountries(string? text) =>
+        (text ?? string.Empty)
+            .Split([',', ';', ' ', '\n', '\t'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(code => code.ToUpperInvariant())
+            .Select(code => code == "GB" ? "UK" : code)
+            .Distinct()
+            .ToList();
+
     public async Task<bool> RemoveRouteAsync(string routeName)
     {
         var route = _settings.ManagedVpnRoutes.FirstOrDefault(item => item.Name.Equals(routeName, StringComparison.OrdinalIgnoreCase));
@@ -472,6 +692,13 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
             route.IsBusy = true;
             route.StatusMessage = "Starting...";
             RoutesChanged?.Invoke(this, EventArgs.Empty);
+
+            if (route.IsProtonPool)
+            {
+                var assignError = await AssignProtonServerAsync(route, cancellationToken);
+                if (assignError != null)
+                    return FailRoute(route, assignError);
+            }
 
             if (!File.Exists(Path.Combine(_configDirectory, route.ConfigFileName)) || !File.Exists(GetProxyConfigPath(route)))
                 return FailRoute(route, "The imported VPN configuration is missing.");

@@ -175,4 +175,12 @@ public static class LogEvents
     public const string VpnGatewayFailed = "VpnGatewayFailed";
     /// <summary>WireProxy binary installed</summary>
     public const string WireProxyInstalled = "WireProxyInstalled";
+    /// <summary>Proton server list stored and pool connections created</summary>
+    public const string VpnProtonPoolConfigured = "VpnProtonPoolConfigured";
+    /// <summary>A pool connection was pointed at a server</summary>
+    public const string VpnServerAssigned = "VpnServerAssigned";
+    /// <summary>A pool connection left its server (blocked or failed)</summary>
+    public const string VpnServerRotated = "VpnServerRotated";
+    /// <summary>Blocked VPN servers were cleared</summary>
+    public const string VpnServersUnblocked = "VpnServersUnblocked";
 }

@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,12 +27,68 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
         _client = client;
     }
 
-    public static async Task<ProtonBrowserSession> LaunchAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Opens Proton sign-in, trying <paramref name="preferredBrowser"/> first (empty means automatic),
+    /// then every other installed Chromium browser until one starts.
+    /// </summary>
+    public static async Task<ProtonBrowserSession> LaunchAsync(
+        string? preferredBrowser,
+        IProgress<string>? progress,
+        ILoggerService? logger,
+        CancellationToken cancellationToken)
     {
-        var executable = FindBrowserExecutable() ?? throw new InvalidOperationException(
-            "Opera, Microsoft Edge, Chrome, or Chromium is required for automatic Proton setup. You can still use folder import.");
-        var profile = Path.Combine(AppPaths.LocalRoot, "Make-It-Offline", "proton-browser");
+        var defaultBrowser = FindWindowsDefaultBrowser();
+        if (defaultBrowser != null && !IsSupportedBrowser(defaultBrowser))
+        {
+            logger?.LogInformation(
+                "Default browser {Browser} lacks Chromium automation; trying installed Chromium browsers instead",
+                Path.GetFileName(defaultBrowser));
+        }
+        if (!string.IsNullOrWhiteSpace(preferredBrowser) && !File.Exists(preferredBrowser))
+        {
+            logger?.LogWarning("Chosen Proton sign-in browser {Path} no longer exists; using automatic order", preferredBrowser);
+            preferredBrowser = null;
+        }
+
+        var candidates = OrderBrowserCandidates(preferredBrowser, defaultBrowser,
+            FindRegisteredBrowsers().Select(browser => browser.Path).Concat(FindInstalledBrowsers()));
+        if (candidates.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Automatic Proton setup needs a Chromium-based browser (Microsoft Edge, Chrome, Brave, Opera, Vivaldi, or Chromium). Install one or use folder import.");
+        }
+
+        var failures = new List<string>();
+        foreach (var executable in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var name = GetBrowserDisplayName(executable);
+            progress?.Report($"Opening Proton sign-in in {name}...");
+            logger?.LogInformation("Launching {Browser} for Proton sign-in from {Path}", name, executable);
+            try
+            {
+                return await LaunchWithAsync(executable, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is InvalidOperationException
+                                           or Win32Exception or HttpRequestException or IOException
+                                           or JsonException or WebSocketException or TaskCanceledException)
+            {
+                logger?.LogWarning("Could not start Proton sign-in in {Browser}; trying the next browser: {Error}", name, ex.Message);
+                failures.Add($"{name}: {ex.Message}");
+            }
+        }
+
+        throw new InvalidOperationException("No browser could open Proton sign-in. " + string.Join(" ", failures));
+    }
+
+    private static async Task<ProtonBrowserSession> LaunchWithAsync(string executable, CancellationToken cancellationToken)
+    {
+        // Separate profile per browser: Chromium forks do not share a compatible profile format.
+        var profile = Path.Combine(AppPaths.LocalRoot, "Make-It-Offline", "proton-browser",
+            Path.GetFileNameWithoutExtension(executable).ToLowerInvariant().Replace(' ', '-'));
         Directory.CreateDirectory(profile);
+        // A stale port file from a crashed run would point at a dead debugger.
+        File.Delete(Path.Combine(profile, "DevToolsActivePort"));
         var startInfo = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
@@ -170,17 +229,31 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
     {
         if (_uid != null)
             return _uid;
-        using var response = await _client.CallAsync("Storage.getAllCookies", null, cancellationToken);
-        var cookies = response.RootElement.GetProperty("result").GetProperty("cookies").EnumerateArray();
-        foreach (var cookie in cookies)
+        // Storage.getAllCookies exists only on the browser-level target; the session talks to a page target,
+        // where Network.getCookies is available. Proton scopes its AUTH cookie to /api/, so ask for both paths.
+        using var response = await _client.CallAsync("Network.getCookies", new
+        {
+            urls = new[] { "https://account.protonvpn.com/", "https://account.protonvpn.com/api/" }
+        }, cancellationToken);
+        _uid = ReadUid(response.RootElement.GetProperty("result").GetProperty("cookies"));
+        return _uid;
+    }
+
+    /// <summary>
+    /// Finds the Proton session id: the x-pm-uid cookie, or the suffix of the AUTH-&lt;uid&gt; cookie name.
+    /// </summary>
+    internal static string? ReadUid(JsonElement cookies)
+    {
+        string? fromAuth = null;
+        foreach (var cookie in cookies.EnumerateArray())
         {
             var name = cookie.GetProperty("name").GetString();
             if (name?.Equals("x-pm-uid", StringComparison.OrdinalIgnoreCase) == true)
-                _uid = cookie.GetProperty("value").GetString();
-            if (_uid == null && name?.StartsWith("AUTH-", StringComparison.OrdinalIgnoreCase) == true)
-                _uid = name[5..];
+                return cookie.GetProperty("value").GetString();
+            if (fromAuth == null && name?.StartsWith("AUTH-", StringComparison.OrdinalIgnoreCase) == true && name.Length > 5)
+                fromAuth = name[5..];
         }
-        return _uid;
+        return fromAuth;
     }
 
     private static string ReadApiError(string body)
@@ -221,67 +294,178 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
         throw new InvalidOperationException("The browser did not enable its local automation connection.");
     }
 
-    internal static string? FindBrowserExecutable()
+    /// <summary>
+    /// Every installed browser, as Windows lists them for "Open with" on web links, plus Chromium browsers
+    /// found in their usual folders. Supported browsers come first in automatic order (Brave first);
+    /// browsers that cannot run the sign-in automation (for example Firefox) follow, marked unsupported.
+    /// </summary>
+    public static IReadOnlyList<InstalledBrowser> ListBrowsers() =>
+        MergeBrowserList(FindRegisteredBrowsers(), FindWindowsDefaultBrowser(), FindInstalledBrowsers());
+
+    internal static IReadOnlyList<InstalledBrowser> MergeBrowserList(
+        IEnumerable<(string Name, string Path)> registered,
+        string? defaultBrowser,
+        IEnumerable<string> installed)
     {
-        var defaultBrowser = FindWindowsDefaultBrowser();
-        if (defaultBrowser != null)
+        var registeredList = registered.ToList();
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, path) in registeredList)
+            names.TryAdd(path, name);
+        string NameOf(string path) => names.TryGetValue(path, out var name) && !string.IsNullOrWhiteSpace(name)
+            ? name
+            : GetBrowserDisplayName(path);
+
+        var supported = OrderBrowserCandidates(null, defaultBrowser, registeredList.Select(browser => browser.Path).Concat(installed))
+            .Select(path => new InstalledBrowser(NameOf(path), path, true));
+        var unsupported = registeredList
+            .Where(browser => !IsSupportedBrowser(browser.Path))
+            .DistinctBy(browser => browser.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(browser => new InstalledBrowser(NameOf(browser.Path), browser.Path, false));
+        return supported.Concat(unsupported).ToList();
+    }
+
+    /// <summary>
+    /// Browsers registered with Windows under Clients\StartMenuInternet: the list Windows offers for web links.
+    /// </summary>
+    private static IReadOnlyList<(string Name, string Path)> FindRegisteredBrowsers()
+    {
+        var browsers = new List<(string Name, string Path)>();
+        if (!OperatingSystem.IsWindows())
+            return browsers;
+
+        foreach (var (hive, keyPath) in new[]
+                 {
+                     (Registry.CurrentUser, @"SOFTWARE\Clients\StartMenuInternet"),
+                     (Registry.LocalMachine, @"SOFTWARE\Clients\StartMenuInternet"),
+                     (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Clients\StartMenuInternet")
+                 })
         {
-            if (!IsSupportedBrowser(defaultBrowser))
+            try
             {
-                throw new InvalidOperationException(
-                    $"Your default browser ({Path.GetFileName(defaultBrowser)}) does not support the required Chromium automation. Use a Chromium-based default browser or folder import.");
+                using var root = hive.OpenSubKey(keyPath);
+                if (root == null)
+                    continue;
+                foreach (var keyName in root.GetSubKeyNames())
+                {
+                    using var browserKey = root.OpenSubKey(keyName);
+                    using var commandKey = browserKey?.OpenSubKey(@"shell\open\command");
+                    var executable = TryExtractExecutable(commandKey?.GetValue(null) as string);
+                    if (executable == null || !File.Exists(executable))
+                        continue;
+                    var name = browserKey?.GetValue(null) as string;
+                    browsers.Add((string.IsNullOrWhiteSpace(name) ? keyName : name.Trim(), executable));
+                }
             }
-            return defaultBrowser;
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                // A hive we cannot read is skipped; the folder search still finds common browsers.
+            }
+        }
+        return browsers;
+    }
+
+    /// <summary>
+    /// Orders the browsers to try: the user's choice, then Brave, then a Chromium-based default browser,
+    /// then the other installed ones. Unsupported browsers (for example Firefox) are skipped.
+    /// </summary>
+    internal static IReadOnlyList<string> OrderBrowserCandidates(
+        string? preferredBrowser,
+        string? defaultBrowser,
+        IEnumerable<string> installed)
+    {
+        var installedList = installed.ToList();
+        var ordered = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string? browser)
+        {
+            if (!string.IsNullOrWhiteSpace(browser) && IsSupportedBrowser(browser) && seen.Add(browser))
+                ordered.Add(browser);
         }
 
+        Add(preferredBrowser);
+        foreach (var brave in installedList.Prepend(defaultBrowser).Where(path => path != null && IsBrave(path)))
+            Add(brave);
+        Add(defaultBrowser);
+        foreach (var browser in installedList)
+            Add(browser);
+        return ordered;
+    }
+
+    private static bool IsBrave(string path) =>
+        GetBrowserDisplayName(path) == "Brave";
+
+    internal static string GetBrowserDisplayName(string path) =>
+        Path.GetFileNameWithoutExtension(path).ToLowerInvariant() switch
+        {
+            "msedge" or "microsoft edge" or "microsoft-edge" => "Microsoft Edge",
+            "chrome" or "google chrome" or "google-chrome" => "Google Chrome",
+            "chromium" or "chromium-browser" => "Chromium",
+            "brave" or "brave browser" or "brave-browser" => "Brave",
+            "opera" => "Opera",
+            "vivaldi" => "Vivaldi",
+            "arc" => "Arc",
+            _ => Path.GetFileNameWithoutExtension(path)
+        };
+
+    private static IEnumerable<string> FindInstalledBrowsers()
+    {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var programsX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         string[] candidates = OperatingSystem.IsWindows()
             ? [
-                Path.Combine(local, "Programs", "Opera", "opera.exe"),
-                Path.Combine(local, "Programs", "Opera GX", "opera.exe"),
-                Path.Combine(programs, "Opera", "opera.exe"),
-                Path.Combine(programsX86, "Opera", "opera.exe"),
                 Path.Combine(programsX86, "Microsoft", "Edge", "Application", "msedge.exe"),
                 Path.Combine(programs, "Microsoft", "Edge", "Application", "msedge.exe"),
                 Path.Combine(programs, "Google", "Chrome", "Application", "chrome.exe"),
-                Path.Combine(programsX86, "Google", "Chrome", "Application", "chrome.exe")
+                Path.Combine(programsX86, "Google", "Chrome", "Application", "chrome.exe"),
+                Path.Combine(local, "Google", "Chrome", "Application", "chrome.exe"),
+                Path.Combine(programs, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+                Path.Combine(programsX86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+                Path.Combine(local, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+                Path.Combine(local, "Vivaldi", "Application", "vivaldi.exe"),
+                Path.Combine(local, "Programs", "Opera", "opera.exe"),
+                Path.Combine(local, "Programs", "Opera GX", "opera.exe"),
+                Path.Combine(programs, "Opera", "opera.exe"),
+                Path.Combine(programsX86, "Opera", "opera.exe")
             ]
             : OperatingSystem.IsMacOS()
                 ? [
-                    "/Applications/Opera.app/Contents/MacOS/Opera",
                     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-                    "/Applications/Chromium.app/Contents/MacOS/Chromium"
+                    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+                    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                    "/Applications/Opera.app/Contents/MacOS/Opera",
+                    "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"
                 ]
-                : ["/usr/bin/opera", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"];
+                : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+                    "/usr/bin/microsoft-edge", "/usr/bin/brave-browser", "/usr/bin/opera", "/usr/bin/vivaldi"];
         foreach (var candidate in candidates)
         {
             if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
-                return candidate;
+                yield return candidate;
         }
 
         string[] pathNames = OperatingSystem.IsWindows()
-            ? ["opera.exe", "msedge.exe", "chrome.exe"]
-            : ["opera", "chromium", "chromium-browser", "google-chrome"];
+            ? ["msedge.exe", "chrome.exe", "brave.exe", "opera.exe", "vivaldi.exe"]
+            : ["google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser", "opera", "vivaldi"];
         foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator,
                      StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             foreach (var name in pathNames)
             {
+                string candidate;
                 try
                 {
-                    var candidate = Path.Combine(folder, name);
-                    if (File.Exists(candidate))
-                        return candidate;
+                    candidate = Path.Combine(folder, name);
                 }
                 catch (ArgumentException)
                 {
+                    continue;
                 }
+                if (File.Exists(candidate))
+                    yield return candidate;
             }
         }
-        return null;
     }
 
     private static string? FindWindowsDefaultBrowser()
@@ -322,7 +506,9 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
 
     internal static bool IsSupportedBrowser(string path) =>
         Path.GetFileNameWithoutExtension(path).ToLowerInvariant() is
-            "opera" or "msedge" or "chrome" or "chromium" or "brave" or "vivaldi" or "arc";
+            "opera" or "msedge" or "microsoft edge" or "microsoft-edge" or "chrome" or "google chrome"
+            or "google-chrome" or "chromium" or "chromium-browser" or "brave" or "brave browser"
+            or "brave-browser" or "vivaldi" or "arc";
 
     public async ValueTask DisposeAsync()
     {
@@ -357,3 +543,8 @@ internal sealed class ProtonAuthenticationRequiredException : Exception
     {
     }
 }
+
+/// <summary>
+/// An installed browser. <see cref="IsSupported"/> is false when it cannot run the Proton sign-in automation.
+/// </summary>
+public sealed record InstalledBrowser(string Name, string Path, bool IsSupported);

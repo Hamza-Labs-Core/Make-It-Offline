@@ -317,9 +317,13 @@ public class DownloadService
                 if (!available.Success)
                 {
                     SetRouteFailure(item, terminal, route, available.ErrorMessage);
+                    await RotateRouteAfterFailureAsync(route, item, cancellationToken);
                     return false;
                 }
-                return await DownloadVideoOnceAsync(item, profile, terminal, route, cancellationToken);
+                var downloaded = await DownloadVideoOnceAsync(item, profile, terminal, route, cancellationToken);
+                if (!downloaded)
+                    await RotateRouteAfterFailureAsync(route, item, cancellationToken);
+                return downloaded;
             }
 
             var attempts = Math.Min(3, automaticRoutes.Count);
@@ -341,6 +345,7 @@ public class DownloadService
                     SetRouteFailure(item, terminal, route.Name, available.ErrorMessage);
                 }
 
+                await RotateRouteAfterFailureAsync(route.Name, item, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (attempt + 1 >= attempts || !ShouldCycleRoute(item.Url, item.ErrorType))
                     return false;
@@ -993,6 +998,34 @@ public class DownloadService
         item.ProgressInfo = "Failed";
         terminal.AppendLine(message);
     }
+
+    /// <summary>
+    /// After a failed attempt on a Proton pool connection, moves that connection to another server.
+    /// A YouTube block marks the server blocked for good; a tunnel or network failure only skips it this session.
+    /// Other failures (missing video, format errors) keep the server.
+    /// </summary>
+    private async Task RotateRouteAfterFailureAsync(string? route, DownloadItem item, CancellationToken cancellationToken)
+    {
+        if (_vpnGatewayManager == null || string.IsNullOrWhiteSpace(route) || VpnRoutes.IsDirect(route) ||
+            !ShouldCycleRoute(item.Url, item.ErrorType))
+        {
+            return;
+        }
+
+        var blocked = IsServerBlock(item.Url, item.ErrorType);
+        try
+        {
+            await _vpnGatewayManager.RotateRouteAsync(route, blocked, item.ErrorType.ToString(), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("Could not move VPN route {Route} to another server: {Error}", route, ex.Message);
+        }
+    }
+
+    internal static bool IsServerBlock(string url, YtDlpErrorType errorType) =>
+        errorType is YtDlpErrorType.AccessBlocked or YtDlpErrorType.BotDetection or YtDlpErrorType.RateLimited &&
+        IsYouTube(url);
 
     internal static bool ShouldCycleRoute(string url, YtDlpErrorType errorType) => errorType switch
     {

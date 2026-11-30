@@ -129,6 +129,12 @@ public partial class AppSettings : ObservableObject
     private System.Collections.Generic.List<ManagedVpnRoute> _managedVpnRoutes = new();
 
     /// <summary>
+    /// Countries Proton pool connections may exit from, e.g. "US, CA, GB". Empty means every country.
+    /// </summary>
+    [ObservableProperty]
+    private string _vpnCountries = string.Empty;
+
+    /// <summary>
     /// Clipboard monitoring settings for automatic URL detection
     /// </summary>
     [ObservableProperty]

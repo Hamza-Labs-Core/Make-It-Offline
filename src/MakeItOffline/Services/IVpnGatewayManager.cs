@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services.Proton;
 
 namespace MakeItOffline.Avalonia.Services;
 
@@ -75,4 +77,31 @@ public interface IVpnGatewayManager : IDisposable
     /// Starts (if needed) and tests SOCKS5 connectivity and public exit IP for a managed route.
     /// </summary>
     Task<VpnTestResult> TestRouteAsync(string routeName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a Proton WireGuard key is stored, so setup can refresh the server list without creating another key.
+    /// </summary>
+    bool HasProtonKey { get; }
+
+    /// <summary>
+    /// Stores the Proton key (when given), syncs the full server list into the database, and creates up to
+    /// <see cref="VpnGatewayManager.MaxConnections"/> pool connections, limited by the plan's device count.
+    /// </summary>
+    Task<ProtonPoolResult> ConfigureProtonPoolAsync(
+        string? privateKey,
+        IReadOnlyList<ProtonServer> servers,
+        int planConnections,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Moves a pool connection off its current server. With <paramref name="blocked"/> the server is marked
+    /// blocked in the database and never picked again; otherwise it is only skipped for this session.
+    /// Does nothing for routes that are not pool connections.
+    /// </summary>
+    Task RotateRouteAsync(string routeName, bool blocked, string reason, CancellationToken cancellationToken = default);
+
+    Task<VpnServerCounts> GetProtonServerCountsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Clears every blocked mark so those servers can be picked again. Returns how many were cleared.</summary>
+    Task<int> UnblockProtonServersAsync(CancellationToken cancellationToken = default);
 }
