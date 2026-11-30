@@ -53,6 +53,8 @@ public class DownloadService
 {
     private readonly IYtDlpRunner _ytdl;
     private readonly SemaphoreSlim _throttle;
+    private readonly object _throttleSync = new();
+    private int _throttleCapacity;
     private readonly IVideoRepository _videoRepository;
     private readonly ILoggerService _logger;
     private readonly AppSettings _settings;
@@ -98,7 +100,8 @@ public class DownloadService
         _ytdl.OutputFolder = downloadFolder;
         _ytdl.OutputFileTemplate = "%(title)s.%(ext)s";
 
-        _throttle = new SemaphoreSlim(settings.MaxConcurrentDownloads);
+        _throttleCapacity = Math.Max(1, settings.MaxConcurrentDownloads);
+        _throttle = new SemaphoreSlim(_throttleCapacity);
 
         // Ensure download folder exists
         try
@@ -302,6 +305,7 @@ public class DownloadService
         var initialTitle = GetInitialTerminalTitle(item);
         terminal ??= await TerminalService.Instance.AcquireTerminalAsync(initialTitle)
                      ?? TerminalService.Instance.CreateTerminal(initialTitle);
+        terminal.Mirror = item.AppendOutput;
 
         try
         {
@@ -320,6 +324,7 @@ public class DownloadService
                     await RotateRouteAfterFailureAsync(route, item, cancellationToken);
                     return false;
                 }
+                ShowActiveServer(item, terminal, route);
                 var downloaded = await DownloadVideoOnceAsync(item, profile, terminal, route, cancellationToken);
                 if (!downloaded)
                     await RotateRouteAfterFailureAsync(route, item, cancellationToken);
@@ -336,6 +341,7 @@ public class DownloadService
                 var success = false;
                 if (available.Success)
                 {
+                    ShowActiveServer(item, terminal, route.Name);
                     success = await DownloadVideoOnceAsync(item, profile, terminal, route.Name, cancellationToken);
                     if (success)
                         return true;
@@ -362,6 +368,7 @@ public class DownloadService
         }
         finally
         {
+            terminal.Mirror = null;
             if (ownTerminal)
                 TerminalService.Instance.ReleaseTerminal(terminal, item.Status == Models.DownloadStatus.Complete);
         }
@@ -387,6 +394,7 @@ public class DownloadService
         _logger.LogInformation("Download started: DownloadId={DownloadId}, URL={Url}, Profile={ProfileName}, VpnRoute={VpnRoute}",
             downloadId, item.Url, profile?.Name ?? "Default", activeRoute ?? VpnRoutes.Direct);
 
+        SyncThrottleCapacity();
         await _throttle.WaitAsync(cancellationToken);
         _logger.LogDebug("Throttle acquired: DownloadId={DownloadId}, AvailableSlots={Available}",
             downloadId, _throttle.CurrentCount);
@@ -521,25 +529,38 @@ public class DownloadService
             var vpnGateways = _settings.VpnGateways;
             VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
-            // If video belongs to a channel, organize downloads into channel subfolder
-            if (videoEntity.Channel != null && !string.IsNullOrEmpty(videoEntity.Channel.Name))
+            // Videos of a channel or playlist go into its own folder (for Tartube imports, the folder Tartube used)
+            var playlistFolder = string.IsNullOrWhiteSpace(videoEntity.Channel?.DownloadFolder)
+                ? await _videoRepository.GetPlaylistDownloadFolderAsync(videoEntity.Id)
+                : null;
+            var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
+            var organizedOutput = OrganizeOutputPath(
+                currentOutput, DownloadFolder, videoEntity.Channel?.Name, videoEntity.Channel?.DownloadFolder, playlistFolder);
+            if (organizedOutput != currentOutput)
             {
-                // Use channel name as subfolder (sanitize for filesystem)
-                var channelFolder = SanitizeFolderName(videoEntity.Channel.Name);
-                var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
-
-                // Only add channel folder if not already in a channel-organized path
-                if (!currentOutput.Contains("%(channel)s") && !currentOutput.Contains("%(uploader)s"))
-                {
-                    // Insert channel folder after base download folder
-                    var baseFolder = Path.GetDirectoryName(currentOutput) ?? DownloadFolder;
-                    var fileName = Path.GetFileName(currentOutput);
-                    options.Output = Path.Combine(baseFolder, channelFolder, fileName);
-
-                    _logger.LogInformation("Organizing download by channel: Channel={ChannelName}, OutputPath={OutputPath}",
-                        videoEntity.Channel.Name, options.Output);
-                }
+                options.Output = organizedOutput;
+                _logger.LogInformation(
+                    "Organizing download: Channel={ChannelName}, ChannelFolder={ChannelFolder}, PlaylistFolder={PlaylistFolder}, OutputPath={OutputPath}",
+                    videoEntity.Channel?.Name ?? "(none)", videoEntity.Channel?.DownloadFolder ?? "(default)",
+                    playlistFolder ?? "(none)", options.Output);
             }
+
+            // A channel's folder on a disconnected drive must not silently send the video somewhere else
+            var ownFolder = !string.IsNullOrWhiteSpace(videoEntity.Channel?.DownloadFolder)
+                ? videoEntity.Channel!.DownloadFolder
+                : playlistFolder;
+            if (organizedOutput != currentOutput && !string.IsNullOrWhiteSpace(ownFolder) &&
+                Path.GetPathRoot(ownFolder) is { Length: > 0 } root && !Directory.Exists(root))
+            {
+                throw new DirectoryNotFoundException(
+                    $"The folder for this {(videoEntity.Channel?.DownloadFolder != null ? "channel" : "playlist")} " +
+                    $"({ownFolder}) is on a drive that is not available. Connect the drive and retry.");
+            }
+
+            // yt-dlp writes the final path into this file as UTF-8. Console output can lose non-Latin
+            // characters (Arabic titles came back blank), so it is not trusted for the saved path.
+            var finalPathFile = Path.Combine(Path.GetTempPath(), $"mio-final-path-{downloadId:N}.txt");
+            AddFinalPathOutput(options, finalPathFile);
 
             // A crash can leave the database with only a predicted path. Let yt-dlp
             // find the partials using the output template and selected formats.
@@ -632,8 +653,10 @@ public class DownloadService
 
             if (result.Success && result.Data != null)
             {
-                // result.Data is the file path for RunVideoDownload
-                var outputPath = ResolveCompletedFilePath(result.Data, options.Output, outputCapture, downloadStartUtc);
+                // yt-dlp's own UTF-8 record of the final file beats the console-reported path, which can lose
+                // non-Latin characters
+                var reportedPath = ReadFinalPath(finalPathFile) ?? result.Data;
+                var outputPath = ResolveCompletedFilePath(reportedPath, options.Output, outputCapture, downloadStartUtc);
                 fileSizeBytes = !string.IsNullOrWhiteSpace(outputPath) && File.Exists(outputPath)
                     ? new FileInfo(outputPath).Length
                     : null;
@@ -642,6 +665,8 @@ public class DownloadService
                 videoEntity.FileSizeBytes = fileSizeBytes;
 
                 DiscoverSidecarFiles(videoEntity, outputPath);
+                if (_settings.Download?.DownloadDubs ?? true)
+                    await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken);
 
                 // Use metadata if available
                 if (videoData != null)
@@ -689,6 +714,7 @@ public class DownloadService
                 _logger.LogInformation("Download completed successfully: DownloadId={DownloadId}, VideoId={VideoId}, Title={Title}, Duration={Duration}s, FileSize={FileSize}MB, DownloadTime={DownloadTime}s",
                     downloadId, videoEntity.Id, videoEntity.Title, durationSeconds, fileSizeBytes / 1024.0 / 1024.0, stopwatch.Elapsed.TotalSeconds);
 
+                item.FilePath = outputPath;
                 item.Status = Models.DownloadStatus.Complete;
                 item.Progress = 100;
                 item.CompletedDate = DateTime.Now;
@@ -883,15 +909,30 @@ public class DownloadService
 
         options.AddCustomOption("--encoding", "utf-8");
 
+        // Companion files next to the video, laid out like Tartube's: Title.info.json, Title.description,
+        // Title.jpg and Title.<lang>.vtt
         if (_settings.Download?.WriteThumbnail ?? true)
         {
             options.WriteThumbnail = true;
+            options.ConvertThumbnails = "jpg";
         }
 
         if (_settings.Download?.WriteInfoJson ?? true)
         {
             options.WriteInfoJson = true;
         }
+
+        if (_settings.Download?.WriteDescription ?? true)
+        {
+            options.WriteDescription = true;
+        }
+
+        var subtitleArgs = GetSubtitleOptionsFromSettings(profile);
+        if (subtitleArgs.Count == 0 && (_settings.Download?.WriteSubtitles ?? true))
+        {
+            subtitleArgs = [.. AllCreatorSubtitles];
+        }
+        ApplySubtitleArgs(options, subtitleArgs);
 
         if (profile == null)
         {
@@ -963,6 +1004,47 @@ public class DownloadService
         {
             options.AddCustomOption("--js-runtimes", "node");
         }
+    }
+
+    /// <summary>
+    /// Matches the number of download slots to the current setting. Raising it frees slots at once;
+    /// lowering it takes slots back as running downloads finish. Before, the startup value stayed for good.
+    /// </summary>
+    private void SyncThrottleCapacity()
+    {
+        var desired = Math.Max(1, _settings.MaxConcurrentDownloads);
+        lock (_throttleSync)
+        {
+            var delta = desired - _throttleCapacity;
+            if (delta == 0)
+                return;
+            _logger.LogInformation("Download slots changed: {Old} -> {New}", _throttleCapacity, desired);
+            _throttleCapacity = desired;
+            if (delta > 0)
+            {
+                _throttle.Release(delta);
+            }
+            else
+            {
+                _ = Task.Run(async () =>
+                {
+                    for (var taken = 0; taken < -delta; taken++)
+                        await _throttle.WaitAsync();
+                });
+            }
+        }
+    }
+
+    /// <summary>Shows on the download card which server the route is using right now.</summary>
+    private void ShowActiveServer(DownloadItem item, TerminalInstance terminal, string? route)
+    {
+        var server = string.IsNullOrWhiteSpace(route) || VpnRoutes.IsDirect(route)
+            ? null
+            : (_vpnGatewayManager?.GetRoutes() ?? [])
+                .FirstOrDefault(candidate => candidate.Name.Equals(route, StringComparison.OrdinalIgnoreCase))?.CurrentServer;
+        item.ActiveVpnServer = server;
+        if (server != null)
+            terminal.AppendLine($"VPN server: {server}");
     }
 
     private async Task<(bool Success, string? ErrorMessage)> EnsureRouteRunningAsync(
@@ -1149,30 +1231,6 @@ public class DownloadService
             options.Output = Path.Combine(DownloadFolder, profile.OutputTemplate);
         }
 
-        // Apply subtitle options from settings (global or profile-specific)
-        var subtitleOptions = GetSubtitleOptionsFromSettings(profile);
-        if (subtitleOptions.Count > 0)
-        {
-            _logger.LogDebug("Applying subtitle options to download: {SubtitleOptions}", string.Join(" ", subtitleOptions));
-
-            // YoutubeDLSharp OptionSet has limited exposure of subtitle options
-            // The subtitle download functionality is handled by applying these options through
-            // the yt-dlp command line when the download is executed
-            // For now, we'll use the EmbedSubs property if available and log the subtitle configuration
-
-            if (subtitleOptions.Contains("--embed-subs"))
-            {
-                options.EmbedSubs = true;
-            }
-
-            // Note: Full subtitle support (WriteSubtitles, WriteAutoSub, SubLang, SubFormat, ConvertSubs)
-            // is not directly exposed by YoutubeDLSharp's OptionSet class
-            // These options are applied at the yt-dlp command-line level when downloads execute
-            // The subtitle settings are stored in AppSettings and can be accessed by the download process
-            _logger.LogInformation("Subtitle settings configured: AutoDownload={AutoDownload}, Languages={Languages}",
-                _settings.Subtitle?.AutoDownload ?? false,
-                _settings.Subtitle != null ? string.Join(",", _settings.Subtitle.PreferredLanguages) : "none");
-        }
 
         // Apply bandwidth limiting options
         var bandwidthOptions = GetBandwidthOptionsFromSettings();
@@ -1271,6 +1329,130 @@ public class DownloadService
         {
             _logger.LogError(ex, "Failed to apply authentication options for URL: {URL}, Error={ErrorType}",
                 url, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Languages of dubbed audio tracks. YouTube marks the original track's format note "original"; every
+    /// other audio language is a dub. Without an original track the video has a single language: no dubs.
+    /// </summary>
+    internal static IReadOnlyList<string> FindDubLanguages(IEnumerable<FormatData>? formats)
+    {
+        var audio = (formats ?? [])
+            .Where(format => !string.IsNullOrWhiteSpace(format.Language) &&
+                             string.Equals(format.VideoCodec, "none", StringComparison.OrdinalIgnoreCase) &&
+                             !string.Equals(format.AudioCodec, "none", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var original = audio.FirstOrDefault(format =>
+            format.FormatNote?.Contains("original", StringComparison.OrdinalIgnoreCase) == true)?.Language;
+        if (original == null)
+            return [];
+        return audio
+            .Select(format => format.Language!)
+            .Where(language => !string.Equals(language, original, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Saves each dubbed audio track as Title.lang.ext next to the video. Uses the same route, cookies and
+    /// client settings as the main download. A failed dub never fails the video itself.
+    /// </summary>
+    private async Task DownloadDubsAsync(
+        string url,
+        VideoData? videoData,
+        OptionSet mainOptions,
+        string? videoPath,
+        TerminalInstance terminal,
+        CancellationToken cancellationToken)
+    {
+        var languages = FindDubLanguages(videoData?.Formats);
+        if (languages.Count == 0 || string.IsNullOrWhiteSpace(videoPath))
+            return;
+
+        var folder = Path.GetDirectoryName(videoPath)!;
+        var stem = Path.GetFileNameWithoutExtension(videoPath);
+        _logger.LogInformation("Downloading {Count} dubbed audio tracks: URL={Url}, Languages={Languages}",
+            languages.Count, url, string.Join(",", languages));
+        terminal.AppendLine($"Dubbed audio tracks: {string.Join(", ", languages)}");
+        foreach (var language in languages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var options = BuildDubOptions(mainOptions, language, Path.Combine(folder, $"{stem}.{language}.%(ext)s"));
+            ApplyJavaScriptRuntime(options);
+            var result = await _ytdl.RunVideoDownloadAsync(url, ct: cancellationToken, overrideOptions: options);
+            if (result.Success)
+            {
+                _logger.LogInformation("Saved dubbed audio: Language={Language}, Path={Path}", language, result.Data);
+                terminal.AppendLine($"Saved {language} audio");
+            }
+            else
+            {
+                var error = string.Join(" ", result.ErrorOutput ?? []);
+                _logger.LogWarning("Could not save dubbed audio: Language={Language}, URL={Url}, Error={Error}", language, url, error);
+                terminal.AppendLine($"Could not save {language} audio: {error}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Options for one dubbed audio track: best audio in that language, no companion files.
+    /// </summary>
+    internal static OptionSet BuildDubOptions(OptionSet mainOptions, string language, string outputTemplate)
+    {
+        var options = new OptionSet
+        {
+            Format = $"ba[language={language}]",
+            Output = outputTemplate,
+            Proxy = mainOptions.Proxy,
+            IgnoreConfig = mainOptions.IgnoreConfig,
+            CookiesFromBrowser = mainOptions.CookiesFromBrowser,
+            Cookies = mainOptions.Cookies,
+            ExtractorArgs = mainOptions.ExtractorArgs,
+            Downloader = mainOptions.Downloader
+        };
+        options.AddCustomOption("--encoding", "utf-8");
+        options.AddCustomOption("--no-playlist", true);
+        options.AddCustomOption("--no-quiet", true);
+        return options;
+    }
+
+    /// <summary>Every creator-made subtitle in any language; no auto-generated or live-chat tracks.</summary>
+    internal static readonly string[] AllCreatorSubtitles = ["--write-subs", "--sub-langs", "all,-live_chat"];
+
+    /// <summary>
+    /// Turns subtitle arguments (as built from settings or a profile) into yt-dlp options.
+    /// </summary>
+    internal static void ApplySubtitleArgs(OptionSet options, IReadOnlyList<string> args)
+    {
+        for (var index = 0; index < args.Count; index++)
+        {
+            var value = index + 1 < args.Count ? args[index + 1] : null;
+            switch (args[index])
+            {
+                case "--write-subs":
+                    options.WriteSubs = true;
+                    break;
+                case "--write-auto-subs":
+                    options.WriteAutoSubs = true;
+                    break;
+                case "--embed-subs":
+                    options.EmbedSubs = true;
+                    break;
+                case "--sub-langs" when value != null:
+                    options.SubLangs = value;
+                    index++;
+                    break;
+                case "--sub-format" when value != null:
+                    options.SubFormat = value;
+                    index++;
+                    break;
+                case "--convert-subs" when value != null:
+                    options.ConvertSubs = value;
+                    index++;
+                    break;
+            }
         }
     }
 
@@ -1675,6 +1857,74 @@ public class DownloadService
     /// </summary>
     /// <param name="name">The string to sanitize</param>
     /// <returns>A sanitized string safe for use as a folder name</returns>
+    /// <summary>
+    /// Where a download is saved. A channel's own folder wins (for Tartube imports, the folder Tartube used),
+    /// then a playlist's folder, then a subfolder named after the channel inside the app's download folder.
+    /// A profile template that already sorts by %(channel)s or %(uploader)s keeps its own layout.
+    /// </summary>
+    /// <summary>
+    /// Makes yt-dlp append the final file path to <paramref name="file"/> in UTF-8 once the file is in place.
+    /// The template sits in the flag text: YoutubeDLSharp passes one value per flag, and --print-to-file
+    /// needs two arguments.
+    /// </summary>
+    internal static void AddFinalPathOutput(OptionSet options, string file) =>
+        options.AddCustomOption("--print-to-file after_move:filepath", file);
+
+    /// <summary>
+    /// Reads and deletes the final-path file. Returns the last path written, or null.
+    /// </summary>
+    internal static string? ReadFinalPath(string file)
+    {
+        try
+        {
+            if (!File.Exists(file))
+                return null;
+            var lines = File.ReadAllLines(file, System.Text.Encoding.UTF8);
+            return lines.Select(line => line.Trim()).LastOrDefault(line => line.Length > 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    internal static string OrganizeOutputPath(
+        string currentOutput,
+        string appDownloadFolder,
+        string? channelName,
+        string? channelFolder,
+        string? playlistFolder)
+    {
+        if (currentOutput.Contains("%(channel)s", StringComparison.Ordinal) ||
+            currentOutput.Contains("%(uploader)s", StringComparison.Ordinal))
+        {
+            return currentOutput;
+        }
+
+        var fileName = Path.GetFileName(currentOutput);
+        var ownFolder = !string.IsNullOrWhiteSpace(channelFolder) ? channelFolder
+            : !string.IsNullOrWhiteSpace(playlistFolder) ? playlistFolder
+            : null;
+        if (ownFolder != null)
+            return Path.Combine(ownFolder, fileName);
+        if (string.IsNullOrWhiteSpace(channelName))
+            return currentOutput;
+
+        var baseFolder = Path.GetDirectoryName(currentOutput);
+        return Path.Combine(string.IsNullOrEmpty(baseFolder) ? appDownloadFolder : baseFolder,
+            SanitizeFolderName(channelName), fileName);
+    }
+
     private static string SanitizeFolderName(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -1765,10 +2015,11 @@ public class DownloadService
                                MediaFileExtensions.Contains(ext);
                     })
                     .Select(path => new FileInfo(path))
-                    .Where(fi => fi.Exists && fi.LastWriteTimeUtc >= cutoffUtc)
+                    // yt-dlp sets the modified time to the upload date, so a fresh file is found by creation time
+                    .Where(fi => fi.Exists && (fi.CreationTimeUtc >= cutoffUtc || fi.LastWriteTimeUtc >= cutoffUtc))
                     .OrderByDescending(fi => !string.IsNullOrEmpty(reportedExt) &&
                         string.Equals(fi.Extension, reportedExt, StringComparison.OrdinalIgnoreCase))
-                    .ThenByDescending(fi => fi.LastWriteTimeUtc)
+                    .ThenByDescending(fi => fi.CreationTimeUtc > fi.LastWriteTimeUtc ? fi.CreationTimeUtc : fi.LastWriteTimeUtc)
                     .ToList();
 
                 if (recentMediaFiles.Count > 0)

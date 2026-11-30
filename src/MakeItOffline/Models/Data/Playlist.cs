@@ -17,6 +17,12 @@ public partial class Playlist : ObservableObject
     public string? Description { get; set; }
     public string? ThumbnailUrl { get; set; }
 
+    /// <summary>
+    /// Folder new downloads for this playlist are saved in, e.g. the folder Tartube used for it.
+    /// Null means the default: a subfolder named after it inside the app's download folder.
+    /// </summary>
+    public string? DownloadFolder { get; set; }
+
     // Subscription settings
     public bool IsSubscribed { get; set; }
 

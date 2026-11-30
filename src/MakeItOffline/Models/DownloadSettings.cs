@@ -35,6 +35,25 @@ public class DownloadSettings
     public bool WriteInfoJson { get; set; } = true;
 
     /// <summary>
+    /// Save the video description as a .description file alongside downloaded videos, like Tartube.
+    /// Default: true
+    /// </summary>
+    public bool WriteDescription { get; set; } = true;
+
+    /// <summary>
+    /// Save every creator-made subtitle (any language, no auto-generated ones) as subtitle files
+    /// alongside downloaded videos. Subtitle settings or a profile with its own languages take precedence.
+    /// Default: true
+    /// </summary>
+    public bool WriteSubtitles { get; set; } = true;
+
+    /// <summary>
+    /// When a video has dubbed audio tracks in other languages, save each as a separate audio file
+    /// next to the video (e.g. Title.en.m4a). Default: true
+    /// </summary>
+    public bool DownloadDubs { get; set; } = true;
+
+    /// <summary>
     /// Build yt-dlp cookie authentication options
     /// </summary>
     /// <returns>yt-dlp command line options for cookie authentication</returns>
@@ -121,7 +140,10 @@ public class DownloadSettings
             CookiesFromBrowser = CookiesFromBrowser,
             BrowserProfile = BrowserProfile,
             WriteThumbnail = WriteThumbnail,
-            WriteInfoJson = WriteInfoJson
+            WriteInfoJson = WriteInfoJson,
+            WriteDescription = WriteDescription,
+            WriteSubtitles = WriteSubtitles,
+            DownloadDubs = DownloadDubs
         };
     }
 }

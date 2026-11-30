@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,7 +19,6 @@ public partial class LibraryView : UserControl
     private ScrollViewer? _scrollViewer;
     private ScrollViewer? _galleryScrollViewer;
     private bool _isShowingFilters;
-    private bool _isPlayerOpen;
 
     public LibraryView()
     {
@@ -31,42 +31,8 @@ public partial class LibraryView : UserControl
 
     private async void PlayVideo(object? sender, RoutedEventArgs e)
     {
-        if (_isPlayerOpen || sender is not Button { DataContext: Video video } ||
-            TopLevel.GetTopLevel(this) is not Window owner || App.ServiceProvider is not { } services)
-            return;
-
-        _isPlayerOpen = true;
-        try
-        {
-            using var scope = services.CreateScope();
-            using var player = ActivatorUtilities.CreateInstance<VideoPlayerViewModel>(scope.ServiceProvider);
-            var view = new VideoPlayerView { DataContext = player };
-            var window = new Window
-            {
-                Title = video.Title,
-                Width = 1000,
-                Height = 700,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = view
-            };
-
-            var startup = Task.CompletedTask;
-            var stop = Task.CompletedTask;
-            window.Loaded += (_, _) => startup = player.LoadVideoAsync(video, autoplay: true);
-            window.Closing += (_, _) =>
-            {
-                stop = player.StopAndSaveAsync();
-                view.DetachPlayer();
-            };
-
-            await window.ShowDialog(owner);
-            await startup;
-            await stop;
-        }
-        finally
-        {
-            _isPlayerOpen = false;
-        }
+        if (sender is Button { DataContext: Video video } && TopLevel.GetTopLevel(this) is Window owner)
+            await PlayerWindow.ShowAsync(owner, video);
     }
 
     private void OpenInDefaultPlayer(object? sender, RoutedEventArgs e)

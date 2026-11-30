@@ -204,6 +204,9 @@ public partial class QueueViewModel : ViewModelBase
     partial void OnMaxConcurrentDownloadsChanged(int value)
     {
         _queueManager.MaxConcurrentDownloads = value;
+        // The download service reads the setting; without this it kept the startup value
+        if (_settings != null)
+            _settings.MaxConcurrentDownloads = value;
         _logger.LogInformation("Max concurrent downloads changed to {Count}", value);
 
         // Resize terminal pool if no downloads are active
@@ -714,6 +717,116 @@ public partial class QueueViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to cancel download: {QueueId}", queueId);
+        }
+    }
+
+    // Download details dialog: full error and the download's own tool output
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDetailsOpen))]
+    private DownloadItem? _detailsItem;
+
+    [ObservableProperty]
+    private string _detailsOutput = string.Empty;
+
+    public bool IsDetailsOpen => DetailsItem != null;
+
+    [RelayCommand]
+    private void ShowDetails(DownloadItem? item)
+    {
+        if (item == null)
+            return;
+        DetailsOutput = item.GetOutput() is { Length: > 0 } output
+            ? output
+            : "No tool output yet. It appears here once the download starts.";
+        DetailsItem = item;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ShowDownloadDetails", item.QueueId, item.Status });
+    }
+
+    [RelayCommand]
+    private void CloseDetails() => DetailsItem = null;
+
+    /// <summary>Raised to show a finished download in the Library (the main window navigates there).</summary>
+    public event Action<string>? ShowInLibraryRequested;
+
+    private static Data.Repositories.IVideoRepository VideoRepository() =>
+        App.ServiceProvider?.GetService(typeof(Data.Repositories.IVideoRepository)) as Data.Repositories.IVideoRepository
+        ?? new Data.Repositories.VideoRepository(new Data.SimpleDbContextFactory());
+
+    /// <summary>
+    /// The library entry of a finished download, with its file. Queue items restored after a restart have
+    /// no path of their own, so it comes from the library.
+    /// </summary>
+    public async Task<Models.Data.Video?> GetDownloadedVideoAsync(DownloadItem? item)
+    {
+        if (item == null)
+            return null;
+        var video = await VideoRepository().GetByUrlAsync(item.Url);
+        var path = !string.IsNullOrWhiteSpace(item.FilePath) && System.IO.File.Exists(item.FilePath) ? item.FilePath : video?.FilePath;
+        if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
+        {
+            _logger.LogWarning("Downloaded file not found: QueueId={QueueId}, Url={Url}, Path={Path}", item.QueueId, item.Url, path ?? "(none)");
+            item.ErrorMessage = "The downloaded file was not found. It may have been moved or deleted.";
+            return null;
+        }
+
+        item.FilePath = path;
+        video ??= new Models.Data.Video { Url = item.Url, Title = item.Title };
+        video.FilePath = path;
+        return video;
+    }
+
+    /// <summary>Opens the folder of a finished download with the file selected.</summary>
+    [RelayCommand]
+    private async Task ShowInFolderAsync(DownloadItem? item)
+    {
+        var video = await GetDownloadedVideoAsync(item);
+        if (video?.FilePath == null)
+            return;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+                SystemShell.Start("explorer.exe", $"/select,\"{video.FilePath}\"");
+            else if (OperatingSystem.IsMacOS())
+                SystemShell.Start("open", $"-R \"{video.FilePath}\"");
+            else
+                SystemShell.Start("xdg-open", $"\"{System.IO.Path.GetDirectoryName(video.FilePath)}\"");
+            _logger.LogInformation("Showed downloaded file in folder: {Path}", video.FilePath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to show downloaded file in folder: {Path}", video.FilePath);
+        }
+    }
+
+    /// <summary>Shows a finished download in the Library.</summary>
+    [RelayCommand]
+    private void ShowInLibrary(DownloadItem? item)
+    {
+        if (item == null || string.IsNullOrWhiteSpace(item.Title))
+            return;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ShowDownloadInLibrary", item.QueueId });
+        ShowInLibraryRequested?.Invoke(item.Title);
+    }
+
+    /// <summary>Opens the download's web page in the default browser.</summary>
+    [RelayCommand]
+    private void OpenUrl(DownloadItem? item)
+    {
+        if (item == null || !Uri.TryCreate(item.Url, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+        {
+            return;
+        }
+
+        try
+        {
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+            _logger.LogInformation("Opened download URL in browser: {Url}", uri.AbsoluteUri);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open download URL: {Url}", item.Url);
         }
     }
 

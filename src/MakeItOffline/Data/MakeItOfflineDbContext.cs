@@ -205,6 +205,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.Property(c => c.Name).IsRequired().HasMaxLength(200);
             entity.Property(c => c.ChannelId).HasMaxLength(200);
             entity.Property(c => c.Description).HasMaxLength(5000);
+            entity.Property(c => c.DownloadFolder).HasMaxLength(1000);
             entity.Property(c => c.ThumbnailUrl).HasMaxLength(2000);
 
             entity.HasIndex(c => c.Url);
@@ -225,6 +226,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.Property(p => p.Name).IsRequired().HasMaxLength(200);
             entity.Property(p => p.PlaylistId).HasMaxLength(200);
             entity.Property(p => p.Description).HasMaxLength(5000);
+            entity.Property(p => p.DownloadFolder).HasMaxLength(1000);
             entity.Property(p => p.ThumbnailUrl).HasMaxLength(2000);
 
             entity.HasIndex(p => p.Url);

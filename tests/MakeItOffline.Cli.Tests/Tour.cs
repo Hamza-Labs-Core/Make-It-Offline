@@ -63,6 +63,13 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close");
 
+        // Removing a channel from the library: its menu, then the confirmation (cancelled)
+        await DoAsync("contextmenu", "item:Seeded channel");
+        await LookAsync();
+        await DoAsync("click", "menuitem:Remove from library…");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+
         await DoAsync("open", "job");
         await DoAsync("vm", "set", "StatusBar.IsExpanded", "true");
         await LookAsync();
@@ -90,6 +97,21 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("wait", $"{Items} >> row:slow0000091 >> Resume", "--timeout", "30");
         await DoAsync("wait", $"{Items} >> row:fail0000091 >> Retry", "--timeout", "90");
         await LookAsync();
+
+        // Details of a failed download, and its page in the browser
+        await DoAsync("click", $"{Items} >> row:fail0000091 >> Download details");
+        await LookAsync();
+        await DoAsync("click", "button:Open in browser");
+        await DoAsync("click", "button:Close");
+
+        // A finished download can be played, shown in its folder and shown in the library
+        await AddAsync("tour0000091");
+        await DoAsync("wait", $"{Items} >> row:tour0000091 >> Show in library", "--timeout", "60");
+        await LookAsync();
+        await DoAsync("click", $"{Items} >> row:tour0000091 >> Show in folder");
+        await DoAsync("click", $"{Items} >> row:tour0000091 >> Show in library");
+        await DoAsync("open", "queue");
+        await DoAsync("click", "tab:Downloads");
 
         await DoAsync("click", "Clear entire queue");
         await LookAsync();
@@ -151,6 +173,9 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "Toggle List/Grid view");
         await LookAsync();
+        await DoAsync("click", "row:Fake tourplay >> Remove Fake tourplay from library");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
         await DoAsync("click", "row:Fake tourplay >> Unsubscribe");
         await DoAsync("click", "tab:Channels");
         await LookAsync();

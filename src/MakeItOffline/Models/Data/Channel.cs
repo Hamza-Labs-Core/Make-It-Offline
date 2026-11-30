@@ -21,6 +21,12 @@ public partial class Channel : ObservableObject
     // Enhanced file metadata
     public string? ThumbnailFilePath { get; set; }      // Local channel thumbnail file path
 
+    /// <summary>
+    /// Folder new downloads for this channel are saved in, e.g. the folder Tartube used for it.
+    /// Null means the default: a subfolder named after it inside the app's download folder.
+    /// </summary>
+    public string? DownloadFolder { get; set; }
+
     // Subscription settings
     public bool IsSubscribed { get; set; }
 

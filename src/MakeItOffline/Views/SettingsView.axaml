@@ -248,12 +248,21 @@
             <CheckBox Content="Save metadata files (.info.json)"
                      IsChecked="{Binding Settings.Download.WriteInfoJson}"
                      FontSize="12"/>
+            <CheckBox Content="Save description files (.description)"
+                     IsChecked="{Binding Settings.Download.WriteDescription}"
+                     FontSize="12"/>
+            <CheckBox Content="Save subtitles (all creator-made languages)"
+                     IsChecked="{Binding Settings.Download.WriteSubtitles}"
+                     FontSize="12"/>
+            <CheckBox Content="Save dubbed audio tracks as separate files"
+                     IsChecked="{Binding Settings.Download.DownloadDubs}"
+                     FontSize="12"/>
             <Grid ColumnDefinitions="*,80" Margin="0,4,0,0">
                 <TextBlock Text="Per-domain limit" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 <NumericUpDown Grid.Column="1"
                               Value="{Binding Settings.PerDomainConcurrentLimit}"
                               Minimum="1"
-                              Maximum="5"
+                              Maximum="20"
                               Width="130"
                               Height="26"/>
             </Grid>

@@ -27,7 +27,7 @@ public class TartubeDataMapper
     /// <summary>
     /// Map Tartube media object (channel type) to Make-It-Offline channel entity
     /// </summary>
-    public Channel MapChannel(TartubeMediaObject source)
+    public Channel MapChannel(TartubeMediaObject source, string? tartubeDownloadsPath = null)
     {
         var channel = new Channel
         {
@@ -39,6 +39,7 @@ public class TartubeDataMapper
             IsSubscribed = true, // All imported channels marked as subscribed by default
             AutoDownload = source.AutoDownload == true && source.DownloadDisabled != true,
             LastChecked = ParseDateTime(source.LastChecked),
+            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -48,7 +49,7 @@ public class TartubeDataMapper
     /// <summary>
     /// Map Tartube media object (playlist type) to Make-It-Offline playlist entity
     /// </summary>
-    public Playlist MapPlaylist(TartubeMediaObject source)
+    public Playlist MapPlaylist(TartubeMediaObject source, string? tartubeDownloadsPath = null)
     {
         var playlist = new Playlist
         {
@@ -60,10 +61,24 @@ public class TartubeDataMapper
             IsSubscribed = true, // All imported playlists marked as subscribed
             AutoDownload = source.AutoDownload == true && source.DownloadDisabled != true,
             LastChecked = ParseDateTime(source.LastChecked),
+            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath),
             CreatedAt = DateTime.UtcNow
         };
 
         return playlist;
+    }
+
+    /// <summary>
+    /// The folder Tartube keeps a channel or playlist in: its downloads directory plus the container's
+    /// name (Tartube's folder name, not the nickname shown in its window). Null when the downloads
+    /// directory is unknown, so downloads fall back to the app's own folder.
+    /// </summary>
+    public static string? GetContainerFolder(TartubeMediaObject source, string? tartubeDownloadsPath)
+    {
+        var name = string.IsNullOrWhiteSpace(source.Name) ? source.Nickname : source.Name;
+        if (string.IsNullOrWhiteSpace(tartubeDownloadsPath) || string.IsNullOrWhiteSpace(name))
+            return null;
+        return Path.Combine(tartubeDownloadsPath, name);
     }
 
     /// <summary>

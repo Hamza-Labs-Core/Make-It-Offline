@@ -188,6 +188,20 @@ public async Task<Channel> FetchChannelMetadataAsync(Channel channel)
 }
 ```
 
+## Where Downloads Are Saved
+
+Each channel and playlist can have its own download folder (`DownloadFolder`). New videos are saved in:
+
+1. The channel's folder, when it has one.
+2. Otherwise the folder of a playlist containing the video.
+3. Otherwise `<download folder>\<channel name>`, or the download folder itself for videos without a channel.
+
+A download profile whose output template already sorts by `%(channel)s` or `%(uploader)s` keeps its own layout. If the folder is on a drive that is not connected, the download fails with a message naming the folder instead of saving somewhere else.
+
+**Companion files.** Next to each video the download saves `Title.info.json`, `Title.description`, `Title.jpg` and `Title.<lang>.vtt` for every creator-made subtitle (auto-generated and live-chat tracks are skipped), the same layout Tartube uses. Dubbed audio tracks are saved as `Title.<lang>.<ext>`: a track counts as a dub when the video has an audio track YouTube marks "original" and this track is in another language. Settings → Download Behavior turns each kind off; subtitle languages from subtitle settings or a download profile replace the default.
+
+**Tartube imports.** Tartube keeps every channel and playlist in a folder named after it inside its downloads folder. The import stores that folder for each channel and playlist; importing again fills it in for ones that lack it. Libraries imported before folders were stored are repaired at startup: a channel gets the folder holding most of its downloaded videos (files the app saved into its own download folder are ignored), and playlists and channels without downloaded videos get the existing folder named after them. A folder that is already set is never changed.
+
 ## Checking for New Content
 
 ### Channel Checking Algorithm

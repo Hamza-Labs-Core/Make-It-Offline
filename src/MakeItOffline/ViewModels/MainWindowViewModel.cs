@@ -350,6 +350,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var batchImportService = new Services.BatchImportService(_logger);
         var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger, Settings);
         _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService, settings: Settings);
+        _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
 
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();
@@ -412,6 +413,7 @@ public partial class MainWindowViewModel : ViewModelBase
             _downloadQueueManager = queueManager;
             var batchImportService = new Services.BatchImportService(_logger);
             _queueViewModel = new QueueViewModel(queueManager, _logger, batchImportService);
+            _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
             _logger.LogInformation("Queue management initialized successfully");
         }
         catch (Exception ex)
@@ -724,6 +726,16 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void NavigateToLibrary()
     {
+        CurrentView = "Library";
+        CurrentContentViewModel = _libraryViewModel;
+    }
+
+    /// <summary>Shows a finished download in the Library: all channels, searched by its title.</summary>
+    private void OnShowInLibrary(string title)
+    {
+        _logger.LogInformation("Showing download in library: {Title}", title);
+        _libraryViewModel.ClearChannelFilterCommand.Execute(null);
+        _libraryViewModel.SearchQuery = title;
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
     }

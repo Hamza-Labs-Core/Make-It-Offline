@@ -308,6 +308,12 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         PlayerState = e.NewState;
     });
 
+    /// <summary>
+    /// True while the user drags the progress bar; playback updates then leave the bar alone so it does not
+    /// jump back under the pointer.
+    /// </summary>
+    public bool IsScrubbing { get; set; }
+
     private void OnPositionChanged(object? sender, PositionChangedEventArgs e)
         => DispatchPlayerEvent(() =>
     {
@@ -322,7 +328,8 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             }
         }
 
-        Position = e.PositionSeconds;
+        if (!IsScrubbing)
+            Position = e.PositionSeconds;
         Duration = e.DurationSeconds;
         PercentComplete = e.PercentComplete;
 

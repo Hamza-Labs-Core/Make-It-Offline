@@ -165,6 +165,8 @@ public sealed class HiddenScreenTests(AppFixture app)
         await app.RunAsync("set", "slider:Volume", "0.25");
         (await app.RunAsync("get", "slider:Volume")).Should().Be("0.25");
         await app.RunAsync("click", "Mute (M)");
+        // The progress bar is reachable by name; clicking it seeks (handled pointer events are listened to)
+        await app.RunAsync("get", "slider:Playback position");
         await CloseAsync();
     }
 

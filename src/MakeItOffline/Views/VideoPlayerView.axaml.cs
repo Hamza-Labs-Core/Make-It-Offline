@@ -24,6 +24,11 @@ public partial class VideoPlayerView : UserControl
 
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
+        // The Slider marks pointer events handled itself, so plain handlers never ran and clicking the bar
+        // did not seek. Listen to handled events too: press starts scrubbing, release seeks.
+        ProgressSlider.AddHandler(PointerPressedEvent, OnProgressSliderPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ProgressSlider.AddHandler(PointerReleasedEvent, OnProgressSliderReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+
         this.AttachedToLogicalTree += OnLoaded;
         this.DataContextChanged += OnDataContextChanged;
         this.DetachedFromLogicalTree += OnDetached;
@@ -212,15 +217,20 @@ public partial class VideoPlayerView : UserControl
     private void OnProgressSliderPressed(object? sender, PointerPressedEventArgs e)
     {
         _isDraggingSlider = true;
+        if (DataContext is VideoPlayerViewModel viewModel)
+            viewModel.IsScrubbing = true;
     }
 
     private void OnProgressSliderReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (!_isDraggingSlider)
+            return;
         _isDraggingSlider = false;
 
-        if (DataContext is VideoPlayerViewModel viewModel && sender is Slider slider)
+        if (DataContext is VideoPlayerViewModel viewModel)
         {
-            viewModel.SeekToPositionCommand.Execute(slider.Value);
+            viewModel.IsScrubbing = false;
+            viewModel.SeekToPositionCommand.Execute(ProgressSlider.Value);
         }
     }
 }

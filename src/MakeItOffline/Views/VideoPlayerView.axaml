@@ -83,15 +83,15 @@
 
         <!-- Progress Bar -->
         <Slider Grid.Row="0"
+                x:Name="ProgressSlider"
+                AutomationProperties.Name="Playback position"
                 Minimum="0"
                 Maximum="{Binding Duration}"
-                Value="{Binding Position}"
+                Value="{Binding Position, Mode=OneWay}"
                 TickFrequency="1"
                 IsSnapToTickEnabled="False"
                 Foreground="{DynamicResource AccentBrush}"
-                Margin="0,0,0,10"
-                PointerPressed="OnProgressSliderPressed"
-                PointerReleased="OnProgressSliderReleased" />
+                Margin="0,0,0,10" />
 
         <!-- Main Controls -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,5">

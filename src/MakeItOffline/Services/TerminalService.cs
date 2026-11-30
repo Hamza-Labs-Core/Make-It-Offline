@@ -307,6 +307,12 @@ public partial class TerminalInstance : ObservableObject
 
     private readonly StringBuilder _outputBuilder = new();
 
+    /// <summary>
+    /// Also receives every line, synchronously (e.g. the download item, which keeps its output after the
+    /// terminal is reused). Set while a download owns the terminal.
+    /// </summary>
+    public Action<string>? Mirror { get; set; }
+
     public SolidColorBrush StatusBrush => Status switch
     {
         TerminalStatus.Idle => new SolidColorBrush(Colors.Gray),
@@ -339,6 +345,7 @@ public partial class TerminalInstance : ObservableObject
     /// </summary>
     public void AppendLine(string line)
     {
+        Mirror?.Invoke(line);
         Dispatcher.UIThread.Post(() =>
         {
             _outputBuilder.AppendLine(line);

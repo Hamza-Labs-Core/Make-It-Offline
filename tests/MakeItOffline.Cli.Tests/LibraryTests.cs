@@ -172,6 +172,16 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RemoveChannel_ShouldAskFirstAndKeepTheChannelWhenCancelled()
+    {
+        await app.RunAsync("menu", "item:Seeded channel", "Remove from library…");
+        (await app.RunAsync("text")).Should().Contain("Remove channel from library?").And.Contain("files stay on disk");
+        await app.RunAsync("wait", "button:Remove");
+        await app.RunAsync("click", "button:Cancel");
+        await app.RunAsync("wait", "item:Seeded channel");
+    }
+
+    [Fact]
     public async Task ChannelsPanel_ShouldToggle()
     {
         await app.RunAsync("click", "Toggle channels panel");

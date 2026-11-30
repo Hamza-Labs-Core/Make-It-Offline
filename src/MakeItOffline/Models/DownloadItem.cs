@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MakeItOffline.Avalonia.Services;
@@ -28,14 +29,48 @@ public partial class DownloadItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
     private string? _activeVpnRoute;
 
+    /// <summary>Where the finished download was saved.</summary>
+    [ObservableProperty]
+    private string? _filePath;
+
+    /// <summary>Server the active VPN route is connected to (Proton pool connections), e.g. "US-NY#829".</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
+    private string? _activeVpnServer;
+
     public string VpnRouteDisplay => ActiveVpnRoute switch
     {
         VpnRoutes.Direct => VpnRoutes.Direct,
+        { Length: > 0 } route when !string.IsNullOrWhiteSpace(ActiveVpnServer) => $"VPN: {route} · {ActiveVpnServer}",
         { Length: > 0 } route => $"VPN: {route}",
         _ when VpnRoutes.IsDirect(VpnRoute) => VpnRoutes.Direct,
         _ when !string.IsNullOrWhiteSpace(VpnRoute) => $"VPN: {VpnRoute}",
         _ => "VPN: Automatic"
     };
+
+    private const int MaxOutputLines = 400;
+    private readonly Queue<string> _outputLines = new();
+
+    /// <summary>
+    /// Keeps the download's tool output (the last 400 lines) so it can be read after its terminal is reused.
+    /// Thread-safe; called for every terminal line.
+    /// </summary>
+    public void AppendOutput(string line)
+    {
+        lock (_outputLines)
+        {
+            _outputLines.Enqueue(line);
+            while (_outputLines.Count > MaxOutputLines)
+                _outputLines.Dequeue();
+        }
+    }
+
+    /// <summary>The kept tool output, oldest line first.</summary>
+    public string GetOutput()
+    {
+        lock (_outputLines)
+            return string.Join(Environment.NewLine, _outputLines);
+    }
 
     [ObservableProperty]
     private string _domain = string.Empty;

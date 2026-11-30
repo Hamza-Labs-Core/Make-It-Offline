@@ -442,6 +442,14 @@ public class TartubeImportService : ITartubeImportService
                     {
                         stats.SkippedChannels++;
                         idMapping.AddChannelMapping(tartubeChannel.DbId, existing.Id);
+                        // A channel imported before folders were stored still needs its Tartube folder
+                        if (string.IsNullOrWhiteSpace(existing.DownloadFolder) &&
+                            TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath) is { } skippedFolder)
+                        {
+                            existing.DownloadFolder = skippedFolder;
+                            await _channelRepository.UpdateAsync(existing);
+                            _logger?.LogInformation("Stored Tartube folder for existing channel {Name}: {Folder}", existing.Name, skippedFolder);
+                        }
                         _logger?.LogDebug("Skipping duplicate channel: {Name}", tartubeChannel.Name);
                         continue;
                     }
@@ -451,6 +459,7 @@ public class TartubeImportService : ITartubeImportService
                     existing.ChannelId = tartubeChannel.ChannelId ?? existing.ChannelId;
                     existing.Description = tartubeChannel.Description ?? existing.Description;
                     existing.ThumbnailUrl = tartubeChannel.ThumbnailUrl ?? existing.ThumbnailUrl;
+                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath);
                     if (options.MarkChannelsAsSubscribed)
                     {
                         existing.IsSubscribed = true;
@@ -468,7 +477,7 @@ public class TartubeImportService : ITartubeImportService
                 }
 
                 // Map and add new channel
-                var channel = _mapper.MapChannel(tartubeChannel);
+                var channel = _mapper.MapChannel(tartubeChannel, options.TartubeDownloadsPath);
                 if (options.MarkChannelsAsSubscribed)
                 {
                     channel.IsSubscribed = true;
@@ -533,6 +542,13 @@ public class TartubeImportService : ITartubeImportService
                     {
                         stats.SkippedPlaylists++;
                         idMapping.AddPlaylistMapping(tartubePlaylist.DbId, existing.Id);
+                        if (string.IsNullOrWhiteSpace(existing.DownloadFolder) &&
+                            TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath) is { } skippedFolder)
+                        {
+                            existing.DownloadFolder = skippedFolder;
+                            await _playlistRepository.UpdateAsync(existing);
+                            _logger?.LogInformation("Stored Tartube folder for existing playlist {Name}: {Folder}", existing.Name, skippedFolder);
+                        }
                         _logger?.LogDebug("Skipping duplicate playlist: {Name}", tartubePlaylist.Name);
                         continue;
                     }
@@ -542,6 +558,7 @@ public class TartubeImportService : ITartubeImportService
                     existing.PlaylistId = tartubePlaylist.PlaylistId ?? existing.PlaylistId;
                     existing.Description = tartubePlaylist.Description ?? existing.Description;
                     existing.ThumbnailUrl = tartubePlaylist.ThumbnailUrl ?? existing.ThumbnailUrl;
+                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath);
                     existing.IsSubscribed = true; // Re-imported playlists are subscribed
                     if (options.PreserveAutoDownloadSettings && tartubePlaylist.AutoDownload == true)
                     {
@@ -556,7 +573,7 @@ public class TartubeImportService : ITartubeImportService
                 }
 
                 // Map and add new playlist
-                var playlist = _mapper.MapPlaylist(tartubePlaylist);
+                var playlist = _mapper.MapPlaylist(tartubePlaylist, options.TartubeDownloadsPath);
 
                 if (!options.PreserveAutoDownloadSettings)
                 {
