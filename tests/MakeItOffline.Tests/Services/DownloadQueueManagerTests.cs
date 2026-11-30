@@ -356,6 +356,27 @@ public class DownloadQueueManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PauseAll_ShouldHoldTheQueueSoNothingNewStartsUntilResumed()
+    {
+        var (item, stopped) = await AddRunningItemAsync(TimeSpan.Zero);
+        await _queueManager.StartQueueAsync();
+
+        await _queueManager.PauseAllAsync();
+        Assert.Equal(DownloadStatus.Paused, await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(_queueManager.IsPausedByUser);
+
+        // A video found by a subscription check must not start while everything is paused
+        await _queueManager.AddToQueueAsync("https://example.com/found-while-paused");
+        await Task.Delay(300);
+        var found = _queueManager.QueueItems.Single(q => q.Url.EndsWith("found-while-paused"));
+        Assert.Equal(DownloadStatus.Queued, found.Status);
+        Assert.Equal(DownloadStatus.Paused, item.Status);
+
+        await _queueManager.ResumeAllAsync();
+        Assert.False(_queueManager.IsPausedByUser);
+    }
+
+    [Fact]
     public async Task CancelDownloadAsync_ShouldNotWaitForTheProcessToEnd()
     {
         var (item, stopped) = await AddRunningItemAsync(TimeSpan.FromSeconds(5));

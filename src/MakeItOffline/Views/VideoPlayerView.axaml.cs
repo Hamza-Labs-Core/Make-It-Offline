@@ -28,6 +28,8 @@ public partial class VideoPlayerView : UserControl
         // did not seek. Listen to handled events too: press starts scrubbing, release seeks.
         ProgressSlider.AddHandler(PointerPressedEvent, OnProgressSliderPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         ProgressSlider.AddHandler(PointerReleasedEvent, OnProgressSliderReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        // Alt-Tab or a lost capture mid-drag must not leave the bar frozen
+        ProgressSlider.AddHandler(PointerCaptureLostEvent, OnProgressSliderCaptureLost, RoutingStrategies.Bubble, handledEventsToo: true);
 
         this.AttachedToLogicalTree += OnLoaded;
         this.DataContextChanged += OnDataContextChanged;
@@ -62,6 +64,7 @@ public partial class VideoPlayerView : UserControl
             UnsubscribeViewModel();
             _subscribedViewModel = viewModel;
             _subscribedViewModel.CloseRequested += OnCloseRequested;
+            _subscribedViewModel.FullscreenRequested += OnFullscreenRequested;
         }
 
         var videoView = this.FindControl<VideoView>("VideoView");
@@ -80,6 +83,7 @@ public partial class VideoPlayerView : UserControl
         if (_subscribedViewModel != null)
         {
             _subscribedViewModel.CloseRequested -= OnCloseRequested;
+            _subscribedViewModel.FullscreenRequested -= OnFullscreenRequested;
             _subscribedViewModel = null;
         }
     }
@@ -89,6 +93,24 @@ public partial class VideoPlayerView : UserControl
         if (TopLevel.GetTopLevel(this) is Window window)
         {
             window.Close();
+        }
+    }
+
+    private WindowState _stateBeforeFullscreen = WindowState.Normal;
+
+    /// <summary>Fullscreen is a window state: the embedded video surface cannot go fullscreen by itself.</summary>
+    private void OnFullscreenRequested(object? sender, bool fullscreen)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window window)
+            return;
+        if (fullscreen)
+        {
+            _stateBeforeFullscreen = window.WindowState == WindowState.FullScreen ? WindowState.Normal : window.WindowState;
+            window.WindowState = WindowState.FullScreen;
+        }
+        else
+        {
+            window.WindowState = _stateBeforeFullscreen;
         }
     }
 
@@ -102,6 +124,10 @@ public partial class VideoPlayerView : UserControl
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not VideoPlayerViewModel viewModel)
+            return;
+        // Leave typing, drop-downs and shortcuts with modifiers (Alt+F, Ctrl+Left...) to the focused control
+        if (e.KeyModifiers != KeyModifiers.None || e.Source is TextBox or ComboBox ||
+            (e.Source is Slider && e.Key is Key.Left or Key.Right or Key.Up or Key.Down))
             return;
 
         var handled = true;
@@ -214,8 +240,19 @@ public partial class VideoPlayerView : UserControl
         viewModel.SeekToPositionCommand.Execute(position);
     }
 
+    private void OnProgressSliderCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (!_isDraggingSlider)
+            return;
+        _isDraggingSlider = false;
+        if (DataContext is VideoPlayerViewModel viewModel)
+            viewModel.IsScrubbing = false;
+    }
+
     private void OnProgressSliderPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (!e.GetCurrentPoint(ProgressSlider).Properties.IsLeftButtonPressed)
+            return;
         _isDraggingSlider = true;
         if (DataContext is VideoPlayerViewModel viewModel)
             viewModel.IsScrubbing = true;
