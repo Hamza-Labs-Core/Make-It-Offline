@@ -270,6 +270,20 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public bool IsAppUpdateNotBusy => !IsCheckingAppUpdate && !IsDownloadingAppUpdate;
 
+    // ===== yt-dlp update (Settings overlay) =====
+    [ObservableProperty]
+    private string _ytDlpUpdateStatusText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsYtDlpUpdateNotBusy))]
+    [NotifyCanExecuteChangedFor(nameof(UpdateYtDlpCommand))]
+    private bool _isUpdatingYtDlp;
+
+    public bool IsYtDlpUpdateNotBusy => !IsUpdatingYtDlp;
+
+    /// <summary>Updates yt-dlp; the app's service unless a test sets another.</summary>
+    internal IUpdateService? YtDlpUpdater { get; set; }
+
     /// <summary>
     /// Constructor for DI - uses injected services
     /// </summary>
@@ -1235,6 +1249,61 @@ public partial class MainWindowViewModel : ViewModelBase
         finally
         {
             IsCheckingAppUpdate = false;
+        }
+    }
+
+    /// <summary>
+    /// Updates yt-dlp to its latest release (yt-dlp -U, or pip when pip installed it) and shows the version it ends on.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(IsYtDlpUpdateNotBusy))]
+    private async Task UpdateYtDlpAsync()
+    {
+        var updater = YtDlpUpdater ?? App.ServiceProvider?.GetService(typeof(IUpdateService)) as IUpdateService;
+        if (updater == null)
+        {
+            YtDlpUpdateStatusText = "Update service is unavailable.";
+            return;
+        }
+
+        var before = Settings.Update.InstalledYtDlpVersion;
+        try
+        {
+            IsUpdatingYtDlp = true;
+            YtDlpUpdateStatusText = "Updating yt-dlp...";
+            _logger.LogInformation("User started a yt-dlp update from Settings: Installed={Version}", before);
+
+            var success = await updater.UpdateYtDlpAsync();
+            var version = await updater.GetInstalledYtDlpVersionAsync();
+            if (!string.IsNullOrEmpty(version))
+            {
+                Settings.Update.InstalledYtDlpVersion = version;
+            }
+
+            if (!success)
+            {
+                YtDlpUpdateStatusText = "yt-dlp update failed. See Queue → Terminal for the output.";
+                _logger.LogWarning("yt-dlp update from Settings failed");
+                UpdateService.ShowUpdateFailure(_notificationService, updater);
+                return;
+            }
+
+            Settings.Update.LatestYtDlpVersion = version;
+            Settings.Update.LastYtDlpUpdateCheck = DateTime.Now;
+            await _settingsService.SaveSettingsAsync(Settings);
+
+            YtDlpUpdateStatusText = !string.IsNullOrEmpty(before) && !string.Equals(before, version, StringComparison.OrdinalIgnoreCase)
+                ? $"Updated yt-dlp from {before} to {version}."
+                : $"yt-dlp {version} is the latest version.";
+            _logger.LogInformation("yt-dlp update from Settings finished: {Before} -> {After}", before, version);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating yt-dlp from Settings");
+            YtDlpUpdateStatusText = $"yt-dlp update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsUpdatingYtDlp = false;
         }
     }
 

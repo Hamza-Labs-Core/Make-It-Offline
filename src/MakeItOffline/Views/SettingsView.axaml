@@ -382,14 +382,31 @@
                      FontSize="12"
                      IsEnabled="{Binding Settings.Update.CheckForUpdatesOnStartup}"
                      Margin="20,0,0,0"/>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                <TextBlock Text="yt-dlp version:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                <TextBlock Text="{Binding Settings.Update.InstalledYtDlpVersion, FallbackValue='Unknown'}"
-                          FontSize="12"
-                          FontWeight="SemiBold"
-                          Foreground="{DynamicResource TextPrimaryBrush}"
-                          VerticalAlignment="Center"/>
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="yt-dlp version:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Settings.Update.InstalledYtDlpVersion, FallbackValue='Unknown', TargetNullValue='Unknown'}"
+                              FontSize="12"
+                              FontWeight="SemiBold"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
+                              VerticalAlignment="Center"/>
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Content="Update yt-dlp"
+                        Command="{Binding UpdateYtDlpCommand}"
+                        ToolTip.Tip="Update yt-dlp to its latest release"
+                        Classes="SecondaryButton"
+                        Padding="10,4"
+                        FontSize="12"/>
+            </Grid>
+            <ProgressBar IsIndeterminate="True"
+                         IsVisible="{Binding IsUpdatingYtDlp}"
+                         Height="4"/>
+            <TextBlock Text="{Binding YtDlpUpdateStatusText}"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       IsVisible="{Binding YtDlpUpdateStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
         </StackPanel>
 
         <Separator Background="{DynamicResource BorderBrush}"/>

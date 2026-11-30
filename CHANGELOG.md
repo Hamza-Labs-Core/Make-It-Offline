@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.10-beta] - 2026-11-30
+
+### Added
+- **Update yt-dlp from Settings.** Settings → Updates has an **Update yt-dlp** button next to the installed version. It runs yt-dlp's own update (or pip, when pip installed it), then shows the version it ended on, or that the update failed with its output in Queue → Terminal. Before, Settings only showed the version, and an update was offered only by the startup check's notification.
+
 ## [0.3.9-beta] - 2026-11-30
 
 ### Fixed
