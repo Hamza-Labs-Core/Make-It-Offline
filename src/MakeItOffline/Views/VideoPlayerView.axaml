@@ -198,16 +198,6 @@
                     CommandParameter="{x:Static vm:VideoPlayerViewModel.Speed2_0}"
                     Width="45" Height="28"
                     Classes.active="{Binding PlaybackSpeed, Converter={StaticResource EqualsConverter}, ConverterParameter=2.0}" />
-
-            <!-- Audio (dubs) and subtitle choice, shown when there is more than one -->
-            <ComboBox AutomationProperties.Name="Audio track" MinWidth="120" Height="28" Margin="12,0,0,0"
-                      ToolTip.Tip="Audio track (dubbed languages)"
-                      ItemsSource="{Binding AvailableAudioTracks}" SelectedIndex="{Binding SelectedAudioTrack}"
-                      IsEnabled="{Binding HasAudioTrackChoice}" />
-            <ComboBox AutomationProperties.Name="Subtitles" MinWidth="120" Height="28"
-                      ToolTip.Tip="Subtitles"
-                      ItemsSource="{Binding AvailableSubtitleTracks}" SelectedIndex="{Binding SelectedSubtitleTrack}"
-                      IsEnabled="{Binding HasSubtitleChoice}" />
           </StackPanel>
 
           <!-- Right: Volume & Fullscreen -->
@@ -246,6 +236,18 @@
           </StackPanel>
 
         </Grid>
+
+        <!-- Audio (dubs) and subtitle choice, enabled when there is more than one -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+          <ComboBox AutomationProperties.Name="Audio track" MinWidth="120" Height="28"
+                    ToolTip.Tip="Audio track (dubbed languages)"
+                    ItemsSource="{Binding AvailableAudioTracks}" SelectedIndex="{Binding SelectedAudioTrack}"
+                    IsEnabled="{Binding HasAudioTrackChoice}" />
+          <ComboBox AutomationProperties.Name="Subtitle track" MinWidth="120" Height="28"
+                    ToolTip.Tip="Subtitle track"
+                    ItemsSource="{Binding AvailableSubtitleTracks}" SelectedIndex="{Binding SelectedSubtitleTrack}"
+                    IsEnabled="{Binding HasSubtitleChoice}" />
+        </StackPanel>
 
       </Grid>
     </Border>
