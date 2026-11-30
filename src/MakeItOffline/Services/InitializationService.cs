@@ -180,6 +180,23 @@ public class InitializationService
             await dbService.InitializeAsync();
             Log.Information("Database initialized at: {Path}", dbService.GetDatabasePath());
         }
+
+        // Channels imported before download folders were stored get the folder their videos live in
+        var contextFactory = _serviceProvider.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<Data.MakeItOfflineDbContext>>();
+        var logger = _serviceProvider.GetService<ILoggerService>();
+        if (contextFactory != null && logger != null)
+        {
+            try
+            {
+                var settings = _serviceProvider.GetService<Models.AppSettings>();
+                await new Data.LibraryFolderRepair(contextFactory, logger).FillMissingFoldersAsync(settings?.DownloadFolder);
+            }
+            catch (Exception ex)
+            {
+                // The library still works without it; downloads then use the default folder
+                Log.Error(ex, "Failed to fill in channel download folders");
+            }
+        }
     }
 
     private async Task VerifyYtDlpAsync()

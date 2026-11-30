@@ -62,6 +62,17 @@ public class VideoRepository : IVideoRepository
             .FirstOrDefaultAsync(v => v.Url == url);
     }
 
+    public async Task<string?> GetPlaylistDownloadFolderAsync(int videoId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.PlaylistVideos
+            .AsNoTracking()
+            .Where(pv => pv.VideoId == videoId && pv.Playlist.DownloadFolder != null && pv.Playlist.DownloadFolder != "")
+            .OrderBy(pv => pv.Playlist.Name)
+            .Select(pv => pv.Playlist.DownloadFolder)
+            .FirstOrDefaultAsync();
+    }
+
     public async Task<bool> IsDownloadedByVideoIdAsync(string videoId)
     {
         if (string.IsNullOrEmpty(videoId))

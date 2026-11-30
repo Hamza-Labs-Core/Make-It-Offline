@@ -148,6 +148,7 @@ internal static class Program
                 }
             }
             File.Move(partial, path, overwrite: true);
+            WriteFinalPath(args, path);
             Console.WriteLine($"outfile: {path}");
             return 0;
         }
@@ -163,10 +164,23 @@ internal static class Program
         }
 
         await File.WriteAllBytesAsync(path, new byte[1024]);
+        WriteFinalPath(args, path);
 
         // How yt-dlp reports the finished file to the application
         Console.WriteLine($"outfile: {path}");
         return 0;
+    }
+
+    /// <summary>
+    /// Like yt-dlp's "--print-to-file after_move:filepath FILE": appends the final path to FILE in UTF-8.
+    /// </summary>
+    private static void WriteFinalPath(string[] args, string path)
+    {
+        for (var index = 0; index + 2 < args.Length; index++)
+        {
+            if (args[index] == "--print-to-file" && args[index + 1] == "after_move:filepath")
+                File.AppendAllText(args[index + 2], path + Environment.NewLine, new System.Text.UTF8Encoding(false));
+        }
     }
 
     private static string GetId(string url) => url.Split("v=").Last().Split('/').Last().Split('&')[0];

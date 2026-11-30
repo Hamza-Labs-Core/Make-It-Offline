@@ -521,25 +521,38 @@ public class DownloadService
             var vpnGateways = _settings.VpnGateways;
             VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
-            // If video belongs to a channel, organize downloads into channel subfolder
-            if (videoEntity.Channel != null && !string.IsNullOrEmpty(videoEntity.Channel.Name))
+            // Videos of a channel or playlist go into its own folder (for Tartube imports, the folder Tartube used)
+            var playlistFolder = string.IsNullOrWhiteSpace(videoEntity.Channel?.DownloadFolder)
+                ? await _videoRepository.GetPlaylistDownloadFolderAsync(videoEntity.Id)
+                : null;
+            var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
+            var organizedOutput = OrganizeOutputPath(
+                currentOutput, DownloadFolder, videoEntity.Channel?.Name, videoEntity.Channel?.DownloadFolder, playlistFolder);
+            if (organizedOutput != currentOutput)
             {
-                // Use channel name as subfolder (sanitize for filesystem)
-                var channelFolder = SanitizeFolderName(videoEntity.Channel.Name);
-                var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
-
-                // Only add channel folder if not already in a channel-organized path
-                if (!currentOutput.Contains("%(channel)s") && !currentOutput.Contains("%(uploader)s"))
-                {
-                    // Insert channel folder after base download folder
-                    var baseFolder = Path.GetDirectoryName(currentOutput) ?? DownloadFolder;
-                    var fileName = Path.GetFileName(currentOutput);
-                    options.Output = Path.Combine(baseFolder, channelFolder, fileName);
-
-                    _logger.LogInformation("Organizing download by channel: Channel={ChannelName}, OutputPath={OutputPath}",
-                        videoEntity.Channel.Name, options.Output);
-                }
+                options.Output = organizedOutput;
+                _logger.LogInformation(
+                    "Organizing download: Channel={ChannelName}, ChannelFolder={ChannelFolder}, PlaylistFolder={PlaylistFolder}, OutputPath={OutputPath}",
+                    videoEntity.Channel?.Name ?? "(none)", videoEntity.Channel?.DownloadFolder ?? "(default)",
+                    playlistFolder ?? "(none)", options.Output);
             }
+
+            // A channel's folder on a disconnected drive must not silently send the video somewhere else
+            var ownFolder = !string.IsNullOrWhiteSpace(videoEntity.Channel?.DownloadFolder)
+                ? videoEntity.Channel!.DownloadFolder
+                : playlistFolder;
+            if (organizedOutput != currentOutput && !string.IsNullOrWhiteSpace(ownFolder) &&
+                Path.GetPathRoot(ownFolder) is { Length: > 0 } root && !Directory.Exists(root))
+            {
+                throw new DirectoryNotFoundException(
+                    $"The folder for this {(videoEntity.Channel?.DownloadFolder != null ? "channel" : "playlist")} " +
+                    $"({ownFolder}) is on a drive that is not available. Connect the drive and retry.");
+            }
+
+            // yt-dlp writes the final path into this file as UTF-8. Console output can lose non-Latin
+            // characters (Arabic titles came back blank), so it is not trusted for the saved path.
+            var finalPathFile = Path.Combine(Path.GetTempPath(), $"mio-final-path-{downloadId:N}.txt");
+            AddFinalPathOutput(options, finalPathFile);
 
             // A crash can leave the database with only a predicted path. Let yt-dlp
             // find the partials using the output template and selected formats.
@@ -632,8 +645,10 @@ public class DownloadService
 
             if (result.Success && result.Data != null)
             {
-                // result.Data is the file path for RunVideoDownload
-                var outputPath = ResolveCompletedFilePath(result.Data, options.Output, outputCapture, downloadStartUtc);
+                // yt-dlp's own UTF-8 record of the final file beats the console-reported path, which can lose
+                // non-Latin characters
+                var reportedPath = ReadFinalPath(finalPathFile) ?? result.Data;
+                var outputPath = ResolveCompletedFilePath(reportedPath, options.Output, outputCapture, downloadStartUtc);
                 fileSizeBytes = !string.IsNullOrWhiteSpace(outputPath) && File.Exists(outputPath)
                     ? new FileInfo(outputPath).Length
                     : null;
@@ -1675,6 +1690,74 @@ public class DownloadService
     /// </summary>
     /// <param name="name">The string to sanitize</param>
     /// <returns>A sanitized string safe for use as a folder name</returns>
+    /// <summary>
+    /// Where a download is saved. A channel's own folder wins (for Tartube imports, the folder Tartube used),
+    /// then a playlist's folder, then a subfolder named after the channel inside the app's download folder.
+    /// A profile template that already sorts by %(channel)s or %(uploader)s keeps its own layout.
+    /// </summary>
+    /// <summary>
+    /// Makes yt-dlp append the final file path to <paramref name="file"/> in UTF-8 once the file is in place.
+    /// The template sits in the flag text: YoutubeDLSharp passes one value per flag, and --print-to-file
+    /// needs two arguments.
+    /// </summary>
+    internal static void AddFinalPathOutput(OptionSet options, string file) =>
+        options.AddCustomOption("--print-to-file after_move:filepath", file);
+
+    /// <summary>
+    /// Reads and deletes the final-path file. Returns the last path written, or null.
+    /// </summary>
+    internal static string? ReadFinalPath(string file)
+    {
+        try
+        {
+            if (!File.Exists(file))
+                return null;
+            var lines = File.ReadAllLines(file, System.Text.Encoding.UTF8);
+            return lines.Select(line => line.Trim()).LastOrDefault(line => line.Length > 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    internal static string OrganizeOutputPath(
+        string currentOutput,
+        string appDownloadFolder,
+        string? channelName,
+        string? channelFolder,
+        string? playlistFolder)
+    {
+        if (currentOutput.Contains("%(channel)s", StringComparison.Ordinal) ||
+            currentOutput.Contains("%(uploader)s", StringComparison.Ordinal))
+        {
+            return currentOutput;
+        }
+
+        var fileName = Path.GetFileName(currentOutput);
+        var ownFolder = !string.IsNullOrWhiteSpace(channelFolder) ? channelFolder
+            : !string.IsNullOrWhiteSpace(playlistFolder) ? playlistFolder
+            : null;
+        if (ownFolder != null)
+            return Path.Combine(ownFolder, fileName);
+        if (string.IsNullOrWhiteSpace(channelName))
+            return currentOutput;
+
+        var baseFolder = Path.GetDirectoryName(currentOutput);
+        return Path.Combine(string.IsNullOrEmpty(baseFolder) ? appDownloadFolder : baseFolder,
+            SanitizeFolderName(channelName), fileName);
+    }
+
     private static string SanitizeFolderName(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -1765,10 +1848,11 @@ public class DownloadService
                                MediaFileExtensions.Contains(ext);
                     })
                     .Select(path => new FileInfo(path))
-                    .Where(fi => fi.Exists && fi.LastWriteTimeUtc >= cutoffUtc)
+                    // yt-dlp sets the modified time to the upload date, so a fresh file is found by creation time
+                    .Where(fi => fi.Exists && (fi.CreationTimeUtc >= cutoffUtc || fi.LastWriteTimeUtc >= cutoffUtc))
                     .OrderByDescending(fi => !string.IsNullOrEmpty(reportedExt) &&
                         string.Equals(fi.Extension, reportedExt, StringComparison.OrdinalIgnoreCase))
-                    .ThenByDescending(fi => fi.LastWriteTimeUtc)
+                    .ThenByDescending(fi => fi.CreationTimeUtc > fi.LastWriteTimeUtc ? fi.CreationTimeUtc : fi.LastWriteTimeUtc)
                     .ToList();
 
                 if (recentMediaFiles.Count > 0)

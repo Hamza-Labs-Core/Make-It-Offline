@@ -29,6 +29,11 @@ public interface IVideoRepository
     /// </summary>
     Task<Video?> GetByIdForEditAsync(int id);
     Task<Video?> GetByUrlAsync(string url);
+
+    /// <summary>
+    /// Download folder of a playlist containing the video, if any playlist has one (alphabetical by name when several do).
+    /// </summary>
+    Task<string?> GetPlaylistDownloadFolderAsync(int videoId);
     /// <summary>
     /// Check if a video with the given video ID is downloaded (status = Complete).
     /// Searches for URLs containing the video ID.
