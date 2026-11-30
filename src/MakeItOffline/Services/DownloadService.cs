@@ -53,6 +53,8 @@ public class DownloadService
 {
     private readonly IYtDlpRunner _ytdl;
     private readonly SemaphoreSlim _throttle;
+    private readonly object _throttleSync = new();
+    private int _throttleCapacity;
     private readonly IVideoRepository _videoRepository;
     private readonly ILoggerService _logger;
     private readonly AppSettings _settings;
@@ -98,7 +100,8 @@ public class DownloadService
         _ytdl.OutputFolder = downloadFolder;
         _ytdl.OutputFileTemplate = "%(title)s.%(ext)s";
 
-        _throttle = new SemaphoreSlim(settings.MaxConcurrentDownloads);
+        _throttleCapacity = Math.Max(1, settings.MaxConcurrentDownloads);
+        _throttle = new SemaphoreSlim(_throttleCapacity);
 
         // Ensure download folder exists
         try
@@ -391,6 +394,7 @@ public class DownloadService
         _logger.LogInformation("Download started: DownloadId={DownloadId}, URL={Url}, Profile={ProfileName}, VpnRoute={VpnRoute}",
             downloadId, item.Url, profile?.Name ?? "Default", activeRoute ?? VpnRoutes.Direct);
 
+        SyncThrottleCapacity();
         await _throttle.WaitAsync(cancellationToken);
         _logger.LogDebug("Throttle acquired: DownloadId={DownloadId}, AvailableSlots={Available}",
             downloadId, _throttle.CurrentCount);
@@ -710,6 +714,7 @@ public class DownloadService
                 _logger.LogInformation("Download completed successfully: DownloadId={DownloadId}, VideoId={VideoId}, Title={Title}, Duration={Duration}s, FileSize={FileSize}MB, DownloadTime={DownloadTime}s",
                     downloadId, videoEntity.Id, videoEntity.Title, durationSeconds, fileSizeBytes / 1024.0 / 1024.0, stopwatch.Elapsed.TotalSeconds);
 
+                item.FilePath = outputPath;
                 item.Status = Models.DownloadStatus.Complete;
                 item.Progress = 100;
                 item.CompletedDate = DateTime.Now;
@@ -998,6 +1003,35 @@ public class DownloadService
         if (YtDlpOutput.SupportsJavaScriptRuntimes(_settings.Update?.InstalledYtDlpVersion))
         {
             options.AddCustomOption("--js-runtimes", "node");
+        }
+    }
+
+    /// <summary>
+    /// Matches the number of download slots to the current setting. Raising it frees slots at once;
+    /// lowering it takes slots back as running downloads finish. Before, the startup value stayed for good.
+    /// </summary>
+    private void SyncThrottleCapacity()
+    {
+        var desired = Math.Max(1, _settings.MaxConcurrentDownloads);
+        lock (_throttleSync)
+        {
+            var delta = desired - _throttleCapacity;
+            if (delta == 0)
+                return;
+            _logger.LogInformation("Download slots changed: {Old} -> {New}", _throttleCapacity, desired);
+            _throttleCapacity = desired;
+            if (delta > 0)
+            {
+                _throttle.Release(delta);
+            }
+            else
+            {
+                _ = Task.Run(async () =>
+                {
+                    for (var taken = 0; taken < -delta; taken++)
+                        await _throttle.WaitAsync();
+                });
+            }
         }
     }
 

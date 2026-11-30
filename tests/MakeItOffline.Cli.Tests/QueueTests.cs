@@ -125,6 +125,14 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
         await WaitForStatusAsync("fail0000001", "Failed", seconds: 90);
         (await app.RunAsync("text", Items)).Should().Contain("always fails");
 
+        // Details show the full error and the download's own output; the page opens in the browser
+        await app.RunAsync("click", $"{Items} >> row:1 >> Download details");
+        (await app.RunAsync("text")).Should().Contain("fail0000001").And.Contain("always fails");
+        await app.RunAsync("click", "button:Open in browser");
+        (await app.RunAsync("opened")).Should().Contain("fail0000001");
+        await app.RunAsync("click", "button:Close");
+        await app.RunAsync("wait", "Download output", "--gone");
+
         var tries = await app.CountYtDlpRunsAsync("fail0000001");
         await app.RunAsync("click", $"{Items} >> row:1 >> Retry");
         await AppFixture.EventuallyAsync(async () => await app.CountYtDlpRunsAsync("fail0000001") > tries, "it is tried again");

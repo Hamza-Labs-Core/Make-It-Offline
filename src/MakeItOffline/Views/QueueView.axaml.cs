@@ -1,7 +1,9 @@
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels;
 
 namespace MakeItOffline.Avalonia.Views;
 
@@ -10,6 +12,17 @@ public partial class QueueView : UserControl
     public QueueView()
     {
         InitializeComponent();
+    }
+
+    /// <summary>Plays a finished download in the app's player.</summary>
+    private async void PlayDownload_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: DownloadItem item } || DataContext is not QueueViewModel viewModel ||
+            TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+        var video = await viewModel.GetDownloadedVideoAsync(item);
+        if (video != null)
+            await PlayerWindow.ShowAsync(owner, video);
     }
 
     private void CloseTerminal_Click(object? sender, RoutedEventArgs e)

@@ -205,6 +205,9 @@
                                                           Classes="Meta"
                                                           TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
+                                                <TextBlock Text="{Binding FilePath, StringFormat='Saved: {0}'}" Classes="Meta"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FilePath}"
+                                                           IsVisible="{Binding FilePath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                             </StackPanel>
 
                                             <!-- Progress Row -->
@@ -277,6 +280,25 @@
                                                            <PathIcon Data="{StaticResource IconClose}" Width="16" Height="16"/>
                                                 </Button>
                                                     <!-- Retry (Failed only) -->
+                                                    <Button Classes="RowAction" Click="PlayDownload_Click"
+                                                           ToolTip.Tip="Play" AutomationProperties.Name="Play download"
+                                                           IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Complete}">
+                                                        <PathIcon Data="M8 5v14l11-7z" Width="14" Height="14"/>
+                                                    </Button>
+                                                    <Button Classes="RowAction"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ShowInFolderCommand}"
+                                                           CommandParameter="{Binding}"
+                                                           ToolTip.Tip="Show the file in its folder" AutomationProperties.Name="Show in folder"
+                                                           IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Complete}">
+                                                        <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
+                                                    </Button>
+                                                    <Button Classes="RowAction"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ShowInLibraryCommand}"
+                                                           CommandParameter="{Binding}"
+                                                           ToolTip.Tip="Show in the library" AutomationProperties.Name="Show in library"
+                                                           IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Complete}">
+                                                        <PathIcon Data="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z" Width="14" Height="14"/>
+                                                    </Button>
                                                     <Button Classes="RowAction"
                                                            Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ShowDetailsCommand}"
                                                            CommandParameter="{Binding}"
@@ -821,6 +843,8 @@
                                 Command="{Binding OpenUrlCommand}" CommandParameter="{Binding DetailsItem}"/>
                     </Grid>
                     <StackPanel Grid.Row="2" Spacing="4">
+                        <SelectableTextBlock Text="{Binding DetailsItem.FilePath, StringFormat='Saved: {0}'}" Classes="Meta" TextWrapping="Wrap"
+                                             IsVisible="{Binding DetailsItem.FilePath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                         <TextBlock Classes="Meta">
                             <Run Text="Status:"/>
                             <Run Text="{Binding DetailsItem.Status}"/>

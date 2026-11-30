@@ -23,8 +23,12 @@ public class DownloadThrottleService : IDownloadThrottleService
     // Track last download start time for delay enforcement
     private DateTime _lastDownloadStartTime = DateTime.MinValue;
 
-    public int PerDomainLimit { get; }
-    public int DelayBetweenDownloadsMs { get; }
+    private readonly AppSettings _settings;
+
+    /// <summary>Read live from settings, so changing the limit takes effect without a restart.</summary>
+    public int PerDomainLimit => Math.Max(1, _settings.PerDomainConcurrentLimit);
+
+    public int DelayBetweenDownloadsMs => Math.Max(0, _settings.DelayBetweenDownloadsMs);
 
     public DownloadThrottleService(AppSettings settings, ILoggerService logger)
     {
@@ -33,8 +37,7 @@ public class DownloadThrottleService : IDownloadThrottleService
 
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-        PerDomainLimit = settings.PerDomainConcurrentLimit;
-        DelayBetweenDownloadsMs = settings.DelayBetweenDownloadsMs;
+        _settings = settings;
 
         _logger.LogInformation(
             "DownloadThrottleService initialized: PerDomainLimit={PerDomainLimit}, DelayBetweenDownloads={Delay}ms",

@@ -29,6 +29,10 @@ public partial class DownloadItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
     private string? _activeVpnRoute;
 
+    /// <summary>Where the finished download was saved.</summary>
+    [ObservableProperty]
+    private string? _filePath;
+
     /// <summary>Server the active VPN route is connected to (Proton pool connections), e.g. "US-NY#829".</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]

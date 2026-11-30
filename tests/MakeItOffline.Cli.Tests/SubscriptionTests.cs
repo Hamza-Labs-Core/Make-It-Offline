@@ -108,6 +108,21 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RemoveFromLibrary_ShouldAskFirstThenRemoveTheChannel()
+    {
+        await SubscribeAsync("https://www.youtube.com/@removeme", "Fake removeme");
+
+        await app.RunAsync("click", "row:Fake removeme >> Remove Fake removeme from library");
+        (await app.RunAsync("text")).Should().Contain("Remove channel from library?");
+        await app.RunAsync("click", "button:Cancel");
+        await app.RunAsync("wait", "row:Fake removeme");
+
+        await app.RunAsync("click", "row:Fake removeme >> Remove Fake removeme from library");
+        await app.RunAsync("click", "button:Remove");
+        await app.RunAsync("wait", "row:Fake removeme", "--gone");
+    }
+
+    [Fact]
     public async Task AddDialog_ShouldCloseWithCancel()
     {
         await app.RunAsync("click", "+ Add");
