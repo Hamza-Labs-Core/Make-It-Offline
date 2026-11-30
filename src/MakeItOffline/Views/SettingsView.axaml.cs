@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -37,6 +38,42 @@ public partial class SettingsView : UserControl
 
             // Auto-save settings after browsing
             await viewModel.SaveSettingsCommand.ExecuteAsync(null);
+        }
+    }
+
+    /// <summary>
+    /// Fills the "Open in" menu with the browsers installed right now; picking one runs Proton setup in it.
+    /// </summary>
+    private void OpenInMenu_Opening(object? sender, EventArgs e)
+    {
+        if (sender is not MenuFlyout menu || DataContext is not MainWindowViewModel viewModel)
+            return;
+
+        viewModel.RefreshProtonBrowserOptions();
+        menu.Items.Clear();
+        foreach (var browser in viewModel.ProtonBrowserOptions)
+        {
+            menu.Items.Add(browser.IsSupported
+                ? new MenuItem
+                {
+                    Header = browser.Name,
+                    Command = viewModel.RunProtonSetupInCommand,
+                    CommandParameter = browser
+                }
+                : new MenuItem
+                {
+                    Header = browser.ToString(),
+                    IsEnabled = false
+                });
+        }
+
+        if (!viewModel.ProtonBrowserOptions.Any(browser => browser.IsSupported))
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = "No supported browser installed (Brave, Edge, Chrome, Opera, Vivaldi)",
+                IsEnabled = false
+            });
         }
     }
 

@@ -164,6 +164,21 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OpenIn_ShouldListTheInstalledBrowsersWithoutStartingSetup()
+    {
+        await app.RunAsync("wait", "button:Automatic Proton setup");
+
+        var entries = await app.RunAsync("menu", "Open Proton setup in");
+
+        // Either the detected Chromium browsers, or a disabled note when the machine has none.
+        entries.Should().MatchRegex("Brave|Microsoft Edge|Google Chrome|Chromium|Opera|Vivaldi|No supported browser installed");
+        // Browsers without Chromium automation are listed as Windows lists them, but marked unusable.
+        foreach (var line in entries.Split('\n').Where(line => line.Contains("Firefox")))
+            line.Should().Contain("not supported");
+        (await app.RunAsync("get", "button:Automatic Proton setup", "enabled")).Should().Be("yes");
+    }
+
+    [Fact]
     public async Task ExportData_ShouldWriteTheFile()
     {
         var file = Path.Combine(app.Root, "export.json");

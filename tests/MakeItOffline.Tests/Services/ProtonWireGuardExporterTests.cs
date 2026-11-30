@@ -14,57 +14,111 @@ namespace MakeItOffline.Tests.Services;
 public sealed class ProtonWireGuardExporterTests
 {
     [Fact]
-    public async Task ExportAsync_ShouldSelectEligibleServersAndCreateMatchingConfigs()
+    public async Task ExportPool_ShouldReturnEveryEligibleServerSortedByScoreWithOneKey()
     {
         var transport = new FakeTransport(
-            userJson: """{"VPN":{"MaxTier":1}}""",
+            userJson: """{"VPN":{"MaxTier":1,"MaxConnect":10}}""",
             logicalsJson: Logicals(
-                Server("Slow", 1, 30, 1, 0, "192.0.2.30", "slow-public"),
-                Server("Fast", 0, 10, 0, 1, "192.0.2.10", "fast-public"),
-                Server("Existing", 0, 5, 0, 1, "192.0.2.5", "existing-public"),
-                Server("Secure", 0, 1, 1, 1, "192.0.2.1", "secure-public"),
-                Server("Offline", 0, 2, 0, 0, "192.0.2.2", "offline-public"),
-                Server("Paid", 2, 3, 0, 1, "192.0.2.3", "paid-public"),
-                Server("Second", 1, 20, 0, 1, "192.0.2.20", "second-public")
+                Server("Slow", 1, 30, 0, 1, "192.0.2.30", "slow-public", "US"),
+                Server("Fast", 0, 10, 0, 1, "192.0.2.10", "fast-public", "CA"),
+                Server("Secure", 0, 1, 1, 1, "192.0.2.1", "secure-public", "CH"),
+                Server("Tor", 0, 2, 2, 1, "192.0.2.4", "tor-public", "CH"),
+                Server("Offline", 0, 2, 0, 0, "192.0.2.2", "offline-public", "US"),
+                Server("Paid", 2, 3, 0, 1, "192.0.2.3", "paid-public", "US")
             ));
         transport.Keys.Enqueue(KeyPair(Enumerable.Repeat((byte)1, 32).ToArray(), "client-public-one"));
-        transport.Keys.Enqueue(KeyPair(Enumerable.Repeat((byte)2, 32).ToArray(), "client-public-two"));
 
-        var result = await ProtonWireGuardExporter.ExportAsync(transport, ["Existing"], maximumConfigs: 2);
+        var result = await ProtonWireGuardExporter.ExportPoolAsync(transport, createKey: true);
 
-        result.Select(config => config.ServerName).Should().Equal("Fast", "Second");
-        result[0].Content.Should().Contain("Address = 10.2.0.2/32")
-            .And.Contain("Endpoint = 192.0.2.10:51820")
-            .And.Contain("PublicKey = fast-public")
-            .And.Contain("AllowedIPs = 0.0.0.0/0, ::/0")
-            .And.Contain($"PrivateKey = {ExpectedWireGuardKey(Enumerable.Repeat((byte)1, 32).ToArray())}");
-        result[1].Content.Should().Contain("Address = 10.3.0.2/32")
-            .And.Contain("Endpoint = 192.0.2.20:51820")
-            .And.Contain("PublicKey = second-public");
-        result.Select(config => config.DeviceName).Should().Equal(
-            "Make-It-Offline - Fast", "Make-It-Offline - Second");
+        result.Servers.Select(server => server.Name).Should().Equal("Fast", "Slow");
+        result.Servers[0].ExitCountry.Should().Be("CA");
+        result.Servers[0].EntryIp.Should().Be("192.0.2.10");
+        result.Servers[0].PublicKey.Should().Be("fast-public");
+        result.MaxConnections.Should().Be(10);
+        result.PrivateKey.Should().Be(ExpectedWireGuardKey(Enumerable.Repeat((byte)1, 32).ToArray()));
 
-        transport.Posts.Should().HaveCount(2);
-        using var firstRequest = JsonDocument.Parse(transport.Posts[0].Body);
-        firstRequest.RootElement.GetProperty("ClientPublicKey").GetString().Should().Be("client-public-one");
-        firstRequest.RootElement.GetProperty("Mode").GetString().Should().Be("persistent");
-        firstRequest.RootElement.GetProperty("DeviceName").GetString().Should().Be("Make-It-Offline - Fast");
-        firstRequest.RootElement.GetProperty("Features").GetProperty("peerIp").GetString().Should().Be("192.0.2.10");
-        firstRequest.RootElement.GetProperty("Features").GetProperty("platform").GetString().Should().Be("Windows");
+        transport.Posts.Should().ContainSingle();
+        using var request = JsonDocument.Parse(transport.Posts[0].Body);
+        request.RootElement.GetProperty("ClientPublicKey").GetString().Should().Be("client-public-one");
+        request.RootElement.GetProperty("Mode").GetString().Should().Be("persistent");
+        request.RootElement.GetProperty("DeviceName").GetString().Should().Be("Make-It-Offline");
+        // Not bound to one server: Proton's apps register keys without a peer, and the key works everywhere.
+        request.RootElement.GetProperty("Features").TryGetProperty("peerName", out _).Should().BeFalse();
+        request.RootElement.GetProperty("Features").GetProperty("platform").GetString().Should().Be("Windows");
     }
 
     [Fact]
-    public async Task ExportAsync_WhenEveryServerIsAlreadyImported_ShouldNotCreateKeysOrCertificates()
+    public async Task ExportPool_WhenAKeyIsAlreadyStored_ShouldOnlyRefreshTheServerList()
     {
         var transport = new FakeTransport(
             """{"VPN":{"MaxTier":0}}""",
-            Logicals(Server("Fast", 0, 10, 0, 1, "192.0.2.10", "fast-public")));
+            Logicals(Server("Fast", 0, 10, 0, 1, "192.0.2.10", "fast-public", "US")));
 
-        var result = await ProtonWireGuardExporter.ExportAsync(transport, ["Make-It-Offline - Fast"]);
+        var result = await ProtonWireGuardExporter.ExportPoolAsync(transport, createKey: false);
 
-        result.Should().BeEmpty();
+        result.PrivateKey.Should().BeNull();
+        result.Servers.Should().ContainSingle();
+        result.MaxConnections.Should().Be(1);
         transport.Keys.Should().BeEmpty();
         transport.Posts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExportPool_WithNoUsableServers_ShouldFailWithoutCreatingAKey()
+    {
+        var transport = new FakeTransport(
+            """{"VPN":{"MaxTier":0}}""",
+            Logicals(Server("Paid", 2, 10, 0, 1, "192.0.2.10", "paid-public", "US")));
+
+        var act = () => ProtonWireGuardExporter.ExportPoolAsync(transport, createKey: true);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no WireGuard servers*");
+        transport.Posts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ToX25519PrivateKey_ShouldHashOnlyTheSeedOfAPkcs8Key()
+    {
+        var seed = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        var pkcs8 = Convert.FromHexString("302E020100300506032B657004220420").Concat(seed).ToArray();
+
+        ProtonWireGuardExporter.ToX25519PrivateKey(Convert.ToBase64String(pkcs8))
+            .Should().Be(ExpectedWireGuardKey(seed))
+            .And.Be(ProtonWireGuardExporter.ToX25519PrivateKey(Convert.ToBase64String(seed)));
+    }
+
+    [Fact]
+    public void ToX25519PrivateKey_ShouldRejectAnUnknownKeyFormat()
+    {
+        var act = () => ProtonWireGuardExporter.ToX25519PrivateKey(Convert.ToBase64String(new byte[40]));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*unexpected format (40 bytes)*");
+    }
+
+    [Fact]
+    public async Task ExportPool_ShouldReadLoadFromTheLogicalServer()
+    {
+        var transport = new FakeTransport(
+            """{"VPN":{"MaxTier":0}}""",
+            """{"LogicalServers":[{"Name":"US#1","Tier":0,"Status":1,"Features":0,"Score":1,"Load":37,"ExitCountry":"US","Servers":[{"EntryIP":"192.0.2.1","X25519PublicKey":"pub"}]}]}""");
+
+        var result = await ProtonWireGuardExporter.ExportPoolAsync(transport, createKey: false);
+
+        result.Servers.Single().Load.Should().Be(37);
+    }
+
+    [Fact]
+    public void BuildConfig_ShouldUseProtonsFixedTunnelAddressForEveryServer()
+    {
+        var config = ProtonWireGuardExporter.BuildConfig("private-key", "US-NY#12", "192.0.2.10", "server-public");
+
+        config.Should().Contain("PrivateKey = private-key")
+            .And.Contain("Address = 10.2.0.2/32")
+            .And.Contain("DNS = 10.2.0.1")
+            .And.Contain("PublicKey = server-public")
+            .And.Contain("Endpoint = 192.0.2.10:51820")
+            .And.Contain("AllowedIPs = 0.0.0.0/0, ::/0")
+            .And.Contain("# US-NY#12");
     }
 
     private static string KeyPair(byte[] privateKey, string publicKey) => JsonSerializer.Serialize(new
@@ -91,9 +145,12 @@ public sealed class ProtonWireGuardExporterTests
         int features,
         int status,
         string entryIp,
-        string publicKey) => new
+        string publicKey,
+        string country = "US") => new
         {
             Name = name,
+            ExitCountry = country,
+            City = "City",
             Tier = tier,
             Score = score,
             Features = features,

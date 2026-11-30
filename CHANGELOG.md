@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.6-beta] - 2026-11-29
+
+### Added
+- **Full Proton server list with block tracking:** Automatic Proton setup now saves every server on the account's plan in a new `VpnServers` database table and creates a single WireGuard key instead of one certificate per server. Up to 9 pool connections (limited by the plan's device count) each pick an unblocked server when they start. A server YouTube blocks (IP block, bot check, rate limit) is marked blocked and never used again; tunnel failures only skip a server for the session. Settings adds a country filter, a usable/blocked count, and **Clear blocked servers**.
+- **Open in browser menu:** **Open in ▾** next to Automatic Proton setup lists the supported browsers installed on the computer and runs sign-in in the one you pick. Automatic setup now tries Brave first.
+
+### Fixed
+- Automatic Proton setup failed immediately when the default browser was Firefox or another non-Chromium browser. It now falls back to any installed Chromium browser (Brave, Edge, Chrome, Opera, Vivaldi, Chromium), trying the next one if a browser fails to start.
+- Automatic Proton setup could never detect the Proton sign-in: it read cookies with a browser-level automation command that page connections reject ("'Storage.getAllCookies' wasn't found"). It now reads them through the page.
+- Proton WireGuard keys were converted from the whole PKCS#8 key blob instead of its 32-byte seed, so Proton servers completed the handshake but forwarded no traffic. Keys are now converted from the seed and registered without a peer server, so one key carries traffic on every server; a key saved by earlier builds is discarded and recreated on the next setup.
+- Automatic Proton setup never detected the sign-in because Proton's API now requires the `x-pm-appversion` header; it is read from the site's `/assets/version.json`. Waiting for sign-in now logs Proton's answer.
+- Server load was read from the wrong field, so every server looked equally loaded when picking.
+- Generated Proton WireGuard configs after the first used tunnel addresses Proton rejects (10.3.0.2, 10.4.0.2, …), so those servers connected but carried no traffic. Every config now uses Proton's 10.2.0.2 address and 10.2.0.1 DNS.
+
 ## [0.3.5-beta] - 2026-11-28
 
 ### Added

@@ -39,6 +39,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<ScheduledDownload> ScheduledDownloads { get; set; } = null!;
     public DbSet<DownloadRule> DownloadRules { get; set; } = null!;
     public DbSet<SiteCredential> SiteCredentials { get; set; } = null!;
+    public DbSet<VpnServer> VpnServers { get; set; } = null!;
 
     public MakeItOfflineDbContext()
     {
@@ -562,6 +563,22 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(r => new { r.IsEnabled, r.Priority }); // For efficient rule evaluation
             entity.HasIndex(r => r.CreatedAt);
             entity.HasIndex(r => r.LastMatchedAt);
+        });
+
+        // VpnServer configuration
+        modelBuilder.Entity<VpnServer>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Provider).IsRequired().HasMaxLength(50);
+            entity.Property(s => s.Name).IsRequired().HasMaxLength(100);
+            entity.Property(s => s.ExitCountry).HasMaxLength(10);
+            entity.Property(s => s.City).HasMaxLength(100);
+            entity.Property(s => s.EntryIp).IsRequired().HasMaxLength(64);
+            entity.Property(s => s.PublicKey).IsRequired().HasMaxLength(100);
+            entity.Property(s => s.BlockReason).HasMaxLength(200);
+
+            entity.HasIndex(s => new { s.Provider, s.Name }).IsUnique();
+            entity.HasIndex(s => new { s.Provider, s.IsAvailable, s.IsBlocked, s.Score }); // For server picking
         });
 
         // SiteCredential configuration

@@ -4,9 +4,20 @@ Make-It-Offline can run separate userspace WireGuard tunnels through WireProxy a
 
 ## Automatic Proton setup (experimental)
 
-Open **Settings → Proton VPN servers → Automatic Proton setup**. Make-It-Offline opens a separate window in your default Chromium-based browser with an app-owned browser profile. Opera, Edge, Chrome, Chromium, Brave, Vivaldi, and Arc are supported when registered as the default. If no Windows default can be detected, the app looks for an installed Opera, Edge, Chrome, or Chromium browser. A default browser without Chromium automation, such as Firefox, produces a clear error instead of opening a different browser. Sign in to Proton there, including 2FA or CAPTCHA when requested.
+Open **Settings → Proton VPN servers → Automatic Proton setup**. Make-It-Offline opens Proton sign-in in a separate browser window with an app-owned profile. Sign in there, including 2FA or CAPTCHA when requested.
 
-After sign-in, the app reads the account's VPN tier and available servers, selects up to three eligible servers by Proton's recommendation score, creates persistent WireGuard certificates, and imports the resulting configs. Servers already imported are skipped. The browser closes when setup finishes.
+**Automatic Proton setup** tries Brave first, then the Windows default browser when it is Chromium-based, then every other installed Edge, Chrome, Opera, Vivaldi, or Chromium browser until one starts. **Open in ▾** lists the supported browsers installed on this computer; pick one to sign in with it (if it cannot start, the others are tried). A browser without Chromium automation, such as Firefox, is never used: setup controls the browser through the Chrome DevTools Protocol, which Firefox no longer provides.
+
+After sign-in, the app:
+
+1. Reads the account's VPN tier, device limit, and every server the plan can use. Secure Core, Tor, and offline servers are left out.
+2. Saves that server list in the local database (`VpnServers` table). Running setup again refreshes addresses, keys, scores, and load, and marks servers Proton removed as unavailable. Block marks are kept.
+3. Creates **one** persistent WireGuard key named "Make-It-Offline" on the first run only. It is registered without a peer server, like Proton's own apps, so the same key works on every Proton server and the full list costs a single certificate. The key is stored in `vpn/configs/proton-wireguard.key` in the local data folder, never in settings or the database.
+4. Creates the pool connections **Proton 1 … Proton N**. N is at most 9 and never more than the plan's device limit, less any other imported servers, so the app never holds more than 9 tunnels open at once.
+
+Each pool connection picks a server from the database when it starts: an available, unblocked server not used by another connection, chosen at random among the 20 best by Proton's score so parallel jobs exit from different IPs. **Countries** limits the choice, for example `US, CA, GB` (GB and UK both mean the United Kingdom); leave it empty for every country.
+
+When YouTube reports an access/IP block, bot check, or rate limit on a pool connection, that server is marked **blocked** in the database and is never picked again; the connection moves to another server. A tunnel or network failure only skips the server for the current session, since outages are usually temporary. **Clear blocked servers** removes every block mark. The line under the buttons shows how many servers are usable and how many are blocked.
 
 This feature uses Proton's internal account API, matching the requests made by Proton's open-source web client, but that API is not a stable third-party interface and may change. Proton passwords and browser cookies are not written to Make-It-Offline settings; the browser controls its own profile and session. Folder import remains available as a fallback.
 

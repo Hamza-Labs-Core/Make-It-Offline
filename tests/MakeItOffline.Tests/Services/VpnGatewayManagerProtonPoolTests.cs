@@ -1,0 +1,284 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.Services.Proton;
+using MakeItOffline.Tests.Fixtures;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Moq;
+using Xunit;
+
+namespace MakeItOffline.Tests.Services;
+
+/// <summary>
+/// Proton pool connections: one stored key, the full server list in the database, at most 9 connections,
+/// and blocked servers never used again.
+/// </summary>
+public sealed class VpnGatewayManagerProtonPoolTests : IDisposable
+{
+    private const string PrivateKey = "pool-private-key";
+    private readonly string _root;
+    private readonly string _storage;
+    private readonly string _wireProxyPath;
+    private readonly AppSettings _settings = new();
+    private readonly SettingsService _settingsService;
+    private readonly SqliteConnection _connection;
+    private readonly MakeItOfflineDbContext _context;
+    private readonly VpnServerRepository _servers;
+
+    public VpnGatewayManagerProtonPoolTests()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", "VpnProtonPool", Guid.NewGuid().ToString("N"));
+        _storage = Path.Combine(_root, "vpn");
+        Directory.CreateDirectory(_root);
+        _wireProxyPath = Path.Combine(_root, "wireproxy.exe");
+        File.WriteAllText(_wireProxyPath, "test double");
+        _settingsService = new SettingsService(Path.Combine(_root, "settings.json"));
+
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>().UseSqlite(_connection).Options;
+        _context = new MakeItOfflineDbContext(options);
+        _context.Database.EnsureCreated();
+        _servers = new VpnServerRepository(new TestDbContextFactory(options));
+    }
+
+    [Theory]
+    [InlineData(10, 9)]
+    [InlineData(5, 5)]
+    [InlineData(1, 1)]
+    public async Task ConfigurePool_ShouldCreateConnectionsUpToNineAndThePlanLimit(int planConnections, int expected)
+    {
+        using var manager = CreateManager();
+
+        var result = await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(30), planConnections);
+
+        result.Connections.Should().Be(expected);
+        result.UsableServers.Should().Be(30);
+        _settings.ManagedVpnRoutes.Should().HaveCount(expected).And.OnlyContain(route => route.IsProtonPool);
+        _settings.ManagedVpnRoutes.Select(route => route.Port).Should().OnlyHaveUniqueItems();
+        _settings.VpnGateways.Should().Contain("Proton 1=socks5h://127.0.0.1:");
+    }
+
+    [Fact]
+    public async Task ConfigurePool_ShouldKeepTheKeyOutOfSettingsAndReuseItOnRefresh()
+    {
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(3), 10);
+
+        var refreshed = await manager.ConfigureProtonPoolAsync(null, Servers(5), 10);
+
+        manager.HasProtonKey.Should().BeTrue();
+        File.ReadAllText(Path.Combine(_storage, "configs", "proton-wireguard.key")).Should().Be(PrivateKey);
+        File.ReadAllText(Path.Combine(_root, "settings.json")).Should().NotContain(PrivateKey);
+        refreshed.ServersAdded.Should().Be(2);
+        refreshed.Connections.Should().Be(9);
+        _settings.ManagedVpnRoutes.Should().HaveCount(9);
+    }
+
+    [Fact]
+    public void Startup_ShouldDiscardAKeySavedInTheOldUnusableFormat()
+    {
+        var configs = Path.Combine(_storage, "configs");
+        Directory.CreateDirectory(configs);
+        File.WriteAllText(Path.Combine(configs, "proton.key"), "wrongly-converted-key");
+
+        using var manager = CreateManager();
+
+        File.Exists(Path.Combine(configs, "proton.key")).Should().BeFalse();
+        manager.HasProtonKey.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ConfigurePool_WithoutAStoredKey_ShouldRefuseToRefresh()
+    {
+        using var manager = CreateManager();
+
+        var act = () => manager.ConfigureProtonPoolAsync(null, Servers(3), 10);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*No Proton WireGuard key*");
+    }
+
+    [Fact]
+    public async Task ConfigurePool_ShouldLeaveRoomForOtherImportedRoutesWithinNineConnections()
+    {
+        _settings.ManagedVpnRoutes.Add(new ManagedVpnRoute { Name = "Manual 1", ConfigFileName = "a.conf", Port = 18200 });
+        _settings.ManagedVpnRoutes.Add(new ManagedVpnRoute { Name = "Manual 2", ConfigFileName = "b.conf", Port = 18201 });
+        using var manager = CreateManager();
+
+        var result = await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(30), 10);
+
+        result.Connections.Should().Be(7);
+        _settings.ManagedVpnRoutes.Should().HaveCount(VpnGatewayManager.MaxConnections);
+    }
+
+    [Fact]
+    public async Task StartingAPoolConnection_ShouldWriteAConfigForAPickedServerWithTheStoredKey()
+    {
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(3), 1);
+        var route = _settings.ManagedVpnRoutes.Single();
+
+        await manager.EnsureRouteRunningAsync(route.Name);
+
+        route.CurrentServer.Should().StartWith("US#");
+        var config = File.ReadAllText(Path.Combine(_storage, "configs", route.ConfigFileName));
+        var server = await _servers.GetAsync(VpnGatewayManager.ProtonProvider, route.CurrentServer!);
+        config.Should().Contain($"PrivateKey = {PrivateKey}")
+            .And.Contain($"Endpoint = {server!.EntryIp}:51820")
+            .And.Contain($"PublicKey = {server.PublicKey}")
+            .And.Contain("Address = 10.2.0.2/32");
+        server.LastUsedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task PoolConnections_ShouldNotShareAServer()
+    {
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(2), 2);
+
+        foreach (var route in _settings.ManagedVpnRoutes.ToList())
+            await manager.EnsureRouteRunningAsync(route.Name);
+
+        _settings.ManagedVpnRoutes.Select(route => route.CurrentServer).Should().OnlyHaveUniqueItems()
+            .And.NotContainNulls();
+    }
+
+    [Fact]
+    public async Task RotateBlocked_ShouldMarkTheServerBlockedAndNeverPickItAgain()
+    {
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(2), 1);
+        var route = _settings.ManagedVpnRoutes.Single();
+        await manager.EnsureRouteRunningAsync(route.Name);
+        var blockedServer = route.CurrentServer!;
+
+        await manager.RotateRouteAsync(route.Name, blocked: true, reason: "BotDetection");
+        for (var restart = 0; restart < 5; restart++)
+        {
+            await manager.EnsureRouteRunningAsync(route.Name);
+            route.CurrentServer.Should().NotBe(blockedServer);
+        }
+
+        var row = await _servers.GetAsync(VpnGatewayManager.ProtonProvider, blockedServer);
+        row!.IsBlocked.Should().BeTrue();
+        row.BlockReason.Should().Be("BotDetection");
+        (await manager.GetProtonServerCountsAsync()).Should().Be(new VpnServerCounts(Usable: 1, Blocked: 1));
+    }
+
+    [Fact]
+    public async Task RotateAfterTunnelFailure_ShouldSkipTheServerWithoutBlockingIt()
+    {
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(2), 1);
+        var route = _settings.ManagedVpnRoutes.Single();
+        await manager.EnsureRouteRunningAsync(route.Name);
+        var failedServer = route.CurrentServer!;
+
+        await manager.RotateRouteAsync(route.Name, blocked: false, reason: "NetworkError");
+        await manager.EnsureRouteRunningAsync(route.Name);
+
+        route.CurrentServer.Should().NotBe(failedServer);
+        (await _servers.GetAsync(VpnGatewayManager.ProtonProvider, failedServer))!.IsBlocked.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WhenEveryServerIsBlocked_StartingShouldFailWithAClearMessage()
+    {
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(1), 1);
+        var route = _settings.ManagedVpnRoutes.Single();
+        await manager.EnsureRouteRunningAsync(route.Name);
+        await manager.RotateRouteAsync(route.Name, blocked: true, reason: "AccessBlocked");
+
+        var result = await manager.EnsureRouteRunningAsync(route.Name);
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("No unblocked Proton servers are left");
+    }
+
+    [Fact]
+    public async Task UnblockAll_ShouldLetBlockedServersBeUsedAgain()
+    {
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey, Servers(1), 1);
+        var route = _settings.ManagedVpnRoutes.Single();
+        await manager.EnsureRouteRunningAsync(route.Name);
+        await manager.RotateRouteAsync(route.Name, blocked: true, reason: "AccessBlocked");
+
+        (await manager.UnblockProtonServersAsync()).Should().Be(1);
+        await manager.EnsureRouteRunningAsync(route.Name);
+
+        route.CurrentServer.Should().Be("US#1");
+    }
+
+    [Fact]
+    public async Task CountryFilter_ShouldOnlyPickServersInTheChosenCountries()
+    {
+        _settings.VpnCountries = "gb";
+        using var manager = CreateManager();
+        await manager.ConfigureProtonPoolAsync(PrivateKey,
+        [
+            Server("US#1", "US", 1),
+            Server("UK#1", "UK", 50),
+            Server("CA#1", "CA", 2)
+        ], 1);
+        var route = _settings.ManagedVpnRoutes.Single();
+
+        await manager.EnsureRouteRunningAsync(route.Name);
+
+        route.CurrentServer.Should().Be("UK#1");
+    }
+
+    [Theory]
+    [InlineData("US, CA, GB", new[] { "US", "CA", "UK" })]
+    [InlineData("us ca;uk", new[] { "US", "CA", "UK" })]
+    [InlineData("", new string[0])]
+    [InlineData(null, new string[0])]
+    public void ParseCountries_ShouldNormaliseCodesAndMapGbToUk(string? text, string[] expected)
+    {
+        VpnGatewayManager.ParseCountries(text).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task RotateRoute_ShouldIgnoreRoutesThatAreNotPoolConnections()
+    {
+        _settings.ManagedVpnRoutes.Add(new ManagedVpnRoute { Name = "Manual", ConfigFileName = "a.conf", Port = 18200, CurrentServer = "X" });
+        using var manager = CreateManager();
+
+        await manager.RotateRouteAsync("Manual", blocked: true, reason: "AccessBlocked");
+
+        _settings.ManagedVpnRoutes.Single().CurrentServer.Should().Be("X");
+    }
+
+    private VpnGatewayManager CreateManager() => new(
+        _settings,
+        _settingsService,
+        new Mock<ILoggerService>().Object,
+        httpClient: null,
+        storageRoot: _storage,
+        wireProxyPath: _wireProxyPath,
+        processStarter: _ => null,
+        searchSystemPath: false,
+        servers: _servers);
+
+    private static ProtonServer[] Servers(int count) =>
+        Enumerable.Range(1, count).Select(index => Server($"US#{index}", "US", index)).ToArray();
+
+    private static ProtonServer Server(string name, string country, double score) =>
+        new(name, country, "City", $"192.0.2.{(int)score % 250 + 1}", $"{name}-public", 0, score, 10);
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, true);
+    }
+}

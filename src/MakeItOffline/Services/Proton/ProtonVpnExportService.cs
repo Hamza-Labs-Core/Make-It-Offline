@@ -1,17 +1,22 @@
 using System;
 using System.IO;
-using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Text.Json;
-using MakeItOffline.Avalonia.Models;
-using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.Services.Proton;
 
+public sealed record ProtonSetupResult(bool Success, string Message);
+
 public interface IProtonVpnExportService
 {
-    Task<VpnBulkImportResult> ExportAndImportAsync(
+    /// <summary>
+    /// Signs in to Proton in a browser, stores every server on the account's plan, creates the
+    /// Make-It-Offline WireGuard key on first run, and sets up the pool connections.
+    /// </summary>
+    /// <param name="browserPath">Browser to sign in with; null tries installed browsers in automatic order (Brave first).</param>
+    Task<ProtonSetupResult> RunSetupAsync(
+        string? browserPath,
         IProgress<string>? progress = null,
         CancellationToken cancellationToken = default);
 }
@@ -27,59 +32,36 @@ public sealed class ProtonVpnExportService : IProtonVpnExportService
         _logger = logger;
     }
 
-    public async Task<VpnBulkImportResult> ExportAndImportAsync(
+    public async Task<ProtonSetupResult> RunSetupAsync(
+        string? browserPath,
         IProgress<string>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var staging = Path.Combine(AppPaths.LocalRoot, "Make-It-Offline", "vpn", "exports", Guid.NewGuid().ToString("N"));
         try
         {
-            progress?.Report("Opening Proton sign-in...");
-            await using var session = await ProtonBrowserSession.LaunchAsync(cancellationToken);
-            await session.WaitForAuthenticationAsync(progress, cancellationToken);
-            progress?.Report("Reading your Proton plan and available servers...");
-            var existing = _gatewayManager.GetRoutes().Select(route => route.Name).ToList();
-            var configs = await ProtonWireGuardExporter.ExportAsync(session, existing, 3, progress, cancellationToken);
-            if (configs.Count == 0)
-                return new VpnBulkImportResult(0, 0, 0, []);
-
-            Directory.CreateDirectory(staging);
-            var paths = new System.Collections.Generic.List<string>();
-            foreach (var config in configs)
+            ProtonPoolExport export;
+            await using (var session = await ProtonBrowserSession.LaunchAsync(
+                             browserPath, progress, _logger, cancellationToken))
             {
-                var invalid = Path.GetInvalidFileNameChars().ToHashSet();
-                var fileName = new string(config.ServerName.Select(c => invalid.Contains(c) ? '-' : c).ToArray()).Trim();
-                if (fileName.Length == 0)
-                    fileName = "Proton server";
-                var path = Path.Combine(staging, fileName + ".conf");
-                await File.WriteAllTextAsync(path, config.Content, new System.Text.UTF8Encoding(false), cancellationToken);
-                paths.Add(path);
+                await session.WaitForAuthenticationAsync(progress, cancellationToken);
+                progress?.Report("Reading your Proton plan...");
+                var createKey = !_gatewayManager.HasProtonKey;
+                export = await ProtonWireGuardExporter.ExportPoolAsync(session, createKey, progress, cancellationToken);
             }
 
-            progress?.Report("Importing the generated configs...");
-            var result = await _gatewayManager.ImportWireGuardConfigsAsync(paths, cancellationToken);
-            _logger.LogInformation("Automatic Proton export completed: Imported={Imported}, Skipped={Skipped}, Failed={Failed}",
-                result.Imported, result.Skipped, result.Failed);
-            return result;
+            progress?.Report($"Saving {export.Servers.Count} Proton servers...");
+            var result = await _gatewayManager.ConfigureProtonPoolAsync(
+                export.PrivateKey, export.Servers, export.MaxConnections, cancellationToken);
+            _logger.LogInformation(
+                "Automatic Proton setup completed: Servers={Servers}, NewKey={NewKey}, PlanConnections={PlanConnections}, Connections={Connections}",
+                export.Servers.Count, export.PrivateKey != null, export.MaxConnections, result.Connections);
+            return new ProtonSetupResult(true, result.Message);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or OperationCanceledException or JsonException or ProtonAuthenticationRequiredException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
+                                       or OperationCanceledException or JsonException or ProtonAuthenticationRequiredException)
         {
-            _logger.LogWarning("Automatic Proton export failed: {Error}", ex.Message);
-            return new VpnBulkImportResult(0, 0, 1, [ex.Message]);
-        }
-        finally
-        {
-            try
-            {
-                if (Directory.Exists(staging))
-                    Directory.Delete(staging, true);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            _logger.LogWarning("Automatic Proton setup failed: {Error}", ex.Message);
+            return new ProtonSetupResult(false, ex.Message);
         }
     }
 }

@@ -107,6 +107,42 @@ public partial class MainWindowViewModel : ViewModelBase
     private string _vpnImportStatus = "Select a folder to import all its Proton WireGuard configs.";
 
     [ObservableProperty]
+    private string _protonServerSummary = string.Empty;
+
+    private IReadOnlyList<ProtonBrowserOption>? _protonBrowserOptions;
+
+    /// <summary>
+    /// Browsers installed on this computer (the list Windows offers for web links), for the "Open in" menu.
+    /// Detected again each time the menu opens, so a browser installed while the app runs shows up.
+    /// </summary>
+    public IReadOnlyList<ProtonBrowserOption> ProtonBrowserOptions => _protonBrowserOptions ??= DetectProtonBrowsers();
+
+    public void RefreshProtonBrowserOptions()
+    {
+        _protonBrowserOptions = DetectProtonBrowsers();
+        OnPropertyChanged(nameof(ProtonBrowserOptions));
+    }
+
+    private IReadOnlyList<ProtonBrowserOption> DetectProtonBrowsers()
+    {
+        try
+        {
+            var browsers = ProtonBrowserSession.ListBrowsers()
+                .Select(browser => new ProtonBrowserOption(browser.Name, browser.Path, browser.IsSupported))
+                .ToList();
+            _logger.LogInformation("Detected {Count} browsers for Proton sign-in: {Browsers}",
+                browsers.Count, string.Join(", ", browsers.Select(browser =>
+                    browser.IsSupported ? browser.Name : $"{browser.Name} (unsupported)")));
+            return browsers;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to detect installed browsers");
+            return [];
+        }
+    }
+
+    [ObservableProperty]
     private bool _isSettingsSaveMessageVisible = false;
 
     [ObservableProperty]
@@ -742,6 +778,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         SyncStagedAppUpdateState();
         IsSettingsOverlayVisible = true;
+        _ = RefreshProtonServerSummaryAsync();
     }
 
     [RelayCommand]
@@ -750,8 +787,16 @@ public partial class MainWindowViewModel : ViewModelBase
         IsSettingsOverlayVisible = false;
     }
 
+    /// <summary>Runs setup trying browsers in automatic order (Brave first).</summary>
     [RelayCommand]
-    private async Task RunProtonAutomaticSetup()
+    private Task RunProtonAutomaticSetup() => RunProtonSetupAsync(null);
+
+    /// <summary>Runs setup in the browser picked from the "Open in" menu.</summary>
+    [RelayCommand]
+    private Task RunProtonSetupIn(ProtonBrowserOption? browser) =>
+        browser is { IsSupported: false } ? Task.CompletedTask : RunProtonSetupAsync(browser);
+
+    private async Task RunProtonSetupAsync(ProtonBrowserOption? browser)
     {
         if (_protonVpnExportService == null)
         {
@@ -762,19 +807,21 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
 
         IsVpnImportBusy = true;
-        VpnImportStatus = "Preparing automatic Proton setup...";
+        VpnImportStatus = browser == null
+            ? "Preparing automatic Proton setup..."
+            : $"Preparing Proton setup in {browser.Name}...";
+        _logger.LogInformation("Proton setup requested: Browser={Browser}", browser?.Name ?? "automatic");
         try
         {
             var progress = new Progress<string>(message => VpnImportStatus = message);
-            var result = await _protonVpnExportService.ExportAndImportAsync(progress);
-            VpnImportStatus = result.Imported == 0 && result.Failed == 0 && result.Skipped == 0
-                ? "No new Proton servers were needed."
-                : result.Errors.Count > 0
-                    ? $"{result.Message} {string.Join(" ", result.Errors)}"
-                    : result.Message;
+            var result = await _protonVpnExportService.RunSetupAsync(browser?.Path, progress);
+            VpnImportStatus = result.Success
+                ? result.Message
+                : $"Automatic setup failed: {result.Message} You can still use folder import.";
             OnPropertyChanged(nameof(ManagedVpnRoutes));
             OnPropertyChanged(nameof(HasManagedVpnRoutes));
             OnPropertyChanged(nameof(AvailableVpnRoutes));
+            await RefreshProtonServerSummaryAsync();
         }
         catch (Exception ex)
         {
@@ -784,6 +831,46 @@ public partial class MainWindowViewModel : ViewModelBase
         finally
         {
             IsVpnImportBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Updates the "N Proton servers usable, M blocked" line shown under the setup buttons.
+    /// </summary>
+    public async Task RefreshProtonServerSummaryAsync()
+    {
+        if (_vpnGatewayManager == null)
+            return;
+        try
+        {
+            var counts = await _vpnGatewayManager.GetProtonServerCountsAsync();
+            ProtonServerSummary = counts.Usable == 0 && counts.Blocked == 0
+                ? string.Empty
+                : $"{counts.Usable} Proton servers usable, {counts.Blocked} blocked.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to read Proton server counts");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ClearBlockedVpnServers()
+    {
+        if (_vpnGatewayManager == null)
+            return;
+        try
+        {
+            var count = await _vpnGatewayManager.UnblockProtonServersAsync();
+            VpnImportStatus = count == 0
+                ? "No Proton servers were blocked."
+                : $"Cleared {count} blocked Proton {(count == 1 ? "server" : "servers")}.";
+            await RefreshProtonServerSummaryAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to clear blocked VPN servers");
+            VpnImportStatus = $"Could not clear blocked servers: {ex.Message}";
         }
     }
 
@@ -1213,4 +1300,12 @@ public partial class MainWindowViewModel : ViewModelBase
             }
         }
     }
+}
+
+/// <summary>
+/// An installed browser for the "Open in" menu. Unsupported browsers (no Chromium automation) are shown disabled.
+/// </summary>
+public sealed record ProtonBrowserOption(string Name, string Path, bool IsSupported = true)
+{
+    public override string ToString() => IsSupported ? Name : $"{Name} (not supported)";
 }
