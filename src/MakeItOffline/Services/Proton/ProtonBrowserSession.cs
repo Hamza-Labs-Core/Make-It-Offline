@@ -19,12 +19,14 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
     private const string AccountUrl = "https://account.protonvpn.com/downloads";
     private readonly Process _process;
     private readonly CdpClient _client;
+    private readonly ILoggerService? _logger;
     private string? _uid;
 
-    private ProtonBrowserSession(Process process, CdpClient client)
+    private ProtonBrowserSession(Process process, CdpClient client, ILoggerService? logger)
     {
         _process = process;
         _client = client;
+        _logger = logger;
     }
 
     /// <summary>
@@ -67,7 +69,7 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
             logger?.LogInformation("Launching {Browser} for Proton sign-in from {Path}", name, executable);
             try
             {
-                return await LaunchWithAsync(executable, cancellationToken);
+                return await LaunchWithAsync(executable, logger, cancellationToken);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is InvalidOperationException
                                            or Win32Exception or HttpRequestException or IOException
@@ -81,7 +83,10 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
         throw new InvalidOperationException("No browser could open Proton sign-in. " + string.Join(" ", failures));
     }
 
-    private static async Task<ProtonBrowserSession> LaunchWithAsync(string executable, CancellationToken cancellationToken)
+    private static async Task<ProtonBrowserSession> LaunchWithAsync(
+        string executable,
+        ILoggerService? logger,
+        CancellationToken cancellationToken)
     {
         // Separate profile per browser: Chromium forks do not share a compatible profile format.
         var profile = Path.Combine(AppPaths.LocalRoot, "Make-It-Offline", "proton-browser",
@@ -121,7 +126,7 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
             if (socketUrl == null)
                 throw new InvalidOperationException("No browser page was available for Proton sign-in.");
             var client = await CdpClient.ConnectAsync(socketUrl, cancellationToken);
-            var session = new ProtonBrowserSession(process, client);
+            var session = new ProtonBrowserSession(process, client, logger);
             using var navigation = await client.CallAsync("Page.navigate", new { url = AccountUrl }, cancellationToken);
             return session;
         }
@@ -144,6 +149,7 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        string? lastState = null;
         while (true)
         {
             timeout.Token.ThrowIfCancellationRequested();
@@ -152,17 +158,29 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
             try
             {
                 var address = await _client.EvaluateAsync("location.href", timeout.Token);
+                string state;
                 if (Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Host == "account.protonvpn.com")
                 {
-                    var status = await FetchStatusAsync("vpn/v2", timeout.Token);
-                    if (status == 200)
+                    var response = await FetchAsync("vpn/v2", null, timeout.Token);
+                    if (response.Status == 200)
+                    {
+                        _logger?.LogInformation("Proton sign-in detected");
                         return;
-                    progress?.Report("Sign in to Proton in the opened browser, including 2FA if requested...");
+                    }
+                    state = $"Proton API answered HTTP {response.Status}: {ReadApiError(response.Body)}";
                 }
                 else
                 {
-                    progress?.Report("Sign in to Proton in the opened browser, including 2FA if requested...");
+                    state = $"Browser is on {uri?.Host ?? "an unknown page"}";
                 }
+
+                // Log only changes, so a stuck sign-in shows why without flooding the log every 2 seconds.
+                if (state != lastState)
+                {
+                    _logger?.LogInformation("Waiting for Proton sign-in: {State}", state);
+                    lastState = state;
+                }
+                progress?.Report("Sign in to Proton in the opened browser, including 2FA if requested...");
             }
             catch (InvalidOperationException ex)
             {
@@ -187,11 +205,6 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
         return response.Body;
     }
 
-    private async Task<int> FetchStatusAsync(string path, CancellationToken cancellationToken)
-    {
-        var response = await FetchAsync(path, null, cancellationToken);
-        return response.Status;
-    }
 
     private async Task<ProtonApiResponse> FetchAsync(string path, string? body, CancellationToken cancellationToken)
     {
@@ -202,10 +215,19 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
                 const headers = { 'Accept': 'application/vnd.protonmail.v1+json' };
                 const uid = {{JsonSerializer.Serialize(uid)}};
                 if (uid) headers['x-pm-uid'] = uid;
-                const appVersion = document.querySelector('meta[name="app-version"]')?.content ||
-                    document.querySelector('meta[name="application-version"]')?.content ||
-                    document.documentElement.getAttribute('data-app-version') || '';
-                if (appVersion) headers['x-pm-appversion'] = appVersion;
+                // Proton's API rejects requests without the web client's version (Code 5002). The page no
+                // longer carries it in a meta tag; the site publishes it at /assets/version.json.
+                if (!window.__mioAppVersion) {
+                    let version = document.querySelector('meta[name="app-version"]')?.content || '';
+                    if (!version) {
+                        try {
+                            const info = await (await fetch('/assets/version.json', { cache: 'no-store' })).json();
+                            if (info && info.version) version = 'web-vpn-settings@' + info.version;
+                        } catch { }
+                    }
+                    window.__mioAppVersion = version;
+                }
+                if (window.__mioAppVersion) headers['x-pm-appversion'] = window.__mioAppVersion;
                 const body = {{JsonSerializer.Serialize(body)}};
                 if (body !== null) headers['Content-Type'] = 'application/json';
                 const response = await fetch({{JsonSerializer.Serialize("/api/" + path)}}, {
@@ -394,8 +416,19 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
     private static bool IsBrave(string path) =>
         GetBrowserDisplayName(path) == "Brave";
 
+    /// <summary>
+    /// Executable name without folder or extension. Accepts both separators so Windows-style registry paths
+    /// and Unix paths give the same answer on every OS.
+    /// </summary>
+    private static string ExecutableName(string path)
+    {
+        var name = path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
+        var dot = name.LastIndexOf('.');
+        return dot > 0 ? name[..dot] : name;
+    }
+
     internal static string GetBrowserDisplayName(string path) =>
-        Path.GetFileNameWithoutExtension(path).ToLowerInvariant() switch
+        ExecutableName(path).ToLowerInvariant() switch
         {
             "msedge" or "microsoft edge" or "microsoft-edge" => "Microsoft Edge",
             "chrome" or "google chrome" or "google-chrome" => "Google Chrome",
@@ -404,7 +437,7 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
             "opera" => "Opera",
             "vivaldi" => "Vivaldi",
             "arc" => "Arc",
-            _ => Path.GetFileNameWithoutExtension(path)
+            _ => ExecutableName(path)
         };
 
     private static IEnumerable<string> FindInstalledBrowsers()
@@ -505,7 +538,7 @@ internal sealed class ProtonBrowserSession : IProtonApiTransport, IAsyncDisposab
     }
 
     internal static bool IsSupportedBrowser(string path) =>
-        Path.GetFileNameWithoutExtension(path).ToLowerInvariant() is
+        ExecutableName(path).ToLowerInvariant() is
             "opera" or "msedge" or "microsoft edge" or "microsoft-edge" or "chrome" or "google chrome"
             or "google-chrome" or "chromium" or "chromium-browser" or "brave" or "brave browser"
             or "brave-browser" or "vivaldi" or "arc";

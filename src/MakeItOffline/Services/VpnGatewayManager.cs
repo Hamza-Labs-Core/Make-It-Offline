@@ -31,7 +31,9 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
     /// <summary>Most tunnels the app keeps open at once; Proton Plus allows 10 devices, leaving one for the user.</summary>
     internal const int MaxConnections = 9;
     internal const string ProtonProvider = "Proton";
-    private const string ProtonKeyFileName = "proton.key";
+    // "proton.key" from 0.3.6 pre-release builds held a wrongly converted key and is discarded.
+    private const string ProtonKeyFileName = "proton-wireguard.key";
+    private const string LegacyProtonKeyFileName = "proton.key";
 
     private readonly AppSettings _settings;
     private readonly SettingsService _settingsService;
@@ -97,6 +99,7 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
         _knownManagedRouteNames = new HashSet<string>(
             _settings.ManagedVpnRoutes.Select(route => route.Name),
             StringComparer.OrdinalIgnoreCase);
+        DeleteLegacyProtonKey();
     }
 
     public bool IsWireProxyAvailable => FindWireProxyExecutable() != null;
@@ -423,6 +426,22 @@ public sealed class VpnGatewayManager : IVpnGatewayManager
     }
 
     public bool HasProtonKey => File.Exists(ProtonKeyPath);
+
+    private void DeleteLegacyProtonKey()
+    {
+        var legacy = Path.Combine(_configDirectory, LegacyProtonKeyFileName);
+        try
+        {
+            if (!File.Exists(legacy))
+                return;
+            File.Delete(legacy);
+            _logger.LogInformation("Deleted a Proton key saved in the old, unusable format; the next setup creates a new one");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Could not delete the old Proton key file {Path}: {Error}", legacy, ex.Message);
+        }
+    }
 
     private string ProtonKeyPath => Path.Combine(_configDirectory, ProtonKeyFileName);
 

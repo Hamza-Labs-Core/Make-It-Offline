@@ -66,7 +66,7 @@ internal static class ProtonWireGuardExporter
         if (createKey)
         {
             progress?.Report("Creating the Make-It-Offline WireGuard key...");
-            privateKey = await RegisterKeyAsync(transport, servers[0], cancellationToken);
+            privateKey = await RegisterKeyAsync(transport, cancellationToken);
         }
 
         return new ProtonPoolExport(privateKey, maxConnections, servers);
@@ -91,9 +91,26 @@ internal static class ProtonWireGuardExporter
         PersistentKeepalive = 25
         """;
 
+    // DER header of a PKCS#8 Ed25519 private key; the 32-byte seed follows it.
+    private static readonly byte[] Pkcs8Ed25519Prefix =
+        Convert.FromHexString("302E020100300506032B657004220420");
+
+    /// <summary>
+    /// Converts Proton's Ed25519 private key to the WireGuard (X25519) private key. Proton sends the key as
+    /// PKCS#8 (48 bytes: a 16-byte DER header, then the 32-byte seed); only the seed may be hashed.
+    /// Hashing the whole blob yields a key the servers handshake with but never forward traffic for.
+    /// </summary>
     internal static string ToX25519PrivateKey(string privateKey)
     {
-        var hash = SHA512.HashData(Convert.FromBase64String(privateKey));
+        var bytes = Convert.FromBase64String(privateKey);
+        var seed = bytes.Length switch
+        {
+            32 => bytes,
+            48 when bytes.AsSpan(0, 16).SequenceEqual(Pkcs8Ed25519Prefix) => bytes[16..],
+            _ => throw new InvalidOperationException(
+                $"Proton returned a private key in an unexpected format ({bytes.Length} bytes).")
+        };
+        var hash = SHA512.HashData(seed);
         var key = hash[..32];
         key[0] &= 0xf8;
         key[31] &= 0x7f;
@@ -103,7 +120,6 @@ internal static class ProtonWireGuardExporter
 
     private static async Task<string> RegisterKeyAsync(
         IProtonApiTransport transport,
-        ProtonServer peer,
         CancellationToken cancellationToken)
     {
         var keyJson = await transport.GetAsync("vpn/v1/certificate/key/EC", cancellationToken);
@@ -118,11 +134,9 @@ internal static class ProtonWireGuardExporter
             ClientPublicKey = publicKey,
             Mode = "persistent",
             DeviceName,
+            // No peer server: like Proton's own apps, the key is meant for every server.
             Features = new Dictionary<string, object>
             {
-                ["peerName"] = peer.Name,
-                ["peerIp"] = peer.EntryIp,
-                ["peerPublicKey"] = peer.PublicKey,
                 ["platform"] = "Windows"
             }
         }, cancellationToken);
@@ -181,7 +195,10 @@ internal static class ProtonWireGuardExporter
                 selected.PublicKey,
                 logical.GetProperty("Tier").GetInt32(),
                 logical.TryGetProperty("Score", out var score) && score.ValueKind == JsonValueKind.Number ? score.GetDouble() : double.MaxValue,
-                selected.Load);
+                // Proton reports load per logical server; per-instance load is not always present.
+                logical.TryGetProperty("Load", out var logicalLoad) && logicalLoad.ValueKind == JsonValueKind.Number
+                    ? logicalLoad.GetInt32()
+                    : selected.Load);
         }
     }
 

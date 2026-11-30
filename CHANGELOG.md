@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Automatic Proton setup failed immediately when the default browser was Firefox or another non-Chromium browser. It now falls back to any installed Chromium browser (Brave, Edge, Chrome, Opera, Vivaldi, Chromium), trying the next one if a browser fails to start.
 - Automatic Proton setup could never detect the Proton sign-in: it read cookies with a browser-level automation command that page connections reject ("'Storage.getAllCookies' wasn't found"). It now reads them through the page.
+- Proton WireGuard keys were converted from the whole PKCS#8 key blob instead of its 32-byte seed, so Proton servers completed the handshake but forwarded no traffic. Keys are now converted from the seed and registered without a peer server, so one key carries traffic on every server; a key saved by earlier builds is discarded and recreated on the next setup.
+- Automatic Proton setup never detected the sign-in because Proton's API now requires the `x-pm-appversion` header; it is read from the site's `/assets/version.json`. Waiting for sign-in now logs Proton's answer.
+- Server load was read from the wrong field, so every server looked equally loaded when picking.
 - Generated Proton WireGuard configs after the first used tunnel addresses Proton rejects (10.3.0.2, 10.4.0.2, …), so those servers connected but carried no traffic. Every config now uses Proton's 10.2.0.2 address and 10.2.0.1 DNS.
 
 ## [0.3.5-beta] - 2026-11-28

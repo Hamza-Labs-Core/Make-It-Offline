@@ -42,7 +42,9 @@ public sealed class ProtonWireGuardExporterTests
         request.RootElement.GetProperty("ClientPublicKey").GetString().Should().Be("client-public-one");
         request.RootElement.GetProperty("Mode").GetString().Should().Be("persistent");
         request.RootElement.GetProperty("DeviceName").GetString().Should().Be("Make-It-Offline");
-        request.RootElement.GetProperty("Features").GetProperty("peerName").GetString().Should().Be("Fast");
+        // Not bound to one server: Proton's apps register keys without a peer, and the key works everywhere.
+        request.RootElement.GetProperty("Features").TryGetProperty("peerName", out _).Should().BeFalse();
+        request.RootElement.GetProperty("Features").GetProperty("platform").GetString().Should().Be("Windows");
     }
 
     [Fact]
@@ -72,6 +74,37 @@ public sealed class ProtonWireGuardExporterTests
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no WireGuard servers*");
         transport.Posts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ToX25519PrivateKey_ShouldHashOnlyTheSeedOfAPkcs8Key()
+    {
+        var seed = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        var pkcs8 = Convert.FromHexString("302E020100300506032B657004220420").Concat(seed).ToArray();
+
+        ProtonWireGuardExporter.ToX25519PrivateKey(Convert.ToBase64String(pkcs8))
+            .Should().Be(ExpectedWireGuardKey(seed))
+            .And.Be(ProtonWireGuardExporter.ToX25519PrivateKey(Convert.ToBase64String(seed)));
+    }
+
+    [Fact]
+    public void ToX25519PrivateKey_ShouldRejectAnUnknownKeyFormat()
+    {
+        var act = () => ProtonWireGuardExporter.ToX25519PrivateKey(Convert.ToBase64String(new byte[40]));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*unexpected format (40 bytes)*");
+    }
+
+    [Fact]
+    public async Task ExportPool_ShouldReadLoadFromTheLogicalServer()
+    {
+        var transport = new FakeTransport(
+            """{"VPN":{"MaxTier":0}}""",
+            """{"LogicalServers":[{"Name":"US#1","Tier":0,"Status":1,"Features":0,"Score":1,"Load":37,"ExitCountry":"US","Servers":[{"EntryIP":"192.0.2.1","X25519PublicKey":"pub"}]}]}""");
+
+        var result = await ProtonWireGuardExporter.ExportPoolAsync(transport, createKey: false);
+
+        result.Servers.Single().Load.Should().Be(37);
     }
 
     [Fact]

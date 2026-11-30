@@ -75,11 +75,24 @@ public sealed class VpnGatewayManagerProtonPoolTests : IDisposable
         var refreshed = await manager.ConfigureProtonPoolAsync(null, Servers(5), 10);
 
         manager.HasProtonKey.Should().BeTrue();
-        File.ReadAllText(Path.Combine(_storage, "configs", "proton.key")).Should().Be(PrivateKey);
+        File.ReadAllText(Path.Combine(_storage, "configs", "proton-wireguard.key")).Should().Be(PrivateKey);
         File.ReadAllText(Path.Combine(_root, "settings.json")).Should().NotContain(PrivateKey);
         refreshed.ServersAdded.Should().Be(2);
         refreshed.Connections.Should().Be(9);
         _settings.ManagedVpnRoutes.Should().HaveCount(9);
+    }
+
+    [Fact]
+    public void Startup_ShouldDiscardAKeySavedInTheOldUnusableFormat()
+    {
+        var configs = Path.Combine(_storage, "configs");
+        Directory.CreateDirectory(configs);
+        File.WriteAllText(Path.Combine(configs, "proton.key"), "wrongly-converted-key");
+
+        using var manager = CreateManager();
+
+        File.Exists(Path.Combine(configs, "proton.key")).Should().BeFalse();
+        manager.HasProtonKey.Should().BeFalse();
     }
 
     [Fact]
