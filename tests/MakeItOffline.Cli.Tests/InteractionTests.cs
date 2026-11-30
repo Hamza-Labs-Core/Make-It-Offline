@@ -81,8 +81,14 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task HoverAndLeave_ShouldShowAndHide()
     {
-        await app.RunAsync("hover", $"{List} >> row:A seeded video 01 >> #ListThumbnailPanel");
-        (await app.RunAsync("tree", $"{List} >> row:A seeded video 01", "--all")).Should().Contain("\"Play video\"").And.NotContain("on hover");
+        // The pointer state reaches the row on a later layout pass; on slow machines the first look can be early
+        var row = string.Empty;
+        await AppFixture.EventuallyAsync(async () =>
+        {
+            await app.RunAsync("hover", $"{List} >> row:A seeded video 01 >> #ListThumbnailPanel");
+            row = await app.RunAsync("tree", $"{List} >> row:A seeded video 01", "--all");
+            return row.Contains("\"Play video\"") && !row.Contains("on hover");
+        }, "hovering the thumbnail shows its buttons", seconds: 10, explain: () => Task.FromResult(row));
 
         await app.RunAsync("leave");
         (await app.RunAsync("tree", $"{List} >> row:A seeded video 01")).Should().Contain("on hover");
