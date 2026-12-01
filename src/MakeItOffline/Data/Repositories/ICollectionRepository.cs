@@ -82,4 +82,12 @@ public interface ICollectionRepository
     /// <param name="collectionId">Collection ID</param>
     /// <returns>Number of videos in the collection</returns>
     Task<int> GetVideoCountAsync(int collectionId);
+
+    /// <summary>
+    /// How many videos each collection holds, by collection id. Empty collections are left out.
+    /// </summary>
+    Task<Dictionary<int, int>> GetVideoCountsAsync();
+
+    /// <summary>Whether another collection already has this name (any case).</summary>
+    Task<bool> NameExistsAsync(string name, int? excludeCollectionId = null);
 }

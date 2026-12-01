@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 
 namespace MakeItOffline.Avalonia.Data.Repositories;
@@ -206,6 +207,7 @@ public class FolderRepository : IFolderRepository
                     {
                         video.FolderId = moveVideosToFolderId;
                     }
+                    await MoveSourcesAsync(context, childFolder.Id, moveVideosToFolderId);
                     context.Folders.Remove(childFolder);
                 }
             }
@@ -222,6 +224,9 @@ public class FolderRepository : IFolderRepository
         {
             video.FolderId = moveVideosToFolderId;
         }
+
+        // Channels and playlists go where the videos go; they stay in the library
+        await MoveSourcesAsync(context, folder.Id, moveVideosToFolderId);
 
         context.Folders.Remove(folder);
         await context.SaveChangesAsync();
@@ -363,6 +368,107 @@ public class FolderRepository : IFolderRepository
         await context.Folders
             .Where(f => f.Id == folderId)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.IsExpanded, isExpanded));
+    }
+
+    public async Task<Dictionary<int, HashSet<int>>> GetDirectVideoIdsAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var result = new Dictionary<int, HashSet<int>>();
+
+        void Add(int folderId, int videoId)
+        {
+            if (!result.TryGetValue(folderId, out var ids))
+            {
+                ids = new HashSet<int>();
+                result[folderId] = ids;
+            }
+
+            ids.Add(videoId);
+        }
+
+        var own = await context.Videos.AsNoTracking()
+            .Where(v => v.FolderId != null)
+            .Select(v => new { FolderId = v.FolderId!.Value, v.Id })
+            .ToListAsync();
+        foreach (var video in own)
+        {
+            Add(video.FolderId, video.Id);
+        }
+
+        var ofChannels = await context.Videos.AsNoTracking()
+            .Join(context.Channels.Where(c => c.LibraryFolderId != null), v => v.ChannelId, c => (int?)c.Id,
+                (v, c) => new { FolderId = c.LibraryFolderId!.Value, v.Id })
+            .ToListAsync();
+        foreach (var video in ofChannels)
+        {
+            Add(video.FolderId, video.Id);
+        }
+
+        var ofPlaylists = await context.PlaylistVideos.AsNoTracking()
+            .Join(context.Playlists.Where(p => p.LibraryFolderId != null), pv => pv.PlaylistId, p => p.Id,
+                (pv, p) => new { FolderId = p.LibraryFolderId!.Value, Id = pv.VideoId })
+            .ToListAsync();
+        foreach (var video in ofPlaylists)
+        {
+            Add(video.FolderId, video.Id);
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<LibraryFolderSource>> GetSourcesAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var channels = await context.Channels.AsNoTracking()
+            .Where(c => c.LibraryFolderId != null)
+            .Select(c => new LibraryFolderSource(LibraryFolderSourceKind.Channel, c.Id, c.Name, c.LibraryFolderId!.Value))
+            .ToListAsync();
+        var playlists = await context.Playlists.AsNoTracking()
+            .Where(p => p.LibraryFolderId != null)
+            .Select(p => new LibraryFolderSource(LibraryFolderSourceKind.Playlist, p.Id, p.Name, p.LibraryFolderId!.Value))
+            .ToListAsync();
+        return channels.Concat(playlists)
+            .OrderBy(s => s.Kind)
+            .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task SetChannelLibraryFolderAsync(int channelId, int? folderId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await EnsureFolderExistsAsync(context, folderId);
+        await context.Channels
+            .Where(c => c.Id == channelId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.LibraryFolderId, folderId));
+    }
+
+    public async Task SetPlaylistLibraryFolderAsync(int playlistId, int? folderId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await EnsureFolderExistsAsync(context, folderId);
+        await context.Playlists
+            .Where(p => p.Id == playlistId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.LibraryFolderId, folderId));
+    }
+
+    private static async Task EnsureFolderExistsAsync(MakeItOfflineDbContext context, int? folderId)
+    {
+        if (folderId is { } id && !await context.Folders.AnyAsync(f => f.Id == id))
+            throw new InvalidOperationException($"Library folder with ID {id} not found");
+    }
+
+    /// <summary>The channels and playlists of a library folder that is being deleted go to another folder, or to none.</summary>
+    private static async Task MoveSourcesAsync(MakeItOfflineDbContext context, int folderId, int? moveToFolderId)
+    {
+        foreach (var channel in await context.Channels.Where(c => c.LibraryFolderId == folderId).ToListAsync())
+        {
+            channel.LibraryFolderId = moveToFolderId;
+        }
+
+        foreach (var playlist in await context.Playlists.Where(p => p.LibraryFolderId == folderId).ToListAsync())
+        {
+            playlist.LibraryFolderId = moveToFolderId;
+        }
     }
 
     private async Task LoadChildrenRecursivelyAsync(Folder folder)

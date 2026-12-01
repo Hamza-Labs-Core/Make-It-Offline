@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 
 namespace MakeItOffline.Avalonia.Data.Repositories;
@@ -121,4 +122,19 @@ public interface IFolderRepository
 
     /// <summary>Remembers whether a folder is open in the tree, without changing anything else of it.</summary>
     Task SetExpandedAsync(int folderId, bool isExpanded);
+
+    /// <summary>
+    /// The videos each library folder holds itself (not counting its subfolders), by folder id: videos put in it, and
+    /// every video of the channels and playlists in it. Folders without videos are left out.
+    /// </summary>
+    Task<Dictionary<int, HashSet<int>>> GetDirectVideoIdsAsync();
+
+    /// <summary>The channels and playlists that are in a library folder.</summary>
+    Task<IReadOnlyList<LibraryFolderSource>> GetSourcesAsync();
+
+    /// <summary>Puts a channel in a library folder, or in none for null. Files on disk are not touched.</summary>
+    Task SetChannelLibraryFolderAsync(int channelId, int? folderId);
+
+    /// <summary>Puts a playlist in a library folder, or in none for null. Files on disk are not touched.</summary>
+    Task SetPlaylistLibraryFolderAsync(int playlistId, int? folderId);
 }

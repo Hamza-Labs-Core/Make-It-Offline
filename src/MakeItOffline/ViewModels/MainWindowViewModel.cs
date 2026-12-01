@@ -438,7 +438,9 @@ public partial class MainWindowViewModel : ViewModelBase
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _scheduledDownloadViewModel = schedules;
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules,
+            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>());
+        _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
@@ -504,7 +506,9 @@ public partial class MainWindowViewModel : ViewModelBase
         var playlistRepo = new Data.Repositories.PlaylistRepository(_contextFactory);
         var subscriptionService = new Services.SubscriptionService(channelRepo, playlistRepo, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService,
+            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>());
+        _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
 
         // Wire up navigation events from subscriptions to library
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;

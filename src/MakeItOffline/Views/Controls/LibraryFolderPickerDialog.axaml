@@ -1,0 +1,88 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             x:Class="MakeItOffline.Avalonia.Views.Controls.LibraryFolderPickerDialog"
+             x:DataType="vm:LibraryFolderPickerViewModel">
+
+  <!-- Choose a library folder for a channel or playlist. Library folders group things inside the app; files are not moved. -->
+  <Border x:Name="SourceFolderPicker"
+          Background="{DynamicResource OverlayBackgroundBrush}"
+          IsVisible="{Binding IsOpen}">
+    <Border Classes="Dialog"
+            Width="460"
+            VerticalAlignment="Center"
+            HorizontalAlignment="Center">
+      <StackPanel Spacing="12">
+        <TextBlock Text="Library folder"
+                   FontSize="17"
+                   FontWeight="Bold"
+                   Foreground="{DynamicResource TextPrimaryBrush}" />
+        <TextBlock Text="{Binding Title}"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TextPrimaryBrush}" />
+        <TextBlock Text="The library folder shows all of its videos, also ones downloaded later. Library folders group videos inside Make-It-Offline: files on disk are not moved, and downloads keep going to the same folder."
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextSecondaryBrush}" />
+        <Border BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                MinHeight="80"
+                MaxHeight="260">
+          <Grid>
+            <TextBlock Text="No library folders yet. Make one below."
+                       Margin="12"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       IsVisible="{Binding !HasFolders}" />
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <TreeView ItemsSource="{Binding Folders}"
+                        SelectedItem="{Binding PickedFolder}"
+                        Background="Transparent"
+                        Padding="4">
+                <TreeView.DataTemplates>
+                  <TreeDataTemplate DataType="vm:FolderViewModel" ItemsSource="{Binding Children}">
+                    <TextBlock Text="{Binding Name}" Padding="2,4" />
+                  </TreeDataTemplate>
+                </TreeView.DataTemplates>
+                <TreeView.Styles>
+                  <Style Selector="TreeViewItem" x:DataType="vm:FolderViewModel">
+                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                  </Style>
+                </TreeView.Styles>
+              </TreeView>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox Grid.Column="0"
+                   AutomationProperties.Name="New library folder name"
+                   Watermark="New library folder name"
+                   Text="{Binding NewFolderName}" />
+          <Button Grid.Column="1"
+                  Content="Make folder"
+                  Command="{Binding CreateFolderCommand}" />
+        </Grid>
+        <TextBlock Text="{Binding Error}"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource ErrorBrush}"
+                   IsVisible="{Binding HasError}" />
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <Button Grid.Column="0"
+                  Content="Take out of library folder"
+                  Command="{Binding RemoveFromFolderCommand}"
+                  ToolTip.Tip="Its videos stay in the library and its files stay where they are" />
+          <Button Grid.Column="2"
+                  Content="Cancel"
+                  Margin="0,0,8,0"
+                  Command="{Binding CancelCommand}" />
+          <Button Grid.Column="3"
+                  Content="Put in folder"
+                  Classes="PrimaryButton"
+                  IsDefault="True"
+                  Command="{Binding ConfirmCommand}" />
+        </Grid>
+      </StackPanel>
+    </Border>
+  </Border>
+</UserControl>

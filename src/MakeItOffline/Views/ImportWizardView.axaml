@@ -181,6 +181,9 @@
 
                                 <TextBlock Grid.Row="4" Grid.Column="0" Text="Files missing:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2"/>
                                 <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding PreviewStatistics.FilesMissing}" Margin="0,2"/>
+
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Folders:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2"/>
+                                <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding PreviewStatistics.TotalFolders}" Margin="0,2"/>
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -220,6 +223,10 @@
 
                         <CheckBox Content="Import videos"
                                   IsChecked="{Binding ImportVideos}"/>
+
+                        <CheckBox Content="Import folders (as library folders)"
+                                  IsChecked="{Binding ImportFolders}"
+                                  ToolTip.Tip="Tartube's folders such as Music or Science become library folders with their channels in them. Files on disk are not moved."/>
                     </StackPanel>
 
                     <!-- Warnings -->
@@ -344,7 +351,7 @@
                             IsVisible="{Binding ImportResult, Converter={x:Static ObjectConverters.IsNotNull}}">
                         <StackPanel Spacing="10">
                             <TextBlock Text="Import Statistics:" FontWeight="SemiBold"/>
-                            <Grid ColumnDefinitions="200,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                            <Grid ColumnDefinitions="200,Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
                                 <!-- Headers -->
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="Imported" FontWeight="Medium" Margin="10,3"/>
                                 <TextBlock Grid.Row="0" Grid.Column="2" Text="Skipped" FontWeight="Medium" Margin="10,3"/>
@@ -368,12 +375,22 @@
                                 <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding ImportResult.SkippedVideos}" Margin="10,3"/>
                                 <TextBlock Grid.Row="3" Grid.Column="3" Text="{Binding ImportResult.FailedVideos}" Margin="10,3"/>
 
+                                <!-- Folders -->
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Folders:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
+                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ImportResult.ImportedFolders}" Margin="10,3"/>
+                                <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding ImportResult.SkippedFolders}" Margin="10,3"/>
+                                <TextBlock Grid.Row="4" Grid.Column="3" Text="{Binding ImportResult.FailedFolders}" Margin="10,3"/>
+
                                 <!-- Duration -->
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Duration:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3"
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Duration:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
+                                <TextBlock Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="3"
                                            Text="{Binding ImportResult.Duration}"
                                            Margin="10,3"/>
                             </Grid>
+                            <TextBlock Text="{Binding ImportResult.ImportedFolders, StringFormat='{}{0} folders imported. They appear under Library folders in the Library.'}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       IsVisible="{Binding ImportResult.ImportedFolders, Converter={StaticResource GreaterThanZeroConverter}, FallbackValue=False}"/>
                         </StackPanel>
                     </Border>
 

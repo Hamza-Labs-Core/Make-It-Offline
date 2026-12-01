@@ -45,6 +45,32 @@ public partial class FolderViewModel : ViewModelBase
     [ObservableProperty]
     private FolderViewModel? _parent;
 
+    /// <summary>The channels and playlists grouped in this library folder.</summary>
+    public ObservableCollection<LibraryFolderSourceViewModel> Sources { get; } = new();
+
+    /// <summary>What the tree shows inside the folder: its subfolders, then its channels and playlists.</summary>
+    public ObservableCollection<object> Items { get; } = new();
+
+    private void RefreshItems()
+    {
+        Items.Clear();
+        foreach (var child in Children)
+        {
+            Items.Add(child);
+        }
+
+        foreach (var source in Sources)
+        {
+            Items.Add(source);
+        }
+    }
+
+    partial void OnChildrenChanged(ObservableCollection<FolderViewModel> value)
+    {
+        value.CollectionChanged += (_, _) => RefreshItems();
+        RefreshItems();
+    }
+
     /// <summary>Raised when the folder is opened or closed in the tree, so that it can be remembered.</summary>
     public event EventHandler? IsExpandedChanged;
 
@@ -52,6 +78,9 @@ public partial class FolderViewModel : ViewModelBase
 
     public int Id => _folder.Id;
     public int? ParentFolderId => _folder.ParentFolderId;
+
+    /// <summary>The parent in the tree now, which may differ from the loaded <see cref="ParentFolderId"/> after a move.</summary>
+    public int? ParentFolderIdNow => Parent?.Id;
     public int SortOrder => _folder.SortOrder;
 
     public FolderViewModel(Folder folder)
@@ -62,6 +91,8 @@ public partial class FolderViewModel : ViewModelBase
         _color = folder.Color;
         _icon = folder.Icon;
         _isExpanded = folder.IsExpanded;
+        Children.CollectionChanged += (_, _) => RefreshItems();
+        Sources.CollectionChanged += (_, _) => RefreshItems();
 
         if (folder.ChildFolders != null && folder.ChildFolders.Count > 0)
         {

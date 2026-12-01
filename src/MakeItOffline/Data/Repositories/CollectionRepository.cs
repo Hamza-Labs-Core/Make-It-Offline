@@ -177,4 +177,24 @@ public class CollectionRepository : ICollectionRepository
 
         return collection?.Videos.Count ?? 0;
     }
+
+    /// <inheritdoc/>
+    public async Task<Dictionary<int, int>> GetVideoCountsAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Collections
+            .AsNoTracking()
+            .Select(c => new { c.Id, Count = c.Videos.Count })
+            .Where(c => c.Count > 0)
+            .ToDictionaryAsync(c => c.Id, c => c.Count);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> NameExistsAsync(string name, int? excludeCollectionId = null)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var lower = name.Trim().ToLower();
+        return await context.Collections
+            .AnyAsync(c => c.Name.ToLower() == lower && (excludeCollectionId == null || c.Id != excludeCollectionId));
+    }
 }

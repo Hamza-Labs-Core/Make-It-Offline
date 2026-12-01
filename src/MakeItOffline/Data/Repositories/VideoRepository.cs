@@ -500,7 +500,7 @@ public class VideoRepository : IVideoRepository
             var folderIds = filter.IncludeSubfolders
                 ? await GetFolderAndSubfolderIdsAsync(context, folderId)
                 : [folderId];
-            query = query.Where(v => v.FolderId != null && folderIds.Contains(v.FolderId.Value));
+            query = await FilterByLibraryFoldersAsync(context, query, folderIds);
         }
 
         if (filter.TagId is { } tagId)
@@ -547,6 +547,36 @@ public class VideoRepository : IVideoRepository
         };
 
         return query;
+    }
+
+    /// <summary>
+    /// The videos in the library folders: those put in them, and every video of the channels and playlists in them,
+    /// so that new downloads of those channels show without any action.
+    /// </summary>
+    private static async Task<IQueryable<Video>> FilterByLibraryFoldersAsync(
+        MakeItOfflineDbContext context, IQueryable<Video> query, List<int> folderIds)
+    {
+        var channelIds = await context.Channels.AsNoTracking()
+            .Where(c => c.LibraryFolderId != null && folderIds.Contains(c.LibraryFolderId.Value))
+            .Select(c => c.Id)
+            .ToListAsync();
+        var playlistIds = await context.Playlists.AsNoTracking()
+            .Where(p => p.LibraryFolderId != null && folderIds.Contains(p.LibraryFolderId.Value))
+            .Select(p => p.Id)
+            .ToListAsync();
+
+        // Each part only when needed, so the common case stays a plain lookup on the FolderId index
+        return (channelIds.Count, playlistIds.Count) switch
+        {
+            (0, 0) => query.Where(v => v.FolderId != null && folderIds.Contains(v.FolderId.Value)),
+            (_, 0) => query.Where(v => (v.FolderId != null && folderIds.Contains(v.FolderId.Value))
+                                       || (v.ChannelId != null && channelIds.Contains(v.ChannelId.Value))),
+            (0, _) => query.Where(v => (v.FolderId != null && folderIds.Contains(v.FolderId.Value))
+                                       || context.PlaylistVideos.Any(pv => pv.VideoId == v.Id && playlistIds.Contains(pv.PlaylistId))),
+            _ => query.Where(v => (v.FolderId != null && folderIds.Contains(v.FolderId.Value))
+                                  || (v.ChannelId != null && channelIds.Contains(v.ChannelId.Value))
+                                  || context.PlaylistVideos.Any(pv => pv.VideoId == v.Id && playlistIds.Contains(pv.PlaylistId)))
+        };
     }
 
     /// <summary>The library folder and all folders inside it, at any depth.</summary>

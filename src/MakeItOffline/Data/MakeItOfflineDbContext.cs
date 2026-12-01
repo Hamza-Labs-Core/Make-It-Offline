@@ -234,6 +234,9 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(c => c.ChannelId);
             entity.HasIndex(c => c.IsSubscribed);
 
+            // A plain column: deleting a library folder clears it (FolderRepository), so no foreign key is needed
+            entity.HasIndex(c => c.LibraryFolderId);
+
             entity.HasOne(c => c.DownloadProfile)
                 .WithMany(p => p.Channels)
                 .HasForeignKey(c => c.DownloadProfileId)
@@ -254,6 +257,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(p => p.Url);
             entity.HasIndex(p => p.PlaylistId);
             entity.HasIndex(p => p.IsSubscribed);
+            entity.HasIndex(p => p.LibraryFolderId);
 
             entity.HasOne(p => p.Channel)
                 .WithMany()

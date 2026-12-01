@@ -40,6 +40,19 @@ public partial class TagSelectionViewModel : ViewModelBase
     private int? _videoId;
     private List<int>? _videoIds;
 
+    /// <summary>
+    /// Save each change to the videos at once (the Library's tag editor and the video info window), instead of on
+    /// <see cref="SaveCommand"/>. With several videos, a tag chosen is added to all of them and a tag removed is
+    /// taken off all of them; their other tags stay.
+    /// </summary>
+    public bool SaveImmediately { get; set; }
+
+    /// <summary>Raised after a change was saved to the videos.</summary>
+    public event EventHandler? TagsChanged;
+
+    /// <summary>The videos being tagged.</summary>
+    private IReadOnlyList<int> VideoIds => _videoId is { } id ? [id] : _videoIds ?? [];
+
     public TagSelectionViewModel() : this(null, null)
     {
     }
@@ -194,17 +207,15 @@ public partial class TagSelectionViewModel : ViewModelBase
     /// Toggle tag selection
     /// </summary>
     [RelayCommand]
-    private void ToggleTag(TagViewModel tag)
+    private async Task ToggleTagAsync(TagViewModel tag)
     {
         if (tag.IsSelected)
         {
-            tag.IsSelected = false;
-            SelectedTags.Remove(tag);
+            await RemoveTagAsync(tag);
         }
         else
         {
-            tag.IsSelected = true;
-            SelectedTags.Add(tag);
+            await AddTagAsync(tag);
         }
 
         _logger.LogDebug("Toggled tag: {TagName} (Selected: {IsSelected})", tag.Name, tag.IsSelected);
@@ -214,13 +225,15 @@ public partial class TagSelectionViewModel : ViewModelBase
     /// Add a tag to selection
     /// </summary>
     [RelayCommand]
-    private void AddTag(TagViewModel tag)
+    private async Task AddTagAsync(TagViewModel tag)
     {
         if (!tag.IsSelected && !SelectedTags.Contains(tag))
         {
             tag.IsSelected = true;
             SelectedTags.Add(tag);
+            ApplySearchFilter();
             _logger.LogDebug("Added tag: {TagName}", tag.Name);
+            await SaveChangeAsync(tag, add: true);
         }
     }
 
@@ -228,13 +241,66 @@ public partial class TagSelectionViewModel : ViewModelBase
     /// Remove a tag from selection
     /// </summary>
     [RelayCommand]
-    private void RemoveTag(TagViewModel tag)
+    private async Task RemoveTagAsync(TagViewModel tag)
     {
         if (tag.IsSelected && SelectedTags.Contains(tag))
         {
             tag.IsSelected = false;
             SelectedTags.Remove(tag);
+            ApplySearchFilter();
             _logger.LogDebug("Removed tag: {TagName}", tag.Name);
+            await SaveChangeAsync(tag, add: false);
+        }
+    }
+
+    /// <summary>
+    /// What Enter in the "Add tag..." box does: the tag with exactly that name (any case) is added, else a new tag is made.
+    /// </summary>
+    [RelayCommand]
+    private async Task AddOrCreateFromSearchAsync()
+    {
+        var name = SearchQuery?.Trim();
+        if (string.IsNullOrEmpty(name))
+            return;
+
+        var existing = _allTags.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            await AddTagAsync(existing);
+        }
+        else
+        {
+            await CreateAndAddTagAsync(name);
+        }
+
+        SearchQuery = string.Empty;
+    }
+
+    /// <summary>With <see cref="SaveImmediately"/>: adds the tag to every video being tagged, or takes it off them.</summary>
+    private async Task SaveChangeAsync(TagViewModel tag, bool add)
+    {
+        if (!SaveImmediately || VideoIds.Count == 0)
+            return;
+
+        try
+        {
+            foreach (var videoId in VideoIds)
+            {
+                if (add)
+                    await _tagRepository.AddTagToVideoAsync(tag.Id, videoId);
+                else
+                    await _tagRepository.RemoveTagFromVideoAsync(tag.Id, videoId);
+            }
+
+            _logger.LogInformation("Tag {TagId} {TagName} {Change} {Count} videos",
+                tag.Id, tag.Name, add ? "added to" : "removed from", VideoIds.Count);
+            StatusMessage = string.Empty;
+            TagsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error {Change} tag {TagId} for {Count} videos", add ? "adding" : "removing", tag.Id, VideoIds.Count);
+            StatusMessage = $"Could not save the tag \"{tag.Name}\": {ex.Message}";
         }
     }
 
@@ -242,14 +308,13 @@ public partial class TagSelectionViewModel : ViewModelBase
     /// Clear all selected tags
     /// </summary>
     [RelayCommand]
-    private void ClearSelection()
+    private async Task ClearSelectionAsync()
     {
         foreach (var tag in SelectedTags.ToList())
         {
-            tag.IsSelected = false;
+            await RemoveTagAsync(tag);
         }
 
-        SelectedTags.Clear();
         _logger.LogDebug("Cleared all tag selections");
     }
 
@@ -319,7 +384,7 @@ public partial class TagSelectionViewModel : ViewModelBase
                 // Tag exists, just select it
                 if (!existingTag.IsSelected)
                 {
-                    AddTag(existingTag);
+                    await AddTagAsync(existingTag);
                 }
 
                 StatusMessage = $"Tag '{tagName}' already exists and was selected";
@@ -338,12 +403,13 @@ public partial class TagSelectionViewModel : ViewModelBase
             var tagVm = new TagViewModel(createdTag);
 
             _allTags.Add(tagVm);
-            AddTag(tagVm);
+            await AddTagAsync(tagVm);
 
             ApplySearchFilter();
 
             _logger.LogInformation("Created and added new tag: {TagName}", tagName);
-            StatusMessage = $"Created tag '{tagName}'";
+            if (!SaveImmediately)
+                StatusMessage = $"Created tag '{tagName}'";
         }
         catch (Exception ex)
         {

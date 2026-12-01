@@ -3,6 +3,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
         mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="700"
         x:Class="MakeItOffline.Avalonia.Views.VideoInfoDialog"
         x:DataType="vm:VideoInfoDialogViewModel"
@@ -77,6 +78,20 @@
         <!-- Scrollable content -->
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="16">
+                <!-- Tags: saved as they are added or removed -->
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        CornerRadius="8"
+                        Padding="16"
+                        IsVisible="{Binding HasTags}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Tags"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <controls:TagInputControl DataContext="{Binding Tags}" />
+                    </StackPanel>
+                </Border>
+
                 <!-- Description -->
                 <Border Background="{DynamicResource SurfaceBrush}"
                         CornerRadius="8"

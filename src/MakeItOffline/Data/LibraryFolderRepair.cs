@@ -41,10 +41,12 @@ public sealed class LibraryFolderRepair
     {
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
 
+        // Channels inside a Tartube folder live in downloads/Folder/Channel; older imports stored downloads/Channel
+        var (channelCount, playlistCount) = await MoveToNestedFoldersAsync(context, cancellationToken);
+
         var channels = await context.Channels
             .Where(c => c.DownloadFolder == null || c.DownloadFolder == "")
             .ToListAsync(cancellationToken);
-        var channelCount = 0;
         if (channels.Count > 0)
         {
             var ids = channels.Select(c => c.Id).ToList();
@@ -77,7 +79,6 @@ public sealed class LibraryFolderRepair
                 .Concat(channels.Where(c => !string.IsNullOrWhiteSpace(c.DownloadFolder)).Select(c => c.DownloadFolder!))
                 .Where(folder => !IsInside(folder, appDownloadFolder)))
             ?? fallbackLibraryFolder;
-        var playlistCount = 0;
         if (libraryRoot != null)
         {
             foreach (var channel in channels.Where(c => string.IsNullOrWhiteSpace(c.DownloadFolder)))
@@ -129,6 +130,151 @@ public sealed class LibraryFolderRepair
         _logger.LogInformation("Library folder repair: {Channels} channels and {Playlists} playlists received a folder",
             channelCount, playlistCount);
         return (channelCount, playlistCount);
+    }
+
+    /// <summary>How deep below a missing folder's parent a folder of the same name is looked for.</summary>
+    private const int NestedSearchDepth = 4;
+
+    /// <summary>
+    /// A channel or playlist whose saved folder does not exist, while a folder of the same name inside a Tartube folder
+    /// next to it does and holds its videos, gets that folder. Tartube keeps a channel that is inside one of its
+    /// folders in downloads/Folder/Channel, which imports before v0.3.18 saved as downloads/Channel. A folder that
+    /// exists is never changed, and nothing changes when the drive is not there.
+    /// </summary>
+    private async Task<(int Channels, int Playlists)> MoveToNestedFoldersAsync(MakeItOfflineDbContext context, CancellationToken cancellationToken)
+    {
+        var allChannels = await context.Channels
+            .Where(c => c.DownloadFolder != null && c.DownloadFolder != "")
+            .ToListAsync(cancellationToken);
+        var allPlaylists = await context.Playlists
+            .Where(p => p.DownloadFolder != null && p.DownloadFolder != "")
+            .ToListAsync(cancellationToken);
+        var missing = MissingFolders(allChannels.Select(c => c.DownloadFolder!).Concat(allPlaylists.Select(p => p.DownloadFolder!)));
+        var channels = allChannels.Where(c => missing.Contains(c.DownloadFolder!)).ToList();
+        var playlists = allPlaylists.Where(p => missing.Contains(p.DownloadFolder!)).ToList();
+        if (channels.Count == 0 && playlists.Count == 0)
+            return (0, 0);
+
+        var channelIds = channels.Select(c => c.Id).ToList();
+        var channelFiles = (await context.Videos.AsNoTracking()
+                .Where(v => v.ChannelId != null && channelIds.Contains(v.ChannelId.Value) && v.FilePath != null)
+                .Select(v => new { ChannelId = v.ChannelId!.Value, v.FilePath })
+                .ToListAsync(cancellationToken))
+            .ToLookup(v => v.ChannelId, v => v.FilePath!);
+        var playlistIds = playlists.Select(p => p.Id).ToList();
+        var playlistFiles = (await context.PlaylistVideos.AsNoTracking()
+                .Where(pv => playlistIds.Contains(pv.PlaylistId) && pv.Video.FilePath != null)
+                .Select(pv => new { pv.PlaylistId, pv.Video.FilePath })
+                .ToListAsync(cancellationToken))
+            .ToLookup(v => v.PlaylistId, v => v.FilePath!);
+
+        var channelCount = 0;
+        foreach (var channel in channels)
+        {
+            if (FindNestedFolder(channel.DownloadFolder!, channelFiles[channel.Id]) is not { } nested)
+                continue;
+            _logger.LogInformation("Channel {Channel}: its folder {OldFolder} does not exist, its videos are in {Folder}; it now downloads there",
+                channel.Name, channel.DownloadFolder!, nested);
+            channel.DownloadFolder = nested;
+            channelCount++;
+        }
+
+        var playlistCount = 0;
+        foreach (var playlist in playlists)
+        {
+            if (FindNestedFolder(playlist.DownloadFolder!, playlistFiles[playlist.Id]) is not { } nested)
+                continue;
+            _logger.LogInformation("Playlist {Playlist}: its folder {OldFolder} does not exist, its videos are in {Folder}; it now downloads there",
+                playlist.Name, playlist.DownloadFolder!, nested);
+            playlist.DownloadFolder = nested;
+            playlistCount++;
+        }
+
+        return (channelCount, playlistCount);
+    }
+
+    /// <summary>
+    /// The folders that do not exist although the folder they should be in does. Each parent folder is listed once,
+    /// so this stays quick for many channels; folders on a drive that is not there are not counted as missing.
+    /// </summary>
+    internal static HashSet<string> MissingFolders(IEnumerable<string> folders)
+    {
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in folders.Distinct(StringComparer.OrdinalIgnoreCase)
+                     .GroupBy(f => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(f)) ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.Key.Length == 0 || !Directory.Exists(group.Key))
+                continue;
+
+            HashSet<string> present;
+            try
+            {
+                present = Directory.EnumerateDirectories(group.Key)
+                    .Select(Path.GetFileName)
+                    .OfType<string>()
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var folder in group.Where(f => !present.Contains(Path.GetFileName(Path.TrimEndingDirectorySeparator(f)))))
+            {
+                missing.Add(folder);
+            }
+        }
+
+        return missing;
+    }
+
+    /// <summary>
+    /// The existing folder with the same name as <paramref name="missingFolder"/> inside a folder next to it, that
+    /// holds the most of <paramref name="filePaths"/>; with no files known, the only such folder that has files.
+    /// Null when there is none, or when the parent folder itself is missing (a drive that is not plugged in).
+    /// </summary>
+    internal static string? FindNestedFolder(string missingFolder, IEnumerable<string> filePaths)
+    {
+        var trimmed = Path.TrimEndingDirectorySeparator(missingFolder);
+        var parent = Path.GetDirectoryName(trimmed);
+        var name = Path.GetFileName(trimmed);
+        if (string.IsNullOrWhiteSpace(parent) || string.IsNullOrWhiteSpace(name) || !Directory.Exists(parent))
+            return null;
+
+        List<string> candidates;
+        try
+        {
+            candidates = Directory.EnumerateDirectories(parent, name, new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    MaxRecursionDepth = NestedSearchDepth,
+                    MatchCasing = MatchCasing.CaseInsensitive,
+                    IgnoreInaccessible = true
+                })
+                .Where(c => !string.Equals(Path.TrimEndingDirectorySeparator(c), trimmed, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (candidates.Count == 0)
+            return null;
+
+        var files = filePaths.ToList();
+        if (files.Count > 0)
+        {
+            return candidates
+                .Select(c => (Folder: c, Count: files.Count(f => IsInside(f, c))))
+                .Where(c => c.Count > 0)
+                .OrderByDescending(c => c.Count)
+                .Select(c => c.Folder)
+                .FirstOrDefault();
+        }
+
+        var withFiles = candidates.Where(c => Directory.EnumerateFiles(c).Any()).ToList();
+        return withFiles.Count == 1 ? withFiles[0] : null;
     }
 
     /// <summary>Whether a folder is the app's own download folder or inside it.</summary>

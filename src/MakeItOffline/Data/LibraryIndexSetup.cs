@@ -30,6 +30,10 @@ public sealed class LibraryIndexSetup
         new("IX_Videos_FolderId", "CREATE INDEX IF NOT EXISTS \"IX_Videos_FolderId\" ON \"Videos\" (\"FolderId\")"),
         new("IX_Folders_ParentFolderId", "CREATE INDEX IF NOT EXISTS \"IX_Folders_ParentFolderId\" ON \"Folders\" (\"ParentFolderId\")"),
 
+        // Channels and playlists in library folders
+        new("IX_Channels_LibraryFolderId", "CREATE INDEX IF NOT EXISTS \"IX_Channels_LibraryFolderId\" ON \"Channels\" (\"LibraryFolderId\")"),
+        new("IX_Playlists_LibraryFolderId", "CREATE INDEX IF NOT EXISTS \"IX_Playlists_LibraryFolderId\" ON \"Playlists\" (\"LibraryFolderId\")"),
+
         // Watched and unwatched: one history row per video
         new("IX_WatchHistories_VideoId", "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_WatchHistories_VideoId\" ON \"WatchHistories\" (\"VideoId\")")
     ];

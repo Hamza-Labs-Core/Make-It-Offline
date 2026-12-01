@@ -25,6 +25,7 @@ public partial class LibraryView : UserControl
     {
         InitializeComponent();
         DataContextChanged += (_, _) => ShowFilters();
+        SetupDragAndDrop();
 
         // Subscribe to loaded event to hook up virtualization events
         this.AttachedToLogicalTree += OnAttachedToLogicalTree;
