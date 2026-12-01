@@ -782,15 +782,39 @@ public class DownloadService
                     overrideOptions: options);
             }
 
-            // FFmpeg could not put this video and audio into the chosen container (e.g. AV1 with a dubbed
-            // audio track into WebM). The parts are on disk, so merging them into MKV, which takes any
-            // combination, costs no new download.
-            if (!result.Success && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto))
+            // FFmpeg could not merge the video and audio. Either the container cannot take this mix (e.g. AV1
+            // with a dubbed audio track into WebM), so merge into MKV, which takes any combination; or yt-dlp
+            // reused part files ("has already been downloaded") left by an earlier, unfinished download, which
+            // are cut short and fail in every container, so delete them and download them again.
+            var reusedParts = outputCapture.GetReusedParts();
+            if (!result.Success && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto, reusedParts.Count > 0))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, Error={Error}",
-                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" ", result.ErrorOutput ?? []));
-                terminal.AppendLine($"FFmpeg could not merge the video and audio into {Path.GetExtension(outputCapture.MergedInto)}. Merging them into .mkv instead...");
+                _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, ReusedParts={ReusedParts}, Error={Error}",
+                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" | ", reusedParts), string.Join(" ", result.ErrorOutput ?? []));
+                if (reusedParts.Count > 0)
+                {
+                    terminal.AppendLine("FFmpeg could not merge the video and audio. Parts left by an earlier, unfinished download were reused and may be damaged; downloading them again:");
+                    foreach (var part in reusedParts)
+                    {
+                        try
+                        {
+                            File.Delete(part);
+                            terminal.AppendLine($"  deleted {Path.GetFileName(part)}");
+                            _logger.LogInformation("Deleted reused part file before downloading it again: {Path}", part);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            terminal.AppendLine($"  could not delete {Path.GetFileName(part)}: {ex.Message}");
+                            _logger.LogWarning("Could not delete reused part file {Path}: {Error}", part, ex.Message);
+                        }
+                    }
+                }
+                else
+                {
+                    terminal.AppendLine($"FFmpeg could not merge the video and audio into {Path.GetExtension(outputCapture.MergedInto)}. Merging them into .mkv instead...");
+                }
+
                 options.MergeOutputFormat = YoutubeDLSharp.Options.DownloadMergeFormat.Mkv;
                 downloadStartUtc = DateTime.UtcNow;
                 result = await _ytdl.RunVideoDownloadAsync(
@@ -1748,13 +1772,19 @@ public class DownloadService
     }
 
     /// <summary>
-    /// Whether a failed run failed in FFmpeg's merge of video and audio (not already into MKV, which is the
-    /// fallback): yt-dlp says "Conversion failed!" after a "[Merger] Merging formats into" line.
+    /// Whether a failed run failed in FFmpeg's merge of video and audio and is worth one more try: yt-dlp says
+    /// "Conversion failed!" after a "[Merger] Merging formats into" line, and the merge was not yet into MKV
+    /// (the fallback) or it used part files left by an earlier download (which are downloaded again).
     /// </summary>
-    internal static bool IsMergeFailure(IEnumerable<string>? errorOutput, string? mergedInto) =>
+    internal static bool IsMergeFailure(IEnumerable<string>? errorOutput, string? mergedInto, bool reusedParts = false) =>
         !string.IsNullOrEmpty(mergedInto) &&
-        !string.Equals(Path.GetExtension(mergedInto), ".mkv", StringComparison.OrdinalIgnoreCase) &&
+        (reusedParts || !string.Equals(Path.GetExtension(mergedInto), ".mkv", StringComparison.OrdinalIgnoreCase)) &&
         (errorOutput ?? []).Any(line => line.Contains("Conversion failed", StringComparison.OrdinalIgnoreCase));
+
+    private static readonly Regex FormatPartPattern = new(@"\.f[0-9A-Za-z_-]+\.[0-9A-Za-z]+$", RegexOptions.Compiled);
+
+    /// <summary>Whether a path is one of yt-dlp's per-format parts ("Talk.f401.mp4"), which it merges and deletes.</summary>
+    internal static bool IsFormatPart(string path) => FormatPartPattern.IsMatch(Path.GetFileName(path));
 
     /// <summary>
     /// Options for one dubbed audio track: best audio in that language, no companion files.
@@ -2518,6 +2548,7 @@ public class DownloadService
         private readonly IProgress<string> _inner;
         private readonly object _lock = new();
         private readonly List<string> _capturedPaths = new();
+        private readonly List<string> _reusedParts = new();
 
         public OutputCaptureProgress(IProgress<string> inner) => _inner = inner;
 
@@ -2545,6 +2576,13 @@ public class DownloadService
                         if (alreadyMatch.Success)
                         {
                             captured = alreadyMatch.Groups["path"].Value.Trim();
+                            if (IsFormatPart(captured))
+                            {
+                                lock (_lock)
+                                {
+                                    _reusedParts.Add(captured);
+                                }
+                            }
                         }
                     }
                 }
@@ -2563,6 +2601,15 @@ public class DownloadService
 
         /// <summary>The file the last "[Merger] Merging formats into" line named, or null.</summary>
         public string? MergedInto { get; private set; }
+
+        /// <summary>Part files yt-dlp reused from an earlier download instead of downloading them.</summary>
+        public IReadOnlyList<string> GetReusedParts()
+        {
+            lock (_lock)
+            {
+                return _reusedParts.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
+        }
 
         public IReadOnlyList<string> GetCapturedPaths()
         {

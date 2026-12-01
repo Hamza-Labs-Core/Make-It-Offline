@@ -180,6 +180,25 @@ internal static class Program
             await Task.Delay(100);
         }
 
+        // "brokenpart": an earlier, unfinished download left a damaged video part. yt-dlp reuses it
+        // ("has already been downloaded") and FFmpeg fails in every container; once deleted, it downloads again
+        if (id.StartsWith("brokenpart", StringComparison.Ordinal))
+        {
+            var part = Path.ChangeExtension(path, null) + ".f401.mp4";
+            var target = Path.ChangeExtension(path, GetOption(args, "--merge-output-format") ?? "webm");
+            if (File.Exists(part))
+            {
+                Console.WriteLine($"[download] {part} has already been downloaded");
+                Console.WriteLine($"[Merger] Merging formats into \"{target}\"");
+                await Console.Error.WriteLineAsync("ERROR: Conversion failed!");
+                return 1;
+            }
+
+            Console.WriteLine($"[download] Destination: {part}");
+            Console.WriteLine($"[Merger] Merging formats into \"{target}\"");
+            path = target;
+        }
+
         // "mergebad": FFmpeg cannot merge this video and audio into WebM, only into MKV
         if (id.StartsWith("mergebad", StringComparison.Ordinal))
         {

@@ -69,6 +69,24 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FailedMerge_WithDamagedLeftoverPart_ShouldDownloadThePartAgain()
+    {
+        // An earlier, unfinished download left a cut-short video part; yt-dlp reuses it and FFmpeg
+        // fails in WebM and MKV alike, so the part is deleted and downloaded again
+        Directory.CreateDirectory(app.Downloads);
+        var damaged = Path.Combine(app.Downloads, "Fake video brokenpart1.f401.mp4");
+        await File.WriteAllBytesAsync(damaged, new byte[16]);
+
+        await AddAsync("brokenpart1");
+        await app.RunAsync("click", "Start queue");
+
+        await WaitForStatusAsync("brokenpart1", "Complete");
+        File.Exists(damaged).Should().BeFalse("the damaged part is deleted before downloading it again");
+        Directory.GetFiles(app.Downloads, "*brokenpart1*.mkv", SearchOption.AllDirectories).Should().ContainSingle(
+            "log: {0}", app.ReadLog("brokenpart1"));
+    }
+
+    [Fact]
     public async Task DownloadFailures_ShouldShowDistinctCauses()
     {
         await AddAsync("deleted0001", "blocked0001", "offline0001", "provider001");

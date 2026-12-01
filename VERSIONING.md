@@ -309,5 +309,5 @@ For questions about versioning:
 ---
 
 **Last Updated**: 2026-11-28
-**Current Version**: 0.3.17-beta
+**Current Version**: 0.3.18-beta
 **Next Release**: 0.3.6-beta
