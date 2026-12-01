@@ -69,7 +69,9 @@ public sealed class LibraryIndexSetupTests : IDisposable
             // As an install from before the index was added has it
             foreach (var index in LibraryIndexSetup.Indexes)
             {
-                await context.Database.ExecuteSqlRawAsync($"DROP INDEX IF EXISTS \"{index.Name}\"");
+                // A name cannot be a query parameter; these names are the app's own constants
+                var dropIndex = "DROP INDEX IF EXISTS \"" + index.Name + "\"";
+                await context.Database.ExecuteSqlRawAsync(dropIndex);
             }
         }
 
