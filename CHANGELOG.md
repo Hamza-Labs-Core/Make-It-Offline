@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.18-beta] - 2026-12-01
+
+### Fixed
+- **"Conversion failed!" even after merging into MKV.** When an earlier download stopped part-way, yt-dlp could leave a cut-short video or audio part (e.g. `Talk.f401.mp4`) and later reuse it ("has already been downloaded") instead of downloading it. FFmpeg cannot merge a damaged part into any container, so the MKV fallback failed too. When a merge fails and yt-dlp reused parts, those parts are now deleted and downloaded again (into MKV); the terminal lists each part it deleted.
+
 ## [0.3.17-beta] - 2026-12-01
 
 ### Added

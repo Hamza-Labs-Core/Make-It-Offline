@@ -1302,6 +1302,29 @@ public class DownloadServiceTests : IDisposable
         DownloadService.IsMergeFailure([error], mergedInto).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("ERROR: Conversion failed!", @"O:\Talk.mkv", true)]
+    [InlineData("ERROR: Conversion failed!", @"O:\Talk.webm", true)]
+    [InlineData("ERROR: Conversion failed!", null, false)]
+    [InlineData("ERROR: [youtube] HTTP Error 403", @"O:\Talk.mkv", false)]
+    public void IsMergeFailure_WithReusedParts_ShouldRetryEvenIntoMkv(string error, string? mergedInto, bool expected)
+    {
+        // Parts left by an unfinished download are cut short and fail in every container, MKV too
+        DownloadService.IsMergeFailure([error], mergedInto, reusedParts: true).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(@"O:\Talk ｜ حلقة 29.f401.mp4", true)]
+    [InlineData(@"O:\Talk.f251-3.webm", true)]
+    [InlineData(@"O:\Talk.f137.mp4", true)]
+    [InlineData(@"O:\Talk.mp4", false)]
+    [InlineData(@"O:\Talk.en.srt", false)]
+    [InlineData(@"O:\Talk.info.json", false)]
+    public void IsFormatPart_ShouldOnlyMatchPerFormatParts(string path, bool expected)
+    {
+        DownloadService.IsFormatPart(path).Should().Be(expected);
+    }
+
     [Fact]
     public void ParseYtDlpError_WhenNullOrEmpty_ShouldReturnUnknown()
     {
