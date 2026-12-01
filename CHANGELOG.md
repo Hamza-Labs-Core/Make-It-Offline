@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.13-beta] - 2026-12-01
+
+### Fixed
+- **Videos found by a channel check downloaded into the default folder instead of the channel's folder.** A video already in the library without a channel (a pasted link, an earlier single download) kept no channel when a channel or playlist check found it again, and a download without a channel goes to the app's default folder (`Videos\Make-It-Offline` unless changed). Checks now give such a video the channel, so it downloads next to the channel's other videos. A video that belongs to another channel is left alone.
+- A channel without a saved folder now downloads into the folder that holds most of its existing videos (outside the app's own folder) right away, instead of only after the next start's folder repair. Every download logs where it was organized to, or that it was not.
+
 ## [0.3.12-beta] - 2026-11-30
 
 ### Added

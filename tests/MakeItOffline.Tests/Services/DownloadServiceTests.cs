@@ -933,6 +933,29 @@ public class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadVideoAsync_WhenChannelHasNoFolder_ShouldGoWhereItsOtherVideosAre()
+    {
+        var existingFolder = Path.Combine(_testDownloadFolder, "..", $"library-{Guid.NewGuid():N}", "Some Channel");
+        var existingVideo = new Video
+        {
+            Id = 11,
+            Url = "https://example.com/new-channel-video",
+            Title = "New Channel Video",
+            ChannelId = 4,
+            Channel = new Channel { Id = 4, Name = "Some Channel", Url = "https://example.com/@some" }
+        };
+        var mockRepo = CreateDefaultVideoRepositoryMock(existingVideo);
+        mockRepo.Setup(r => r.GetChannelVideosFolderAsync(4, It.IsAny<string?>())).ReturnsAsync(existingFolder);
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = existingVideo.Url, Title = existingVideo.Title });
+
+        runner.DownloadCalls.Should().ContainSingle();
+        Path.GetDirectoryName(runner.DownloadCalls[0].Options?.Output).Should().Be(existingFolder);
+    }
+
+    [Fact]
     public async Task DownloadVideoAsync_WithVideoProfileAndCredentials_ShouldConfigureOptionSet()
     {
         var cookieFile = Path.Combine(_testDownloadFolder, "cookies.txt");

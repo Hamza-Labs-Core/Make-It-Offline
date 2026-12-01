@@ -73,6 +73,17 @@ public class VideoRepository : IVideoRepository
             .FirstOrDefaultAsync();
     }
 
+    public async Task<string?> GetChannelVideosFolderAsync(int channelId, string? appDownloadFolder)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var paths = await context.Videos
+            .AsNoTracking()
+            .Where(v => v.ChannelId == channelId && v.FilePath != null && v.FilePath != "")
+            .Select(v => v.FilePath!)
+            .ToListAsync();
+        return LibraryFolderRepair.PickFolder(paths, appDownloadFolder);
+    }
+
     public async Task<bool> IsDownloadedByVideoIdAsync(string videoId)
     {
         if (string.IsNullOrEmpty(videoId))

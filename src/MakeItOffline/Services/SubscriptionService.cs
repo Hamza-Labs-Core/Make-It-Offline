@@ -1005,7 +1005,7 @@ public class SubscriptionService : ISubscriptionService
                         }
                         else
                         {
-                            video = existingVideo;
+                            video = await GiveChannelIfMissingAsync(existingVideo, playlist.ChannelId);
                         }
 
                         playlistVideoIds.Add(video.Id);
@@ -1163,7 +1163,7 @@ public class SubscriptionService : ISubscriptionService
                 }
                 else
                 {
-                    video = existingVideo;
+                    video = await GiveChannelIfMissingAsync(existingVideo, playlist.ChannelId);
                     result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
 
@@ -1473,6 +1473,21 @@ public class SubscriptionService : ISubscriptionService
     #region Thumbnail Download
 
     /// <summary>
+    /// Gives a known video without a channel the playlist's channel, so it downloads into that channel's folder.
+    /// </summary>
+    private async Task<Video> GiveChannelIfMissingAsync(Video video, int? channelId)
+    {
+        if (video.ChannelId != null || channelId == null)
+            return video;
+
+        video.ChannelId = channelId;
+        video = await _videoRepository.UpdateAsync(video);
+        _logger.LogInformation("Video {VideoId} ({Url}) now belongs to channel {ChannelId}, so it downloads into its folder",
+            video.Id, video.Url, channelId);
+        return video;
+    }
+
+    /// <summary>
     /// Returns the library entry for a channel video, adding it only when its URL is not in the library yet.
     /// Channel checks run repeatedly, so adding unconditionally would create a duplicate on every check.
     /// </summary>
@@ -1487,6 +1502,10 @@ public class SubscriptionService : ISubscriptionService
         if (existing != null)
         {
             _logger.LogDebug("Video already in library: VideoId={VideoId}, Url={Url}", existing.Id, videoUrl);
+
+            // A video added on its own (a pasted link, an earlier single download) has no channel, and a
+            // download without a channel goes to the app's default folder instead of the channel's folder
+            existing = await GiveChannelIfMissingAsync(existing, channel.Id);
 
             if (downloadThumbnail && string.IsNullOrEmpty(existing.ThumbnailFilePath))
             {

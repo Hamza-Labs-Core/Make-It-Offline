@@ -34,6 +34,12 @@ public interface IVideoRepository
     /// Download folder of a playlist containing the video, if any playlist has one (alphabetical by name when several do).
     /// </summary>
     Task<string?> GetPlaylistDownloadFolderAsync(int videoId);
+
+    /// <summary>
+    /// The folder holding most of a channel's downloaded videos, ignoring files inside the app's own
+    /// download folder, or null when it has none elsewhere.
+    /// </summary>
+    Task<string?> GetChannelVideosFolderAsync(int channelId, string? appDownloadFolder);
     /// <summary>
     /// Check if a video with the given video ID is downloaded (status = Complete).
     /// Searches for URLs containing the video ID.
