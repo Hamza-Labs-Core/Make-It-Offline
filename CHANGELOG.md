@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.16-beta] - 2026-12-01
+
+### Added
+- **The downloads list shows which channel and playlist each video belongs to**, e.g. "Channel: Speaker · Playlist: Lectures", above its URL. It is filled in when a video is queued, when the queue is loaded at startup, and again when a download finishes, in case the download gave the video its channel. Videos the library knows no channel or playlist for show none.
+- **Open folders from Subscriptions.** Each channel and playlist has an **Open folder** button (its folder is also shown on the row and in the button's tooltip), and the folder button at the top opens the library folder that holds every channel's folder (Tartube's data folder for an imported library). A channel without a saved folder gets the one its next download would use. When the folder does not exist yet, the nearest folder above it opens and the app says so; when its drive is not connected, the app says that instead.
+- **Copy log and Open log folder wherever the app shows what happened.** The move dialog, download details, the Operations and Terminal tabs, the error dialog and the import wizard have **Copy log** (the newest 2000 lines of the app's log) and **Open log folder** (its path is in the tooltip), plus a button that copies what is shown: **Copy result**, **Copy details**, or a copy button on each operation. Messages that said "check the logs" now say where the log is.
+
+### Fixed
+- **Moving misplaced videos left their thumbnails, subtitles and info files behind** when the library had not recorded them (it never recorded subtitles). Every file named after the video (`Talk.webp`, `Talk.en.vtt`, `Talk.info.json`, `.thumbs\Talk.jpg`) now moves with it, and a file of another video whose name starts the same (`Talk.Part2.webp`) stays with that video.
+- **Files already left behind move on their own.** The move finds thumbnails, subtitles and info files in the app's folder whose video is already in its channel folder, and moves each next to its video. A file whose name is already taken there stays and is listed.
+- **The library keeps track of those files.** Moved thumbnails, info files and subtitles (with their language from the file name, e.g. `Talk.en.vtt` is English) are recorded on the video, and new downloads record their subtitles too.
+- The move result lists every video and file that stayed, with the reason, instead of the first ten and "see the log".
+- **Downloads failed with "Conversion failed!" after everything had downloaded.** FFmpeg could not merge some videos' video and audio (for example AV1 video with a second audio track) into WebM, and every retry failed the same way. The app now merges such a download into MKV, which takes any mix, from the parts already on disk, so nothing is downloaded again. A failure FFmpeg still cannot get past shows as "FFmpeg conversion failed" instead of "Unclassified error", and is not retried with the same files.
+- Tests could write into `~/tartube-data` in the real home folder: the import's fallback Tartube folders ignored the test data root. Home and Documents now go through `AppPaths` like the app's own folders.
+- The Downloads toolbar's buttons drew over each other in a narrow window ("Resume All" over "Retry Failed"). The groups now wrap onto a second line.
+
 ## [0.3.15-beta] - 2026-12-01
 
 ### Added

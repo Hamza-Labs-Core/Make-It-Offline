@@ -111,6 +111,7 @@ public class DownloadQueueManager : IDownloadQueueManager
                     continue;
 
                 var queueItem = MapToDownloadItem(dbItem);
+                await _downloadService.FillSourceAsync(queueItem);
 
                 await RunOnUIThreadAsync(() =>
                 {
@@ -180,6 +181,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                 QueuedDate = DateTime.UtcNow,
                 ProgressInfo = "Queued"
             };
+
+            await _downloadService.FillSourceAsync(queueItem);
 
             // Persist to database
             var dbItem = await PersistQueueItemAsync(queueItem);
@@ -903,6 +906,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                 {
                     success = true;
                     stopwatch.Stop();
+                    // The download may have given the video its channel
+                    await _downloadService.FillSourceAsync(item);
                     item.Status = Models.DownloadStatus.Complete;
                     item.CompletedDate = DateTime.UtcNow;
                     item.Progress = 100;

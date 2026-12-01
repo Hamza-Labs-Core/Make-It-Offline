@@ -90,6 +90,32 @@ public class DownloadQueueManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AddToQueueAsync_ShouldShowTheChannelAndPlaylistsTheVideoBelongsTo()
+    {
+        var channel = new MakeItOffline.Avalonia.Models.Data.Channel { Url = "https://youtube.com/@speaker", Name = "Speaker", CreatedAt = DateTime.UtcNow };
+        var video = new MakeItOffline.Avalonia.Models.Data.Video { Url = "https://example.com/known", Title = "Talk", Channel = channel, CreatedAt = DateTime.UtcNow };
+        var playlist = new MakeItOffline.Avalonia.Models.Data.Playlist { Url = "https://youtube.com/playlist?list=PL1", Name = "Lectures", CreatedAt = DateTime.UtcNow };
+        _context.PlaylistVideos.Add(new MakeItOffline.Avalonia.Models.Data.PlaylistVideo { Playlist = playlist, Video = video, AddedAt = DateTime.UtcNow });
+        await _context.SaveChangesAsync();
+
+        await _queueManager.AddToQueueAsync("https://example.com/known");
+        await _queueManager.AddToQueueAsync("https://example.com/unknown");
+
+        Assert.Equal("Channel: Speaker · Playlist: Lectures", _queueManager.QueueItems.Single(i => i.Url.EndsWith("known") && !i.Url.EndsWith("unknown")).Source);
+        Assert.Null(_queueManager.QueueItems.Single(i => i.Url.EndsWith("unknown")).Source);
+    }
+
+    [Theory]
+    [InlineData("Speaker", new string[0], "Channel: Speaker")]
+    [InlineData(null, new[] { "Lectures" }, "Playlist: Lectures")]
+    [InlineData("Speaker", new[] { "B", "A", "C", "A" }, "Channel: Speaker · Playlists: A, B +1 more")]
+    [InlineData(" ", new string[0], null)]
+    public void DescribeSource_ShouldNameTheChannelAndPlaylists(string? channel, string[] playlists, string? expected)
+    {
+        Assert.Equal(expected, VideoRepository.DescribeSource(channel, playlists));
+    }
+
+    [Fact]
     public async Task AddToQueueAsync_ShouldNotAddDuplicates()
     {
         // Arrange

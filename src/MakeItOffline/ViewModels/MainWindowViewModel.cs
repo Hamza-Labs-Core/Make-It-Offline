@@ -982,7 +982,7 @@ public partial class MainWindowViewModel : ViewModelBase
             _logger.LogError(ex, "Failed to save settings");
 
             // Show error message
-            SettingsSaveMessage = "Failed to save settings. Check logs for details.";
+            SettingsSaveMessage = "Failed to save settings. The log has the details: More options → View Logs.";
             IsSettingsSaveMessageVisible = true;
 
             _ = Task.Run(async () =>
@@ -1057,34 +1057,7 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void ViewLogs()
-    {
-        try
-        {
-            var logPath = System.IO.Path.Combine(
-                AppPaths.LocalRoot,
-                "Make-It-Offline", "logs");
-
-            if (System.IO.Directory.Exists(logPath))
-            {
-                var psi = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = logPath,
-                    UseShellExecute = true
-                };
-                SystemShell.Start(psi);
-                _logger.LogInformation("Opened log directory: {LogPath}", logPath);
-            }
-            else
-            {
-                _logger.LogWarning("Log directory not found at: {LogPath}", logPath);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to open log directory");
-        }
-    }
+    private void ViewLogs() => AppLog.OpenFolder();
 
     // ===== Background Import Management =====
 

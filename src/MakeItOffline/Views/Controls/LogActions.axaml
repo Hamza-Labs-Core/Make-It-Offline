@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="MakeItOffline.Avalonia.Views.Controls.LogActions">
+    <!-- Copy what is shown, copy the app's log, open the log folder: wherever the app shows what happened -->
+    <StackPanel Orientation="Horizontal" Spacing="6">
+        <Button x:Name="CopyTextButton" Click="CopyText_Click" Padding="10,4"
+                ToolTip.Tip="Copy this to the clipboard" />
+        <Button x:Name="CopyLogButton" Content="Copy log" Click="CopyLog_Click" Padding="10,4"
+                AutomationProperties.Name="Copy log" />
+        <Button x:Name="OpenLogFolderButton" Content="Open log folder" Click="OpenLogFolder_Click" Padding="10,4"
+                AutomationProperties.Name="Open log folder" />
+    </StackPanel>
+</UserControl>

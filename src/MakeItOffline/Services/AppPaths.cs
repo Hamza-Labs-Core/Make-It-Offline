@@ -24,6 +24,15 @@ public static class AppPaths
     /// </summary>
     public static string LocalRoot => Resolve("Local", Environment.SpecialFolder.LocalApplicationData);
 
+    /// <summary>
+    /// The user's home folder (where Tartube may keep "tartube-data"). Under a test data root, a "Home"
+    /// folder inside it, so tests never look for or write into the real one.
+    /// </summary>
+    public static string HomeRoot => Resolve("Home", Environment.SpecialFolder.UserProfile);
+
+    /// <summary>The user's Documents folder, or a "Documents" folder inside a test data root.</summary>
+    public static string DocumentsRoot => Resolve("Documents", Environment.SpecialFolder.MyDocuments);
+
     private static string Resolve(string overrideFolder, Environment.SpecialFolder defaultFolder)
     {
         var dataRoot = Environment.GetEnvironmentVariable(DataRootVariable);

@@ -1067,6 +1067,8 @@ public class DownloadServiceTests : IDisposable
     [InlineData("Requested format is not available", YtDlpErrorType.FormatUnavailable, false)]
     [InlineData("Unsupported URL: bad://link", YtDlpErrorType.ExtractorError, false)]
     [InlineData("Something completely unexpected", YtDlpErrorType.Unknown, true)]
+    [InlineData("ERROR: Conversion failed!", YtDlpErrorType.ConversionFailed, false)]
+    [InlineData("ERROR: Postprocessing: Error opening output files", YtDlpErrorType.ConversionFailed, false)]
     public void ParseYtDlpError_AndIsRetryableError_ShouldClassifyAccurately(
         string message,
         YtDlpErrorType expectedType,
@@ -1076,6 +1078,17 @@ public class DownloadServiceTests : IDisposable
 
         errorType.Should().Be(expectedType);
         DownloadService.IsRetryableError(errorType).Should().Be(expectedRetryable);
+    }
+
+    [Theory]
+    [InlineData("ERROR: Conversion failed!", @"O:\Talk.webm", true)]
+    [InlineData("ERROR: Conversion failed!", @"O:\Talk.mp4", true)]
+    [InlineData("ERROR: Conversion failed!", @"O:\Talk.mkv", false)]
+    [InlineData("ERROR: Conversion failed!", null, false)]
+    [InlineData("ERROR: [youtube] HTTP Error 403", @"O:\Talk.webm", false)]
+    public void IsMergeFailure_ShouldBeAFailedMergeNotYetIntoMkv(string error, string? mergedInto, bool expected)
+    {
+        DownloadService.IsMergeFailure([error], mergedInto).Should().Be(expected);
     }
 
     [Fact]

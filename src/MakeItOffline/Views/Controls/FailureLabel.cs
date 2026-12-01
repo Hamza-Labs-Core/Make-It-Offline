@@ -55,6 +55,7 @@ public sealed class FailureLabel : TextBlock
             YtDlpErrorType.YouTubeError => ("YouTube download error", "Provider"),
             YtDlpErrorType.FormatUnavailable => ("Format unavailable", "Provider"),
             YtDlpErrorType.ExtractorError => ("Download tool error", "Provider"),
+            YtDlpErrorType.ConversionFailed => ("FFmpeg conversion failed", "Provider"),
             _ => ("Unclassified error", "Other")
         };
 

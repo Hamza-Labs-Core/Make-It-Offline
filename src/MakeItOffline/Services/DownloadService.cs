@@ -43,7 +43,9 @@ public enum YtDlpErrorType
     PlaylistUnavailable,
     AccessBlocked,
     YouTubeError,
-    VpnRouteUnavailable
+    VpnRouteUnavailable,
+    /// <summary>FFmpeg could not merge or convert the downloaded files ("Conversion failed!")</summary>
+    ConversionFailed
 }
 
 /// <summary>
@@ -249,6 +251,23 @@ public class DownloadService
         CancellationToken cancellationToken = default)
     {
         return await DownloadVideoAsync(item, profile: null, terminal: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Shows on the item which channel and playlists its video belongs to, when the library knows.
+    /// </summary>
+    public async Task FillSourceAsync(DownloadItem item)
+    {
+        try
+        {
+            var source = await _videoRepository.GetSourceAsync(item.Url);
+            if (source != null)
+                item.Source = source;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not look up the channel and playlists of {Url}: {Error}", item.Url, ex.Message);
+        }
     }
 
     /// <summary>
@@ -706,6 +725,25 @@ public class DownloadService
                 fetchOptions.ExtractorArgs = FallbackExtractorArgs;
                 metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
                 videoData = metadataResult?.Data ?? videoData;
+                downloadStartUtc = DateTime.UtcNow;
+                result = await _ytdl.RunVideoDownloadAsync(
+                    item.Url,
+                    progress: progressReporter,
+                    output: outputCapture,
+                    ct: cancellationToken,
+                    overrideOptions: options);
+            }
+
+            // FFmpeg could not put this video and audio into the chosen container (e.g. AV1 with a dubbed
+            // audio track into WebM). The parts are on disk, so merging them into MKV, which takes any
+            // combination, costs no new download.
+            if (!result.Success && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, Error={Error}",
+                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" ", result.ErrorOutput ?? []));
+                terminal.AppendLine($"FFmpeg could not merge the video and audio into {Path.GetExtension(outputCapture.MergedInto)}. Merging them into .mkv instead...");
+                options.MergeOutputFormat = YoutubeDLSharp.Options.DownloadMergeFormat.Mkv;
                 downloadStartUtc = DateTime.UtcNow;
                 result = await _ytdl.RunVideoDownloadAsync(
                     item.Url,
@@ -1477,6 +1515,15 @@ public class DownloadService
     }
 
     /// <summary>
+    /// Whether a failed run failed in FFmpeg's merge of video and audio (not already into MKV, which is the
+    /// fallback): yt-dlp says "Conversion failed!" after a "[Merger] Merging formats into" line.
+    /// </summary>
+    internal static bool IsMergeFailure(IEnumerable<string>? errorOutput, string? mergedInto) =>
+        !string.IsNullOrEmpty(mergedInto) &&
+        !string.Equals(Path.GetExtension(mergedInto), ".mkv", StringComparison.OrdinalIgnoreCase) &&
+        (errorOutput ?? []).Any(line => line.Contains("Conversion failed", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// Options for one dubbed audio track: best audio in that language, no companion files.
     /// </summary>
     internal static OptionSet BuildDubOptions(OptionSet mainOptions, string language, string outputTemplate)
@@ -1827,6 +1874,11 @@ public class DownloadService
             return YtDlpErrorType.ExtractorError;
         }
 
+        if (combined.Contains("conversion failed") || combined.Contains("postprocessing:"))
+        {
+            return YtDlpErrorType.ConversionFailed;
+        }
+
         if ((url != null && IsYouTube(url) || combined.Contains("[youtube")) &&
             (combined.Contains("unable to download") || combined.Contains("http error") ||
              combined.Contains("youtube said") || combined.Contains("no data")))
@@ -1856,6 +1908,7 @@ public class DownloadService
             YtDlpErrorType.VideoUnavailable => false, // Video is gone
             YtDlpErrorType.FormatUnavailable => false, // Format issue won't change
             YtDlpErrorType.ExtractorError => false,  // URL not supported
+            YtDlpErrorType.ConversionFailed => false, // The same files fail the same way
             _ => false
         };
     }
@@ -2195,6 +2248,9 @@ public class DownloadService
                     {
                         videoEntity.InfoJsonPath = infoJsonCandidate;
                     }
+
+                    // Subtitles (and a thumbnail in .thumbs) written beside it, so the library keeps track of them
+                    Data.MisplacedVideoMover.RecordCompanions(videoEntity, Data.MisplacedVideoMover.CompanionFiles(outputPath));
                 }
             }
         }
@@ -2235,6 +2291,7 @@ public class DownloadService
                 if (mergerMatch.Success)
                 {
                     captured = mergerMatch.Groups["path"].Value.Trim();
+                    MergedInto = captured;
                 }
                 else
                 {
@@ -2264,6 +2321,9 @@ public class DownloadService
 
             _inner.Report(value);
         }
+
+        /// <summary>The file the last "[Merger] Merging formats into" line named, or null.</summary>
+        public string? MergedInto { get; private set; }
 
         public IReadOnlyList<string> GetCapturedPaths()
         {

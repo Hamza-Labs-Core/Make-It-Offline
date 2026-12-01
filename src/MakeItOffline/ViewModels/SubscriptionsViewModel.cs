@@ -359,11 +359,104 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+    // ===== Folders =====
+
+    /// <summary>Opens the folder the channel's videos are downloaded into.</summary>
+    [RelayCommand]
+    private async Task OpenChannelFolderAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "OpenChannelFolder", ChannelId = channel.Id, ChannelName = channel.Name });
+        var folder = channel.DownloadFolder;
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            // The folder its next download would get, saved to the channel like a download does
+            folder = await new VideoRepository(DbFactory).GetChannelFolderAsync(
+                channel.Id, AppDownloadFolder, Services.Import.TartubeLocator.FindDataDirectory());
+            channel.DownloadFolder = folder;
+        }
+
+        OpenFolder(folder ?? AppDownloadFolder, channel.Name);
+    }
+
+    /// <summary>Opens the folder the playlist's videos are downloaded into.</summary>
+    [RelayCommand]
+    private async Task OpenPlaylistFolderAsync(Playlist? playlist)
+    {
+        if (playlist == null)
+            return;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "OpenPlaylistFolder", PlaylistId = playlist.Id, PlaylistName = playlist.Name });
+        var folder = playlist.DownloadFolder;
+        if (string.IsNullOrWhiteSpace(folder) && playlist.ChannelId is int channelId)
+            folder = await new VideoRepository(DbFactory).GetChannelFolderAsync(
+                channelId, AppDownloadFolder, Services.Import.TartubeLocator.FindDataDirectory());
+        OpenFolder(folder ?? AppDownloadFolder, playlist.Name);
+    }
+
+    /// <summary>
+    /// Opens the library folder: the one the channels' folders are in (Tartube's data folder for an imported
+    /// library), or the app's download folder when there is none.
+    /// </summary>
+    [RelayCommand]
+    private void OpenLibraryFolder()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "OpenLibraryFolder" });
+        OpenFolder(LibraryFolder(Channels.Select(c => c.DownloadFolder), AppDownloadFolder,
+            Services.Import.TartubeLocator.FindDataDirectory()), "Library");
+    }
+
+    /// <summary>The folder most channel folders are in, outside the app's own folder; else Tartube's; else the app's.</summary>
+    internal static string LibraryFolder(IEnumerable<string?> channelFolders, string appFolder, string? tartubeFolder) =>
+        LibraryFolderRepair.PickLibraryRoot(channelFolders
+            .Where(f => !string.IsNullOrWhiteSpace(f) && !LibraryFolderRepair.IsInside(f!, appFolder))
+            .Select(f => f!))
+        ?? tartubeFolder
+        ?? appFolder;
+
+    /// <summary>
+    /// The folder to open: the given one, or when it does not exist yet (nothing downloaded there), the
+    /// nearest folder above it that does. Null when not even its drive is there.
+    /// </summary>
+    internal static string? ExistingFolder(string folder)
+    {
+        var current = folder;
+        while (!string.IsNullOrEmpty(current) && !System.IO.Directory.Exists(current))
+            current = System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(current));
+        return string.IsNullOrEmpty(current) ? null : current;
+    }
+
+    private void OpenFolder(string folder, string what)
+    {
+        var existing = ExistingFolder(folder);
+        if (existing == null)
+        {
+            _logger.LogWarning("Folder of {What} is not available: {Folder}", what, folder);
+            _ = ShowCheckStatusAsync($"{folder} is not available. Is its drive connected?", 5000);
+            return;
+        }
+
+        try
+        {
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = existing, UseShellExecute = true });
+            _logger.LogInformation("Opened folder of {What}: {Folder}", what, existing);
+            if (!string.Equals(existing, folder, StringComparison.OrdinalIgnoreCase))
+                _ = ShowCheckStatusAsync($"{folder} does not exist yet; opened {existing}", 5000);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not open folder {Folder}", existing);
+            _ = ShowCheckStatusAsync($"Could not open {existing}: {ex.Message}", 5000);
+        }
+    }
+
     // ===== Misplaced videos =====
 
     /// <summary>The videos found in the app's own download folder; the move dialog is open while set.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMoveVideosOpen))]
+    [NotifyPropertyChangedFor(nameof(IsMoveVideosOpen), nameof(MoveVideosTotal))]
     private IReadOnlyList<MisplacedVideo>? _misplacedVideos;
 
     [ObservableProperty]
@@ -386,9 +479,10 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     private string AppDownloadFolder => DownloadService.AppDownloadFolder(_settings);
 
-    private MisplacedVideoMover CreateMover() => new(
-        App.ServiceProvider?.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>>() ?? new SimpleDbContextFactory(),
-        _logger);
+    private static Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext> DbFactory =>
+        App.ServiceProvider?.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>>() ?? new SimpleDbContextFactory();
+
+    private MisplacedVideoMover CreateMover() => new(DbFactory, _logger);
 
     /// <summary>Lists every channel's videos that were downloaded into the app's folder instead of the channel's folder.</summary>
     [RelayCommand]
@@ -406,16 +500,19 @@ public partial class SubscriptionsViewModel : ViewModelBase
         var appFolder = AppDownloadFolder;
         try
         {
-            var found = await Task.Run(() => CreateMover().FindAsync(appFolder, Services.Import.TartubeLocator.FindDataDirectory(), channel?.Id));
-            if (found.Count == 0)
+            var mover = CreateMover();
+            var found = await Task.Run(() => mover.FindAsync(appFolder, Services.Import.TartubeLocator.FindDataDirectory(), channel?.Id));
+            var leftovers = await Task.Run(() => mover.FindLeftoversAsync(appFolder, channel?.Id));
+            if (found.Count == 0 && leftovers.Count == 0)
             {
                 _ = ShowCheckStatusAsync(channel == null
-                    ? "No videos to move: every channel's videos are in its folder"
-                    : $"{channel.Name}: no videos to move", 4000);
+                    ? "Nothing to move: every channel's videos and their files are in its folder"
+                    : $"{channel.Name}: nothing to move", 4000);
                 return;
             }
 
-            MoveVideosSummary = DescribeMisplaced(found, appFolder);
+            _leftovers = leftovers;
+            MoveVideosSummary = DescribeMisplaced(found, appFolder, leftovers.Count);
             MoveVideosResult = string.Empty;
             MoveVideosDone = 0;
             MisplacedVideos = found;
@@ -427,22 +524,32 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
-    internal static string DescribeMisplaced(IReadOnlyList<MisplacedVideo> videos, string appFolder)
+    internal static string DescribeMisplaced(IReadOnlyList<MisplacedVideo> videos, string appFolder, int leftoverFiles = 0)
     {
-        var channels = videos.GroupBy(v => (v.ChannelName, v.TargetFolder))
-            .OrderByDescending(g => g.Count())
-            .ThenBy(g => g.Key.ChannelName, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-        var lines = new List<string>
+        var lines = new List<string>();
+        if (videos.Count > 0)
         {
-            $"{videos.Count} video(s) of {channels.Count} channel(s) are in {appFolder}. They move to:"
-        };
-        lines.AddRange(channels.Take(15).Select(g => $"• {g.Key.ChannelName} → {g.Key.TargetFolder} ({g.Count()})"));
-        if (channels.Count > 15)
-            lines.Add($"…and {channels.Count - 15} more channel(s)");
-        lines.Add("Thumbnails, info files and subtitles move with them. Nothing is overwritten: a video whose name is already taken there stays where it is.");
+            var channels = videos.GroupBy(v => (v.ChannelName, v.TargetFolder))
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key.ChannelName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            lines.Add($"{videos.Count} video(s) of {channels.Count} channel(s) are in {appFolder}. They move to:");
+            lines.AddRange(channels.Take(15).Select(g => $"• {g.Key.ChannelName} → {g.Key.TargetFolder} ({g.Count()})"));
+            if (channels.Count > 15)
+                lines.Add($"…and {channels.Count - 15} more channel(s)");
+            lines.Add("Thumbnails, info files and subtitles move with them.");
+        }
+
+        if (leftoverFiles > 0)
+            lines.Add($"{leftoverFiles} thumbnail, subtitle and info file(s) in {appFolder} belong to videos already in their folders. They move next to their videos.");
+        lines.Add("The library keeps track of every file at its new place. Nothing is overwritten: a file whose name is already taken there stays where it is.");
         return string.Join(Environment.NewLine, lines);
     }
+
+    private IReadOnlyList<LeftoverFile> _leftovers = Array.Empty<LeftoverFile>();
+
+    /// <summary>How many steps the move takes: each video and each left-behind file.</summary>
+    public int MoveVideosTotal => (MisplacedVideos?.Count ?? 0) + _leftovers.Count;
 
     /// <summary>Moves the listed videos into their channels' folders.</summary>
     [RelayCommand]
@@ -459,14 +566,17 @@ public partial class SubscriptionsViewModel : ViewModelBase
         try
         {
             var progress = new Progress<int>(done => MoveVideosDone = done);
-            var result = await Task.Run(() => CreateMover().MoveAsync(videos, appFolder, progress));
-            var lines = new List<string> { $"Moved {result.Moved} of {videos.Count} video(s)." };
+            var leftovers = _leftovers;
+            var result = await Task.Run(() => CreateMover().MoveAsync(videos, appFolder, progress, default, leftovers));
+            var lines = new List<string>();
+            if (videos.Count > 0)
+                lines.Add($"Moved {result.Moved} of {videos.Count} video(s).");
+            if (leftovers.Count > 0)
+                lines.Add($"Moved {result.FilesMoved} of {leftovers.Count} thumbnail, subtitle and info file(s).");
             if (result.Skipped.Count > 0)
             {
                 lines.Add($"{result.Skipped.Count} stayed where they are:");
-                lines.AddRange(result.Skipped.Take(10).Select(reason => "• " + reason));
-                if (result.Skipped.Count > 10)
-                    lines.Add($"…and {result.Skipped.Count - 10} more (see the log)");
+                lines.AddRange(result.Skipped.Select(reason => "• " + reason));
             }
 
             MoveVideosResult = string.Join(Environment.NewLine, lines);
@@ -489,6 +599,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (IsMovingVideos)
             return;
         MisplacedVideos = null;
+        _leftovers = Array.Empty<LeftoverFile>();
         MoveVideosResult = string.Empty;
     }
 

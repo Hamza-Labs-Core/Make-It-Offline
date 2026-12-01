@@ -476,8 +476,8 @@ public class TartubeImportCoordinator
         _logger?.LogInformation("Searching for Tartube database in common locations");
 
         // Common Tartube data locations
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var home = AppPaths.HomeRoot;
+        var documents = AppPaths.DocumentsRoot;
 
         var possiblePaths = new[]
         {
@@ -486,7 +486,7 @@ public class TartubeImportCoordinator
             Path.Combine(documents, "tartube-data", "tartube.db"),
             Path.Combine(documents, "Tartube", "tartube.db"),
             // Windows-specific paths
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "tartube", "tartube.db"),
+            Path.Combine(AppPaths.LocalRoot, "tartube", "tartube.db"),
             // Mac-specific paths
             Path.Combine(home, "Library", "Application Support", "tartube", "tartube.db"),
         };

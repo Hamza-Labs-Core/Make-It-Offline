@@ -12,8 +12,14 @@ namespace MakeItOffline.Avalonia.Data;
 /// <summary>A channel's video the app downloaded into its own download folder instead of the channel's folder.</summary>
 public sealed record MisplacedVideo(int VideoId, string Title, int ChannelId, string ChannelName, string FilePath, string TargetFolder);
 
-/// <summary>What moving misplaced videos did. Each skipped entry says which video and why.</summary>
-public sealed record MisplacedMoveResult(int Moved, IReadOnlyList<string> Skipped);
+/// <summary>
+/// A thumbnail, subtitle or info file left in the app's download folder while its video is already in its
+/// channel's folder (moved without it, or downloaded there by Tartube).
+/// </summary>
+public sealed record LeftoverFile(int VideoId, string ChannelName, string FilePath, string TargetPath);
+
+/// <summary>What moving misplaced videos did. Each skipped entry says which video or file and why.</summary>
+public sealed record MisplacedMoveResult(int Moved, IReadOnlyList<string> Skipped, int FilesMoved = 0);
 
 /// <summary>
 /// Moves videos the app downloaded into its own download folder (for example Videos\Make-It-Offline) into
@@ -96,10 +102,12 @@ public sealed class MisplacedVideoMover
         IReadOnlyList<MisplacedVideo> videos,
         string appDownloadFolder,
         IProgress<int>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<LeftoverFile>? leftovers = null)
     {
         var skipped = new List<string>();
         var moved = 0;
+        var filesMoved = 0;
         var emptied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var done = 0;
 
@@ -128,12 +136,272 @@ public sealed class MisplacedVideoMover
             progress?.Report(++done);
         }
 
+        foreach (var leftover in leftovers ?? Array.Empty<LeftoverFile>())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var outcome = await MoveLeftoverAsync(leftover, cancellationToken);
+                if (outcome == null)
+                {
+                    filesMoved++;
+                    emptied.Add(Path.GetDirectoryName(leftover.FilePath)!);
+                }
+                else
+                {
+                    skipped.Add($"{Path.GetFileName(leftover.FilePath)}: {outcome}");
+                    _logger.LogWarning("Did not move {File} to {Target}: {Reason}", leftover.FilePath, leftover.TargetPath, outcome);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException)
+            {
+                skipped.Add($"{Path.GetFileName(leftover.FilePath)}: {ex.Message}");
+                _logger.LogError(ex, "Could not move {File} to {Target}", leftover.FilePath, leftover.TargetPath);
+            }
+
+            progress?.Report(++done);
+        }
+
         foreach (var folder in emptied)
             RemoveEmptyFolders(folder, appDownloadFolder);
 
-        _logger.LogInformation("Moved {Moved} misplaced videos into their channel folders, skipped {Skipped}",
-            moved, skipped.Count);
-        return new MisplacedMoveResult(moved, skipped);
+        _logger.LogInformation("Moved {Moved} misplaced videos and {Files} left-behind files into their channel folders, skipped {Skipped}",
+            moved, filesMoved, skipped.Count);
+        return new MisplacedMoveResult(moved, skipped, filesMoved);
+    }
+
+    /// <summary>
+    /// Thumbnails, subtitles and info files inside the app's download folder whose video is already outside it
+    /// (in its channel's folder). Matched by name: "Talk.webp", "Talk.en.vtt" and "Talk.info.json" belong to
+    /// "Talk.mp4". A file whose video is still next to it is not listed: it moves with that video.
+    /// </summary>
+    public async Task<IReadOnlyList<LeftoverFile>> FindLeftoversAsync(
+        string appDownloadFolder,
+        int? channelId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Directory.Exists(appDownloadFolder))
+            return Array.Empty<LeftoverFile>();
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var all = await context.Videos.AsNoTracking()
+            .Where(v => v.FilePath != null && v.FilePath != "" && !v.IsArchived)
+            .Select(v => new { v.Id, v.ChannelId, FilePath = v.FilePath!, Channel = v.Channel != null ? v.Channel.Name : null })
+            .ToListAsync(cancellationToken);
+        // Videos the library has inside the app's folder: their files move with them, not on their own
+        var trackedHere = all.Where(v => LibraryFolderRepair.IsInside(v.FilePath, appDownloadFolder))
+            .Select(v => v.FilePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var videos = all
+            .Where(v => channelId == null || v.ChannelId == channelId)
+            .Where(v => !LibraryFolderRepair.IsInside(v.FilePath, appDownloadFolder))
+            .ToList();
+        // Several videos with the same file name in different folders: which one a file belongs to is unknown
+        var byName = videos
+            .GroupBy(v => Path.GetFileNameWithoutExtension(v.FilePath), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single(), StringComparer.OrdinalIgnoreCase);
+
+        var result = new List<LeftoverFile>();
+        IEnumerable<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(appDownloadFolder, "*", SearchOption.AllDirectories).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Could not list {Folder}: {Error}", appDownloadFolder, ex.Message);
+            return result;
+        }
+
+        foreach (var file in files)
+        {
+            if (!IsCompanionExtension(file))
+                continue;
+            var folder = Path.GetDirectoryName(file)!;
+            var inThumbs = string.Equals(Path.GetFileName(folder), ".thumbs", StringComparison.OrdinalIgnoreCase);
+            var videoFolder = inThumbs ? Path.GetDirectoryName(folder)! : folder;
+            var owner = OwnerName(Path.GetFileName(file), byName.ContainsKey);
+            if (owner == null || HasTrackedVideoNamed(videoFolder, owner, trackedHere))
+                continue;
+
+            var video = byName[owner];
+            var target = Path.Combine(Path.GetDirectoryName(video.FilePath)!,
+                inThumbs ? Path.Combine(".thumbs", Path.GetFileName(file)) : Path.GetFileName(file));
+            result.Add(new LeftoverFile(video.Id, video.Channel ?? "", file, target));
+        }
+
+        _logger.LogInformation("Found {Count} thumbnails, subtitles and info files left in {AppFolder} by videos already in their folders",
+            result.Count, appDownloadFolder);
+        return result;
+    }
+
+    private async Task<string?> MoveLeftoverAsync(LeftoverFile leftover, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(leftover.FilePath))
+            return "it is no longer there";
+        var targetFolder = Path.GetDirectoryName(leftover.TargetPath)!;
+        var videoFolder = string.Equals(Path.GetFileName(targetFolder), ".thumbs", StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(targetFolder)!
+            : targetFolder;
+        if (!Directory.Exists(videoFolder))
+            return $"{DriveUnavailable} ({videoFolder})";
+        if (File.Exists(leftover.TargetPath))
+            return $"a file with the same name is already there ({leftover.TargetPath})";
+
+        Directory.CreateDirectory(targetFolder);
+        File.Move(leftover.FilePath, leftover.TargetPath);
+        _logger.LogInformation("Moved {From} to {To}", leftover.FilePath, leftover.TargetPath);
+
+        // The library may have recorded the file at its old place
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var video = await context.Videos.Include(v => v.SubtitleFiles)
+            .FirstOrDefaultAsync(v => v.Id == leftover.VideoId, cancellationToken);
+        if (video != null)
+        {
+            bool Same(string? path) => string.Equals(path, leftover.FilePath, StringComparison.OrdinalIgnoreCase);
+            if (Same(video.ThumbnailFilePath))
+                video.ThumbnailFilePath = leftover.TargetPath;
+            if (Same(video.InfoJsonPath))
+                video.InfoJsonPath = leftover.TargetPath;
+            foreach (var subtitle in video.SubtitleFiles.Where(s => Same(s.FilePath)))
+                subtitle.FilePath = leftover.TargetPath;
+            RecordCompanions(video, [leftover.TargetPath]);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        return null;
+    }
+
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
+
+    private static readonly HashSet<string> SubtitleExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".vtt", ".srt", ".ass", ".ssa", ".lrc", ".ttml", ".srv1", ".srv2", ".srv3", ".json3" };
+
+    /// <summary>
+    /// Records a video's thumbnail, info file and subtitles in the library: the thumbnail and info file when
+    /// none is recorded (or the recorded one is gone), each subtitle file not recorded yet with its language
+    /// from its name ("Talk.en.vtt" is English).
+    /// </summary>
+    internal static void RecordCompanions(Models.Data.Video video, IEnumerable<string> files)
+    {
+        var name = string.IsNullOrEmpty(video.FilePath) ? null : Path.GetFileNameWithoutExtension(video.FilePath);
+        foreach (var file in files)
+        {
+            var fileName = Path.GetFileName(file);
+            var extension = Path.GetExtension(file);
+            if (ImageExtensions.Contains(extension))
+            {
+                if (string.IsNullOrEmpty(video.ThumbnailFilePath) || !File.Exists(video.ThumbnailFilePath))
+                    video.ThumbnailFilePath = file;
+            }
+            else if (fileName.EndsWith(".info.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(video.InfoJsonPath) || !File.Exists(video.InfoJsonPath))
+                    video.InfoJsonPath = file;
+            }
+            else if (SubtitleExtensions.Contains(extension) &&
+                     !video.SubtitleFiles.Any(s => string.Equals(s.FilePath, file, StringComparison.OrdinalIgnoreCase)))
+            {
+                var stem = Path.GetFileNameWithoutExtension(fileName);
+                var language = name != null && stem.Length > name.Length + 1 &&
+                               stem.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)
+                    ? stem[(name.Length + 1)..]
+                    : "und";
+                video.SubtitleFiles.Add(new Models.Data.SubtitleFile
+                {
+                    LanguageCode = language,
+                    Format = extension.TrimStart('.').ToLowerInvariant(),
+                    FilePath = file,
+                    FileSizeBytes = File.Exists(file) ? new FileInfo(file).Length : 0,
+                    Source = "Downloaded",
+                    DownloadedAt = DateTime.UtcNow
+                });
+            }
+        }
+    }
+
+    private static readonly HashSet<string> CompanionExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".webp", ".gif",
+        ".vtt", ".srt", ".ass", ".ssa", ".lrc", ".ttml", ".srv1", ".srv2", ".srv3", ".json3",
+        ".json", ".description", ".xml", ".part", ".ytdl"
+    };
+
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".webm", ".mkv", ".mov", ".avi", ".flv", ".m4v", ".m4a", ".mp3", ".opus", ".ogg", ".wav", ".aac", ".3gp"
+    };
+
+    /// <summary>Whether a file is a thumbnail, subtitle, info file or unfinished download, by its extension.</summary>
+    internal static bool IsCompanionExtension(string file) => CompanionExtensions.Contains(Path.GetExtension(file));
+
+    /// <summary>
+    /// The video name a companion file belongs to: its name with endings taken off one by one ("Talk.en.vtt" →
+    /// "Talk.en" → "Talk") until a known video name is found. The longest match wins.
+    /// </summary>
+    internal static string? OwnerName(string fileName, Func<string, bool> isVideoName)
+    {
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        for (var i = 0; i < 4 && !string.IsNullOrEmpty(name); i++)
+        {
+            if (isVideoName(name))
+                return name;
+            if (!Path.HasExtension(name))
+                return null;
+            name = Path.GetFileNameWithoutExtension(name);
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a video of this name that the library tracks is in the folder (its files move with it).</summary>
+    private static bool HasTrackedVideoNamed(string folder, string name, HashSet<string> tracked)
+    {
+        try
+        {
+            return Directory.Exists(folder) && Directory.EnumerateFiles(folder)
+                .Any(f => VideoExtensions.Contains(Path.GetExtension(f)) &&
+                          string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase) &&
+                          tracked.Contains(f));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Files next to a video (and in .thumbs beside it) that belong to it by name: thumbnails, subtitles,
+    /// info files and unfinished downloads. A file belongs to the longest video name it starts with, so the
+    /// files of "Talk.Part2.mp4" never go with "Talk.mp4".
+    /// </summary>
+    internal static IEnumerable<string> CompanionFiles(string videoPath)
+    {
+        var folder = Path.GetDirectoryName(videoPath);
+        if (folder == null || !Directory.Exists(folder))
+            return Array.Empty<string>();
+        var name = Path.GetFileNameWithoutExtension(videoPath);
+        try
+        {
+            var videoNames = Directory.EnumerateFiles(folder)
+                .Where(f => VideoExtensions.Contains(Path.GetExtension(f)))
+                .Select(Path.GetFileNameWithoutExtension)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            videoNames.Add(name);
+            var thumbs = Path.Combine(folder, ".thumbs");
+            var candidates = Directory.EnumerateFiles(folder)
+                .Concat(Directory.Exists(thumbs) ? Directory.EnumerateFiles(thumbs) : Array.Empty<string>());
+            return candidates
+                .Where(f => !string.Equals(f, videoPath, StringComparison.OrdinalIgnoreCase) && IsCompanionExtension(f))
+                .Where(f => string.Equals(OwnerName(Path.GetFileName(f), n => videoNames.Contains(n!)), name, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Array.Empty<string>();
+        }
     }
 
     internal const string DriveUnavailable = "its folder's drive is not available";
@@ -173,6 +441,9 @@ public sealed class MisplacedVideoMover
         AddIfPresent(video.PartialFilePath, path => video.PartialFilePath = path);
         foreach (var subtitle in video.SubtitleFiles)
             AddIfPresent(subtitle.FilePath, path => subtitle.FilePath = path);
+        // Thumbnails, subtitles and info files written next to it that the library did not record
+        foreach (var companion in CompanionFiles(video.FilePath))
+            AddIfPresent(companion, _ => { });
 
         var taken = moves.FirstOrDefault(m => File.Exists(m.To));
         if (taken.To != null)
@@ -189,6 +460,9 @@ public sealed class MisplacedVideoMover
                 save(to);
                 _logger.LogInformation("Moved {From} to {To}", from, to);
             }
+
+            // The library keeps track of every thumbnail, subtitle and info file that moved with it
+            RecordCompanions(video, done.Select(d => d.To).Where(to => !string.Equals(to, video.FilePath, StringComparison.OrdinalIgnoreCase)));
 
             // The channel downloads into this folder from now on
             if (video.Channel != null &&

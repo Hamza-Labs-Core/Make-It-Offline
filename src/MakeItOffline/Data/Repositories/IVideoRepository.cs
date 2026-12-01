@@ -42,6 +42,12 @@ public interface IVideoRepository
     /// the folder found is saved. Null when there is nothing to go by.
     /// </summary>
     Task<string?> GetChannelFolderAsync(int channelId, string? appDownloadFolder, string? fallbackLibraryFolder = null);
+
+    /// <summary>
+    /// The channel and playlists the video at this URL belongs to, as shown in the downloads list
+    /// (for example "Channel: Speaker · Playlist: Lectures"), or null when it belongs to none or is not in the library.
+    /// </summary>
+    Task<string?> GetSourceAsync(string url);
     /// <summary>
     /// Check if a video with the given video ID is downloaded (status = Complete).
     /// Searches for URLs containing the video ID.

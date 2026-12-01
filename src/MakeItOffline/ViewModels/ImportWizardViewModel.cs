@@ -426,7 +426,7 @@ public partial class ImportWizardViewModel : ViewModelBase
 
     private static string GetDefaultTartubeDownloadsPath()
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = Services.AppPaths.HomeRoot;
 
         if (OperatingSystem.IsWindows())
         {
