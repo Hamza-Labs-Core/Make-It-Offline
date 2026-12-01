@@ -17,6 +17,12 @@ public interface IDownloadQueueManager
 
     Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
     Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute);
+
+    /// <summary>
+    /// Adds a download that uses the given profile (null follows Settings). The profile beats the channel's
+    /// and the playlist's profile, and is kept across restarts.
+    /// </summary>
+    Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId);
     Task AddBatchToQueueAsync(IEnumerable<string> urls, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
     Task RemoveFromQueueAsync(Guid queueId);
     Task RemoveBatchFromQueueAsync(IEnumerable<Guid> queueIds);

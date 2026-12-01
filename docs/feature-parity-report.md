@@ -1,0 +1,273 @@
+# Feature Parity Report: Make-It-Offline vs Tartube
+
+**Date:** 2026-12-01 · **Code checked:** branch `t3/feature-parity-report` at `73b60a2` (v0.3.16-beta)
+**Method:** read only. Each feature was checked in `src/MakeItOffline` (Services, ViewModels, Views, Data), not taken from the docs. A feature is **Done** only when a user can reach it from the running app's UI (or it runs on its own, such as background checks). Code with no way in from the UI counts as **Partial** or **Missing**.
+
+**Sources for the Tartube feature list:** `FEATURES.md`, `PRIORITIES.md` and `ROADMAP.md` in this repo, plus Tartube's `README.rst` and `CHANGES` at https://github.com/axcore/tartube (v2.5.x).
+
+## Summary
+
+| Status | Count |
+|---|---|
+| Done | 55 |
+| Partial | 26 |
+| Missing (including "Missing (UI)": code exists but is unreachable) | 51 |
+| **Total** | **132** |
+
+### Main finding: built but not wired
+
+Many features exist as services, view models or views, but **nothing in the running app reaches them**. The app has four screens: Library, Queue, Subscriptions and Settings (`Views/MainWindow.axaml:120-130`). The menu holds only View Logs, About and Exit (`Views/MainWindow.axaml:92-107`). The following code is not registered in DI (`App.axaml.cs:185-260`) and not used by any reachable view:
+
+| Code | State |
+|---|---|
+| `Views/SearchView.axaml`, `ViewModels/SearchViewModel.cs`, `Services/Search/SearchService.cs`, `SavedSearchService.cs` | Used only by the test-automation catalogue (`Automation/ScreenCatalog.cs:69`) |
+| `Views/Controls/FolderTreeControl.axaml`, `FolderManagerViewModel.cs` | `LibraryViewModel` creates a `FolderTreeViewModel` (`ViewModels/LibraryViewModel.cs:184`), but `LibraryView.axaml` never shows it |
+| `TagManagerViewModel.cs`, `TagInputControl.axaml`, `CollectionViewModel.cs` | No view uses them |
+| `ScheduledDownloadViewModel.cs` | No view. `SchedulerService` runs (`Services/InitializationService.cs`), but there is no way to create a schedule |
+| `DownloadRuleService.cs` | Registered (`App.axaml.cs:242`), but nothing calls it |
+| `ConversionService.cs`, `ConversionQueueService.cs` | Not registered, no UI |
+| `ArchiveService.cs`, `NamingService.cs`, `LibraryExportService.cs`, `ProfilesService.cs`, `ThumbnailScannerService.cs`, `ErrorTrackingService.cs` | Not registered, no UI |
+| `CredentialService.cs`, `DuplicateDetectionService.cs` | Not registered. `DownloadService` and `QueueViewModel` take them as optional (`null`) parameters, so they never run (`ViewModels/MainWindowViewModel.cs:366`) |
+| `StorageService.cs` | Registered (`App.axaml.cs:223`), but nothing calls it |
+| `Views/TranslateSubtitleDialog.axaml`, `Settings/TranslationSettingsPanel.axaml`, `ClipboardMonitorSettingsPanel.axaml`, `SubtitleSettingsPanel.axaml`, `BandwidthSettingsPanel.axaml`, `UpdateSettingsPanel.axaml`, `ProxySettingsViewModel.cs` | Not placed in `SettingsView.axaml`. Bandwidth, subtitles and updates have their own simpler sections in `SettingsView.axaml` instead |
+
+Wiring this code in is the cheapest way to close parity gaps, but each piece needs testing, because none of it has run in the shipped app.
+
+---
+
+## 1. Download
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| D1 | Download single videos from YouTube and 1000+ sites (yt-dlp) | Done | `Services/DownloadService.cs`, Add Download dialog `Views/MainWindow.axaml:73` |
+| D2 | Download whole playlists | Done | Playlist detection and `DownloadPlaylistCommand` in `Views/QueueView.axaml`, `Services/PlaylistInfoService.cs` |
+| D3 | Download whole channels | Done | Check a channel, then **Download All** (`ViewModels/SubscriptionsViewModel.cs`, `QueueView` `DownloadFoundVideosCommand`) |
+| D4 | Quality and resolution selection | Partial | Only one global quality (`Models/AppSettings.cs:47`, `Views/SettingsView.axaml:179`). No per-download choice in the Add Download dialog |
+| D5 | Video and audio format and container choice, audio-only (mp3/m4a) | Partial | `DownloadProfile.AudioOnly/AudioFormat/Format` (`Models/Data/DownloadProfile.cs`) apply only through a profile, and no UI creates or assigns profiles (see S3) |
+| D6 | Custom format string and extra yt-dlp arguments | Partial | `DownloadProfile.CustomArguments` and `OutputTemplate` work in code (`Models/Data/DownloadProfile.cs:201-211`), but no UI sets them |
+| D7 | Download queue with priorities | Done | `Services/DownloadQueueManager.cs`. Set Priority, Move to Top/Bottom, Move Up/Down in `Views/QueueView.axaml` |
+| D8 | Persistent queue that survives restarts, with auto-resume | Done | `Data/Repositories/DownloadQueueRepository.cs`, `AppSettings.AutoResumeEnabled` |
+| D9 | Pause, resume, cancel, retry (single and all) | Done | `QueueView.axaml`: Pause, Resume, Cancel, Retry, Pause All, Resume All, Retry Failed |
+| D10 | Resume partial files | Done | `Video.PartialFilePath`, `AppSettings.KeepPartialDownloads` |
+| D11 | Concurrent download limit and per-site limit | Done | `MaxConcurrentDownloads`, `PerDomainConcurrentLimit` (`Models/AppSettings.cs:30,44`) |
+| D12 | Bandwidth limit | Done | `Models/BandwidthSettings.cs:61` (`--limit-rate`), Settings → Bandwidth |
+| D13 | Time-of-day bandwidth limits | Partial | `BandwidthSettings.ScheduleStart/End` exist (`Models/BandwidthSettings.cs:34-76`), but `SettingsView` has no controls for them (`BandwidthSettingsPanel` is not used) |
+| D14 | Write thumbnail, `.info.json`, `.description` | Done | `Services/DownloadService.cs:1000-1012`, toggles under Settings → Download Behavior |
+| D15 | Subtitles: all or chosen languages, auto-generated, embed | Partial | Saving all creator-made subtitles, auto-generated and embed toggles work (`Views/SettingsView.axaml:216-232`). Language choice is only in the unused `SubtitleSettingsPanel` |
+| D16 | Embed thumbnail and metadata in the file | Partial | Only through a profile (`DownloadProfile.cs:190-197`), and profiles have no UI |
+| D17 | Cookies from browser | Done | `DownloadSettings.CookiesFromBrowser` and `BrowserProfile`, Settings → Browser Cookies |
+| D18 | Site logins (username and password) | Missing | `CredentialService` and `SiteCredentialRepository` exist but are not registered, so `_credentialService` is always `null` (`Services/DownloadService.cs:1042`) |
+| D19 | Proxy | Done | VPN/WireGuard pool plus manual SOCKS/HTTP gateways (`Services/VpnGatewayManager.cs`, Settings → "Advanced: manual external gateways"). `ProxySettings` is applied (`DownloadService.cs:1623`), but its own panel is not shown |
+| D20 | Rotate proxies when one is blocked | Done | Pool failover on blocks (`Services/VpnGatewayManager.cs`, CHANGELOG 0.3.5–0.3.8). Goes further than Tartube |
+| D21 | JavaScript runtime (Deno) for YouTube | Done | `ApplyJavaScriptRuntime` in `Services/DownloadService.cs` |
+| D22 | Update the downloader (yt-dlp) | Done | Settings → Updates → **Update yt-dlp** (CHANGELOG 0.3.10), startup check |
+| D23 | Install or update FFmpeg | Missing | FFmpeg path only (`AppSettings.FFmpegPath`). Nothing downloads it |
+| D24 | Choose the downloader (yt-dlp, youtube-dl, forks) and its path | Partial | Custom yt-dlp path works (`AppSettings.YtDlpPath`). No downloader choice |
+| D25 | Livestreams: detect, wait for, record, notify | Missing | No livestream handling in `DownloadService`. The Tartube importer only marks upcoming streams (`Services/Import/TartubeDataMapper.cs:329`) |
+| D26 | SponsorBlock (remove sponsor segments) | Missing | No match for `sponsorblock` |
+| D27 | Download comments | Missing | No `--write-comments` |
+| D28 | Live chat as a subtitle track | Missing | Live chat is deliberately skipped (CHANGELOG 0.3.7) |
+| D29 | List a video's formats and subtitles before downloading | Missing | No `--list-formats` |
+| D30 | Re-check a video to refresh metadata and thumbnail only | Missing | Only a full **Re-Download** (`LibraryViewModel.ReDownloadVideoAsync`) |
+| D31 | Stop a check early when known videos are found (`--break-on-existing`) | Missing | Not found |
+| D32 | yt-dlp download archive | Partial | Videos are skipped by library lookup during checks, not with `--download-archive` |
+| D33 | External downloaders (aria2, streamlink) | Missing | Not found |
+| D34 | Classic Mode (download without adding to the library) | Partial | The Add Download dialog has "Save to" and a VPN route (`Views/MainWindow.axaml`), but every download goes into the library |
+| D35 | Download video clips and slices | Missing | Not found |
+| D36 | Dubbed audio tracks | Done | `DownloadSettings.DownloadDubs` (CHANGELOG 0.3.7). Not in Tartube |
+| D37 | Clipboard URL monitoring | Partial | `ClipboardMonitorService` runs and is on by default (`Models/ClipboardMonitorSettings.cs:15`) with a notification view, but its settings panel is not shown |
+| D38 | Batch import of URLs from a file | Done | `BatchImportService`, Queue → Import File, Add Multiple |
+| D39 | Duplicate download warning | Missing | `DuplicateDetectionService` is never constructed (`QueueViewModel` gets `null`, `ViewModels/MainWindowViewModel.cs:366`) |
+
+## 2. Channels, playlists and folders
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| C1 | Subscribe to a channel or playlist by URL | Done | `SubscriptionsView` **+ Add**, `Services/SubscriptionService.cs` |
+| C2 | Check channels and playlists for new videos (without downloading) | Done | Check, Check All (`SubscriptionsViewModel`), each with its own terminal (CHANGELOG 0.3.11) |
+| C3 | Auto-download new videos | Done | Per-channel toggle, `Services/AutoDownloadService.cs`, `BackgroundPollingService.cs` |
+| C4 | Unsubscribe; remove a channel or playlist from the library | Done | Unsubscribe and trash buttons; Library context menu (CHANGELOG 0.3.7) |
+| C5 | Several URLs per channel | Done | `Channel.ExtraUrls`, **Edit channel URLs** (CHANGELOG 0.3.12) |
+| C6 | Per-channel download folder (external destination) | Done | `Channel.DownloadFolder`, `Playlist.DownloadFolder`, `Data/LibraryFolderRepair.cs` |
+| C7 | Open a channel, playlist or library folder | Done | `OpenChannelFolderCommand` and `OpenLibraryFolderCommand` (CHANGELOG 0.3.16) |
+| C8 | Move videos into the right channel folder | Done | `Data/MisplacedVideoMover.cs` (CHANGELOG 0.3.15) |
+| C9 | Shared download folder for several channels | Partial | Possible by setting the same folder in code or by import. No UI to edit a channel's folder |
+| C10 | Per-channel, playlist or folder download options | Partial | `Channel.DownloadProfileId` is used by `DownloadService.cs:524`, but no UI assigns a profile. Per-channel VPN route works (`Channel.VpnRoute`) |
+| C11 | Custom folders with nesting | Missing (UI) | `Folder` entity, `FolderRepository` and `FolderTreeControl` exist, but the control is not in any reachable view |
+| C12 | Move channels, playlists or videos between folders (drag and drop) | Missing | `LibraryViewModel.MoveToFolderAsync` (line 1209) is not bound. No drag and drop anywhere (no `DragDrop.` in `src`) |
+| C13 | System folders: New, Recent, Waiting, Temporary, Unsorted, Missing, Livestreams, Bookmarks | Missing | Library filters cover only status and Favorites (`Views/LibraryView.axaml`) |
+| C14 | Favourite videos | Done | `Video.IsFavorite`, heart toggle and Favorites filter in `LibraryView` |
+| C15 | Favourite channels (new videos become favourites) | Missing | No channel flag |
+| C16 | Bookmarks and "watch later" (Waiting) | Missing | Not found. The Tartube importer reads the flags but does not keep them (`TartubeDataMapper.cs:347`) |
+| C17 | Mark videos new or watched | Partial | `WatchHistory.IsWatched` is recorded by the player, but the Library has no watched or new indicator, filter or "mark as" action |
+| C18 | Mark videos or a channel as downloaded | Missing | Not found |
+| C19 | Archive (protect from auto-delete) | Missing | `Video.IsArchived` and `ArchiveService` exist, with no UI and no registration |
+| C20 | Tick channels for a run and save the set as a profile | Missing | Check one or all only |
+| C21 | Convert a channel to a playlist and back | Missing | Not found |
+| C22 | Bulk add channels and playlists from a list | Missing | The subscription dialog takes one URL at a time |
+| C23 | Channel details, avatar and statistics | Partial | Channel details dialog (`ShowChannelDetailsCommand`), video counts, "New today". No stored avatar or banner download |
+| C24 | Playlist order kept | Partial | `PlaylistVideo.Position` is stored (`Data/MakeItOfflineDbContext.cs:262`). Library sorting of a playlist filter uses the default query order (`LibraryViewModel.cs` load path) |
+| C25 | Tags and collections | Missing (UI) | `Tag`, `Collection`, `TagRepository`, `CollectionRepository` exist; tag and collection commands in `LibraryViewModel` (lines 1137, 1173) are not bound in `LibraryView.axaml` |
+
+## 3. Scheduling
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| SC1 | Periodic auto-check of subscriptions | Done | `BackgroundPollingService`, Settings → Subscription Check interval (5–1440 min) |
+| SC2 | Scheduled downloads (once, at startup, interval, weekday and time) | Partial | `SchedulerService` runs every 60 s and can queue due schedules (`Services/SchedulerService.cs:91-229`), but there is no UI to create, edit or list schedules (`ScheduledDownloadViewModel` has no view) |
+| SC3 | Choose what a schedule targets (channels, playlists, folders, all) | Partial | `ScheduledDownload` has one `Url` or `ChannelId` only; no UI |
+| SC4 | Per-schedule limits and stop conditions | Missing | Not found |
+| SC5 | Rules that filter what downloads (title, duration, date, views) | Partial | `DownloadRule`, `DownloadRuleService` exist; nothing calls them and there is no UI |
+| SC6 | Livestream auto-check | Missing | See D25 |
+
+## 4. Library and database
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| L1 | Local database of videos, channels, playlists | Done | EF Core + SQLite, `Data/MakeItOfflineDbContext.cs`, 14 migrations |
+| L2 | Video metadata (upload date, duration, size, views, likes, description, uploader) | Done | `Models/Data/Video.cs` |
+| L3 | Library browser: list and thumbnail grid | Done | `Views/LibraryView.axaml`, `ToggleViewModeCommand` |
+| L4 | Large libraries (100k videos) | Partial | Paged loading at database level (`LibraryViewModel.LoadPageAsync`, page size option). No virtualised continuous scrolling |
+| L5 | Filter by channel, playlist, status, favourites | Done | Channels panel, `SetChannelFilterAsync`, `SetPlaylistFilterAsync`, status buttons |
+| L6 | Filter by date, size, format, duration | Missing (UI) | Only in the unused `SearchView` |
+| L7 | Search by title, description, uploader | Done | `VideoRepository` search (`Data/Repositories/VideoRepository.cs:405`) |
+| L8 | Full-text search with ranking, regex, saved searches | Missing | Search uses `LIKE`/`Contains`. There is no FTS5 table in the code; `SavedSearchService` has no UI |
+| L9 | Sort (title, dates, duration, size, uploader) | Done | Sort combo in `LibraryView.axaml:192` |
+| L10 | Video info dialog | Done | `Views/VideoInfoDialog.axaml` |
+| L11 | Open file folder, open in browser, copy URL | Done | `OpenVideoFolderCommand`, `OpenInBrowserCommand`, `CopyUrlCommand` |
+| L12 | Delete videos (single and bulk) | Done | `RequestDeleteVideoCommand`, `DeleteSelectedCommand` |
+| L13 | Bulk re-download | Done | `ReDownloadSelectedCommand` |
+| L14 | Refresh database from files on disk (import downloaded files) | Done | `Services/FileScannerService.cs`, `EnhancedFileScanner.cs`, **Scan Files** |
+| L15 | Check, tidy and repair the database | Partial | Startup repairs (`Data/SchemaRepair.cs`, `LibraryFolderRepair.cs`) and the file scanner fix paths. No user-run integrity check or tidy |
+| L16 | Database backups | Missing | No backup code found |
+| L17 | Several databases and switching between them | Missing | One database path (`Services/AppPaths.cs`) |
+| L18 | Detect videos removed by their uploader (Missing Videos) | Missing | Not found |
+| L19 | Auto-delete old downloads | Missing | `StorageService` has cleanup code but nothing calls it |
+| L20 | Disk space and storage statistics | Missing (UI) | `StorageService` computes free space (`Services/StorageService.cs:51`); not shown |
+| L21 | Duplicate detection in the library | Missing | `DuplicateDetectionService` and `HashService` are not wired |
+| L22 | Find videos near a date | Missing | Not found |
+
+## 5. Player
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| P1 | Play in an external player | Done | "Open in default player" (`Views/LibraryView.axaml:369,585`) |
+| P2 | Built-in player (Tartube has none) | Done | LibVLC `Views/PlayerWindow.cs`, `ViewModels/VideoPlayerViewModel.cs`: seek, speed, fullscreen, audio and subtitle tracks |
+| P3 | Resume from the last position, watch history | Done | `VideoPlayerViewModel.cs:197`, `WatchHistoryRepository` |
+| P4 | Watch online (open the video page) | Done | `OpenInBrowserCommand`, `OpenUrlCommand` |
+| P5 | Continuous, playlist or shuffle playback | Missing | No next-video or shuffle code |
+| P6 | Invidious and other mirrors | Missing | Not found |
+| P7 | Hover preview | Missing | Deferred in `ROADMAP.md:186` |
+
+## 6. Import and export
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| I1 | Import a Tartube database | Partial | `Services/Import/TartubeImportService.cs`, import wizard. Imports channels, playlists and videos; does not import Tartube folders or favourite, bookmark, waiting and archive flags (`TartubeDataMapper.cs:347`) |
+| I2 | Export the library to JSON | Done | Settings → Data Management → Export Data (`Services/ExportService.cs:37`) |
+| I3 | Export to CSV or plain text | Missing (UI) | `LibraryExportService` has JSON/CSV but is not registered |
+| I4 | Import an export file (restore) | Missing | `ExportService` only exports; `LibraryExportService` restore is unreachable |
+| I5 | Import YouTube subscriptions (Google Takeout) | Missing | Not found |
+| I6 | Import a list of channels and playlists | Missing | Not found (URL lists go to the download queue only) |
+| I7 | Export selected videos | Missing (UI) | `LibraryViewModel.ExportSelectedAsync` (line 1245) is not bound |
+| I8 | Export and import download option sets | Missing | No profile UI |
+
+## 7. Settings
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| S1 | Download folder | Done | Settings → Download Folder |
+| S2 | yt-dlp and FFmpeg paths | Done | Settings → External Tools |
+| S3 | Named download option sets (profiles) | Partial | Entities and `DownloadService` support exist; `ProfilesService` (built-in profiles) is not registered and there is no profile manager |
+| S4 | FFmpeg option sets and format conversion | Missing | `ConversionService` is not registered and has no UI |
+| S5 | File-name templates | Missing (UI) | `NamingService` not registered; `OutputTemplate` only through profiles |
+| S6 | Themes (dark and light) | Done | 8 themes in `Themes/`, Settings → Theme |
+| S7 | Interface languages | Missing | No resources or localisation |
+| S8 | First-run setup wizard | Done | `Views/WelcomeWindow.axaml`, with Tartube migration |
+| S9 | Tutorial and help | Missing | Not found |
+| S10 | Reset to defaults | Done | Settings → Reset to Defaults |
+| S11 | Log level and log viewer | Done | `AppSettings.LogLevel`, menu → View Logs |
+| S12 | Turn confirmation prompts off | Missing | Not found |
+| S13 | Start with the system | Missing | Not found |
+| S14 | Self-update of the app | Done | `Services/AppUpdateService.cs`, `AppUpdateApplier.cs` (not in Tartube) |
+
+## 8. UI
+
+| # | Feature (Tartube) | Status | Evidence / what is missing |
+|---|---|---|---|
+| U1 | Progress tab (live downloads, speed, counts) | Done | Queue → Downloads, total speed (CHANGELOG 0.3.9), status bar `Views/StatusBarView.axaml` |
+| U2 | Output tab (tool output) | Done | Queue → Terminal, per-operation terminals |
+| U3 | Errors and warnings tab | Partial | Per-download Details show the full error. No list of all errors; `ErrorTrackingService` is not registered |
+| U4 | Operations list (checks, imports) | Done | Queue → Operations |
+| U5 | Context menus | Partial | Library video and channel menus only. None on queue items beyond priority, none on subscriptions |
+| U6 | Keyboard shortcuts | Partial | Player only (CHANGELOG 0.3.8). No app shortcuts (the only `KeyBinding` is in the unused `SearchView`) |
+| U7 | Drag and drop URLs | Missing | No `DragDrop` handlers |
+| U8 | System tray, minimise or close to tray | Missing | No `TrayIcon` |
+| U9 | Desktop (operating system) notifications | Partial | In-app toasts (`Services/NotificationService.cs`); no operating-system notifications |
+| U10 | Confirmation dialogs | Done | Delete, remove channel, clear queue, move videos |
+| U11 | Tooltips | Done | Throughout the views |
+
+---
+
+## Epics and stories
+
+### Where they are kept
+
+- **GitHub issues** (Hamza-Labs-Core/Make-It-Offline): 35 issues, **all closed**. None is open. There are 5 milestones (v0.1.0-alpha to v2.0.0), all open with **no issues assigned**. Projects could not be read: the `gh` token lacks `read:project`.
+- **Repo:** `.github/implementation-issues/*.md` (23 milestone stories); `.github/implementation-issues/TRACKING.md` is stale (it still says "0/15 tasks", "#TBD" everywhere). `ROADMAP.md` marks Phases 1–3 complete.
+
+### Closed issues whose work is not done (closed, not in the shipped app)
+
+| Issue | Title | What the code shows |
+|---|---|---|
+| #44 | Full-Text Search with SQLite FTS5 | No FTS5 table or `MATCH` query in the code; search is `LIKE` (`VideoRepository.cs:405`). No BM25 or highlighting |
+| #45 | Search UI with Advanced Filters | `SearchView` exists but no screen shows it |
+| #46 | Download Profiles System | Entities and `DownloadService` use work; the 5 built-in profiles are never seeded (`ProfilesService` not registered) |
+| #47 | Profile Management UI | No profile manager window; no profile picker in the Add Download or subscription dialogs |
+| #52 | Folder/Category System UI | `FolderTreeControl` not shown; no new-folder, rename, drag and drop or Move to Folder in the UI |
+| #53 | Subtitle Downloading UI | Partial: toggles work, but language selection, format selection and the per-download subtitle section are missing (`SubtitleSettingsPanel` not used) |
+| #54 | Subtitle Translation (DeepL) | `TranslateSubtitleDialog` and `TranslationSettingsPanel` are not reachable |
+| #42 | Persistent Download Queue | Done, except drag-and-drop reordering (Move Up/Down and Top/Bottom instead) |
+| #14 | UI virtualisation for 100k+ videos | Partial: paging instead of virtualised scrolling; the "<2 s for 100k" check is not in the tests |
+| #48 | Test coverage to 80%+ | No coverage result in the repo shows 80%. `tests/COVERAGE-SUMMARY.md` is outdated (85 tests; the repo now has about 1,844 test methods) |
+| #15 / #23 | Tartube database import | Mostly done; Tartube folders and user flags are not imported |
+
+### Stories marked done in ROADMAP.md that are not reachable
+
+`ROADMAP.md` lines 168–215 mark these as done, but the UI cannot reach them: tagging system UI (169), custom collections (170), scheduled downloads (197), rule-based auto-downloads (198), duplicate detection (199), storage management tools (200), batch tag, collection and folder operations (204), import/export restore (205), custom naming schemes (207), archive management (208), authentication handling (214) and format conversion (215).
+
+### Open stories the code already does
+
+There are **no open GitHub issues**, so no open issue is already done. In the repo, `TRACKING.md` lists every Phase 1 task as open and not started, though the code does all of them (tech stack, CI in `.github/workflows/`, yt-dlp wrapper, database schema, download manager, queue, logging, unit tests, main window, URL input, progress, settings). `ROADMAP.md` Phase 4 lists "Dark mode and themes" (233) as open, and 8 themes ship.
+
+### Parity gaps with no story
+
+No issue or implementation story covers: livestreams (D25), SponsorBlock (D26), comments (D27), list formats (D29), metadata refresh (D30), stop conditions (D31), external downloaders (D33), FFmpeg install (D23), site logins in the UI (D18), system folders such as Waiting, New, Bookmarks and Missing (C13, C16, C18), channel/playlist conversion (C21), bulk add of channels (C22), database backups (L16), multiple databases (L17), missing-video detection (L18), YouTube subscription import (I5), restore from export (I4), system tray (U8), drag and drop (U7), app keyboard shortcuts (U6; only `ROADMAP.md:236`), languages (S7; only `ROADMAP.md:269`), start with system (S13), operating-system notifications (U9), errors list (U3).
+
+Stories exist for scheduled downloads, rules, batch operations and the web and mobile apps (`.github/implementation-issues/phase3-*`, `phase4-*`), but they have no GitHub issue.
+
+---
+
+## Top 15 gaps, in priority order
+
+Sizes: S = up to 2 days, M = up to 1 week, L = more than 1 week. Order follows what Tartube users rely on day to day, and favours wiring existing code (cheaper).
+
+| # | Gap | Size | Story |
+|---|---|---|---|
+| 1 | **Download profiles UI**: profile manager, built-in profiles, picker in Add Download and per channel (also gives format, audio-only, custom args and embed options: D4–D6, D16, C10, S3) | M | #46, #47 (closed) |
+| 2 | **Scheduled downloads UI**: list, create and edit schedules for the running `SchedulerService`; targets several channels | M | `phase3-milestone3.1-scheduled-downloads.md` (no issue) |
+| 3 | **Folders, tags and collections in the Library**: show `FolderTreeControl`, Move to Folder, tag and collection commands (C11, C12, C25) | M | #52 (closed) |
+| 4 | **Watched, new and waiting (watch later) states**: mark as watched or new, filters, indicators (C13, C16, C17) | M | none |
+| 5 | **Database backup and restore**: automatic backups and restore from export (L16, I4) | M | none |
+| 6 | **Livestream support**: detect, wait, record and notify (D25, SC6) | L | none |
+| 7 | **Advanced search**: wire `SearchView` and filters, and add FTS5 (L6, L8) | M | #44, #45 (closed) |
+| 8 | **Subtitle languages and formats**: show `SubtitleSettingsPanel`, per-download override (D15) | S | #53 (closed) |
+| 9 | **Download rules and stop conditions**: call `DownloadRuleService` during checks, add `--break-on-existing` (SC5, D31) | M | `phase3-milestone3.1-rule-based-downloads.md` (no issue) |
+| 10 | **Tartube import of folders and user flags** (I1) | S | #15, #23 (closed) |
+| 11 | **System tray and operating-system notifications** (U8, U9) | M | none |
+| 12 | **Site logins and duplicate warnings**: register `CredentialService` and `DuplicateDetectionService`, add a login UI (D18, D39, L21) | S | none |
+| 13 | **Storage tools**: auto-delete old downloads, archive protection, disk space display (L19, L20, C19) | M | none |
+| 14 | **Import YouTube subscriptions and bulk-add channels** (I5, C22) | S | none |
+| 15 | **SponsorBlock and metadata refresh** (D26, D30) | S | none |
+
+Next in line: format conversion (S4, `ConversionService`), app keyboard shortcuts and drag and drop (U6, U7), interface languages (S7), errors list (U3), comments (D27).

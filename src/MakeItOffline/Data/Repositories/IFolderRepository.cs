@@ -112,4 +112,13 @@ public interface IFolderRepository
     /// Update the sort order of folders
     /// </summary>
     Task UpdateSortOrdersAsync(Dictionary<int, int> folderSortOrders);
+
+    /// <summary>
+    /// How many videos each library folder holds itself (not counting its subfolders), by folder id.
+    /// Folders without videos are left out.
+    /// </summary>
+    Task<Dictionary<int, int>> GetDirectVideoCountsAsync();
+
+    /// <summary>Remembers whether a folder is open in the tree, without changing anything else of it.</summary>
+    Task SetExpandedAsync(int folderId, bool isExpanded);
 }

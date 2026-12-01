@@ -12,6 +12,7 @@ internal sealed class Tour(AppFixture app)
         await LibraryAsync();
         await QueueAsync();
         await SubscriptionsAsync();
+        await SchedulesAsync();
         await DialogsAsync();
         await SettingsAsync();
         await HiddenScreensAsync();
@@ -43,8 +44,11 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:All Videos");
 
+        await LibraryFoldersAsync();
+
         await DoAsync("click", "toggle:Select");
         await LookAsync();
+        await FileAndMarkAsync();
         await DoAsync("click", "toggle:Cancel");
 
         await DoAsync("click", "Toggle between list and gallery view");
@@ -81,6 +85,83 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("open", "notification");
         await LookAsync();
         await DoAsync("click", "button:Do it");
+    }
+
+    /// <summary>
+    /// The Library folders section: its name dialog (with a refused name), the tree's menu and the delete question.
+    /// </summary>
+    private async Task LibraryFoldersAsync()
+    {
+        await DoAsync("click", "expander:Library folders");
+        await LookAsync();
+        await DoAsync("click", "expander:Library folders");
+
+        await DoAsync("click", "button:New library folder");
+        await DoAsync("click", "#LibraryFolderDialog >> button:Save");
+        await LookAsync();
+        await DoAsync("type", "Library folder name", "Tour folder");
+        await DoAsync("click", "#LibraryFolderDialog >> button:Save");
+        await DoAsync("wait", "treeitem:Tour folder");
+
+        await DoAsync("contextmenu", "treeitem:Tour folder");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "treeitem:Tour folder", "New subfolder…");
+        await DoAsync("type", "Library folder name", "Tour subfolder");
+        await DoAsync("click", "#LibraryFolderDialog >> button:Save");
+        await DoAsync("wait", "treeitem:Tour subfolder");
+        await DoAsync("menu", "treeitem:Tour subfolder", "Delete…");
+        await LookAsync();
+        await DoAsync("click", "#DeleteLibraryFolderDialog >> button:Cancel");
+        await DoAsync("click", "button:Collapse All");
+
+        await DoAsync("menu", "treeitem:Tour folder", "Rename…");
+        await LookAsync();
+        await DoAsync("click", "#LibraryFolderDialog >> button:Cancel");
+
+        await DoAsync("click", "treeitem:Tour folder");
+        await DoAsync("set", "Include subfolders", "off");
+        await LookAsync();
+        await DoAsync("set", "Include subfolders", "on");
+        await DoAsync("click", "button:All Videos");
+    }
+
+    /// <summary>
+    /// With a video selected: the library folder picker, the result of an action, and watched marks.
+    /// </summary>
+    private async Task FileAndMarkAsync()
+    {
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Add to library folder…");
+        await LookAsync();
+        await DoAsync("click", "#LibraryFolderPicker >> button:New library folder…");
+        await LookAsync();
+        await DoAsync("click", "#LibraryFolderDialog >> button:Cancel");
+        await DoAsync("click", "#LibraryFolderPicker >> treeitem:Tour folder");
+        await DoAsync("click", "#LibraryFolderPicker >> button:Add");
+        await DoAsync("wait", "button:Dismiss");
+        await LookAsync();
+        await DoAsync("click", "button:Dismiss");
+
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Mark as watched");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("contextmenu", "#VideoListBox >> row:1");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Mark as unwatched");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Remove from library folder");
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Mark as unwatched");
+        await DoAsync("click", "button:Dismiss");
+
+        // Deleting the folders leaves the videos as they were
+        await DoAsync("menu", "treeitem:Tour folder", "Delete…");
+        await DoAsync("click", "button:Delete library folder");
+        await DoAsync("wait", "treeitem:Tour subfolder");
+        await DoAsync("menu", "treeitem:Tour subfolder", "Delete…");
+        await DoAsync("click", "button:Delete library folder");
+        await DoAsync("wait", "treeitem:Tour subfolder", "--gone");
     }
 
     private async Task QueueAsync()
@@ -121,6 +202,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:Cancel");
         await DoAsync("click", "#AddUrlButton");
         await LookAsync();
+        await DoAsync("set", "Download profile", "720p");
         await DoAsync("type", "textbox:URL", "https://www.youtube.com/playlist?list=tourlist");
         await DoAsync("click", "button:Add");
         await DoAsync("wait", "text:Playlist Detected");
@@ -201,6 +283,69 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close");
         await app.ForgetChannelAsync("Tour misplaced");
+
+        await AddManyAsync();
+        await ImportSubscriptionsAsync();
+    }
+
+    /// <summary>Several URLs pasted into + Add: what happened to each, and the result's buttons.</summary>
+    private async Task AddManyAsync()
+    {
+        await DoAsync("click", "+ Add");
+        await DoAsync("type", "textbox:URL", "https://www.youtube.com/@tourmany\nhttps://www.youtube.com/@seeded");
+        await DoAsync("click", "button:Add Subscription");
+        await DoAsync("wait", "text:1 added, 1 already subscribed", "--timeout", "30");
+        await DoAsync("click", "expander:What happened to each URL");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", "row:Fake tourmany", "--timeout", "30");
+        await app.ForgetChannelsAtAsync("@tourmany");
+    }
+
+    /// <summary>Importing subscriptions from a Takeout file: the empty dialog, the preview, then the result.</summary>
+    private async Task ImportSubscriptionsAsync()
+    {
+        const string id = "UCtourimport000000000003";
+        await DoAsync("click", "button:Import…");
+        await LookAsync();
+        await DoAsync("pick", await Workflows.WriteTakeoutCsvAsync(app, "tour", ("Tour import", id)));
+        await DoAsync("click", "button:Choose file…");
+        await DoAsync("wait", "button:Select all", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", "button:Select none");
+        await DoAsync("click", "button:Select all");
+        await DoAsync("click", "button:Import");
+        await DoAsync("wait", "text:1 added", "--timeout", "30");
+        await DoAsync("click", "expander:What happened to each subscription");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", $"row:Fake {id}", "--timeout", "30");
+        await app.ForgetChannelsAtAsync(id);
+    }
+
+    private async Task SchedulesAsync()
+    {
+        // The list, the form with its Advanced part, the question before deleting, and the result of a run
+        await DoAsync("open", "subscriptions");
+        await DoAsync("click", "tab:Schedules");
+        await DoAsync("wait", $"row:{AppFixture.SeededSchedule}");
+        await LookAsync();
+        await DoAsync("click", "+ Add schedule");
+        await DoAsync("set", "expander:Advanced", "on");
+        await LookAsync();
+        await DoAsync("click", "button:Clear channel");
+        await DoAsync("click", "button:Cancel schedule");
+        await DoAsync("click", $"row:{AppFixture.SeededSchedule} >> Edit schedule");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel schedule");
+        await DoAsync("click", $"row:{AppFixture.SeededSchedule} >> Delete schedule");
+        await LookAsync();
+        await DoAsync("click", "button:Keep schedule");
+        await DoAsync("vm", "set", "ScheduledDownload.RunResult", "Tour: nothing ran");
+        await LookAsync();
+        await DoAsync("click", "button:Close result");
+        await DoAsync("click", "button:Refresh schedules");
+        await DoAsync("click", "tab:Channels");
     }
 
     private async Task DialogsAsync()
@@ -208,6 +353,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("home");
         await DoAsync("open", "add-download");
         await LookAsync();
+        await DoAsync("set", "Download profile", "720p");
         await DoAsync("click", "button:Cancel");
 
         foreach (var screen in new[] { "about", "welcome", "error", "scanner" })
@@ -299,8 +445,11 @@ internal sealed class Tour(AppFixture app)
     {
         await DoAsync("open", "settings");
         await LookAsync();
+        await ProfilesAsync();
+        await BackupsAsync();
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
+        await DoAsync("click", "expander:Advanced: SponsorBlock server");
         await LookAsync();
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "true");
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "true");
@@ -315,6 +464,58 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("set", "Enable Splunk logging", "off");
         await DoAsync("set", "Enable bandwidth limiting", "off");
         await DoAsync("close");
+    }
+
+    /// <summary>
+    /// The Download profiles section, and its editor for a new, cloned and own profile, with errors.
+    /// </summary>
+    private async Task ProfilesAsync()
+    {
+        const string profiles = "#ProfilesList";
+        await DoAsync("click", "button:New profile");
+        await LookAsync();
+        await DoAsync("check", "Audio only");
+        await DoAsync("vm", "set", "ProfileEditor.ErrorMessage", "Example");
+        await LookAsync();
+        await DoAsync("vm", "set", "ProfileEditor.ErrorMessage", "");
+        await DoAsync("click", "button:Cancel");
+
+        await DoAsync("click", $"{profiles} >> row:720p >> Clone");
+        await DoAsync("type", "Profile name", "Tour profile");
+        await DoAsync("click", "button:Save profile");
+        await DoAsync("wait", $"{profiles} >> row:Tour profile");
+        await DoAsync("click", $"{profiles} >> row:Tour profile >> Edit");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+
+        await DoAsync("vm", "set", "DownloadProfiles.ErrorMessage", "Example");
+        await DoAsync("vm", "set", "DownloadProfiles.StatusMessage", "Example");
+        await LookAsync();
+        await DoAsync("vm", "set", "DownloadProfiles.ErrorMessage", "");
+        await DoAsync("click", $"{profiles} >> row:Tour profile >> Delete");
+        await DoAsync("wait", $"{profiles} >> row:Tour profile", "--gone");
+    }
+
+    /// <summary>The Backups part of Settings and the restore dialog, which is closed without restoring.</summary>
+    private async Task BackupsAsync()
+    {
+        await DoAsync("set", "Backup mode", "Every start");
+        await LookAsync();
+        await DoAsync("set", "Backup mode", "Keep one");
+        await DoAsync("click", "button:Back up now");
+        await DoAsync("wait", "button:Copy result");
+        await LookAsync();
+
+        await DoAsync("click", "button:Restore from backup…");
+        await DoAsync("wait", "button:Choose a file…");
+        await DoAsync("click", "#BackupList >> row:1");
+        await DoAsync("wait", "button:Restore…", "--enabled");
+        await LookAsync();
+        await DoAsync("vm", "set", "RestoreBackup.IsConfirming", "true");
+        await LookAsync();
+        await DoAsync("vm", "set", "RestoreBackup.IsConfirming", "false");
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", "button:Choose a file…", "--gone");
     }
 
     private async Task HiddenScreensAsync()
@@ -352,16 +553,6 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "run", "Search.SaveSearch", "Tour");
         await LookAsync();
         await DoAsync("click", "button:Delete");
-        await DoAsync("close");
-
-        await DoAsync("open", "folders");
-        await DoAsync("click", "button:New");
-        await DoAsync("wait", "treeitem:New Folder");
-        await LookAsync();
-        await DoAsync("contextmenu", "treeitem:New Folder");
-        await LookAsync();
-        await DoAsync("press", "Escape");
-        await DoAsync("menu", "treeitem:New Folder", "Delete");
         await DoAsync("close");
 
         await DoAsync("open", "tags");

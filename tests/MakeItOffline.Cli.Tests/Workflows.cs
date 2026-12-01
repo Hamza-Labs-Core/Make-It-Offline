@@ -43,6 +43,19 @@ internal static class Workflows
     }
 
     /// <summary>
+    /// A synthetic Google Takeout subscriptions.csv: a header, one row per channel, and a line that is not a channel.
+    /// </summary>
+    public static async Task<string> WriteTakeoutCsvAsync(AppFixture app, string name, params (string Title, string ChannelId)[] channels)
+    {
+        var lines = new List<string> { "Channel Id,Channel Url,Channel Title" };
+        lines.AddRange(channels.Select(c => $"{c.ChannelId},http://www.youtube.com/channel/{c.ChannelId},\"{c.Title}\""));
+        lines.Add("this line is, not a channel");
+        var path = Path.Combine(app.Root, $"{name}-subscriptions.csv");
+        await File.WriteAllLinesAsync(path, lines);
+        return path;
+    }
+
+    /// <summary>
     /// A sound file of some seconds, because the player needs something real to play.
     /// </summary>
     public static async Task<string> WriteSoundAsync(AppFixture app, int seconds)

@@ -1,4 +1,7 @@
 using FluentAssertions;
+using MakeItOffline.Avalonia.Models.Data;
+using Microsoft.EntityFrameworkCore;
+using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
 
 namespace MakeItOffline.Cli.Tests;
 
@@ -213,6 +216,107 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
 
         (await app.RowsAsync(Items)).Single(r => r.Contains("seed0000021")).Should().Contain("Channel: Seeded channel");
         (await app.RowsAsync(Items)).Single(r => r.Contains("seed0000011")).Should().NotContain("Channel:");
+    }
+
+    private async Task<string> WaitForYtDlpAsync(string id, string expected)
+    {
+        string? line = null;
+        await AppFixture.EventuallyAsync(
+            async () => (line = (await app.ReadYtDlpLogAsync()).LastOrDefault(l => l.Contains(id) && l.Contains(expected))) != null,
+            $"yt-dlp is asked for {expected} for {id}",
+            60,
+            async () => string.Join(Environment.NewLine, (await app.ReadYtDlpLogAsync()).Where(l => l.Contains(id))) + Environment.NewLine + app.ReadLog(id));
+        return line!;
+    }
+
+    [Fact]
+    public async Task ChannelProfile_ShouldBeUsedForItsVideosAndKeepTheChannelsFolder()
+    {
+        // Seeded in the database: choosing a channel's profile on screen is a later story
+        await using (var context = app.OpenDatabase())
+        {
+            var profile = await context.DownloadProfiles.SingleAsync(p => p.Name == "Audio Only (MP3)" && p.IsBuiltIn);
+            var channel = new Channel
+            {
+                Url = "https://www.youtube.com/@profiled",
+                Name = "Profiled channel",
+                IsSubscribed = true,
+                LastChecked = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
+                DownloadProfileId = profile.Id
+            };
+            context.Channels.Add(channel);
+            context.Videos.Add(new Video
+            {
+                Url = Url("chanprof001"),
+                Title = "Profiled video",
+                Channel = channel,
+                Status = DownloadStatus.Queued,
+                CreatedAt = DateTime.UtcNow
+            });
+            await context.SaveChangesAsync();
+        }
+
+        try
+        {
+            await AddAsync("chanprof001");
+            await app.RunAsync("click", "Start queue");
+
+            var line = await WaitForYtDlpAsync("chanprof001", "--audio-format mp3");
+            line.Should().Contain("-x");
+            await WaitForStatusAsync("chanprof001", "Complete");
+            var file = Directory.GetFiles(app.Root, "*chanprof001*", SearchOption.AllDirectories)
+                .Should().ContainSingle(f => !f.EndsWith(".json", StringComparison.Ordinal) && !f.EndsWith(".log", StringComparison.Ordinal)).Subject;
+            Path.GetFileName(Path.GetDirectoryName(file)).Should().Be("Profiled channel", "a profile never changes the folder");
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Profiled channel");
+        }
+    }
+
+    [Fact]
+    public async Task AddUrl_WithAProfile_ShouldDownloadWithItAndShowIt()
+    {
+        await app.RunAsync("click", "#AddUrlButton");
+        await app.RunAsync("type", "textbox:URL", Url("addprof0001"));
+        (await app.RunAsync("get", "Download profile")).Should().Be("Use settings (no profile)");
+        await app.RunAsync("set", "Download profile", "Audio Only (MP3)");
+        await app.RunAsync("click", "button:Add");
+
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(Items)).Any(r => r.Contains("addprof0001") && r.Contains("Profile: Audio Only (MP3)")),
+            "the row shows the profile");
+        await app.RunAsync("click", "Start queue");
+        (await WaitForYtDlpAsync("addprof0001", "--audio-format mp3")).Should().Contain("-x");
+    }
+
+    [Fact]
+    public async Task AddUrl_WithSettings_ShouldUseTheSettingsQuality()
+    {
+        await app.RunAsync("click", "#AddUrlButton");
+        await app.RunAsync("type", "textbox:URL", Url("noprof00001"));
+        await app.RunAsync("click", "button:Add");
+        await app.RunAsync("click", "Start queue");
+
+        var line = await WaitForYtDlpAsync("noprof00001", "bestvideo");
+        line.Should().NotContain("--audio-format").And.NotContain("--merge-output-format");
+        (await app.RowsAsync(Items)).Single(r => r.Contains("noprof00001")).Should().NotContain("Profile:");
+    }
+
+    [Fact]
+    public async Task AddDownload_WithAProfile_ShouldDownloadWithIt()
+    {
+        await app.RunAsync("open", "add-download");
+        await app.RunAsync("type", "textbox:URL", Url("mainprof001"));
+        await app.RunAsync("set", "Download profile", "480p");
+        await app.RunAsync("click", "button:Download");
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Downloads");
+        await app.RunAsync("click", "Start queue");
+
+        (await WaitForYtDlpAsync("mainprof001", "height<=480")).Should().Contain("--merge-output-format mp4");
+        (await app.RowsAsync(Items)).Single(r => r.Contains("mainprof001")).Should().Contain("Profile: 480p");
     }
 
     [Fact]

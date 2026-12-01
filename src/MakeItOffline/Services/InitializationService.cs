@@ -174,6 +174,16 @@ public class InitializationService
 
     private async Task InitializeDatabaseAsync()
     {
+        // Before anything opens the database: a staged restore is put in place, and a backup is made if a
+        // migration or a schema repair is about to change it
+        var backupService = _serviceProvider.GetService<IBackupService>();
+        var notificationService = _serviceProvider.GetService<INotificationService>();
+        if (backupService != null)
+        {
+            var report = await backupService.PrepareDatabaseAsync();
+            ReportStartupBackup(report, notificationService);
+        }
+
         var dbService = _serviceProvider.GetService<DatabaseService>();
         if (dbService != null)
         {
@@ -188,6 +198,21 @@ public class InitializationService
             await Task.Delay(TimeSpan.FromSeconds(5));
             await VideoPlayerService.WarmUpAsync(playerLogger);
         });
+
+        // The built-in download profiles; a profile only applies when one is chosen, so this changes no download
+        var profiles = _serviceProvider.GetService<ProfilesService>();
+        if (profiles != null)
+        {
+            try
+            {
+                await profiles.InitializeDefaultProfilesAsync();
+            }
+            catch (Exception ex)
+            {
+                // Downloads still work without them; the profile lists are then empty
+                Log.Error(ex, "Failed to create the built-in download profiles");
+            }
+        }
 
         // Channels imported before download folders were stored get the folder their videos live in
         var contextFactory = _serviceProvider.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<Data.MakeItOfflineDbContext>>();
@@ -208,6 +233,56 @@ public class InitializationService
                 Log.Error(ex, "Failed to fill in channel download folders");
             }
         }
+
+        // The backup the backup mode asks for is made in the background, so it never delays the window
+        if (backupService != null)
+        {
+            _ = Task.Run(async () =>
+            {
+                var result = await backupService.RunScheduledBackupAsync();
+                if (result is { Success: false })
+                {
+                    ShowBackupProblem(notificationService, "Backup Failed", result.Message);
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// Tells the user what happened to the database before it was opened: a restore, or a failed backup.
+    /// </summary>
+    internal static void ReportStartupBackup(StartupBackupReport report, INotificationService? notificationService)
+    {
+        if (report.Restore is { } restore)
+        {
+            if (restore.Success)
+            {
+                Log.Information("Library restored at startup: {Message}", restore.Message);
+                notificationService?.ShowSuccess("Library Restored", restore.Message, autoDismissSeconds: 15);
+            }
+            else
+            {
+                ShowBackupProblem(notificationService, "Restore Failed", restore.Message);
+            }
+        }
+
+        if (report.BeforeChange is { Success: false } beforeChange)
+        {
+            ShowBackupProblem(notificationService, "Backup Failed", beforeChange.Message);
+        }
+    }
+
+    private static void ShowBackupProblem(INotificationService? notificationService, string title, string message)
+    {
+        Log.Error("{Title}: {Message}", title, message);
+        notificationService?.Show(new Models.AppNotification
+        {
+            Type = Models.NotificationType.Error,
+            Title = title,
+            Message = $"{message} The details are in Settings → Backups and in the log.",
+            ActionText = "Open log folder",
+            OnAction = () => AppLog.OpenFolder()
+        });
     }
 
     private async Task VerifyYtDlpAsync()

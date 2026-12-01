@@ -1,4 +1,7 @@
 using FluentAssertions;
+using MakeItOffline.Avalonia.Models.Data;
+using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Avalonia.Models;
 
 namespace MakeItOffline.Cli.Tests;
 
@@ -219,6 +222,124 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("wait", "button:Reset to Defaults", "--gone");
     }
 
+    private const string Profiles = "#ProfilesList";
+
+    private DownloadProfile? FindProfile(string name)
+    {
+        using var context = app.OpenDatabase();
+        return context.DownloadProfiles.AsNoTracking().FirstOrDefault(p => p.Name == name);
+    }
+
+    [Fact]
+    public async Task Profiles_ShouldListTheBuiltInOnes()
+    {
+        var rows = await app.RowsAsync(Profiles);
+
+        foreach (var name in new[] { "Best Quality", "1080p", "720p", "480p", "Audio Only (MP3)", "Audio Only (Best)" })
+            rows.Should().Contain(r => r.Contains(name) && r.Contains("Built-in"), $"{name} is built in");
+        (await app.RunAsync("get", $"{Profiles} >> row:720p >> Edit", "enabled")).Should().Be("no");
+    }
+
+    [Fact]
+    public async Task Profiles_New_ShouldSaveTheProfile()
+    {
+        await app.RunAsync("click", "button:New profile");
+        await app.RunAsync("type", "Profile name", "My 720p");
+        await app.RunAsync("set", "Profile video quality", "720");
+        await app.RunAsync("set", "Profile container", "mkv");
+        await app.RunAsync("check", "Embed thumbnail");
+        await app.RunAsync("type", "Profile extra arguments", "--no-mtime");
+        await app.RunAsync("click", "button:Save profile");
+
+        await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(Profiles)).Any(r => r.Contains("My 720p")), "the profile is listed");
+        var saved = FindProfile("My 720p")!;
+        saved.IsBuiltIn.Should().BeFalse();
+        saved.VideoQuality.Should().Be("720");
+        saved.Format.Should().Be("mkv");
+        saved.EmbedThumbnail.Should().BeTrue();
+        saved.CustomArguments.Should().Be("--no-mtime");
+    }
+
+    [Fact]
+    public async Task Profiles_CloneThenEdit_ShouldSaveTheCopy()
+    {
+        await app.RunAsync("click", $"{Profiles} >> row:Audio Only (MP3) >> Clone");
+        (await app.RunAsync("get", "Profile name")).Should().Be("Audio Only (MP3) copy");
+        await app.RunAsync("type", "Profile name", "My MP3");
+        await app.RunAsync("set", "Profile audio quality", "320");
+        await app.RunAsync("click", "button:Save profile");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(FindProfile("My MP3") != null), "the copy is saved");
+        FindProfile("My MP3")!.AudioQuality.Should().Be("320");
+        FindProfile("My MP3")!.AudioOnly.Should().BeTrue();
+
+        await app.RunAsync("click", $"{Profiles} >> row:My MP3 >> Edit");
+        await app.RunAsync("set", "Profile audio format", "m4a");
+        await app.RunAsync("click", "button:Save profile");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(FindProfile("My MP3")?.AudioFormat == "m4a"), "the change is saved");
+        FindProfile("Audio Only (MP3)")!.AudioQuality.Should().Be("192", "the built-in profile is not changed");
+    }
+
+    [Fact]
+    public async Task Profiles_NotAllowedValues_ShouldKeepSaveDisabled()
+    {
+        await app.RunAsync("click", "button:New profile");
+        await app.RunAsync("type", "Profile name", "Sorted by uploader");
+        await app.RunAsync("type", "Profile file-name template", "%(uploader)s/%(title)s.%(ext)s");
+        (await app.RunAsync("get", "button:Save profile", "enabled")).Should().Be("no");
+        (await app.RunAsync("text")).Should().Contain("file name only");
+
+        await app.RunAsync("clear", "Profile file-name template");
+        await app.RunAsync("type", "Profile extra arguments", "--exec \"rm x\"");
+        (await app.RunAsync("get", "button:Save profile", "enabled")).Should().Be("no");
+        (await app.RunAsync("text")).Should().Contain("cannot be used in a profile");
+
+        await app.RunAsync("click", "button:Cancel");
+        FindProfile("Sorted by uploader").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Profiles_DeleteOfAProfileInUse_ShouldBeRefused()
+    {
+        await using (var context = app.OpenDatabase())
+        {
+            var profile = new DownloadProfile { Name = "Used by a channel", VideoQuality = "720", CreatedAt = DateTime.UtcNow };
+            context.DownloadProfiles.Add(profile);
+            context.Channels.Add(new Channel
+            {
+                Url = "https://www.youtube.com/@profileuser",
+                Name = "Profile user",
+                IsSubscribed = true,
+                LastChecked = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
+                DownloadProfile = profile
+            });
+            await context.SaveChangesAsync();
+        }
+
+        try
+        {
+            // Opening Settings lists the profiles again
+            await app.RunAsync("home");
+            await app.RunAsync("open", "settings");
+            await app.RunAsync("wait", $"{Profiles} >> row:Used by a channel");
+            (await app.RowsAsync(Profiles)).Single(r => r.Contains("Used by a channel")).Should().Contain("Used by 1 channel or playlist");
+
+            await app.RunAsync("click", $"{Profiles} >> row:Used by a channel >> Delete");
+
+            await app.RunAsync("wait", "text:used by 1 channel(s) or playlist(s)");
+            FindProfile("Used by a channel").Should().NotBeNull();
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Profile user");
+        }
+
+        await app.RunAsync("home");
+        await app.RunAsync("open", "settings");
+        await app.RunAsync("click", $"{Profiles} >> row:Used by a channel >> Delete");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(FindProfile("Used by a channel") == null), "an unused profile is deleted");
+    }
+
     private static string Config(string privateKey, string publicKey) => $"""
         [Interface]
         PrivateKey = {privateKey}
@@ -229,4 +350,43 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         Endpoint = 192.0.2.1:51820
         AllowedIPs = 0.0.0.0/0
         """;
+
+    [Fact]
+    public async Task SponsorBlock_ShouldRemoveTheChosenSegmentsOnDownload()
+    {
+        // Other tests may have pointed FFmpeg somewhere else; SponsorBlock needs it to be there
+        var ffmpeg = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp");
+        await app.RunAsync("type", "FFmpeg Path", ffmpeg);
+        try
+        {
+            await app.RunAsync("set", "SponsorBlock", "Remove segments");
+            await app.RunAsync("check", "Intro");
+            await app.RunAsync("uncheck", "Intro");
+            await SaveAsync();
+
+            var settings = app.ReadSettings();
+            settings.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Remove);
+            settings.Download.SponsorBlockCategories.Should().Equal("sponsor", "selfpromo", "interaction");
+            await app.RunAsync("click", "button:Close");
+
+            const string id = "sponsorbl01";
+            await app.RunAsync("open", "queue");
+            await app.RunAsync("click", "#AddUrlButton");
+            await app.RunAsync("type", "textbox:URL", $"https://www.youtube.com/watch?v={id}");
+            await app.RunAsync("click", "button:Add");
+            await app.RunAsync("click", "Start queue");
+
+            await AppFixture.EventuallyAsync(
+                async () => (await app.ReadYtDlpLogAsync()).Any(l => l.Contains(id) && l.Contains("--sponsorblock-remove sponsor,selfpromo,interaction")),
+                "yt-dlp is asked to remove the sponsor, self-promotion and interaction segments");
+        }
+        finally
+        {
+            await app.RunAsync("home");
+            await app.RunAsync("open", "settings");
+            await app.RunAsync("set", "SponsorBlock", "Off");
+            await SaveAsync();
+            app.ReadSettings().Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Off);
+        }
+    }
 }

@@ -1,0 +1,65 @@
+namespace MakeItOffline.Avalonia.Models;
+
+/// <summary>
+/// Which videos to show by what the player remembers of them.
+/// </summary>
+public enum WatchStateFilter
+{
+    /// <summary>Watched or not.</summary>
+    Any,
+
+    /// <summary>Not marked watched, including videos never played.</summary>
+    Unwatched,
+
+    /// <summary>Marked watched, by the player at 90 % or by hand.</summary>
+    Watched,
+
+    /// <summary>Started but not finished, the most recently played first.</summary>
+    ContinueWatching
+}
+
+/// <summary>
+/// Everything the Library is filtered by. All parts combine; an unset part does not filter.
+/// </summary>
+public sealed record LibraryFilter
+{
+    /// <summary>Only the videos of this channel.</summary>
+    public int? ChannelId { get; init; }
+
+    /// <summary>Only the videos of this playlist, in the playlist's order.</summary>
+    public int? PlaylistId { get; init; }
+
+    /// <summary>Only favourite videos.</summary>
+    public bool FavoritesOnly { get; init; }
+
+    /// <summary>True: only videos with a file; false: only videos without one.</summary>
+    public bool? Downloaded { get; init; }
+
+    /// <summary>Only videos with this download status.</summary>
+    public Data.DownloadStatus? Status { get; init; }
+
+    /// <summary>Text found in the title, description or uploader.</summary>
+    public string? SearchText { get; init; }
+
+    /// <summary>
+    /// Only the videos in this library folder. Library folders group videos inside the app; they are not folders on disk.
+    /// </summary>
+    public int? LibraryFolderId { get; init; }
+
+    /// <summary>With <see cref="LibraryFolderId"/>: also the videos of its subfolders.</summary>
+    public bool IncludeSubfolders { get; init; } = true;
+
+    /// <summary>Only videos with this tag.</summary>
+    public int? TagId { get; init; }
+
+    /// <summary>Only videos in this collection.</summary>
+    public int? CollectionId { get; init; }
+
+    /// <summary>Watched, unwatched or started videos.</summary>
+    public WatchStateFilter WatchState { get; init; }
+
+    /// <summary>Whether nothing is filtered.</summary>
+    public bool IsEmpty => ChannelId == null && PlaylistId == null && !FavoritesOnly && Downloaded == null && Status == null
+                           && string.IsNullOrWhiteSpace(SearchText) && LibraryFolderId == null && TagId == null
+                           && CollectionId == null && WatchState == WatchStateFilter.Any;
+}

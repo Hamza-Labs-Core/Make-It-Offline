@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
+using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 
@@ -71,6 +73,18 @@ public class VideoRepository : IVideoRepository
             .OrderBy(pv => pv.Playlist.Name)
             .Select(pv => pv.Playlist.DownloadFolder)
             .FirstOrDefaultAsync();
+    }
+
+    public async Task<PlaylistProfile?> GetPlaylistProfileAsync(int videoId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var found = await context.PlaylistVideos
+            .AsNoTracking()
+            .Where(pv => pv.VideoId == videoId && pv.Playlist.DownloadProfileId != null)
+            .OrderBy(pv => pv.Playlist.Name)
+            .Select(pv => new { pv.Playlist.Name, pv.Playlist.DownloadProfile })
+            .FirstOrDefaultAsync();
+        return found?.DownloadProfile == null ? null : new PlaylistProfile(found.Name, found.DownloadProfile);
     }
 
     public async Task<string?> GetChannelFolderAsync(int channelId, string? appDownloadFolder, string? fallbackLibraryFolder = null)
@@ -415,6 +429,167 @@ public class VideoRepository : IVideoRepository
             .Skip(skip)
             .Take(take)
             .ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = await QueryAsync(context, filter);
+
+        IQueryable<Video> ordered;
+        if (filter.PlaylistId is { } playlistId)
+        {
+            // A playlist has an order of its own
+            ordered = query
+                .OrderBy(v => context.PlaylistVideos
+                    .Where(pv => pv.PlaylistId == playlistId && pv.VideoId == v.Id)
+                    .Min(pv => pv.Position))
+                .ThenBy(v => v.Id);
+        }
+        else if (filter.WatchState == WatchStateFilter.ContinueWatching)
+        {
+            ordered = query
+                .OrderByDescending(v => context.WatchHistories
+                    .Where(w => w.VideoId == v.Id)
+                    .Select(w => (DateTime?)w.LastWatchedAt)
+                    .Max())
+                .ThenBy(v => v.Id);
+        }
+        else
+        {
+            ordered = ApplySorting(query, sortBy, descending);
+        }
+
+        var page = await ordered
+            .Include(v => v.Channel)
+            .Include(v => v.Tags)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+
+        await AddWatchStatesAsync(context, page);
+        return page;
+    }
+
+    public async Task<int> CountAsync(LibraryFilter filter)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await (await QueryAsync(context, filter)).CountAsync();
+    }
+
+    /// <summary>
+    /// The videos that match every part of <paramref name="filter"/> that is set, not ordered.
+    /// </summary>
+    public static async Task<IQueryable<Video>> QueryAsync(MakeItOfflineDbContext context, LibraryFilter filter)
+    {
+        IQueryable<Video> query = context.Videos.AsNoTracking();
+
+        if (filter.PlaylistId is { } playlistId)
+        {
+            query = query.Where(v => context.PlaylistVideos.Any(pv => pv.PlaylistId == playlistId && pv.VideoId == v.Id));
+        }
+
+        if (filter.ChannelId is { } channelId)
+        {
+            query = query.Where(v => v.ChannelId == channelId);
+        }
+
+        if (filter.LibraryFolderId is { } folderId)
+        {
+            // Library folders group videos in the database only; nothing on disk is read
+            var folderIds = filter.IncludeSubfolders
+                ? await GetFolderAndSubfolderIdsAsync(context, folderId)
+                : [folderId];
+            query = query.Where(v => v.FolderId != null && folderIds.Contains(v.FolderId.Value));
+        }
+
+        if (filter.TagId is { } tagId)
+        {
+            query = query.Where(v => v.Tags.Any(t => t.Id == tagId));
+        }
+
+        if (filter.CollectionId is { } collectionId)
+        {
+            query = query.Where(v => v.Collections.Any(c => c.Id == collectionId));
+        }
+
+        if (filter.FavoritesOnly)
+        {
+            query = query.Where(v => v.IsFavorite);
+        }
+
+        if (filter.Downloaded is { } downloaded)
+        {
+            query = downloaded ? query.Where(v => v.FilePath != null) : query.Where(v => v.FilePath == null);
+        }
+
+        if (filter.Status is { } status)
+        {
+            query = query.Where(v => v.Status == status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.SearchText))
+        {
+            var text = filter.SearchText.Trim().ToLower();
+            query = query.Where(v =>
+                v.Title.ToLower().Contains(text) ||
+                (v.Description != null && v.Description.ToLower().Contains(text)) ||
+                (v.Uploader != null && v.Uploader.ToLower().Contains(text)));
+        }
+
+        query = filter.WatchState switch
+        {
+            WatchStateFilter.Watched => query.Where(v => context.WatchHistories.Any(w => w.VideoId == v.Id && w.IsWatched)),
+            WatchStateFilter.Unwatched => query.Where(v => !context.WatchHistories.Any(w => w.VideoId == v.Id && w.IsWatched)),
+            WatchStateFilter.ContinueWatching => query.Where(v => context.WatchHistories.Any(w =>
+                w.VideoId == v.Id && !w.IsWatched && w.PercentComplete > 0 && w.PercentComplete < 90)),
+            _ => query
+        };
+
+        return query;
+    }
+
+    /// <summary>The library folder and all folders inside it, at any depth.</summary>
+    private static async Task<List<int>> GetFolderAndSubfolderIdsAsync(MakeItOfflineDbContext context, int folderId)
+    {
+        var parents = await context.Folders
+            .AsNoTracking()
+            .Select(f => new { f.Id, f.ParentFolderId })
+            .ToListAsync();
+        var children = parents
+            .Where(f => f.ParentFolderId != null)
+            .ToLookup(f => f.ParentFolderId!.Value, f => f.Id);
+
+        var ids = new List<int> { folderId };
+        for (var i = 0; i < ids.Count; i++)
+        {
+            ids.AddRange(children[ids[i]].Where(id => !ids.Contains(id)));
+        }
+
+        return ids;
+    }
+
+    /// <summary>Fills in whether each video was watched, and how far, from the player's history.</summary>
+    private static async Task AddWatchStatesAsync(MakeItOfflineDbContext context, IReadOnlyCollection<Video> videos)
+    {
+        if (videos.Count == 0)
+            return;
+
+        var ids = videos.Select(v => v.Id).ToList();
+        var states = await context.WatchHistories
+            .AsNoTracking()
+            .Where(w => ids.Contains(w.VideoId))
+            .Select(w => new { w.VideoId, w.IsWatched, w.PercentComplete })
+            .ToDictionaryAsync(w => w.VideoId);
+
+        foreach (var video in videos)
+        {
+            if (states.TryGetValue(video.Id, out var state))
+            {
+                video.IsWatched = state.IsWatched;
+                video.WatchPercent = state.PercentComplete;
+            }
+        }
     }
 
     public async Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null)

@@ -18,6 +18,7 @@ public sealed class AppFixture : IAsyncLifetime
 {
     public const int SeededVideos = 40;
     public const int SeededDownloads = 10;
+    public const string SeededSchedule = "Seeded nightly";
 
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(150);
 
@@ -102,6 +103,8 @@ public sealed class AppFixture : IAsyncLifetime
 
     public sealed class OtherApp(AppFixture app, string root, IReadOnlyDictionary<string, string?>? environment = null) : IAsyncDisposable
     {
+        public string Root => root;
+
         public MakeItOfflineDbContext OpenDatabase()
         {
             var path = Path.Combine(root, "Local", "Make-It-Offline", "makeitoffline.db");
@@ -271,6 +274,45 @@ public sealed class AppFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// Makes the library folder <paramref name="folderName"/> (inside <paramref name="parent"/> when given) if it is
+    /// missing, and puts the video called <paramref name="title"/> in it. Returns the video's id, or 0 without a title.
+    /// </summary>
+    public async Task<int> SeedLibraryFolderVideoAsync(string? title, string folderName, string? parent = null)
+    {
+        await using var context = OpenDatabase();
+        int? parentId = null;
+        if (parent != null)
+        {
+            parentId = context.Folders.FirstOrDefault(f => f.Name == parent)?.Id;
+            if (parentId == null)
+            {
+                var made = new Folder { Name = parent };
+                context.Folders.Add(made);
+                await context.SaveChangesAsync();
+                parentId = made.Id;
+            }
+        }
+
+        var folder = context.Folders.FirstOrDefault(f => f.Name == folderName);
+        if (folder == null)
+        {
+            folder = new Folder { Name = folderName, ParentFolderId = parentId };
+            context.Folders.Add(folder);
+            await context.SaveChangesAsync();
+        }
+
+        if (title == null)
+        {
+            return 0;
+        }
+
+        var video = context.Videos.Single(v => v.Title == title);
+        video.FolderId = folder.Id;
+        await context.SaveChangesAsync();
+        return video.Id;
+    }
+
+    /// <summary>
     /// Removes a channel and its videos from the database, so its folder outside the app's download folder
     /// does not tell later downloads where the library is.
     /// </summary>
@@ -278,6 +320,20 @@ public sealed class AppFixture : IAsyncLifetime
     {
         await using var context = OpenDatabase();
         var ids = await context.Channels.Where(c => c.Name == channelName).Select(c => c.Id).ToListAsync();
+        await context.Videos.Where(v => v.ChannelId != null && ids.Contains(v.ChannelId.Value)).ExecuteDeleteAsync();
+        await context.Channels.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync();
+    }
+
+    /// <summary>
+    /// Removes the channels whose address or channel ID contains the text, and their videos.
+    /// </summary>
+    public async Task ForgetChannelsAtAsync(string text)
+    {
+        await using var context = OpenDatabase();
+        var ids = await context.Channels
+            .Where(c => c.Url.Contains(text) || (c.ChannelId != null && c.ChannelId.Contains(text)))
+            .Select(c => c.Id)
+            .ToListAsync();
         await context.Videos.Where(v => v.ChannelId != null && ids.Contains(v.ChannelId.Value)).ExecuteDeleteAsync();
         await context.Channels.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync();
     }
@@ -315,6 +371,16 @@ public sealed class AppFixture : IAsyncLifetime
         };
         context.Channels.Add(channel);
         await context.SaveChangesAsync();
+
+        // A schedule that is not due while the tests run
+        context.ScheduledDownloads.Add(new ScheduledDownload
+        {
+            Name = SeededSchedule,
+            ChannelId = channel.Id,
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = DateTime.UtcNow.AddDays(2),
+            CreatedAt = DateTime.UtcNow
+        });
 
         for (var i = 1; i <= SeededVideos; i++)
         {

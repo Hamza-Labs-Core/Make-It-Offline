@@ -89,6 +89,11 @@ public class ScheduledDownload
     public DateTime? LastRunTime { get; set; }
 
     /// <summary>
+    /// What its last run did, e.g. "Queued 3 of 3 videos" or "Channel no longer exists". Null if it never ran.
+    /// </summary>
+    public string? LastResult { get; set; }
+
+    /// <summary>
     /// Whether this scheduled download is enabled
     /// Disabled schedules will not execute
     /// </summary>
@@ -124,20 +129,38 @@ public class ScheduledDownload
     }
 
     /// <summary>
-    /// Get a user-friendly description of the schedule
+    /// Get a user-friendly description of the schedule, in local time
     /// </summary>
     public string GetScheduleDescription()
     {
+        var next = LocalNextRunTime;
         return ScheduleType switch
         {
-            ScheduleType.Once => $"Once on {NextRunTime:g}",
-            ScheduleType.Daily => $"Daily at {NextRunTime:t}",
-            ScheduleType.Weekly => $"Weekly on {NextRunTime:dddd} at {NextRunTime:t}",
-            ScheduleType.Monthly => $"Monthly on day {NextRunTime.Day} at {NextRunTime:t}",
+            ScheduleType.Once => $"Once on {next:g}",
+            ScheduleType.Daily => $"Daily at {next:t}",
+            ScheduleType.Weekly => $"Weekly on {next:dddd} at {next:t}",
+            ScheduleType.Monthly => $"Monthly on day {next.Day} at {next:t}",
             ScheduleType.Custom => $"Custom: {CronExpression ?? "Not set"}",
             _ => "Unknown schedule"
         };
     }
+
+    /// <summary>The next run in local time.</summary>
+    public DateTime LocalNextRunTime => DateTime.SpecifyKind(NextRunTime, DateTimeKind.Utc).ToLocalTime();
+
+    /// <summary>When it runs, for the list of schedules.</summary>
+    public string Description => GetScheduleDescription();
+
+    /// <summary>What it checks or downloads: the channel's name, or the URL.</summary>
+    public string Target => Channel?.Name ?? Url ?? (ChannelId.HasValue ? "A removed channel" : "Nothing");
+
+    /// <summary>The next run for the list, e.g. "Next: 01/12/2026 02:00", or "Off" when switched off.</summary>
+    public string NextRunDisplay => IsEnabled ? $"Next: {LocalNextRunTime:g}" : "Off";
+
+    /// <summary>The last run for the list, e.g. "Last: 30/11/2026 02:00", or "Never run".</summary>
+    public string LastRunDisplay => LastRunTime is { } last
+        ? $"Last: {DateTime.SpecifyKind(last, DateTimeKind.Utc).ToLocalTime():g}"
+        : "Never run";
 
     /// <summary>
     /// Validate that the schedule has required fields based on type

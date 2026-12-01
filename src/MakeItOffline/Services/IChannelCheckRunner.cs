@@ -1,0 +1,39 @@
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>What started a check. It is shown in the operation's title.</summary>
+public enum CheckTrigger
+{
+    /// <summary>The user pressed a check button.</summary>
+    User,
+
+    /// <summary>A schedule came due, or the user ran a schedule now.</summary>
+    Schedule,
+
+    /// <summary>The app checked when it started.</summary>
+    Startup
+}
+
+/// <summary>One check: the operation it shows in the Queue and what it found.</summary>
+public sealed record ChannelCheckRun(OperationHistoryEntry Operation, ChannelCheckResult Result);
+
+/// <summary>
+/// Checks one channel or playlist as its own operation, with its live output in a terminal and the videos it finds
+/// kept on the operation for its Download All button. Does not need the UI thread.
+/// </summary>
+public interface IChannelCheckRunner
+{
+    Task<ChannelCheckRun> CheckChannelAsync(int channelId, CheckTrigger trigger);
+
+    Task<ChannelCheckRun> CheckPlaylistAsync(int playlistId, CheckTrigger trigger);
+}
+
+/// <summary>Live output of one check.</summary>
+public interface ICheckTerminal
+{
+    void Write(string line);
+
+    void Finish(bool success);
+}

@@ -45,43 +45,6 @@ public sealed class HiddenScreenTests(AppFixture app)
     }
 
     [Fact]
-    public async Task Folders_ShouldBeCreatedFoundAndDeleted()
-    {
-        await OpenAsync("folders");
-        await app.RunAsync("click", "button:New");
-        await app.RunAsync("wait", "treeitem:New Folder");
-        await app.RunAsync("click", "button:Collapse All");
-        (await app.RunAsync("menu", "treeitem:New Folder")).Should().Contain("Delete");
-        await app.RunAsync("menu", "treeitem:New Folder", "New Subfolder");
-        await AppFixture.EventuallyAsync(
-            () =>
-            {
-                using var context = app.OpenDatabase();
-                return Task.FromResult(context.Folders.Any(f => f.ParentFolderId != null));
-            },
-            "the folder has a subfolder");
-
-        // The subfolder is kept, and moves up
-        await app.RunAsync("menu", "treeitem:New Folder[1]", "Delete");
-        await AppFixture.EventuallyAsync(
-            () =>
-            {
-                using var context = app.OpenDatabase();
-                return Task.FromResult(context.Folders.Count() == 1 && context.Folders.All(f => f.ParentFolderId == null));
-            },
-            "only the subfolder is left");
-        await app.RunAsync("menu", "treeitem:New Folder", "Delete");
-        await AppFixture.EventuallyAsync(
-            () =>
-            {
-                using var context = app.OpenDatabase();
-                return Task.FromResult(!context.Folders.Any());
-            },
-            "the folder is gone");
-        await CloseAsync();
-    }
-
-    [Fact]
     public async Task Tags_ShouldBeCreatedAndRemoved()
     {
         await OpenAsync("tags");
@@ -178,22 +141,5 @@ public sealed class HiddenScreenTests(AppFixture app)
         await app.RunAsync("click", "button:Save Changes");
         await AppFixture.EventuallyAsync(() => Task.FromResult(app.ReadSettings().DelayBetweenDownloadsMs == 200), "it is saved");
         await CloseAsync();
-    }
-
-    [Fact]
-    public async Task Schedule_ShouldBeAddedSwitchedAndDeleted()
-    {
-        await app.RunAsync("vm", "run", "ScheduledDownload.ShowAddDialog");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleName", "Nightly");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleUrl", "https://www.youtube.com/watch?v=schedule001");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleType", "Daily");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleNextRunTime", "2030-01-01");
-        await app.RunAsync("vm", "run", "ScheduledDownload.AddSchedule");
-        (await app.RunAsync("vm", "get", "ScheduledDownload.Schedules")).Should().Contain("Nightly");
-
-        await app.RunAsync("vm", "run", "ScheduledDownload.ToggleSchedule", "Nightly");
-        await app.RunAsync("vm", "run", "ScheduledDownload.DeleteSchedule", "Nightly");
-        (await app.RunAsync("vm", "get", "ScheduledDownload.Schedules")).Should().Be("(empty)");
-        (await app.FailAsync("vm", "set", "ScheduledDownload.NewScheduleType", "Sometimes")).Should().Contain("Daily");
     }
 }

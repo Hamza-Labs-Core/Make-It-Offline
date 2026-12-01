@@ -1,0 +1,198 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+
+namespace MakeItOffline.Avalonia.ViewModels.Settings;
+
+/// <summary>
+/// One profile in the Download profiles list of Settings.
+/// </summary>
+public sealed class DownloadProfileRow(DownloadProfile profile, int usageCount)
+{
+    public const string BuiltInEditTip = "Built-in profiles cannot be changed — clone it";
+
+    public DownloadProfile Profile { get; } = profile;
+
+    public int Id => Profile.Id;
+
+    public string Name => Profile.Name;
+
+    public string Summary => Profile.GetDescription();
+
+    public bool IsBuiltIn => Profile.IsBuiltIn;
+
+    /// <summary>Only the user's own profiles can be edited or deleted.</summary>
+    public bool CanChange => !Profile.IsBuiltIn;
+
+    public int UsageCount { get; } = usageCount;
+
+    public string UsageText => UsageCount switch
+    {
+        0 => "Not used by any channel or playlist",
+        1 => "Used by 1 channel or playlist",
+        _ => $"Used by {UsageCount} channels or playlists"
+    };
+
+    public string EditTip => IsBuiltIn ? BuiltInEditTip : $"Change {Name}";
+
+    public string DeleteTip => IsBuiltIn ? "Built-in profiles cannot be deleted" : $"Delete {Name}";
+}
+
+/// <summary>
+/// The Download profiles section of Settings: every profile, with New, Clone, Edit and Delete.
+/// </summary>
+public partial class DownloadProfilesViewModel : ViewModelBase
+{
+    private readonly ProfilesService _profiles;
+    private readonly ILoggerService _logger;
+
+    public DownloadProfilesViewModel(ProfilesService profiles, ILoggerService? logger = null)
+    {
+        _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
+        _logger = logger ?? LoggerService.ForContext<DownloadProfilesViewModel>();
+        Editor = new ProfileEditorViewModel(profiles, logger);
+        Editor.OnSavedAsync = OnSavedAsync;
+    }
+
+    public ProfileEditorViewModel Editor { get; }
+
+    public ObservableCollection<DownloadProfileRow> Profiles { get; } = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    private string? _errorMessage;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatus))]
+    private string? _statusMessage;
+
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+    public bool HasStatus => !string.IsNullOrWhiteSpace(StatusMessage);
+
+    /// <summary>Reads every profile and how many channels and playlists use it.</summary>
+    public async Task LoadAsync()
+    {
+        try
+        {
+            var all = (await _profiles.GetAllProfilesAsync()).ToList();
+            var rows = new System.Collections.Generic.List<DownloadProfileRow>();
+            foreach (var profile in all)
+                rows.Add(new DownloadProfileRow(profile, await _profiles.GetUsageCountAsync(profile.Id)));
+
+            Profiles.Clear();
+            foreach (var row in rows)
+                Profiles.Add(row);
+            _logger.LogDebug("Download profiles listed: {Count}", rows.Count);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"The download profiles could not be read: {ex.Message}";
+            _logger.LogError(ex, "Listing the download profiles failed");
+        }
+    }
+
+    [RelayCommand]
+    private void NewProfile()
+    {
+        ClearMessages();
+        _logger.LogInformation("User action: new download profile");
+        Editor.OpenNew();
+    }
+
+    [RelayCommand]
+    private async Task CloneProfileAsync(DownloadProfileRow? row)
+    {
+        if (row == null)
+            return;
+        ClearMessages();
+        _logger.LogInformation("User action: clone download profile {ProfileId} ({ProfileName})", row.Id, row.Name);
+        var source = await FindAsync(row);
+        if (source != null)
+            Editor.OpenClone(source);
+    }
+
+    [RelayCommand]
+    private async Task EditProfileAsync(DownloadProfileRow? row)
+    {
+        if (row == null)
+            return;
+        ClearMessages();
+        _logger.LogInformation("User action: edit download profile {ProfileId} ({ProfileName})", row.Id, row.Name);
+        if (row.IsBuiltIn)
+        {
+            ErrorMessage = $"'{row.Name}' is built in. {DownloadProfileRow.BuiltInEditTip}.";
+            _logger.LogWarning("Built-in profile {ProfileId} ({ProfileName}) cannot be edited", row.Id, row.Name);
+            return;
+        }
+
+        var profile = await FindAsync(row);
+        if (profile != null)
+            Editor.OpenEdit(profile);
+    }
+
+    [RelayCommand]
+    private async Task DeleteProfileAsync(DownloadProfileRow? row)
+    {
+        if (row == null)
+            return;
+        ClearMessages();
+        _logger.LogInformation("User action: delete download profile {ProfileId} ({ProfileName})", row.Id, row.Name);
+        try
+        {
+            await _profiles.DeleteProfileAsync(row.Id);
+            StatusMessage = $"Deleted the profile '{row.Name}'.";
+            _logger.LogInformation("Download profile deleted: {ProfileId} ({ProfileName})", row.Id, row.Name);
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            ErrorMessage = ex.Message;
+            _logger.LogWarning("Download profile {ProfileId} ({ProfileName}) was not deleted: {Error}", row.Id, row.Name, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"The profile '{row.Name}' could not be deleted: {ex.Message}";
+            _logger.LogError(ex, "Deleting download profile {ProfileId} ({ProfileName}) failed", row.Id, row.Name);
+        }
+    }
+
+    /// <summary>The saved profile, or null with the error shown when it is gone.</summary>
+    private async Task<DownloadProfile?> FindAsync(DownloadProfileRow row)
+    {
+        try
+        {
+            var profile = await _profiles.GetProfileByIdAsync(row.Id);
+            if (profile != null)
+                return profile;
+
+            ErrorMessage = $"The profile '{row.Name}' no longer exists.";
+            _logger.LogWarning("Download profile {ProfileId} ({ProfileName}) no longer exists", row.Id, row.Name);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"The profile '{row.Name}' could not be read: {ex.Message}";
+            _logger.LogError(ex, "Reading download profile {ProfileId} failed", row.Id);
+        }
+
+        return null;
+    }
+
+    private async Task OnSavedAsync(DownloadProfile profile)
+    {
+        StatusMessage = $"Saved the profile '{profile.Name}'.";
+        await LoadAsync();
+    }
+
+    private void ClearMessages()
+    {
+        ErrorMessage = null;
+        StatusMessage = null;
+    }
+}

@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
+using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
 using MakeItOffline.Avalonia.Models.Data;
 
 namespace MakeItOffline.Avalonia.Data.Repositories;
@@ -19,6 +21,11 @@ public enum VideoSortBy
 }
 
 /// <summary>
+/// The download profile of a playlist that holds a video, and that playlist's name for the log.
+/// </summary>
+public sealed record PlaylistProfile(string PlaylistName, DownloadProfile Profile);
+
+/// <summary>
 /// Repository interface for Video entity operations
 /// </summary>
 public interface IVideoRepository
@@ -34,6 +41,11 @@ public interface IVideoRepository
     /// Download folder of a playlist containing the video, if any playlist has one (alphabetical by name when several do).
     /// </summary>
     Task<string?> GetPlaylistDownloadFolderAsync(int videoId);
+
+    /// <summary>
+    /// The profile of the first playlist (alphabetical by name) that holds the video and has a profile, or null.
+    /// </summary>
+    Task<PlaylistProfile?> GetPlaylistProfileAsync(int videoId);
 
     /// <summary>
     /// A channel's download folder. A channel without one is given the folder holding most of its downloaded
@@ -80,6 +92,16 @@ public interface IVideoRepository
         VideoSortBy sortBy = VideoSortBy.DateDownloaded,
         bool descending = true,
         DownloadStatus? statusFilter = null);
+
+    /// <summary>
+    /// One page of the videos that match <paramref name="filter"/>, with their channel, tags and watch state.
+    /// A playlist keeps its own order, and "continue watching" shows the most recently played first; otherwise
+    /// <paramref name="sortBy"/> orders them.
+    /// </summary>
+    Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take);
+
+    /// <summary>How many videos match <paramref name="filter"/>.</summary>
+    Task<int> CountAsync(LibraryFilter filter);
 
     Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null);
     Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null);

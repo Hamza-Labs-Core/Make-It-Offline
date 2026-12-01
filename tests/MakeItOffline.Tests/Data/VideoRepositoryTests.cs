@@ -44,6 +44,33 @@ public class VideoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetPlaylistProfileAsync_ShouldReturnTheFirstPlaylistWithAProfile()
+    {
+        var mp3 = new DownloadProfile { Name = "Audio Only (MP3)", AudioOnly = true, AudioFormat = "mp3" };
+        var hd = new DownloadProfile { Name = "720p", VideoQuality = "720" };
+        var video = new Video { Url = "https://www.youtube.com/watch?v=inplaylists", Title = "In playlists", CreatedAt = DateTime.UtcNow };
+        var lonely = new Video { Url = "https://www.youtube.com/watch?v=noplaylist", Title = "No playlist", CreatedAt = DateTime.UtcNow };
+        _context.AddRange(mp3, hd, video, lonely);
+        foreach (var (name, profile) in new[] { ("A without profile", (DownloadProfile?)null), ("C talks", hd), ("B music", mp3) })
+        {
+            _context.PlaylistVideos.Add(new PlaylistVideo
+            {
+                Playlist = new Playlist { Name = name, Url = $"https://www.youtube.com/playlist?list={name.Replace(' ', '_')}", DownloadProfile = profile, CreatedAt = DateTime.UtcNow },
+                Video = video,
+                AddedAt = DateTime.UtcNow
+            });
+        }
+        await _context.SaveChangesAsync();
+
+        var found = await _repository.GetPlaylistProfileAsync(video.Id);
+
+        found.Should().NotBeNull();
+        found!.PlaylistName.Should().Be("B music");
+        found.Profile.Name.Should().Be("Audio Only (MP3)");
+        (await _repository.GetPlaylistProfileAsync(lonely.Id)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task AddAsync_ShouldAddVideoToDatabase()
     {
         // Arrange

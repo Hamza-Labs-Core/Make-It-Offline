@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using Moq;
+using Xunit;
+
+using DownloadPriority = MakeItOffline.Avalonia.Models.DownloadPriority;
+
+namespace MakeItOffline.Tests.Services;
+
+public class ChannelCheckRunnerTests
+{
+    private readonly Mock<ISubscriptionService> _subscriptions = new();
+    private readonly FakeHistory _history = new();
+    private readonly List<FakeTerminal> _terminals = new();
+    private readonly ChannelCheckRunner _runner;
+
+    public ChannelCheckRunnerTests()
+    {
+        _runner = new ChannelCheckRunner(_subscriptions.Object, _history, title =>
+        {
+            var terminal = new FakeTerminal(title);
+            _terminals.Add(terminal);
+            return terminal;
+        }, action =>
+        {
+            action();
+            return Task.CompletedTask;
+        });
+    }
+
+    private static Video Found(string id) => new() { Url = $"https://www.youtube.com/watch?v={id}", Title = id };
+
+    private void GivenChannel(int id, string name, string? route, ChannelCheckResult result)
+    {
+        _subscriptions.Setup(s => s.GetChannelByIdAsync(id))
+            .ReturnsAsync(new Channel { Id = id, Name = name, Url = $"https://www.youtube.com/@{id}", VpnRoute = route });
+        _subscriptions.Setup(s => s.CheckChannelForNewVideosStreamingAsync(id, It.IsAny<Action<string>>()))
+            .Callback<int, Action<string>>((_, output) => output("[youtube] checking"))
+            .ReturnsAsync(result);
+    }
+
+    [Fact]
+    public async Task CheckChannel_ShouldKeepTheFoundVideosAndTheChannelsRouteOnTheOperation()
+    {
+        GivenChannel(7, "Seeded channel", "Channel gateway", new ChannelCheckResult
+        {
+            Success = true,
+            NewVideos = [Found("a"), Found("b")],
+            TotalEntriesFound = 5,
+            ExistingVideosSkipped = 3
+        });
+
+        var run = await _runner.CheckChannelAsync(7, CheckTrigger.User);
+
+        run.Operation.OperationType.Should().Be(OperationType.Check);
+        run.Operation.FoundVideos.Select(v => v.Title).Should().Equal("a", "b");
+        run.Operation.VpnRoute.Should().Be("Channel gateway");
+        run.Operation.Description.Should().Be("Found 2 new video(s) - click Download All to queue");
+        run.Operation.OutputLines.Should().Contain("[youtube] checking");
+        run.Result.NewVideos.Should().HaveCount(2);
+        _history.Completed.Should().ContainSingle().Which.Status.Should().Be(OperationStatus.Completed);
+        _terminals.Should().ContainSingle().Which.Lines.Should().Contain("[youtube] checking");
+        _terminals[0].Success.Should().BeTrue();
+        _subscriptions.Verify(s => s.CheckChannelForNewVideosStreamingAsync(7, It.IsAny<Action<string>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckChannel_WithNothingNew_ShouldSaySoAndKeepNoRoute()
+    {
+        GivenChannel(7, "Seeded channel", "Channel gateway", new ChannelCheckResult { Success = true, TotalEntriesFound = 4, ExistingVideosSkipped = 4 });
+
+        var run = await _runner.CheckChannelAsync(7, CheckTrigger.User);
+
+        run.Operation.HasFoundVideos.Should().BeFalse();
+        run.Operation.VpnRoute.Should().BeNull();
+        run.Operation.Description.Should().Be("No new videos found (4 downloaded, 4 total)");
+    }
+
+    [Fact]
+    public async Task CheckChannel_ThatFails_ShouldMarkTheOperationFailedWithTheError()
+    {
+        GivenChannel(7, "Seeded channel", null, new ChannelCheckResult { Success = false, ErrorMessage = "This channel does not exist" });
+
+        var run = await _runner.CheckChannelAsync(7, CheckTrigger.User);
+
+        run.Result.Success.Should().BeFalse();
+        run.Operation.Description.Should().Be("Failed: This channel does not exist");
+        _history.Completed.Should().ContainSingle().Which.Should().Be((OperationStatus.Failed, "This channel does not exist"));
+        _terminals[0].Success.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CheckChannel_ThatThrows_ShouldMarkTheOperationFailed()
+    {
+        _subscriptions.Setup(s => s.GetChannelByIdAsync(7)).ReturnsAsync(new Channel { Id = 7, Name = "Broken", Url = "https://x.test/@b" });
+        _subscriptions.Setup(s => s.CheckChannelForNewVideosStreamingAsync(7, It.IsAny<Action<string>>()))
+            .ThrowsAsync(new InvalidOperationException("yt-dlp is missing"));
+
+        var run = await _runner.CheckChannelAsync(7, CheckTrigger.User);
+
+        run.Result.Success.Should().BeFalse();
+        run.Result.ErrorMessage.Should().Be("yt-dlp is missing");
+        run.Operation.OutputLines.Should().Contain("[ERROR] InvalidOperationException: yt-dlp is missing");
+        _history.Completed.Should().ContainSingle().Which.Status.Should().Be(OperationStatus.Failed);
+    }
+
+    [Fact]
+    public async Task CheckChannel_ThatIsGone_ShouldFailWithoutCheckingAnything()
+    {
+        var run = await _runner.CheckChannelAsync(99, CheckTrigger.Schedule);
+
+        run.Result.Success.Should().BeFalse();
+        run.Operation.Title.Should().Be("Check channel 99 (scheduled)");
+        _subscriptions.Verify(s => s.CheckChannelForNewVideosStreamingAsync(It.IsAny<int>(), It.IsAny<Action<string>>()), Times.Never);
+        _terminals.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CheckTrigger.User, "Check Seeded channel")]
+    [InlineData(CheckTrigger.Schedule, "Check Seeded channel (scheduled)")]
+    [InlineData(CheckTrigger.Startup, "Check Seeded channel (at startup)")]
+    public async Task CheckChannel_ShouldNameWhatStartedItInTheTitle(CheckTrigger trigger, string title)
+    {
+        GivenChannel(7, "Seeded channel", null, new ChannelCheckResult { Success = true });
+
+        var run = await _runner.CheckChannelAsync(7, trigger);
+
+        run.Operation.Title.Should().Be(title);
+        _terminals[0].Title.Should().Be("Check: Seeded channel");
+    }
+
+    [Fact]
+    public async Task CheckPlaylist_ShouldUseThePlaylistCheckAndItsRoute()
+    {
+        _subscriptions.Setup(s => s.GetPlaylistByIdAsync(3))
+            .ReturnsAsync(new Playlist { Id = 3, Name = "My list", Url = "https://www.youtube.com/playlist?list=x", VpnRoute = "Playlist gateway" });
+        _subscriptions.Setup(s => s.CheckPlaylistForNewVideosStreamingAsync(3, It.IsAny<Action<string>>()))
+            .ReturnsAsync(new ChannelCheckResult { Success = true, NewVideos = [Found("p")] });
+
+        var run = await _runner.CheckPlaylistAsync(3, CheckTrigger.Schedule);
+
+        run.Operation.Title.Should().Be("Check My list (scheduled)");
+        run.Operation.VpnRoute.Should().Be("Playlist gateway");
+        run.Operation.FoundVideos.Should().ContainSingle();
+        _subscriptions.Verify(s => s.CheckPlaylistForNewVideosStreamingAsync(3, It.IsAny<Action<string>>()), Times.Once);
+        _subscriptions.Verify(s => s.CheckChannelForNewVideosStreamingAsync(It.IsAny<int>(), It.IsAny<Action<string>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task FoundVideoQueuer_ShouldQueueEachVideoOnTheRouteOnceAndSayHowMany()
+    {
+        var queue = new Mock<IDownloadQueueManager>();
+        queue.Setup(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=bad", DownloadPriority.Normal, "Gateway"))
+            .ThrowsAsync(new InvalidOperationException("no"));
+        var entry = new OperationHistoryEntry { VpnRoute = "Gateway" };
+        entry.AddFoundVideos([Found("a"), Found("bad"), Found("c")]);
+        var queuer = new FoundVideoQueuer(queue.Object, action =>
+        {
+            action();
+            return Task.CompletedTask;
+        });
+
+        var added = await queuer.QueueAsync(entry);
+        var again = await queuer.QueueAsync(entry);
+
+        added.Should().Be(2);
+        again.Should().Be(0);
+        queue.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=a", DownloadPriority.Normal, "Gateway"), Times.Once);
+        queue.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=c", DownloadPriority.Normal, "Gateway"), Times.Once);
+        entry.HasFoundVideos.Should().BeFalse();
+        entry.Description.Should().Be("Queued 2 of 3 videos");
+    }
+
+    [Fact]
+    public async Task FoundVideoQueuer_WithoutARoute_ShouldUseTheAppDefault()
+    {
+        var queue = new Mock<IDownloadQueueManager>();
+        var entry = new OperationHistoryEntry();
+        entry.AddFoundVideos([Found("a")]);
+
+        (await new FoundVideoQueuer(queue.Object, action =>
+        {
+            action();
+            return Task.CompletedTask;
+        }).QueueAsync(entry)).Should().Be(1);
+
+        queue.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=a", DownloadPriority.Normal), Times.Once);
+        entry.Description.Should().Be("Queued 1 of 1 videos");
+    }
+
+    private sealed class FakeTerminal(string title) : ICheckTerminal
+    {
+        public string Title { get; } = title;
+
+        public List<string> Lines { get; } = new();
+
+        public bool? Success { get; private set; }
+
+        public void Write(string line) => Lines.Add(line);
+
+        public void Finish(bool success) => Success = success;
+    }
+
+    private sealed class FakeHistory : IOperationsHistoryService
+    {
+        public ObservableCollection<OperationHistoryEntry> Operations { get; } = new();
+
+        public List<(OperationStatus Status, string? Error)> Completed { get; } = new();
+
+        public OperationHistoryEntry AddOperation(OperationType type, string title, string description = "")
+        {
+            var entry = new OperationHistoryEntry { OperationType = type, Title = title, Description = description, Status = OperationStatus.InProgress };
+            Operations.Add(entry);
+            return entry;
+        }
+
+        public void UpdateProgress(OperationHistoryEntry entry, int current, int total, string? description = null)
+        {
+        }
+
+        public void Complete(OperationHistoryEntry entry, OperationStatus status = OperationStatus.Completed, string? errorMessage = null)
+        {
+            entry.Status = status;
+            Completed.Add((status, errorMessage));
+        }
+
+        public void ClearAll() => Operations.Clear();
+
+        public void ClearCompleted()
+        {
+        }
+    }
+}

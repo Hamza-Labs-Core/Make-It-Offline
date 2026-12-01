@@ -91,8 +91,23 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
         schedule.UpdatedAt = DateTime.UtcNow;
-        context.ScheduledDownloads.Update(schedule);
-        await context.SaveChangesAsync();
+
+        // Only the schedule: its channel and profile, loaded for display, must not overwrite their newer data
+        var channel = schedule.Channel;
+        var profile = schedule.DownloadProfile;
+        schedule.Channel = null;
+        schedule.DownloadProfile = null;
+        try
+        {
+            context.Entry(schedule).State = EntityState.Modified;
+            await context.SaveChangesAsync();
+        }
+        finally
+        {
+            schedule.Channel = channel?.Id == schedule.ChannelId ? channel : null;
+            schedule.DownloadProfile = profile?.Id == schedule.DownloadProfileId ? profile : null;
+        }
+
         return schedule;
     }
 

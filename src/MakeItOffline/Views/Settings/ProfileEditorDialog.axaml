@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.ProfileEditorDialog"
+             x:DataType="vm:ProfileEditorViewModel">
+
+    <!-- New, clone or edit a download profile; Save stays disabled until the values are allowed -->
+    <Panel IsVisible="{Binding IsOpen}" Background="{DynamicResource OverlayBackgroundBrush}">
+        <Border Classes="Dialog" Width="560" MaxHeight="720" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <TextBlock Grid.Row="0" Text="{Binding Title}" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"
+                           Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="10" Margin="0,0,14,0">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Name" Classes="SectionHeader"/>
+                            <TextBox AutomationProperties.Name="Profile name" Text="{Binding Name}" Watermark="e.g. 720p with thumbnail"/>
+                        </StackPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Description" Classes="SectionHeader"/>
+                            <TextBox AutomationProperties.Name="Profile description" Text="{Binding Description}" Watermark="Optional"/>
+                        </StackPanel>
+
+                        <CheckBox Content="Audio only" IsChecked="{Binding AudioOnly}"/>
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding IsVideo}">
+                            <StackPanel Grid.Column="0" Spacing="4">
+                                <TextBlock Text="Video quality" Classes="SectionHeader"/>
+                                <ComboBox AutomationProperties.Name="Profile video quality" HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding VideoQualities}" SelectedItem="{Binding VideoQuality}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Text="Container" Classes="SectionHeader"/>
+                                <ComboBox AutomationProperties.Name="Profile container" HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding Containers}" SelectedItem="{Binding Container}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding AudioOnly}">
+                            <StackPanel Grid.Column="0" Spacing="4">
+                                <TextBlock Text="Audio format" Classes="SectionHeader"/>
+                                <ComboBox AutomationProperties.Name="Profile audio format" HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding AudioFormats}" SelectedItem="{Binding AudioFormat}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Text="Audio quality (kbps)" Classes="SectionHeader"/>
+                                <ComboBox AutomationProperties.Name="Profile audio quality" HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding AudioQualities}" SelectedItem="{Binding AudioQuality}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                            <CheckBox Content="Embed thumbnail" IsChecked="{Binding EmbedThumbnail}"/>
+                            <CheckBox Content="Embed metadata" IsChecked="{Binding EmbedMetadata}"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="File-name template" Classes="SectionHeader"/>
+                            <TextBox AutomationProperties.Name="Profile file-name template" Text="{Binding OutputTemplate}"
+                                     Watermark="%(title)s.%(ext)s (default)"/>
+                            <TextBlock Text="The file name only. The folder is always the channel's or playlist's folder."
+                                       Classes="Meta" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Extra yt-dlp arguments" Classes="SectionHeader"/>
+                            <TextBox AutomationProperties.Name="Profile extra arguments" Text="{Binding CustomArguments}"
+                                     Watermark="e.g. --no-mtime --limit-rate 2M"/>
+                            <TextBlock Text="Options that run programs or put files elsewhere (--exec, -o, -P, --batch-file, --download-archive, --config-location) cannot be used."
+                                       Classes="Meta" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding ValidationError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasValidationError}"/>
+                        <StackPanel Spacing="6" IsVisible="{Binding HasError}">
+                            <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
+                            <controls:LogActions Text="{Binding ErrorMessage}" CopyLabel="Copy error"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                    <Button Content="Save profile" Classes="PrimaryButton" Command="{Binding SaveCommand}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Panel>
+</UserControl>

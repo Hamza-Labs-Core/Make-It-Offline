@@ -31,7 +31,8 @@ public static class SystemShell
 
     public static void Start(ProcessStartInfo startInfo)
     {
-        LastOpened = $"{startInfo.FileName} {startInfo.Arguments}".Trim();
+        var arguments = startInfo.ArgumentList.Count > 0 ? string.Join(' ', startInfo.ArgumentList) : startInfo.Arguments;
+        LastOpened = $"{startInfo.FileName} {arguments}".Trim();
 
         if (IsSuppressed)
         {

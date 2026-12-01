@@ -443,6 +443,51 @@ public class DownloadQueueManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AddToQueueAsync_WithAProfile_ShouldShowItAndKeepItAcrossARestart()
+    {
+        var profile = new MakeItOffline.Avalonia.Models.Data.DownloadProfile { Name = "Audio Only (MP3)", AudioOnly = true, AudioFormat = "mp3" };
+        _context.DownloadProfiles.Add(profile);
+        await _context.SaveChangesAsync();
+        var profiles = new ProfileRepository(_contextFactory);
+        var downloads = new DownloadService(_settings, _videoRepository, _logger, null, null, profiles);
+        var manager = new DownloadQueueManager(_queueRepository, downloads, _logger, new DownloadThrottleService(_settings, _logger), _settings);
+        await manager.PauseAllAsync();
+
+        await manager.AddToQueueAsync("https://example.com/with-profile", DownloadPriority.Normal, null, profile.Id);
+        await manager.AddToQueueAsync("https://example.com/without-profile", DownloadPriority.Normal, null, null);
+
+        var added = manager.QueueItems.Single(i => i.Url.EndsWith("with-profile"));
+        Assert.Equal(profile.Id, added.ProfileId);
+        Assert.Equal("Profile: Audio Only (MP3)", added.ProfileDisplay);
+        Assert.Null(manager.QueueItems.Single(i => i.Url.EndsWith("without-profile")).ProfileDisplay);
+
+        var restarted = new DownloadQueueManager(_queueRepository, downloads, _logger, new DownloadThrottleService(_settings, _logger), _settings);
+        await Task.Delay(300);
+        var restored = restarted.QueueItems.Single(i => i.Url.EndsWith("with-profile"));
+        Assert.Equal(profile.Id, restored.ProfileId);
+        Assert.Equal("Profile: Audio Only (MP3)", restored.ProfileDisplay);
+        Assert.Null(restarted.QueueItems.Single(i => i.Url.EndsWith("without-profile")).ProfileId);
+
+        await restarted.StopQueueAsync();
+        await manager.StopQueueAsync();
+    }
+
+    [Fact]
+    public async Task AddToQueueAsync_WithAProfileThatNoLongerExists_ShouldQueueWithoutAProfileName()
+    {
+        var downloads = new DownloadService(_settings, _videoRepository, _logger, null, null, new ProfileRepository(_contextFactory));
+        var manager = new DownloadQueueManager(_queueRepository, downloads, _logger, new DownloadThrottleService(_settings, _logger), _settings);
+        await manager.PauseAllAsync();
+
+        await manager.AddToQueueAsync("https://example.com/deleted-profile", DownloadPriority.Normal, null, 4242);
+
+        var added = manager.QueueItems.Single(i => i.Url.EndsWith("deleted-profile"));
+        Assert.Equal(4242, added.ProfileId);
+        Assert.Null(added.ProfileDisplay);
+        await manager.StopQueueAsync();
+    }
+
+    [Fact]
     public async Task MaxConcurrentDownloads_ShouldBeRespected()
     {
         // Arrange

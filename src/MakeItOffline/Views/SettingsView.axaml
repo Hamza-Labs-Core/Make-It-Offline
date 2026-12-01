@@ -2,6 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             xmlns:settingsvm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              x:Class="MakeItOffline.Avalonia.Views.SettingsView"
              x:DataType="vm:MainWindowViewModel">
 
@@ -191,6 +194,10 @@
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 
+        <settings:DownloadProfilesPanel DataContext="{Binding DownloadProfiles}"/>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
         <!-- Bandwidth Limiting -->
         <StackPanel Spacing="8">
             <TextBlock Text="Bandwidth" Classes="SectionHeader"/>
@@ -257,6 +264,35 @@
             <CheckBox Content="Save dubbed audio tracks as separate files"
                      IsChecked="{Binding Settings.Download.DownloadDubs}"
                      FontSize="12"/>
+
+            <!-- SponsorBlock: sponsor reads and the like, marked as chapters or cut out -->
+            <StackPanel Spacing="4" Margin="0,6,0,0">
+                <TextBlock Text="SponsorBlock" FontSize="12" FontWeight="SemiBold"/>
+                <ComboBox AutomationProperties.Name="SponsorBlock" Width="260"
+                          ItemsSource="{Binding SponsorBlock.Modes}" SelectedItem="{Binding SponsorBlock.SelectedMode}"/>
+                <TextBlock Classes="SectionDesc" TextWrapping="Wrap"
+                           Text="Uses the SponsorBlock community database. Marking adds chapters you can skip. Removing cuts the segments out and re-encodes around the cuts, which can take long for big files and shortens the video. Both need FFmpeg; without it videos download without SponsorBlock."/>
+                <ItemsControl ItemsSource="{Binding SponsorBlock.Categories}" IsEnabled="{Binding SponsorBlock.IsEnabled}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="settingsvm:SponsorBlockCategoryChoice">
+                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,0,12,0" FontSize="12"
+                                      AutomationProperties.Name="{Binding Label}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Expander Header="Advanced: SponsorBlock server">
+                    <StackPanel Spacing="4" Margin="0,6,0,0">
+                        <TextBlock Text="Another SponsorBlock server. Leave empty for the default one." Classes="SectionDesc" TextWrapping="Wrap"/>
+                        <TextBox AutomationProperties.Name="SponsorBlock API URL" Text="{Binding Settings.Download.SponsorBlockApiUrl}"
+                                 Watermark="https://sponsor.ajay.app" Height="26" FontSize="12"/>
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
             <Grid ColumnDefinitions="*,80" Margin="0,4,0,0">
                 <TextBlock Text="Per-domain limit" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 <NumericUpDown Grid.Column="1"
@@ -423,6 +459,77 @@
                        Click="OpenDataFolder_Click"
                        Classes="SecondaryButton"
                        Padding="12,4"/>
+            </StackPanel>
+
+            <!-- Backups -->
+            <StackPanel Spacing="8" Margin="0,8,0,0"
+                        DataContext="{Binding Backups}"
+                        x:DataType="settingsvm:BackupSettingsViewModel">
+                <TextBlock Text="Backups" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="Copies of the library database, kept in the backups folder."
+                           FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Backup mode" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <ComboBox Grid.Column="1"
+                              ItemsSource="{Binding Modes}"
+                              SelectedItem="{Binding SelectedMode}"
+                              AutomationProperties.Name="Backup mode"
+                              ToolTip.Tip="Off: none. Keep one: a copy at every start, replacing the last. Daily: one a day. Every start: a copy at every start."
+                              Width="180">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="settingsvm:BackupModeOption">
+                                <TextBlock Text="{Binding Label}"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowKeepCount}">
+                    <TextBlock Text="Backups to keep" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <NumericUpDown Grid.Column="1"
+                                   Value="{Binding Settings.Backup.KeepCount}"
+                                   Minimum="1"
+                                   Maximum="100"
+                                   Increment="1"
+                                   FormatString="0"
+                                   AutomationProperties.Name="Backups to keep"
+                                   Width="180"/>
+                </Grid>
+                <TextBlock Text="{Binding SummaryText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Back up now"
+                            Command="{Binding BackUpNowCommand}"
+                            ToolTip.Tip="Make a copy of the library database now"
+                            Classes="SecondaryButton"
+                            Padding="12,4"/>
+                    <Button Content="Open backups folder"
+                            Command="{Binding OpenBackupsFolderCommand}"
+                            ToolTip.Tip="{Binding BackupsFolder}"
+                            Classes="SecondaryButton"
+                            Padding="12,4"/>
+                    <Button Content="Restore from backup…"
+                            Command="{Binding RestoreFromBackupCommand}"
+                            ToolTip.Tip="Replace the library with a backup; the app restarts"
+                            Classes="SecondaryButton"
+                            Padding="12,4"/>
+                </StackPanel>
+                <ProgressBar IsIndeterminate="True"
+                             IsVisible="{Binding IsBusy}"
+                             Height="4"/>
+                <StackPanel Spacing="6"
+                            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{Binding StatusText}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"/>
+                    <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"/>
+                </StackPanel>
             </StackPanel>
         </StackPanel>
 

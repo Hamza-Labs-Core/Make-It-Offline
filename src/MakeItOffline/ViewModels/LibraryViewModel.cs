@@ -70,12 +70,80 @@ public partial class LibraryViewModel : ViewModelBase
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFilteredBySource))]
+    [NotifyPropertyChangedFor(nameof(SourceName))]
     private Playlist? _playlistFilter;
 
     /// <summary>
-    /// Whether only the videos of one channel or playlist are shown.
+    /// Whether only the videos of one channel, playlist or library folder are shown.
     /// </summary>
-    public bool IsFilteredBySource => SelectedChannel != null || PlaylistFilter != null;
+    public bool IsFilteredBySource => SelectedChannel != null || PlaylistFilter != null || SelectedLibraryFolder != null;
+
+    /// <summary>The playlist or library folder shown, next to "All Videos".</summary>
+    public string? SourceName => PlaylistFilter?.Name ?? SelectedLibraryFolder?.Name;
+
+    /// <summary>
+    /// The library folder whose videos are shown, if any. Library folders group videos inside the app;
+    /// nothing on disk is moved.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFilteredBySource))]
+    [NotifyPropertyChangedFor(nameof(SourceName))]
+    private FolderViewModel? _selectedLibraryFolder;
+
+    /// <summary>Whether the Library folders section of the sidebar is open.</summary>
+    [ObservableProperty]
+    private bool _isLibraryFoldersSectionOpen = true;
+
+    /// <summary>With a library folder chosen: also show the videos of its subfolders.</summary>
+    [ObservableProperty]
+    private bool _includeSubfolders = true;
+
+    /// <summary>Watched, unwatched or started videos, as chosen in "Show".</summary>
+    [ObservableProperty]
+    private WatchStateFilter _watchFilter = WatchStateFilter.Any;
+
+    /// <summary>
+    /// Everything the list is filtered by. Channel, playlist and library folder exclude each other; the rest combine with them.
+    /// </summary>
+    public LibraryFilter CurrentFilter => new()
+    {
+        PlaylistId = PlaylistFilter?.Id,
+        ChannelId = PlaylistFilter == null ? SelectedChannel?.Id : null,
+        LibraryFolderId = SelectedLibraryFolder?.Id,
+        IncludeSubfolders = IncludeSubfolders,
+        FavoritesOnly = IsFavoritesFilter,
+        Downloaded = IsDownloadedFilter ? true : IsNotDownloadedFilter ? false : null,
+        Status = StatusFilter,
+        SearchText = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery,
+        WatchState = WatchFilter
+    };
+
+    /// <summary>What the last action on videos did, or why it failed; shown above the list until dismissed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActionResult))]
+    private string? _actionResult;
+
+    [ObservableProperty]
+    private bool _isActionError;
+
+    public bool HasActionResult => !string.IsNullOrEmpty(ActionResult);
+
+    /// <summary>The videos being added to a library folder, while the folder picker is open.</summary>
+    private IReadOnlyList<int> _videosToFile = [];
+
+    [ObservableProperty]
+    private bool _isLibraryFolderPickerOpen;
+
+    /// <summary>The library folder chosen in the picker.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmAddToLibraryFolderCommand))]
+    private FolderViewModel? _pickedLibraryFolder;
+
+    /// <summary>"Add 2 videos to:" in the picker.</summary>
+    [ObservableProperty]
+    private string _libraryFolderPickerTitle = string.Empty;
+
+    private bool _isChangingSource;
 
     [ObservableProperty]
     private VideoSortBy _selectedSort = VideoSortBy.DateDownloaded;
@@ -162,6 +230,7 @@ public partial class LibraryViewModel : ViewModelBase
 
     private CancellationTokenSource? _searchCts;
     private readonly IBatchOperationService? _batchOperationService;
+    private readonly IVideoStateService _videoStateService;
     private readonly AppSettings? _settings;
 
     public LibraryViewModel() : this(null, null, null, null)
@@ -172,16 +241,20 @@ public partial class LibraryViewModel : ViewModelBase
         IVideoRepository? videoRepository = null,
         IDbContextFactory<MakeItOfflineDbContext>? contextFactory = null,
         IBatchOperationService? batchOperationService = null,
-        AppSettings? settings = null)
+        AppSettings? settings = null,
+        IFolderRepository? folderRepository = null,
+        IVideoStateService? videoStateService = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
         _contextFactory = contextFactory ?? new SimpleDbContextFactory();
         _videoRepository = videoRepository ?? new VideoRepository(_contextFactory);
+        _videoStateService = videoStateService ?? new VideoStateService(_contextFactory);
         _settings = settings;
 
-        // Initialize folder repository and folder tree view model
-        var folderRepository = new FolderRepository(_contextFactory);
+        // Library folders: the tree in the sidebar, which loads itself
+        folderRepository ??= new FolderRepository(_contextFactory);
         FolderTreeViewModel = new FolderTreeViewModel(folderRepository);
+        FolderTreeViewModel.SelectedFolderChanged += OnLibraryFolderChosen;
 
         // Initialize batch operation service if not provided
         if (batchOperationService == null)
@@ -215,12 +288,6 @@ public partial class LibraryViewModel : ViewModelBase
         // Load channels for sidebar
         await LoadChannelsAsync();
 
-        // Load folders in sidebar (if still used)
-        if (FolderTreeViewModel != null)
-        {
-            await FolderTreeViewModel.LoadFoldersCommand.ExecuteAsync(null);
-        }
-
         await LoadInitialDataAsync();
     }
 
@@ -250,13 +317,71 @@ public partial class LibraryViewModel : ViewModelBase
 
     partial void OnSelectedChannelChanged(Channel? value)
     {
+        if (_isChangingSource)
+            return;
+
         if (value != null)
         {
-            PlaylistFilter = null;
+            // A channel replaces the playlist or library folder shown; "Show" and the search stay
+            ChangeSource(() =>
+            {
+                PlaylistFilter = null;
+                ClearLibraryFolder();
+            });
         }
+
+        _logger.LogInformation("Library channel chosen: {ChannelId} {Name}", value?.Id.ToString() ?? "none", value?.Name ?? "(all)");
 
         // Refresh the video list when channel selection changes
         _ = LoadPageAsync(1);
+    }
+
+    /// <summary>Changes channel, playlist or library folder without each change reloading.</summary>
+    private void ChangeSource(Action change)
+    {
+        var was = _isChangingSource;
+        _isChangingSource = true;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _isChangingSource = was;
+        }
+    }
+
+    private void ClearLibraryFolder()
+    {
+        SelectedLibraryFolder = null;
+        if (FolderTreeViewModel != null)
+            FolderTreeViewModel.SelectedFolder = null;
+    }
+
+    private void OnLibraryFolderChosen(object? sender, FolderViewModel? folder)
+    {
+        if (_isChangingSource)
+            return;
+
+        ChangeSource(() =>
+        {
+            SelectedLibraryFolder = folder;
+            if (folder != null)
+            {
+                PlaylistFilter = null;
+                SelectedChannel = null;
+            }
+        });
+
+        _logger.LogInformation("Showing library folder {FolderId} {Name}", folder?.Id.ToString() ?? "none", folder?.Name ?? "(none)");
+        _ = LoadPageAsync(1);
+    }
+
+    partial void OnIncludeSubfoldersChanged(bool value)
+    {
+        _logger.LogInformation("Library folder subfolders {State}", value ? "included" : "left out");
+        if (SelectedLibraryFolder != null)
+            _ = LoadPageAsync(1);
     }
 
 
@@ -325,8 +450,11 @@ public partial class LibraryViewModel : ViewModelBase
                 return;
             }
 
-            SelectedChannel = null;
-            PlaylistFilter = playlist;
+            ChangeSource(() =>
+            {
+                SelectedChannel = null;
+                PlaylistFilter = playlist;
+            });
             _logger.LogInformation("Showing playlist {PlaylistName} (ID: {PlaylistId})", playlist.Name, playlistId);
             await LoadInitialDataAsync();
         }
@@ -341,6 +469,8 @@ public partial class LibraryViewModel : ViewModelBase
     /// </summary>
     private void ClearStatusAndSearch()
     {
+        ChangeSource(ClearLibraryFolder);
+        WatchFilter = WatchStateFilter.Any;
         IsFavoritesFilter = false;
         IsDownloadedFilter = false;
         IsNotDownloadedFilter = false;
@@ -348,21 +478,19 @@ public partial class LibraryViewModel : ViewModelBase
         SearchQuery = string.Empty;
     }
 
+    /// <summary>"All Videos": shows every channel, playlist and library folder again; "Show" and the search stay.</summary>
     [RelayCommand]
     private void ClearChannelFilter()
     {
-        var wasPlaylist = PlaylistFilter != null;
-        PlaylistFilter = null;
-
-        // Clearing the channel reloads by itself
-        if (SelectedChannel != null)
+        ChangeSource(() =>
         {
+            PlaylistFilter = null;
             SelectedChannel = null;
-        }
-        else if (wasPlaylist)
-        {
-            _ = LoadInitialDataAsync();
-        }
+            ClearLibraryFolder();
+        });
+
+        _logger.LogInformation("Library shows all videos");
+        _ = LoadInitialDataAsync();
     }
 
     private async Task LoadInitialDataAsync()
@@ -387,44 +515,9 @@ public partial class LibraryViewModel : ViewModelBase
             Videos.Clear();
             var skip = (page - 1) * PageSize;
 
-            IEnumerable<Video> pageVideos;
-
-            if (HasCombinedFilter)
-            {
-                await using var context = await _contextFactory.CreateDbContextAsync();
-                var query = BuildFilteredQuery(context);
-                TotalCount = await query.CountAsync();
-
-                // A playlist has an order of its own
-                var sorted = PlaylistFilter == null ? VideoRepository.ApplySorting(query, SelectedSort, SortDescending) : query;
-                pageVideos = await sorted
-                    .Include(v => v.Channel)
-                    .Include(v => v.Tags)
-                    .Skip(skip)
-                    .Take(PageSize)
-                    .ToListAsync();
-            }
-            else if (!string.IsNullOrWhiteSpace(SearchQuery))
-            {
-                TotalCount = await _videoRepository.GetSearchCountAsync(SearchQuery, StatusFilter);
-                pageVideos = await _videoRepository.SearchPagedAsync(
-                    searchQuery: SearchQuery,
-                    skip: skip,
-                    take: PageSize,
-                    sortBy: SelectedSort,
-                    descending: SortDescending,
-                    statusFilter: StatusFilter);
-            }
-            else
-            {
-                TotalCount = await _videoRepository.GetTotalCountAsync(StatusFilter);
-                pageVideos = await _videoRepository.GetPagedAsync(
-                    skip: skip,
-                    take: PageSize,
-                    sortBy: SelectedSort,
-                    descending: SortDescending,
-                    statusFilter: StatusFilter);
-            }
+            var filter = CurrentFilter;
+            TotalCount = await _videoRepository.CountAsync(filter);
+            var pageVideos = await _videoRepository.GetPageAsync(filter, SelectedSort, SortDescending, skip, PageSize);
 
             foreach (var video in pageVideos)
             {
@@ -437,8 +530,8 @@ public partial class LibraryViewModel : ViewModelBase
 
             UpdatePaginationCommands();
 
-            _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} videos (Channel: {Channel})",
-                page, TotalPages, Videos.Count, SelectedChannel?.Name ?? "All");
+            _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} of {Total} videos ({Filter})",
+                page, TotalPages, Videos.Count, TotalCount, filter);
         }
         catch (Exception ex)
         {
@@ -454,62 +547,6 @@ public partial class LibraryViewModel : ViewModelBase
             _pendingPage = null;
             await LoadPageAsync(pending);
         }
-    }
-
-    private bool HasCombinedFilter =>
-        IsFavoritesFilter || IsDownloadedFilter || IsNotDownloadedFilter || SelectedChannel != null || PlaylistFilter != null;
-
-    /// <summary>
-    /// The videos that match everything that is chosen: source, status and search text.
-    /// </summary>
-    private IQueryable<Video> BuildFilteredQuery(MakeItOfflineDbContext context)
-    {
-        IQueryable<Video> query = context.Videos.AsNoTracking();
-
-        if (PlaylistFilter is { } playlist)
-        {
-            query = query
-                .Where(v => context.PlaylistVideos.Any(pv => pv.PlaylistId == playlist.Id && pv.VideoId == v.Id))
-                .OrderBy(v => context.PlaylistVideos
-                    .Where(pv => pv.PlaylistId == playlist.Id && pv.VideoId == v.Id)
-                    .Min(pv => pv.Position));
-        }
-
-        if (SelectedChannel is { } channel)
-        {
-            query = query.Where(v => v.ChannelId == channel.Id);
-        }
-
-        if (IsFavoritesFilter)
-        {
-            query = query.Where(v => v.IsFavorite);
-        }
-
-        if (IsDownloadedFilter)
-        {
-            query = query.Where(v => v.FilePath != null);
-        }
-
-        if (IsNotDownloadedFilter)
-        {
-            query = query.Where(v => v.FilePath == null);
-        }
-
-        if (StatusFilter is { } status)
-        {
-            query = query.Where(v => v.Status == status);
-        }
-
-        if (!string.IsNullOrWhiteSpace(SearchQuery))
-        {
-            var text = SearchQuery.ToLower();
-            query = query.Where(v =>
-                v.Title.ToLower().Contains(text) ||
-                (v.Description != null && v.Description.ToLower().Contains(text)) ||
-                (v.Uploader != null && v.Uploader.ToLower().Contains(text)));
-        }
-
-        return query;
     }
 
     private void UpdatePaginationCommands()
@@ -1205,14 +1242,89 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Puts the selected videos in a library folder (none for null). Only the library changes: files stay where they are.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
     private async Task MoveToFolderAsync(int? folderId)
     {
-        if (_batchOperationService == null || SelectedVideos.Count == 0)
+        if (SelectedVideos.Count == 0)
+            return;
+
+        var name = folderId is { } id ? FolderTreeViewModel?.FindFolder(id)?.Name : null;
+        await FileInLibraryFolderAsync(SelectedVideos.Select(v => v.Id).ToList(), folderId, name);
+        SelectedVideos.Clear();
+    }
+
+    /// <summary>
+    /// Opens the library folder picker for one video (from its menu), or for the selected videos (from the toolbar).
+    /// </summary>
+    [RelayCommand]
+    private void RequestAddToLibraryFolder(Video? video)
+    {
+        var ids = video != null ? [video.Id] : SelectedVideos.Select(v => v.Id).ToList();
+        if (ids.Count == 0)
+        {
+            _logger.LogInformation("Add to library folder: no video chosen");
+            return;
+        }
+
+        _videosToFile = ids;
+        PickedLibraryFolder = null;
+        LibraryFolderPickerTitle = ids.Count == 1 ? $"Add \"{video?.Title ?? SelectedVideos[0].Title}\" to:" : $"Add {ids.Count} videos to:";
+        IsLibraryFolderPickerOpen = true;
+        _logger.LogInformation("Choosing a library folder for {Count} videos", ids.Count);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConfirmAddToLibraryFolder))]
+    private async Task ConfirmAddToLibraryFolderAsync()
+    {
+        var folder = PickedLibraryFolder;
+        if (folder == null)
+            return;
+
+        IsLibraryFolderPickerOpen = false;
+        var fromSelection = _videosToFile.Count > 1 || SelectedVideos.Any(v => _videosToFile.Contains(v.Id));
+        await FileInLibraryFolderAsync(_videosToFile, folder.Id, folder.Name);
+        _videosToFile = [];
+        if (fromSelection)
+            SelectedVideos.Clear();
+    }
+
+    private bool CanConfirmAddToLibraryFolder() => PickedLibraryFolder != null;
+
+    [RelayCommand]
+    private void CancelAddToLibraryFolder()
+    {
+        IsLibraryFolderPickerOpen = false;
+        _videosToFile = [];
+        _logger.LogInformation("Add to library folder cancelled");
+    }
+
+    /// <summary>Takes a video out of its library folder. The file stays where it is.</summary>
+    [RelayCommand]
+    private async Task RemoveFromLibraryFolderAsync(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null)
+            return;
+
+        await FileInLibraryFolderAsync([video.Id], null, null);
+    }
+
+    /// <summary>
+    /// Sets the library folder of the videos through the batch service, then shows what happened and recounts the folders.
+    /// </summary>
+    private async Task FileInLibraryFolderAsync(IReadOnlyList<int> videoIds, int? folderId, string? folderName)
+    {
+        if (_batchOperationService == null || videoIds.Count == 0)
             return;
 
         IsPerformingBatchOperation = true;
-        BatchOperationStatus = $"Moving {SelectedVideos.Count} videos to folder...";
+        BatchOperationStatus = folderId == null
+            ? $"Removing {videoIds.Count} videos from their library folder..."
+            : $"Adding {videoIds.Count} videos to library folder {folderName}...";
+        _logger.LogInformation("Library folder of {Count} videos set to {FolderId} {Name}", videoIds.Count, folderId?.ToString() ?? "none", folderName ?? "(none)");
 
         try
         {
@@ -1222,16 +1334,17 @@ public partial class LibraryViewModel : ViewModelBase
                 BatchOperationStatus = $"{p.Status} ({p.CompletedItems}/{p.TotalItems})";
             });
 
-            var videoIds = SelectedVideos.Select(v => v.Id).ToList();
-            var movedCount = await _batchOperationService.MoveToFolderAsync(videoIds, folderId, progress);
-
-            _logger.LogInformation("Batch move to folder completed: {MovedCount} videos moved", movedCount);
-            SelectedVideos.Clear();
+            var count = await _batchOperationService.MoveToFolderAsync(videoIds, folderId, progress);
+            var videos = count == 1 ? "1 video" : $"{count} videos";
+            ShowResult(folderId == null
+                ? $"Removed {videos} from their library folder. Files on disk were not moved."
+                : $"Added {videos} to library folder \"{folderName}\". Files on disk were not moved.");
+            _logger.LogInformation("Library folder of {Count} of {Total} videos set to {FolderId}", count, videoIds.Count, folderId?.ToString() ?? "none");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error moving videos to folder");
-            BatchOperationStatus = "Move to folder failed";
+            _logger.LogError(ex, "Error setting the library folder of {Count} videos to {FolderId}", videoIds.Count, folderId?.ToString() ?? "none");
+            ShowResult($"Could not change the library folder: {ex.Message}", isError: true);
         }
         finally
         {
@@ -1239,6 +1352,63 @@ public partial class LibraryViewModel : ViewModelBase
             BatchOperationStatus = null;
             BatchOperationProgress = 0;
         }
+
+        if (FolderTreeViewModel != null)
+            await FolderTreeViewModel.RefreshCountsAsync();
+        await LoadPageAsync(CurrentPage);
+    }
+
+    /// <summary>Marks one video (from its menu) or the selected videos (from the toolbar) as watched.</summary>
+    [RelayCommand]
+    private Task MarkWatchedAsync(Video? video) => SetWatchedAsync(video, true);
+
+    /// <summary>Marks one video (from its menu) or the selected videos (from the toolbar) as not watched.</summary>
+    [RelayCommand]
+    private Task MarkUnwatchedAsync(Video? video) => SetWatchedAsync(video, false);
+
+    private async Task SetWatchedAsync(Video? video, bool watched)
+    {
+        var ids = video != null ? [video.Id] : SelectedVideos.Select(v => v.Id).ToList();
+        if (ids.Count == 0)
+            return;
+
+        var state = watched ? "watched" : "unwatched";
+        try
+        {
+            var changed = await _videoStateService.SetWatchedAsync(ids, watched);
+            if (video == null)
+                SelectedVideos.Clear();
+            ShowResult(ids.Count == 1 && video != null
+                ? $"Marked \"{video.Title}\" as {state}."
+                : $"Marked {ids.Count} videos as {state} ({changed} changed).");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error marking {Count} videos as {State}", ids.Count, state);
+            ShowResult($"Could not mark the videos as {state}: {ex.Message}", isError: true);
+        }
+
+        await LoadPageAsync(CurrentPage);
+    }
+
+    /// <summary>Loads the shown page again, e.g. after the player closed, so that watched marks are current.</summary>
+    public Task RefreshCurrentPageAsync() => LoadPageAsync(CurrentPage);
+
+    private void ShowResult(string message, bool isError = false)
+    {
+        IsActionError = isError;
+        ActionResult = message;
+        if (isError)
+            _logger.LogWarning("Library action failed: {Message}", message);
+        else
+            _logger.LogInformation("Library action done: {Message}", message);
+    }
+
+    [RelayCommand]
+    private void DismissActionResult()
+    {
+        ActionResult = null;
+        IsActionError = false;
     }
 
     [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]

@@ -17,6 +17,10 @@ public class SchedulerService : IDisposable
 {
     private readonly IScheduledDownloadRepository _repository;
     private readonly IDownloadQueueManager _queueManager;
+    private readonly IChannelCheckRunner _checkRunner;
+    private readonly FoundVideoQueuer _foundVideoQueuer;
+    private readonly Func<bool> _isUpdatingYtDlp;
+    private readonly Func<DateTime> _utcNow;
     private readonly ILoggerService _logger;
     private Timer? _timer;
     private bool _isProcessing;
@@ -29,12 +33,23 @@ public class SchedulerService : IDisposable
     /// </summary>
     public int CheckIntervalSeconds { get; set; } = 60;
 
+    /// <param name="isUpdatingYtDlp">Whether yt-dlp is being replaced right now; schedules wait until it is done.</param>
+    /// <param name="utcNow">The current time; the clock by default.</param>
+    /// <param name="onUi">Changes what the screen shows; on the UI thread by default.</param>
     public SchedulerService(
         IScheduledDownloadRepository repository,
-        IDownloadQueueManager queueManager)
+        IDownloadQueueManager queueManager,
+        IChannelCheckRunner checkRunner,
+        Func<bool>? isUpdatingYtDlp = null,
+        Func<DateTime>? utcNow = null,
+        Func<Action, Task>? onUi = null)
     {
         _repository = repository;
         _queueManager = queueManager;
+        _checkRunner = checkRunner;
+        _foundVideoQueuer = new FoundVideoQueuer(queueManager, onUi);
+        _isUpdatingYtDlp = isUpdatingYtDlp ?? (() => YtDlpUpdateGate.IsUpdating);
+        _utcNow = utcNow ?? (() => DateTime.UtcNow);
         _logger = LoggerService.ForContext<SchedulerService>();
 
         _logger.LogInformation("SchedulerService initialized with {Interval}s check interval", CheckIntervalSeconds);
@@ -177,85 +192,80 @@ public class SchedulerService : IDisposable
         }
     }
 
+    /// <summary>What a schedule run says when its channel was removed. The schedule is switched off.</summary>
+    public const string ChannelGone = "Channel no longer exists";
+
+    /// <summary>What a schedule run says when yt-dlp was being updated. It runs in the next cycle.</summary>
+    public const string WaitingForUpdate = "Waiting: yt-dlp is being updated";
+
     /// <summary>
-    /// Execute a specific scheduled download
+    /// Run a schedule: a channel schedule checks the channel as its own operation and queues what it finds on the
+    /// channel's route; a URL schedule queues the URL. Then the next run is set to its next time in the future, so a
+    /// schedule missed while the app was closed runs once.
     /// </summary>
-    public async Task ExecuteScheduleAsync(int scheduleId)
+    /// <param name="runNow">The user asked for it: it runs even when switched off, and its next run stays as it is.</param>
+    /// <returns>What happened, as saved in the schedule's last result; null when it did not run.</returns>
+    public async Task<string?> ExecuteScheduleAsync(int scheduleId, bool runNow = false)
     {
         var stopwatch = Stopwatch.StartNew();
-        _logger.LogDebug("ExecuteScheduleAsync started: ScheduleId={ScheduleId}", scheduleId);
+        _logger.LogDebug("ExecuteScheduleAsync started: ScheduleId={ScheduleId}, RunNow={RunNow}", scheduleId, runNow);
 
         var schedule = await _repository.GetByIdAsync(scheduleId);
         if (schedule == null)
         {
             _logger.LogWarning("Schedule not found: ScheduleId={ScheduleId}", scheduleId);
-            return;
+            return null;
         }
 
-        if (!schedule.IsEnabled)
+        if (!schedule.IsEnabled && !runNow)
         {
             _logger.LogDebug("Schedule is disabled, skipping: {ScheduleName} (ID: {ScheduleId})",
                 schedule.Name, scheduleId);
-            return;
+            return null;
+        }
+
+        if (_isUpdatingYtDlp())
+        {
+            // Nothing is saved: the next cycle runs it once the update is done
+            _logger.LogInformation("Schedule {ScheduleName} (ID: {ScheduleId}) waits: yt-dlp is being updated, it runs in the next cycle",
+                schedule.Name, scheduleId);
+            return WaitingForUpdate;
         }
 
         try
         {
-            _logger.LogInformation("Executing schedule: {ScheduleName} (ID: {ScheduleId}, Type: {ScheduleType})",
-                schedule.Name, scheduleId, schedule.ScheduleType);
+            _logger.LogInformation("Schedule started: {ScheduleName} (ID: {ScheduleId}, Type: {ScheduleType}, RunNow: {RunNow})",
+                schedule.Name, scheduleId, schedule.ScheduleType, runNow);
 
-            // Determine URL to queue
-            string? urlToQueue = null;
-
+            string result;
             if (!string.IsNullOrWhiteSpace(schedule.Url))
             {
-                urlToQueue = schedule.Url;
+                await _queueManager.AddToQueueAsync(schedule.Url, Models.DownloadPriority.Normal);
+                result = $"Queued {schedule.Url}";
+                _logger.LogInformation("Queued download for schedule: {ScheduleName}, URL: {Url}", schedule.Name, schedule.Url);
             }
-            else if (schedule.ChannelId.HasValue && schedule.Channel != null)
+            else if (schedule.ChannelId is int channelId && schedule.Channel != null)
             {
-                urlToQueue = schedule.Channel.Url;
-                _logger.LogDebug("Using channel URL: {ChannelUrl} from Channel ID: {ChannelId}",
-                    urlToQueue, schedule.ChannelId.Value);
-            }
-
-            if (string.IsNullOrWhiteSpace(urlToQueue))
-            {
-                _logger.LogWarning("Schedule has no valid URL or Channel: {ScheduleName} (ID: {ScheduleId})",
-                    schedule.Name, scheduleId);
-                return;
-            }
-
-            // Queue the download
-            await _queueManager.AddToQueueAsync(urlToQueue, Models.DownloadPriority.Normal);
-            _logger.LogInformation("Queued download for schedule: {ScheduleName}, URL: {Url}",
-                schedule.Name, urlToQueue);
-
-            // Update last run time
-            schedule.LastRunTime = DateTime.UtcNow;
-
-            // Calculate next run time based on schedule type
-            if (schedule.ScheduleType == ScheduleType.Once)
-            {
-                // Disable one-time schedules after execution
-                schedule.IsEnabled = false;
-                _logger.LogInformation("Disabled one-time schedule after execution: {ScheduleName}", schedule.Name);
-            }
-            else if (schedule.ScheduleType == ScheduleType.Custom && !string.IsNullOrWhiteSpace(schedule.CronExpression))
-            {
-                // Calculate next run from cron expression
-                schedule.NextRunTime = ParseCronExpression(schedule.CronExpression, DateTime.UtcNow);
-                _logger.LogDebug("Next run calculated from cron: {NextRunTime}", schedule.NextRunTime);
+                result = await CheckChannelAndQueueAsync(schedule, channelId);
             }
             else
             {
-                // Calculate next run for recurring schedules based on the current schedule time
-                // This ensures proper interval calculation (e.g., daily at 2:30 PM stays at 2:30 PM)
-                schedule.NextRunTime = CalculateNextRunTime(schedule.ScheduleType, schedule.NextRunTime);
-                _logger.LogDebug("Next run calculated: {NextRunTime} (Type: {ScheduleType})",
-                    schedule.NextRunTime, schedule.ScheduleType);
+                // Removing a channel clears the schedule's channel; checking nothing every minute helps no one
+                schedule.IsEnabled = false;
+                schedule.LastResult = ChannelGone;
+                await _repository.UpdateAsync(schedule);
+                _logger.LogWarning("Schedule {ScheduleName} (ID: {ScheduleId}) switched off: {Result}", schedule.Name, scheduleId, ChannelGone);
+                return ChannelGone;
             }
 
-            // Save changes
+            var now = _utcNow();
+            schedule.LastRunTime = now;
+            schedule.LastResult = result;
+            if (!runNow)
+            {
+                SetNextRun(schedule, now);
+            }
+
             await _repository.UpdateAsync(schedule);
 
             stopwatch.Stop();
@@ -264,12 +274,13 @@ public class SchedulerService : IDisposable
                 ScheduleId = scheduleId,
                 ScheduleName = schedule.Name,
                 ScheduleType = schedule.ScheduleType,
-                Url = urlToQueue,
+                Result = result,
                 NextRunTime = schedule.NextRunTime
             });
 
-            _logger.LogInformation("Schedule executed successfully: {ScheduleName}, Next run: {NextRunTime}",
-                schedule.Name, schedule.NextRunTime);
+            _logger.LogInformation("Schedule finished: {ScheduleName}: {Result}. Next run: {NextRunTime} (enabled: {IsEnabled})",
+                schedule.Name, result, schedule.NextRunTime, schedule.IsEnabled);
+            return result;
         }
         catch (Exception ex)
         {
@@ -280,46 +291,110 @@ public class SchedulerService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Checks the channel as its own operation, then queues the videos it found on the channel's route, as the
+    /// operation's Download All button does.
+    /// </summary>
+    private async Task<string> CheckChannelAndQueueAsync(ScheduledDownload schedule, int channelId)
+    {
+        _logger.LogInformation("Schedule {ScheduleName} checks channel {ChannelName} (ID: {ChannelId})",
+            schedule.Name, schedule.Channel?.Name ?? "", channelId);
+        var run = await _checkRunner.CheckChannelAsync(channelId, CheckTrigger.Schedule);
+        if (!run.Result.Success)
+        {
+            return $"Check failed: {run.Result.ErrorMessage}";
+        }
+
+        var found = run.Result.NewVideos.Count;
+        if (found == 0)
+        {
+            return "No new videos";
+        }
+
+        var queued = await _foundVideoQueuer.QueueAsync(run.Operation);
+        _logger.LogInformation("Schedule {ScheduleName} queued {Queued} of {Found} video(s) of channel {ChannelId}",
+            schedule.Name, queued, found, channelId);
+        return $"Queued {queued} of {found} videos";
+    }
+
+    private void SetNextRun(ScheduledDownload schedule, DateTime now)
+    {
+        if (schedule.ScheduleType == ScheduleType.Once)
+        {
+            // Disable one-time schedules after execution
+            schedule.IsEnabled = false;
+            _logger.LogInformation("Disabled one-time schedule after execution: {ScheduleName}", schedule.Name);
+            return;
+        }
+
+        if (schedule.ScheduleType == ScheduleType.Custom && !string.IsNullOrWhiteSpace(schedule.CronExpression))
+        {
+            // Cron times are the user's local times
+            var nextLocal = ParseCronExpression(schedule.CronExpression, now.ToLocalTime());
+            schedule.NextRunTime = DateTime.SpecifyKind(nextLocal, DateTimeKind.Local).ToUniversalTime();
+        }
+        else
+        {
+            schedule.NextRunTime = NextOccurrenceAfter(schedule.ScheduleType, schedule.NextRunTime, now);
+        }
+
+        _logger.LogDebug("Next run calculated: {NextRunTime} (Type: {ScheduleType})", schedule.NextRunTime, schedule.ScheduleType);
+    }
+
     #endregion
 
     #region Schedule Calculation
 
     /// <summary>
-    /// Calculate the next run time based on schedule type
+    /// The first time after <paramref name="now"/> that a repeating schedule last due at <paramref name="anchor"/>
+    /// runs again, in UTC. However many runs were missed, the answer is in the future, so they are made up once.
+    /// The time of day stays the same in local time, also across a daylight saving change; a monthly schedule keeps
+    /// its day, or the month's last day when the month is shorter.
     /// </summary>
-    public static DateTime CalculateNextRunTime(ScheduleType scheduleType, DateTime baseTime)
+    public static DateTime NextOccurrenceAfter(ScheduleType type, DateTime anchor, DateTime now, TimeZoneInfo? zone = null)
     {
-        return scheduleType switch
+        zone ??= TimeZoneInfo.Local;
+        var anchorLocal = TimeZoneInfo.ConvertTimeFromUtc(AsUtc(anchor), zone);
+        var nowUtc = AsUtc(now);
+
+        Func<int, DateTime> step = type switch
         {
-            ScheduleType.Once => baseTime, // No recurrence
-            ScheduleType.Daily => baseTime.AddDays(1),
-            ScheduleType.Weekly => baseTime.AddDays(7),
-            ScheduleType.Monthly => CalculateNextMonthlyRunTime(baseTime),
-            ScheduleType.Custom => baseTime.AddDays(1), // Fallback to daily
-            _ => baseTime.AddDays(1)
+            ScheduleType.Weekly => n => anchorLocal.AddDays(7.0 * n),
+            ScheduleType.Monthly => n => anchorLocal.AddMonths(n),
+            _ => n => anchorLocal.AddDays(n)
         };
+
+        // Start near now, so a schedule missed for years does not count every day
+        var period = type switch { ScheduleType.Weekly => 7.0, ScheduleType.Monthly => 31.0, _ => 1.0 };
+        var n = Math.Max(1, (int)((nowUtc - AsUtc(anchor)).TotalDays / period) - 1);
+        while (true)
+        {
+            var utc = ToUtc(step(n), zone);
+            if (utc > nowUtc)
+            {
+                return utc;
+            }
+
+            n++;
+        }
     }
 
-    /// <summary>
-    /// Calculate next monthly run time, handling month-end edge cases
-    /// </summary>
-    private static DateTime CalculateNextMonthlyRunTime(DateTime baseTime)
+    private static DateTime AsUtc(DateTime time) => time.Kind switch
     {
-        var nextMonth = baseTime.AddMonths(1);
-        var daysInNextMonth = DateTime.DaysInMonth(nextMonth.Year, nextMonth.Month);
+        DateTimeKind.Local => time.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(time, DateTimeKind.Utc)
+    };
 
-        // If original day doesn't exist in next month (e.g., Jan 31 -> Feb 28)
-        // use the last day of next month
-        var day = Math.Min(baseTime.Day, daysInNextMonth);
+    private static DateTime ToUtc(DateTime local, TimeZoneInfo zone)
+    {
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        // A time the clocks skip in spring happens an hour later that day
+        while (zone.IsInvalidTime(local))
+        {
+            local = local.AddMinutes(30);
+        }
 
-        return new DateTime(
-            nextMonth.Year,
-            nextMonth.Month,
-            day,
-            baseTime.Hour,
-            baseTime.Minute,
-            baseTime.Second,
-            baseTime.Kind);
+        return TimeZoneInfo.ConvertTimeToUtc(local, zone);
     }
 
     /// <summary>

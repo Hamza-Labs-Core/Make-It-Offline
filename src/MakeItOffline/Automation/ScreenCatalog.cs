@@ -68,8 +68,6 @@ public sealed class ScreenCatalog
             new("search", "Search with filters and saved searches", false, () =>
                 Host("Search", new SearchView { DataContext = new SearchViewModel(Get<IVideoRepository>()) })),
             new("player", "Video player, with the title of a video to play it", false, OpenPlayerAsync),
-            new("folders", "Folder tree", false, () =>
-                Host("Folders", new FolderTreeControl { DataContext = new FolderTreeViewModel(Get<IFolderRepository>()) })),
             new("tags", "Tag selection", false, () =>
                 Host("Tags", new TagInputControl
                 {
@@ -129,12 +127,20 @@ public sealed class ScreenCatalog
         {
             subscriptions.CloseAddSubscriptionDialogCommand.Execute(null);
             subscriptions.CloseChannelDetailsCommand.Execute(null);
+            subscriptions.Import.CloseCommand.Execute(null);
         }
 
         if (viewModels.Resolve("Library") is LibraryViewModel library)
         {
             library.CancelDeleteVideoCommand.Execute(null);
+            library.CancelAddToLibraryFolderCommand.Execute(null);
+            library.DismissActionResultCommand.Execute(null);
             library.IsSelectionMode = false;
+            if (library.FolderTreeViewModel is { } folders)
+            {
+                folders.CancelFolderEditorCommand.Execute(null);
+                folders.CancelDeleteFolderCommand.Execute(null);
+            }
         }
     }
 

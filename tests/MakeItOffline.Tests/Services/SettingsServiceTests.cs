@@ -204,4 +204,55 @@ public class SettingsServiceTests : IDisposable
         path.Should().EndWith("settings.json");
         path.Should().Contain("Make-It-Offline");
     }
+
+    [Fact]
+    public void LoadSettings_WithoutBackupSettings_ShouldUseTheDefaults()
+    {
+        File.WriteAllText(_testSettingsPath, """{ "MaxConcurrentDownloads": 4 }""");
+
+        var settings = new SettingsService(_testSettingsPath).Settings;
+
+        settings.MaxConcurrentDownloads.Should().Be(4);
+        settings.Backup.Mode.Should().Be(BackupMode.KeepOne);
+        settings.Backup.KeepCount.Should().Be(BackupSettings.DefaultKeepCount);
+    }
+
+    [Fact]
+    public async Task SaveSettings_ShouldKeepTheBackupModeByName()
+    {
+        var service = new SettingsService(_testSettingsPath);
+        service.Settings.Backup.Mode = BackupMode.Daily;
+        service.Settings.Backup.KeepCount = 9;
+
+        await service.SaveSettingsAsync(service.Settings);
+
+        File.ReadAllText(_testSettingsPath).Should().Contain("\"Daily\"");
+        var reloaded = new SettingsService(_testSettingsPath).Settings;
+        reloaded.Backup.Mode.Should().Be(BackupMode.Daily);
+        reloaded.Backup.KeepCount.Should().Be(9);
+        System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_testSettingsPath))!.Backup.Mode
+            .Should().Be(BackupMode.Daily, "the test harness reads the file without options");
+    }
+
+    [Fact]
+    public async Task SponsorBlock_ShouldRoundTripAndDefaultToOff()
+    {
+        var service = new SettingsService(_testSettingsPath);
+        var defaults = await service.LoadSettingsAsync();
+        defaults.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Off);
+        defaults.Download.SponsorBlockCategories.Should().Equal("sponsor", "selfpromo", "interaction");
+
+        var settings = new AppSettings();
+        settings.Download.SponsorBlockMode = SponsorBlockMode.Remove;
+        settings.Download.SponsorBlockCategories = ["sponsor", "intro"];
+        settings.Download.SponsorBlockApiUrl = "https://sponsor.example.org";
+        await service.SaveSettingsAsync(settings);
+
+        File.ReadAllText(service.GetSettingsPath()).Should().Contain("\"Remove\"", "the mode is saved by name");
+        var loaded = await new SettingsService(_testSettingsPath).LoadSettingsAsync();
+        loaded.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Remove);
+        loaded.Download.SponsorBlockCategories.Should().Equal("sponsor", "intro");
+        loaded.Download.SponsorBlockApiUrl.Should().Be("https://sponsor.example.org");
+        loaded.Download.Clone().SponsorBlockCategories.Should().Equal("sponsor", "intro");
+    }
 }

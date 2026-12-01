@@ -201,9 +201,11 @@ public partial class App : Application
         services.AddSingleton<IFolderRepository, FolderRepository>();
         services.AddSingleton<ITagRepository, TagRepository>();
         services.AddSingleton<IProfileRepository, ProfileRepository>();
+        services.AddSingleton<ProfilesService>();
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();
         services.AddSingleton<ICollectionRepository, CollectionRepository>();
         services.AddScoped<IWatchHistoryRepository, WatchHistoryRepository>();
+        services.AddSingleton<IVideoStateService, VideoStateService>();
 
         // Register Import Services
         services.AddTransient<TartubeDataMapper>();
@@ -213,6 +215,8 @@ public partial class App : Application
         // Register other services
         services.AddSingleton<ILoggerService, LoggerService>();
         services.AddSingleton<DatabaseService>();
+        services.AddSingleton<IBackupService>(sp => new BackupService(
+            sp.GetRequiredService<Models.AppSettings>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton<IVpnServerRepository, VpnServerRepository>();
         services.AddSingleton<IVpnGatewayManager, VpnGatewayManager>();
         services.AddSingleton<IProtonVpnExportService, ProtonVpnExportService>();
@@ -240,6 +244,7 @@ public partial class App : Application
         services.AddSingleton<BackgroundPollingService>();
         services.AddSingleton<AutoDownloadService>();
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
+        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>()));
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<BackgroundJobService>();
 
@@ -253,6 +258,7 @@ public partial class App : Application
 
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();
+        services.AddTransient<ScheduledDownloadViewModel>();
         services.AddTransient<ImportWizardViewModel>();
         services.AddTransient<ClipboardNotificationViewModel>();
 

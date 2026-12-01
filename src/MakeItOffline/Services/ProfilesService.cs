@@ -23,7 +23,9 @@ public class ProfilesService
     }
 
     /// <summary>
-    /// Initialize default profiles if they don't exist
+    /// Creates the built-in profiles that are missing. Safe to run at every startup.
+    /// The default flag only says which profile pickers list first: a download uses a profile only when one is
+    /// chosen for it, its channel or its playlist.
     /// </summary>
     public async Task InitializeDefaultProfilesAsync()
     {
@@ -31,19 +33,31 @@ public class ProfilesService
 
         try
         {
-            var existingProfiles = await _profileRepository.GetBuiltInProfilesAsync();
-            var existingNames = existingProfiles.Select(p => p.Name).ToHashSet();
+            // Matched by name: a user's own profile with a built-in's name is kept as it is, and that built-in is skipped
+            var existingProfiles = (await _profileRepository.GetAllAsync()).ToList();
+            var existingNames = existingProfiles
+                .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.IsBuiltIn).First(), StringComparer.OrdinalIgnoreCase);
 
             var defaultProfiles = GetDefaultProfiles();
+            var created = 0;
 
             foreach (var profile in defaultProfiles)
             {
-                if (!existingNames.Contains(profile.Name))
+                if (!existingNames.TryGetValue(profile.Name, out var existing))
                 {
                     _logger?.LogInformation("Creating default profile: {ProfileName}", profile.Name);
                     await _profileRepository.AddAsync(profile);
+                    created++;
+                }
+                else if (!existing.IsBuiltIn)
+                {
+                    _logger?.LogWarning("Built-in profile '{ProfileName}' was not created: the user's own profile {ProfileId} has that name and is kept",
+                        profile.Name, existing.Id);
                 }
             }
+
+            _logger?.LogInformation("Built-in profiles: {Created} created, {Total} expected", created, defaultProfiles.Count);
 
             // Ensure at least one profile is marked as default
             var defaultProfile = await _profileRepository.GetDefaultProfileAsync();
@@ -101,6 +115,15 @@ public class ProfilesService
     {
         _logger?.LogDebug("Getting custom profiles");
         return await _profileRepository.GetCustomProfilesAsync();
+    }
+
+    /// <summary>
+    /// How many channels and playlists use the profile
+    /// </summary>
+    public async Task<int> GetUsageCountAsync(int id)
+    {
+        _logger?.LogDebug("Getting usage count of profile: {ProfileId}", id);
+        return await _profileRepository.GetUsageCountAsync(id);
     }
 
     /// <summary>
@@ -314,21 +337,16 @@ public class ProfilesService
     }
 
     /// <summary>
-    /// Validate a profile
+    /// Refuses a profile that <see cref="ProfileValidator"/> does not allow, with its message.
     /// </summary>
     private void ValidateProfile(DownloadProfile profile)
     {
-        if (string.IsNullOrWhiteSpace(profile.Name))
+        var problem = ProfileValidator.Validate(profile);
+        if (problem != null)
         {
-            throw new ArgumentException("Profile name is required", nameof(profile.Name));
+            _logger?.LogWarning("Profile '{ProfileName}' refused: {Problem}", profile.Name, problem);
+            throw new ArgumentException(problem, nameof(profile));
         }
-
-        if (profile.Name.Length > 100)
-        {
-            throw new ArgumentException("Profile name must be 100 characters or less", nameof(profile.Name));
-        }
-
-        // Additional validation can be added here
     }
 
     /// <summary>

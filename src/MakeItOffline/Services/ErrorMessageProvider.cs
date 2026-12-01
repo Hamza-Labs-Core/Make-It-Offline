@@ -46,6 +46,11 @@ public static class ErrorMessageProvider
             "The yt-dlp downloader is not installed or not found.",
             "• Install yt-dlp from https://github.com/yt-dlp/yt-dlp\n• Ensure yt-dlp is in your system PATH\n• Manually specify the yt-dlp path in Settings"),
 
+        ["DOWNLOAD_OutdatedYtDlp"] = new(
+            "yt-dlp Needs an Update",
+            "This yt-dlp does not know an option the app uses (for example SponsorBlock).",
+            "• Press Update yt-dlp in Settings → Updates, then retry the download\n• Or turn the option off in Settings, e.g. SponsorBlock"),
+
         ["DATABASE_ConnectionFailed"] = new(
             "Database Connection Failed",
             "Unable to connect to the database. Your videos may not be saved.",
@@ -70,6 +75,18 @@ public static class ErrorMessageProvider
                 "Error",
                 "An unexpected error occurred.",
                 "• Try again\n• Restart the application if the problem persists\n• Report this issue on GitHub");
+    }
+
+    /// <summary>
+    /// The message a failed download shows: yt-dlp's own words, plus what to do when the cause is one the user
+    /// can fix here (an outdated yt-dlp: press Update yt-dlp).
+    /// </summary>
+    public static string DescribeYtDlpFailure(YtDlpErrorType errorType, string message)
+    {
+        if (errorType != YtDlpErrorType.OutdatedYtDlp || message.Contains("Update yt-dlp", StringComparison.Ordinal))
+            return message;
+        var info = GetMessageInfo("DOWNLOAD_OutdatedYtDlp");
+        return $"{message}\n{info.Message} Press Update yt-dlp in Settings → Updates, then retry.";
     }
 
     public static ErrorMessageInfo GetMessageInfo(MakeItOfflineException exception)

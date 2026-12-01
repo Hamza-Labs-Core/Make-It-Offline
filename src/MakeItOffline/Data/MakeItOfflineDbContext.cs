@@ -18,6 +18,9 @@ public class MakeItOfflineDbContext : DbContext
     private static bool _schemaPatched = false;
     private static readonly object _patchLock = new();
 
+    [ThreadStatic]
+    private static bool _modelOnly;
+
     public DbSet<Video> Videos { get; set; } = null!;
     public DbSet<Channel> Channels { get; set; } = null!;
     public DbSet<Playlist> Playlists { get; set; } = null!;
@@ -53,13 +56,32 @@ public class MakeItOfflineDbContext : DbContext
     }
 
     /// <summary>
+    /// A context only for reading the model, e.g. to compare it with a database file. It never opens or changes
+    /// the app's database, so it can be used before a backup is taken.
+    /// </summary>
+    public static MakeItOfflineDbContext CreateModelOnly()
+    {
+        _modelOnly = true;
+        try
+        {
+            return new MakeItOfflineDbContext(new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+                .UseSqlite("Data Source=:memory:")
+                .Options);
+        }
+        finally
+        {
+            _modelOnly = false;
+        }
+    }
+
+    /// <summary>
     /// Ensures missing columns are added to the database schema.
     /// This fixes issues from corrupted migration history.
     /// Runs once per application lifetime, synchronously before any queries.
     /// </summary>
     private static void EnsureSchemaPatchedSync()
     {
-        if (_schemaPatched) return;
+        if (_schemaPatched || _modelOnly) return;
 
         lock (_patchLock)
         {

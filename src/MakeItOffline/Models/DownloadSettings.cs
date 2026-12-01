@@ -1,6 +1,39 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace MakeItOffline.Avalonia.Models;
+
+/// <summary>What downloads do with the segments SponsorBlock knows of (sponsor reads, intros...).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SponsorBlockMode>))]
+public enum SponsorBlockMode
+{
+    /// <summary>Nothing.</summary>
+    Off,
+    /// <summary>Marked as chapters that can be skipped.</summary>
+    Mark,
+    /// <summary>Cut out of the video.</summary>
+    Remove
+}
+
+/// <summary>A SponsorBlock category: its yt-dlp name and the label shown in Settings.</summary>
+public sealed record SponsorBlockCategory(string Id, string Label)
+{
+    /// <summary>Every category, in the order Settings shows them and yt-dlp is given them.</summary>
+    public static IReadOnlyList<SponsorBlockCategory> All { get; } =
+    [
+        new("sponsor", "Sponsor"),
+        new("selfpromo", "Self-promotion"),
+        new("interaction", "Interaction reminder"),
+        new("intro", "Intro"),
+        new("outro", "Outro"),
+        new("preview", "Preview"),
+        new("music_offtopic", "Off-topic music"),
+        new("filler", "Filler")
+    ];
+
+    /// <summary>The categories ticked at first: sponsor reads, self-promotion and "like and subscribe" reminders.</summary>
+    public static IReadOnlyList<string> Defaults { get; } = ["sponsor", "selfpromo", "interaction"];
+}
 
 /// <summary>
 /// Download-specific settings including authentication and format selection
@@ -52,6 +85,17 @@ public class DownloadSettings
     /// next to the video (e.g. Title.en.m4a). Default: true
     /// </summary>
     public bool DownloadDubs { get; set; } = true;
+
+    /// <summary>
+    /// Mark SponsorBlock segments as chapters, or remove them, when downloading. Both need FFmpeg. Default: off.
+    /// </summary>
+    public SponsorBlockMode SponsorBlockMode { get; set; } = SponsorBlockMode.Off;
+
+    /// <summary>The SponsorBlock categories to mark or remove, as yt-dlp names them (see <see cref="SponsorBlockCategory"/>).</summary>
+    public List<string> SponsorBlockCategories { get; set; } = [.. SponsorBlockCategory.Defaults];
+
+    /// <summary>Another SponsorBlock server; empty uses yt-dlp's default.</summary>
+    public string? SponsorBlockApiUrl { get; set; }
 
     /// <summary>
     /// Build yt-dlp cookie authentication options
@@ -143,7 +187,10 @@ public class DownloadSettings
             WriteInfoJson = WriteInfoJson,
             WriteDescription = WriteDescription,
             WriteSubtitles = WriteSubtitles,
-            DownloadDubs = DownloadDubs
+            DownloadDubs = DownloadDubs,
+            SponsorBlockMode = SponsorBlockMode,
+            SponsorBlockCategories = [.. SponsorBlockCategories],
+            SponsorBlockApiUrl = SponsorBlockApiUrl
         };
     }
 }

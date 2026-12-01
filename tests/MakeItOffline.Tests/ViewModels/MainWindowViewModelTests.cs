@@ -95,6 +95,19 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public void SponsorBlock_AfterSettingsAreCopiedIn_ShouldWriteIntoTheCurrentDownloadSettings()
+    {
+        var viewModel = CreateViewModel();
+        _ = viewModel.SponsorBlock;
+
+        // Saving copies the saved values into the same settings object, download settings included
+        viewModel.Settings.CopyFrom(new AppSettings());
+        viewModel.SponsorBlock.SelectedMode = MakeItOffline.Avalonia.ViewModels.Settings.SponsorBlockOptions.RemoveLabel;
+
+        viewModel.Settings.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Remove);
+    }
+
+    [Fact]
     public async Task UpdateYtDlp_ShouldUpdateAndShowTheNewVersion()
     {
         var viewModel = CreateViewModel();
@@ -199,6 +212,33 @@ public class MainWindowViewModelTests : IDisposable
 
         _mockQueueManager.Verify(
             q => q.AddToQueueAsync("https://www.youtube.com/watch?v=test123", DownloadPriority.Normal, VpnRoutes.Direct), Times.Once);
+    }
+
+    [Fact]
+    public async Task AddDownloadCommand_WithAProfile_ShouldPassTheProfileToTheQueue()
+    {
+        int profileId;
+        await using (var db = _contextFactory.CreateDbContext())
+        {
+            var profile = new MakeItOffline.Avalonia.Models.Data.DownloadProfile { Name = "720p", VideoQuality = "720", IsBuiltIn = true };
+            db.DownloadProfiles.Add(profile);
+            await db.SaveChangesAsync();
+            profileId = profile.Id;
+        }
+
+        var viewModel = CreateViewModel();
+        viewModel.ShowAddDownloadDialogCommand.Execute(null);
+        await viewModel.ProfileChoicesLoaded;
+
+        viewModel.AvailableProfiles.Select(p => p.Name).Should().Equal(ProfileChoice.UseSettings.Name, "720p");
+        viewModel.SelectedProfile.Should().Be(ProfileChoice.UseSettings, "a download uses settings unless a profile is chosen");
+
+        viewModel.SelectedProfile = viewModel.AvailableProfiles.Single(p => p.Name == "720p");
+        viewModel.NewDownloadUrl = "https://www.youtube.com/watch?v=profile1";
+        await viewModel.AddDownloadCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(
+            q => q.AddToQueueAsync("https://www.youtube.com/watch?v=profile1", DownloadPriority.Normal, null, profileId), Times.Once);
     }
 
     [Fact]

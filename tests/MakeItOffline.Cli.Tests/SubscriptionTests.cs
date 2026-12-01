@@ -369,4 +369,37 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "row:Fake mylist >> Unsubscribe");
         await app.RunAsync("wait", "row:Fake mylist", "--gone");
     }
+
+    [Fact]
+    public async Task AddDialog_WithSeveralUrls_ShouldAddThemAtOnceWithoutDuplicates()
+    {
+        try
+        {
+            await app.RunAsync("click", "+ Add");
+            await app.RunAsync("type", "textbox:URL",
+                "https://www.youtube.com/@pastedone\nhttps://www.youtube.com/@pastedtwo\nhttps://www.youtube.com/@seeded");
+            await app.RunAsync("click", "button:Add Subscription");
+            await app.RunAsync("wait", "text:2 added, 1 already subscribed", "--timeout", "30");
+            await app.RunAsync("click", "expander:What happened to each URL");
+            (await app.RunAsync("text")).Should().Contain("Already subscribed: Seeded channel");
+            await app.RunAsync("click", "button:Close");
+            await app.RunAsync("wait", "button:Add Subscription", "--gone");
+
+            await app.RunAsync("wait", "row:Fake pastedone", "--timeout", "30");
+            await app.RunAsync("wait", "row:Fake pastedtwo", "--timeout", "30");
+            await using (var context = app.OpenDatabase())
+            {
+                (await context.Channels.CountAsync(c => c.Url == "https://www.youtube.com/@seeded")).Should().Be(1, "no duplicate");
+                (await context.Channels.CountAsync(c => c.Url.Contains("@pasted"))).Should().Be(2);
+            }
+
+            // A new channel's folder can be opened before its first download, like one added alone
+            await app.RunAsync("click", "row:Fake pastedone >> Open folder of Fake pastedone");
+            (await app.RunAsync("opened")).Should().NotBeNullOrWhiteSpace();
+        }
+        finally
+        {
+            await app.ForgetChannelsAtAsync("@pasted");
+        }
+    }
 }

@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MakeItOffline.Avalonia.Models.Data;
+using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,7 +33,13 @@ public partial class LibraryView : UserControl
     private async void PlayVideo(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Video video } && TopLevel.GetTopLevel(this) is Window owner)
+        {
             await PlayerWindow.ShowAsync(owner, video);
+
+            // The player remembers how far the video was watched
+            if (DataContext is LibraryViewModel library)
+                await library.RefreshCurrentPageAsync();
+        }
     }
 
     private void OpenInDefaultPlayer(object? sender, RoutedEventArgs e)
@@ -110,6 +117,7 @@ public partial class LibraryView : UserControl
 
         var filter = viewModel switch
         {
+            { WatchFilter: not WatchStateFilter.Any } => viewModel.WatchFilter.ToString(),
             { IsFavoritesFilter: true } => "Favorites",
             { IsDownloadedFilter: true } => "Downloaded",
             { IsNotDownloadedFilter: true } => "NotDownloaded",
@@ -146,8 +154,13 @@ public partial class LibraryView : UserControl
         viewModel.IsDownloadedFilter = false;
         viewModel.IsNotDownloadedFilter = false;
         viewModel.StatusFilter = null;
+        viewModel.WatchFilter = WatchStateFilter.Any;
 
-        if (tag == "Favorites")
+        if (System.Enum.TryParse<WatchStateFilter>(tag, out var watchState) && watchState != WatchStateFilter.Any)
+        {
+            viewModel.WatchFilter = watchState;
+        }
+        else if (tag == "Favorites")
         {
             viewModel.IsFavoritesFilter = true;
         }
