@@ -252,6 +252,23 @@ public class DownloadService
     }
 
     /// <summary>
+    /// Shows on the item which channel and playlists its video belongs to, when the library knows.
+    /// </summary>
+    public async Task FillSourceAsync(DownloadItem item)
+    {
+        try
+        {
+            var source = await _videoRepository.GetSourceAsync(item.Url);
+            if (source != null)
+                item.Source = source;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not look up the channel and playlists of {Url}: {Error}", item.Url, ex.Message);
+        }
+    }
+
+    /// <summary>
     /// Resume a previously interrupted download
     /// </summary>
     /// <param name="item">Download item to resume</param>

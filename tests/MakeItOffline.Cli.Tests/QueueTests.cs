@@ -192,6 +192,16 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Row_ShouldShowWhichChannelTheVideoBelongsTo()
+    {
+        // Seeded videos 21 to 40 belong to the seeded channel; 11 to 20 to none
+        await AddAsync("seed0000021", "seed0000011");
+
+        (await app.RowsAsync(Items)).Single(r => r.Contains("seed0000021")).Should().Contain("Channel: Seeded channel");
+        (await app.RowsAsync(Items)).Single(r => r.Contains("seed0000011")).Should().NotContain("Channel:");
+    }
+
+    [Fact]
     public async Task Remove_ShouldTakeItemsOut()
     {
         await AddAsync("remove00001", "remove00002");

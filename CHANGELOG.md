@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.16-beta] - 2026-12-01
+
+### Added
+- **The downloads list shows which channel and playlist each video belongs to**, e.g. "Channel: Speaker · Playlist: Lectures", above its URL. It is filled in when a video is queued, when the queue is loaded at startup, and again when a download finishes, in case the download gave the video its channel. Videos the library knows no channel or playlist for show none.
+
 ## [0.3.15-beta] - 2026-12-01
 
 ### Added

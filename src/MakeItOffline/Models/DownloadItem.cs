@@ -29,6 +29,10 @@ public partial class DownloadItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
     private string? _activeVpnRoute;
 
+    /// <summary>The channel and playlists the video belongs to, e.g. "Channel: Speaker · Playlist: Lectures".</summary>
+    [ObservableProperty]
+    private string? _source;
+
     /// <summary>Where the finished download was saved.</summary>
     [ObservableProperty]
     private string? _filePath;

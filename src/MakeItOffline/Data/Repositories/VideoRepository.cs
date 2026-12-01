@@ -110,6 +110,40 @@ public class VideoRepository : IVideoRepository
         return folder;
     }
 
+    public async Task<string?> GetSourceAsync(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return null;
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var source = await context.Videos
+            .AsNoTracking()
+            .Where(v => v.Url == url)
+            .Select(v => new
+            {
+                Channel = v.Channel != null ? v.Channel.Name : null,
+                Playlists = v.PlaylistVideos.Select(pv => pv.Playlist.Name).ToList()
+            })
+            .FirstOrDefaultAsync();
+        return source == null ? null : DescribeSource(source.Channel, source.Playlists);
+    }
+
+    /// <summary>"Channel: X · Playlist: Y, Z" (at most two playlists named), or null when there is neither.</summary>
+    public static string? DescribeSource(string? channel, IReadOnlyCollection<string> playlists)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(channel))
+            parts.Add($"Channel: {channel}");
+        var names = playlists.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (names.Count > 0)
+        {
+            var shown = string.Join(", ", names.Take(2));
+            parts.Add((names.Count == 1 ? "Playlist: " : "Playlists: ") + shown + (names.Count > 2 ? $" +{names.Count - 2} more" : ""));
+        }
+
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
     public async Task<bool> IsDownloadedByVideoIdAsync(string videoId)
     {
         if (string.IsNullOrEmpty(videoId))
