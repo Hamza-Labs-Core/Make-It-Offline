@@ -574,31 +574,38 @@ public class DownloadService
             var vpnGateways = _settings.VpnGateways;
             VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
-            // Videos of a channel or playlist go into its own folder (for Tartube imports, the folder Tartube used)
-            var playlistFolder = string.IsNullOrWhiteSpace(videoEntity.Channel?.DownloadFolder)
+            // Videos of a channel or playlist go into its own folder (for Tartube imports, the folder Tartube used).
+            // A channel without a saved folder goes where its other videos already are.
+            var channelFolder = videoEntity.Channel?.DownloadFolder;
+            if (string.IsNullOrWhiteSpace(channelFolder) && videoEntity.ChannelId is int channelId)
+                channelFolder = await _videoRepository.GetChannelVideosFolderAsync(channelId, DownloadFolder);
+            var playlistFolder = string.IsNullOrWhiteSpace(channelFolder)
                 ? await _videoRepository.GetPlaylistDownloadFolderAsync(videoEntity.Id)
                 : null;
             var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
             var organizedOutput = OrganizeOutputPath(
-                currentOutput, DownloadFolder, videoEntity.Channel?.Name, videoEntity.Channel?.DownloadFolder, playlistFolder);
+                currentOutput, DownloadFolder, videoEntity.Channel?.Name, channelFolder, playlistFolder);
             if (organizedOutput != currentOutput)
             {
                 options.Output = organizedOutput;
                 _logger.LogInformation(
                     "Organizing download: Channel={ChannelName}, ChannelFolder={ChannelFolder}, PlaylistFolder={PlaylistFolder}, OutputPath={OutputPath}",
-                    videoEntity.Channel?.Name ?? "(none)", videoEntity.Channel?.DownloadFolder ?? "(default)",
+                    videoEntity.Channel?.Name ?? "(none)", channelFolder ?? "(default)",
                     playlistFolder ?? "(none)", options.Output);
+            }
+            else
+            {
+                _logger.LogInformation("Download is not organized into a folder: ChannelId={ChannelId}, OutputPath={OutputPath}",
+                    videoEntity.ChannelId?.ToString() ?? "(none)", currentOutput);
             }
 
             // A channel's folder on a disconnected drive must not silently send the video somewhere else
-            var ownFolder = !string.IsNullOrWhiteSpace(videoEntity.Channel?.DownloadFolder)
-                ? videoEntity.Channel!.DownloadFolder
-                : playlistFolder;
+            var ownFolder = !string.IsNullOrWhiteSpace(channelFolder) ? channelFolder : playlistFolder;
             if (organizedOutput != currentOutput && !string.IsNullOrWhiteSpace(ownFolder) &&
                 Path.GetPathRoot(ownFolder) is { Length: > 0 } root && !Directory.Exists(root))
             {
                 throw new DirectoryNotFoundException(
-                    $"The folder for this {(videoEntity.Channel?.DownloadFolder != null ? "channel" : "playlist")} " +
+                    $"The folder for this {(!string.IsNullOrWhiteSpace(channelFolder) ? "channel" : "playlist")} " +
                     $"({ownFolder}) is on a drive that is not available. Connect the drive and retry.");
             }
 

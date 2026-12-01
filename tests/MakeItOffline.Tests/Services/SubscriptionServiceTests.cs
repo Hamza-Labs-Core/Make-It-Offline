@@ -682,6 +682,51 @@ public class SubscriptionServiceTests : IDisposable
     [InlineData(ChannelCheck.Background)]
     [InlineData(ChannelCheck.Details)]
     [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckChannel_WhenKnownVideoHasNoChannel_ShouldGiveItThisChannel(ChannelCheck check)
+    {
+        // A video added on its own (pasted link, an earlier download) has no channel, so it would download
+        // into the app's default folder instead of the channel's folder
+        var channel = await AddChannelAsync();
+        channel.DownloadFolder = @"O:\Youtube\Duplicates";
+        await _channelRepository.UpdateAsync(channel);
+        var orphan = await _videoRepository.AddAsync(new Video
+        {
+            Url = "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+            Title = "Added on its own",
+            Status = DownloadStatus.Failed,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var found = await RunCheckAsync(CreateServiceReturning("aaaaaaaaaaa"), check, channel.Id);
+
+        found.Should().ContainSingle().Which.ChannelId.Should().Be(channel.Id);
+        var stored = await _videoRepository.GetByUrlAsync(orphan.Url);
+        stored!.ChannelId.Should().Be(channel.Id);
+        stored.Channel!.DownloadFolder.Should().Be(@"O:\Youtube\Duplicates", "the download reads the folder from the stored channel");
+    }
+
+    [Fact]
+    public async Task CheckChannel_WhenKnownVideoBelongsToAnotherChannel_ShouldLeaveItThere()
+    {
+        var channel = await AddChannelAsync();
+        var other = await _channelRepository.AddAsync(new Channel { Url = "https://youtube.com/@other", Name = "Other", CreatedAt = DateTime.UtcNow });
+        await _videoRepository.AddAsync(new Video
+        {
+            Url = "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+            Title = "Collab",
+            ChannelId = other.Id,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await RunCheckAsync(CreateServiceReturning("aaaaaaaaaaa"), ChannelCheck.Streaming, channel.Id);
+
+        (await _videoRepository.GetByUrlAsync("https://www.youtube.com/watch?v=aaaaaaaaaaa"))!.ChannelId.Should().Be(other.Id);
+    }
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
     public async Task CheckChannel_WhenSameEntryIsListedTwice_ShouldReportItOnce(ChannelCheck check)
     {
         var channel = await AddChannelAsync();

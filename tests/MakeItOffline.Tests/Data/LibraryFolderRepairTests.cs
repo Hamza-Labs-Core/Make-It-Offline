@@ -57,6 +57,22 @@ public sealed class LibraryFolderRepairTests : IDisposable
     }
 
     [Fact]
+    public async Task ChannelVideosFolder_ShouldBeWhereMostOfItsVideosAreOutsideTheAppFolder()
+    {
+        var channel = AddChannel("Speaker");
+        var other = AddChannel("Other");
+        AddVideo(channel, Path.Combine(Library, "Speaker", "a.mp4"));
+        AddVideo(channel, Path.Combine(AppFolder, "b.webm"));
+        AddVideo(channel, Path.Combine(AppFolder, "c.webm"));
+        AddVideo(other, Path.Combine(Library, "Other", "d.mp4"));
+        await _context.SaveChangesAsync();
+        var repository = new VideoRepository(_factory);
+
+        (await repository.GetChannelVideosFolderAsync(channel.Id, AppFolder)).Should().Be(Path.Combine(Library, "Speaker"));
+        (await repository.GetChannelVideosFolderAsync(other.Id + 100, AppFolder)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Repair_ShouldNeverChangeAFolderThatIsAlreadySet()
     {
         var chosen = Path.Combine(Library, "Chosen by user");
