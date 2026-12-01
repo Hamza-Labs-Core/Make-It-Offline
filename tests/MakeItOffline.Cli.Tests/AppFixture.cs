@@ -234,6 +234,54 @@ public sealed class AppFixture : IAsyncLifetime
 
     public AppSettings ReadSettings() => JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath))!;
 
+    /// <summary>
+    /// A channel whose folder is outside the app's download folder, with one video the app downloaded into its
+    /// own folder instead. Returns where the video is and where it belongs.
+    /// </summary>
+    public async Task<(string File, string Folder)> SeedMisplacedVideoAsync(string channelName)
+    {
+        var folder = Path.Combine(Root, "Library", channelName);
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(Downloads, channelName, $"{channelName} talk.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "video");
+
+        await using var context = OpenDatabase();
+        var channel = new Channel
+        {
+            Url = $"https://www.youtube.com/@{Guid.NewGuid():N}",
+            Name = channelName,
+            IsSubscribed = true,
+            DownloadFolder = folder,
+            LastChecked = DateTime.UtcNow,
+            CreatedAt = DateTime.UtcNow
+        };
+        context.Channels.Add(channel);
+        context.Videos.Add(new Video
+        {
+            Url = $"https://www.youtube.com/watch?v={Guid.NewGuid():N}",
+            Title = $"{channelName} talk",
+            Channel = channel,
+            FilePath = file,
+            Status = DownloadStatus.Complete,
+            CreatedAt = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+        return (file, folder);
+    }
+
+    /// <summary>
+    /// Removes a channel and its videos from the database, so its folder outside the app's download folder
+    /// does not tell later downloads where the library is.
+    /// </summary>
+    public async Task ForgetChannelAsync(string channelName)
+    {
+        await using var context = OpenDatabase();
+        var ids = await context.Channels.Where(c => c.Name == channelName).Select(c => c.Id).ToListAsync();
+        await context.Videos.Where(v => v.ChannelId != null && ids.Contains(v.ChannelId.Value)).ExecuteDeleteAsync();
+        await context.Channels.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync();
+    }
+
     private async Task SeedAsync()
     {
         var ytDlp = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp");

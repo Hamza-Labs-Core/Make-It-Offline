@@ -186,6 +186,21 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "row:Seeded channel >> Edit channel URLs");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
+
+        // Moving videos downloaded into the app's folder into their channel's folder: asked, then done
+        await app.SeedMisplacedVideoAsync("Tour misplaced");
+        await DoAsync("vm", "run", "Subscriptions.Refresh");
+        await DoAsync("wait", "row:Tour misplaced", "--timeout", "30");
+        await DoAsync("click", "row:Tour misplaced >> Move videos of Tour misplaced into its folder");
+        await DoAsync("wait", "button:Move");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+        await DoAsync("click", "row:Tour misplaced >> Move videos of Tour misplaced into its folder");
+        await DoAsync("click", "button:Move");
+        await DoAsync("wait", "button:Close", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+        await app.ForgetChannelAsync("Tour misplaced");
     }
 
     private async Task DialogsAsync()
