@@ -446,6 +446,11 @@ public class VideoRepository : IVideoRepository
                     .Min(pv => pv.Position))
                 .ThenBy(v => v.Id);
         }
+        else if (filter.WatchLaterOnly)
+        {
+            // Watch later is a queue: the oldest added first
+            ordered = query.OrderBy(v => v.WatchLaterSince).ThenBy(v => v.Id);
+        }
         else if (filter.WatchState == WatchStateFilter.ContinueWatching)
         {
             ordered = query
@@ -537,6 +542,31 @@ public class VideoRepository : IVideoRepository
                 (v.Uploader != null && v.Uploader.ToLower().Contains(text)));
         }
 
+        if (filter.NewOnly)
+        {
+            query = query.Where(v => v.IsNew);
+        }
+
+        if (filter.WatchLaterOnly)
+        {
+            query = query.Where(v => v.IsWatchLater);
+        }
+
+        if (filter.BookmarksOnly)
+        {
+            query = query.Where(v => v.IsBookmarked);
+        }
+
+        if (filter.DownloadedSince is { } since)
+        {
+            query = query.Where(v => v.DownloadedAt != null && v.DownloadedAt >= since);
+        }
+
+        if (filter.UnsortedOnly)
+        {
+            query = query.Where(v => v.ChannelId == null && v.FolderId == null);
+        }
+
         query = filter.WatchState switch
         {
             WatchStateFilter.Watched => query.Where(v => context.WatchHistories.Any(w => w.VideoId == v.Id && w.IsWatched)),
@@ -547,6 +577,64 @@ public class VideoRepository : IVideoRepository
         };
 
         return query;
+    }
+
+    /// <summary>
+    /// The counts of the system views in one pass over the videos. The conditions match
+    /// <see cref="Models.LibraryShowFilter"/> and <see cref="QueryAsync"/>; a test checks that they agree.
+    /// </summary>
+    private const string SystemViewCountsSql = """
+        SELECT
+            COUNT(*) AS "All",
+            COALESCE(SUM(CASE WHEN v."IsNew" THEN 1 ELSE 0 END), 0) AS "New",
+            COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM "WatchHistories" AS w WHERE w."VideoId" = v."Id"
+                AND NOT w."IsWatched" AND w."PercentComplete" > 0 AND w."PercentComplete" < 90) THEN 1 ELSE 0 END), 0) AS "ContinueWatching",
+            COALESCE(SUM(CASE WHEN v."IsWatchLater" THEN 1 ELSE 0 END), 0) AS "WatchLater",
+            COALESCE(SUM(CASE WHEN v."IsBookmarked" THEN 1 ELSE 0 END), 0) AS "Bookmarks",
+            COALESCE(SUM(CASE WHEN v."IsFavorite" THEN 1 ELSE 0 END), 0) AS "Favorites",
+            COALESCE(SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM "WatchHistories" AS w WHERE w."VideoId" = v."Id"
+                AND w."IsWatched") THEN 1 ELSE 0 END), 0) AS "Unwatched",
+            COALESCE(SUM(CASE WHEN v."DownloadedAt" IS NOT NULL AND v."DownloadedAt" >= @recentSince THEN 1 ELSE 0 END), 0) AS "Recent",
+            COALESCE(SUM(CASE WHEN v."ChannelId" IS NULL AND v."FolderId" IS NULL THEN 1 ELSE 0 END), 0) AS "Unsorted"
+        FROM "Videos" AS v
+        """;
+
+    public async Task<Models.SystemViewCounts> GetSystemViewCountsAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var recentSince = new Microsoft.Data.Sqlite.SqliteParameter("@recentSince",
+            Models.LibraryShowFilter.RecentSince(DateTime.UtcNow));
+        var rows = await context.Database
+            .SqlQueryRaw<SystemViewCountsRow>(SystemViewCountsSql, recentSince)
+            .ToListAsync();
+        var row = rows.Single();
+        return new Models.SystemViewCounts(row.All, row.New, row.ContinueWatching, row.WatchLater, row.Bookmarks,
+            row.Favorites, row.Unwatched, row.Recent, row.Unsorted);
+    }
+
+    /// <summary>One row of <see cref="SystemViewCountsSql"/>.</summary>
+    private sealed class SystemViewCountsRow
+    {
+        public int All { get; set; }
+        public int New { get; set; }
+        public int ContinueWatching { get; set; }
+        public int WatchLater { get; set; }
+        public int Bookmarks { get; set; }
+        public int Favorites { get; set; }
+        public int Unwatched { get; set; }
+        public int Recent { get; set; }
+        public int Unsorted { get; set; }
+    }
+
+    public async Task<IReadOnlyDictionary<int, int>> GetNewCountsByChannelAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
+            .Where(v => v.IsNew && v.ChannelId != null)
+            .GroupBy(v => v.ChannelId!.Value)
+            .Select(g => new { ChannelId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.ChannelId, g => g.Count);
     }
 
     /// <summary>The library folder and all folders inside it, at any depth.</summary>

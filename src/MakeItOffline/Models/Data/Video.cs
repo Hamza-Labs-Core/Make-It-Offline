@@ -52,6 +52,20 @@ public class Video
     public DateTime? ArchivedAt { get; set; }
     public string? ArchivePath { get; set; }
 
+    // States the user tracks, like Tartube's new, waiting and bookmark marks. Independent of the download status.
+
+    /// <summary>Downloaded and not watched since (Tartube: new). Cleared by watching or by "Mark as not new".</summary>
+    public bool IsNew { get; set; }
+    public DateTime? NewSince { get; set; }
+
+    /// <summary>In the watch-later list (Tartube: waiting). Never queues a download; watching removes it.</summary>
+    public bool IsWatchLater { get; set; }
+    public DateTime? WatchLaterSince { get; set; }
+
+    /// <summary>Bookmarked to find again (Tartube: bookmark). Watching keeps it.</summary>
+    public bool IsBookmarked { get; set; }
+    public DateTime? BookmarkedAt { get; set; }
+
     // Download profile
     public int? DownloadProfileId { get; set; }
     public DownloadProfile? DownloadProfile { get; set; }

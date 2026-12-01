@@ -31,7 +31,12 @@ public sealed class LibraryIndexSetup
         new("IX_Folders_ParentFolderId", "CREATE INDEX IF NOT EXISTS \"IX_Folders_ParentFolderId\" ON \"Folders\" (\"ParentFolderId\")"),
 
         // Watched and unwatched: one history row per video
-        new("IX_WatchHistories_VideoId", "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_WatchHistories_VideoId\" ON \"WatchHistories\" (\"VideoId\")")
+        new("IX_WatchHistories_VideoId", "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_WatchHistories_VideoId\" ON \"WatchHistories\" (\"VideoId\")"),
+
+        // New, watch later and bookmarks: the system views and their counts
+        new("IX_Videos_IsNew_NewSince", "CREATE INDEX IF NOT EXISTS \"IX_Videos_IsNew_NewSince\" ON \"Videos\" (\"IsNew\", \"NewSince\")"),
+        new("IX_Videos_IsWatchLater_WatchLaterSince", "CREATE INDEX IF NOT EXISTS \"IX_Videos_IsWatchLater_WatchLaterSince\" ON \"Videos\" (\"IsWatchLater\", \"WatchLaterSince\")"),
+        new("IX_Videos_IsBookmarked_BookmarkedAt", "CREATE INDEX IF NOT EXISTS \"IX_Videos_IsBookmarked_BookmarkedAt\" ON \"Videos\" (\"IsBookmarked\", \"BookmarkedAt\")")
     ];
 
     private readonly MakeItOfflineDbContext _context;

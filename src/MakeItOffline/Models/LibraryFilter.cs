@@ -1,3 +1,5 @@
+using System;
+
 namespace MakeItOffline.Avalonia.Models;
 
 /// <summary>
@@ -58,8 +60,24 @@ public sealed record LibraryFilter
     /// <summary>Watched, unwatched or started videos.</summary>
     public WatchStateFilter WatchState { get; init; }
 
+    /// <summary>Only new videos: downloaded and not watched since.</summary>
+    public bool NewOnly { get; init; }
+
+    /// <summary>Only videos in the watch-later list, the oldest added first.</summary>
+    public bool WatchLaterOnly { get; init; }
+
+    /// <summary>Only bookmarked videos.</summary>
+    public bool BookmarksOnly { get; init; }
+
+    /// <summary>Only videos downloaded at or after this time (UTC).</summary>
+    public DateTime? DownloadedSince { get; init; }
+
+    /// <summary>Only videos with no channel and no library folder.</summary>
+    public bool UnsortedOnly { get; init; }
+
     /// <summary>Whether nothing is filtered.</summary>
     public bool IsEmpty => ChannelId == null && PlaylistId == null && !FavoritesOnly && Downloaded == null && Status == null
                            && string.IsNullOrWhiteSpace(SearchText) && LibraryFolderId == null && TagId == null
-                           && CollectionId == null && WatchState == WatchStateFilter.Any;
+                           && CollectionId == null && WatchState == WatchStateFilter.Any
+                           && !NewOnly && !WatchLaterOnly && !BookmarksOnly && DownloadedSince == null && !UnsortedOnly;
 }

@@ -103,6 +103,12 @@ public interface IVideoRepository
     /// <summary>How many videos match <paramref name="filter"/>.</summary>
     Task<int> CountAsync(LibraryFilter filter);
 
+    /// <summary>How many videos each system view of the Library sidebar shows, in one query.</summary>
+    Task<Models.SystemViewCounts> GetSystemViewCountsAsync();
+
+    /// <summary>How many new videos each channel has, for channels with at least one.</summary>
+    Task<IReadOnlyDictionary<int, int>> GetNewCountsByChannelAsync();
+
     Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null);
     Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null);
 

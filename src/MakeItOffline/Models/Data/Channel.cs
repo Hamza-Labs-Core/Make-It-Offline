@@ -69,6 +69,10 @@ public partial class Channel : ObservableObject
     [NotMapped]
     public int VideoCount { get; set; }
 
+    /// <summary>Number of new videos of this channel. Filled in for the Library sidebar.</summary>
+    [NotMapped]
+    public int NewVideoCount { get; set; }
+
     [NotMapped]
     public string VpnRouteDisplay => string.IsNullOrWhiteSpace(VpnRoute)
         ? "VPN: Automatic"

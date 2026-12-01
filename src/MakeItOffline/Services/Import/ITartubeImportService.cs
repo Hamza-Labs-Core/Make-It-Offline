@@ -107,6 +107,26 @@ public class ImportOptions
     /// If true, import videos
     /// </summary>
     public bool ImportVideos { get; set; } = true;
+
+    /// <summary>
+    /// If true, keep Tartube's favourite, bookmark, waiting (watch later), archive and new marks. Marks are only
+    /// ever turned on, also for videos that were imported before, so importing again brings back lost marks.
+    /// </summary>
+    public bool ImportUserMarks { get; set; } = true;
+}
+
+/// <summary>
+/// Tartube marks that a video carries into Make-It-Offline.
+/// </summary>
+[Flags]
+public enum ImportedMarks
+{
+    None = 0,
+    Favorite = 1,
+    Bookmark = 2,
+    WatchLater = 4,
+    Archived = 8,
+    New = 16
 }
 
 /// <summary>
@@ -158,6 +178,41 @@ public class ImportStatistics
     public int FilesRescanned { get; set; }
 
     public int RelationshipsCreated { get; set; }
+
+    /// <summary>Videos that carry Tartube's favourite mark into the library.</summary>
+    public int MarkedFavorites { get; set; }
+
+    /// <summary>Videos that carry Tartube's bookmark into the library.</summary>
+    public int MarkedBookmarks { get; set; }
+
+    /// <summary>Videos that carry Tartube's waiting mark into the watch-later list.</summary>
+    public int MarkedWatchLater { get; set; }
+
+    /// <summary>Videos that carry Tartube's archive mark into the library.</summary>
+    public int MarkedArchived { get; set; }
+
+    /// <summary>Newly imported videos that are new in Tartube.</summary>
+    public int MarkedNew { get; set; }
+
+    /// <summary>All marks kept.</summary>
+    public int TotalMarked => MarkedFavorites + MarkedBookmarks + MarkedWatchLater + MarkedArchived + MarkedNew;
+
+    /// <summary>"1 favourite, 2 bookmarks, 3 watch later, 4 archived, 5 new", or "none".</summary>
+    public string MarkedVideosSummary => TotalMarked == 0
+        ? "none"
+        : $"{MarkedFavorites} {(MarkedFavorites == 1 ? "favourite" : "favourites")}, " +
+          $"{MarkedBookmarks} {(MarkedBookmarks == 1 ? "bookmark" : "bookmarks")}, " +
+          $"{MarkedWatchLater} watch later, {MarkedArchived} archived, {MarkedNew} new";
+
+    /// <summary>Counts the marks one video carries.</summary>
+    public void CountMarks(ImportedMarks marks)
+    {
+        if (marks.HasFlag(ImportedMarks.Favorite)) MarkedFavorites++;
+        if (marks.HasFlag(ImportedMarks.Bookmark)) MarkedBookmarks++;
+        if (marks.HasFlag(ImportedMarks.WatchLater)) MarkedWatchLater++;
+        if (marks.HasFlag(ImportedMarks.Archived)) MarkedArchived++;
+        if (marks.HasFlag(ImportedMarks.New)) MarkedNew++;
+    }
 
     public List<string> Warnings { get; set; } = new();
     public List<string> Errors { get; set; } = new();

@@ -743,6 +743,39 @@ public class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadVideoAsync_WhenComplete_ShouldMarkTheVideoNew()
+    {
+        var outputFile = Path.Combine(_testDownloadFolder, "Fresh Video.mp4");
+        await File.WriteAllBytesAsync(outputFile, new byte[16]);
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(true, Array.Empty<string>(), outputFile))
+        };
+
+        (await CreateService(videoRepository: mockRepo.Object, runner: runner)
+            .DownloadVideoAsync(new DownloadItem { Url = "https://example.com/fresh" })).Should().BeTrue();
+
+        mockRepo.Verify(r => r.UpdateAsync(It.Is<Video>(v =>
+            v.Status == DataDownloadStatus.Complete && v.IsNew && v.NewSince != null)), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenItFails_ShouldNotMarkTheVideoNew()
+    {
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(false, ["ERROR: Video unavailable"], null!))
+        };
+
+        await CreateService(videoRepository: mockRepo.Object, runner: runner)
+            .DownloadVideoAsync(new DownloadItem { Url = "https://example.com/gone" });
+
+        mockRepo.Verify(r => r.UpdateAsync(It.Is<Video>(v => v.IsNew)), Times.Never);
+    }
+
+    [Fact]
     public async Task DownloadVideoAsync_WhenCancelledBeforeAcquire_ShouldThrowOrReturnFalse()
     {
         var service = CreateService();

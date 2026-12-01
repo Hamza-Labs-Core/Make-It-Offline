@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Import;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services.Import;
@@ -200,6 +201,11 @@ public class TartubeImportService : ITartubeImportService
             if (obj.IsVideo && options.ImportVideos)
             {
                 stats.TotalVideos++;
+
+                if (options.ImportUserMarks)
+                {
+                    stats.CountMarks(TartubeDataMapper.MarksOf(obj));
+                }
 
                 // Check if file exists
                 if (obj.DlFlag == true && !string.IsNullOrEmpty(options.TartubeDownloadsPath))
@@ -605,6 +611,16 @@ public class TartubeImportService : ITartubeImportService
         const int BatchSize = 500;
         int current = 0;
 
+        // Marks: the same import time for every video; existing skipped videos get theirs in bulk at the end
+        var importTime = DateTime.UtcNow;
+        var pendingMarks = new List<TartubeMediaObject>();
+        var markedUrls = new HashSet<string>(StringComparer.Ordinal);
+        void CountMarksOnce(string url, ImportedMarks marks)
+        {
+            if (marks != ImportedMarks.None && markedUrls.Add(url))
+                stats.CountMarks(marks);
+        }
+
         // Load all existing URLs upfront for fast duplicate checking (single query)
         _logger?.LogInformation("Loading existing video URLs for duplicate checking...");
         var existingUrls = await _videoRepository.GetExistingUrlsAsync();
@@ -646,6 +662,10 @@ public class TartubeImportService : ITartubeImportService
                 {
                     if (options.SkipDuplicates && !options.RescanFilePaths)
                     {
+                        // Skipped, but a mark set in Tartube is still added
+                        if (options.ImportUserMarks && TartubeDataMapper.HasUserMarks(tartubeVideo))
+                            pendingMarks.Add(tartubeVideo);
+
                         stats.SkippedVideos++;
                         continue;
                     }
@@ -681,6 +701,11 @@ public class TartubeImportService : ITartubeImportService
                             existingVideo.ChannelId = mappedVideo.ChannelId ?? existingVideo.ChannelId;
                         }
 
+                        if (options.ImportUserMarks)
+                        {
+                            CountMarksOnce(tartubeVideo.Source, TartubeDataMapper.ApplyUserMarks(existingVideo, tartubeVideo, importTime, includeNew: false));
+                        }
+
                         updateBatch.Add(existingVideo);
                         stats.UpdatedVideos++;
 
@@ -708,6 +733,10 @@ public class TartubeImportService : ITartubeImportService
 
                 // Map video with parent context (new video)
                 var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, parent, idMapping);
+                if (options.ImportUserMarks)
+                {
+                    CountMarksOnce(tartubeVideo.Source, TartubeDataMapper.ApplyUserMarks(video, tartubeVideo, importTime, includeNew: true));
+                }
 
                 // Track file statistics
                 if (video.Status == DownloadStatus.Complete)
@@ -753,8 +782,15 @@ public class TartubeImportService : ITartubeImportService
             _logger?.LogInformation("Final update batch: {Count} videos updated", updateBatch.Count);
         }
 
+        if (pendingMarks.Count > 0)
+        {
+            await ApplyMarksToExistingVideosAsync(pendingMarks, importTime, CountMarksOnce, stats);
+        }
+
         _logger?.LogInformation("Imported {Imported} videos, updated {Updated}, skipped {Skipped}, failed {Failed}",
             stats.ImportedVideos, stats.UpdatedVideos, stats.SkippedVideos, stats.FailedVideos);
+        _logger?.LogInformation("Tartube marks kept: {Marks}; new in Tartube: {NewInTartube} (only newly imported videos become new)",
+            stats.MarkedVideosSummary, videos.Count(v => v.Video.NewFlag == true));
 
         if (stats.FilesRescanned > 0)
         {
@@ -763,6 +799,53 @@ public class TartubeImportService : ITartubeImportService
 
         _logger?.LogInformation("Files found: {Found}, missing: {Missing}",
             stats.FilesFound, stats.FilesMissing);
+    }
+
+    /// <summary>
+    /// Turns on Tartube's marks for videos that were in the library already, a batch at a time, with one query per batch.
+    /// Marks are only turned on, so a mark the user removed stays removed unless Tartube still has it.
+    /// </summary>
+    private async Task ApplyMarksToExistingVideosAsync(
+        List<TartubeMediaObject> pending,
+        DateTime importTime,
+        Action<string, ImportedMarks> countMarks,
+        ImportStatistics stats)
+    {
+        const int BatchSize = 500;
+        _logger?.LogInformation("Adding Tartube marks to {Count} videos already in the library", pending.Count);
+        var changedVideos = 0;
+
+        foreach (var batch in pending.Chunk(BatchSize))
+        {
+            try
+            {
+                var urls = batch.Select(v => v.Source!).Distinct().ToList();
+                var videos = await _dbContext.Videos.Where(v => urls.Contains(v.Url)).ToListAsync();
+                var byUrl = videos.GroupBy(v => v.Url).ToDictionary(g => g.Key, g => g.First());
+
+                foreach (var source in batch)
+                {
+                    if (!byUrl.TryGetValue(source.Source!, out var video))
+                        continue;
+
+                    countMarks(source.Source!, TartubeDataMapper.ApplyUserMarks(video, source, importTime, includeNew: false));
+                }
+
+                changedVideos += _dbContext.ChangeTracker.Entries<Video>().Count(e => e.State == EntityState.Modified);
+                await _dbContext.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                stats.Errors.Add($"Could not add Tartube marks to {batch.Length} videos: {ex.Message}");
+                _logger?.LogError(ex, "Failed to add Tartube marks to {Count} existing videos", batch.Length);
+            }
+            finally
+            {
+                _dbContext.ChangeTracker.Clear();
+            }
+        }
+
+        _logger?.LogInformation("Tartube marks added to {Changed} of {Count} existing videos", changedVideos, pending.Count);
     }
 
     public async Task<ImportResult<ImportStatistics>> ImportFromDirectoryAsync(
