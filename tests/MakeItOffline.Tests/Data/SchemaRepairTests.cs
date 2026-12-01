@@ -84,4 +84,41 @@ public sealed class SchemaRepairTests : IDisposable
         channel.Name.Should().Be("Kept");
         channel.ThumbnailFilePath.Should().BeNull();
     }
+
+    [Fact]
+    public async Task FindMissingParts_ShouldListWhatWouldBeAddedWithoutAddingIt()
+    {
+        await new DatabaseService(_path).InitializeAsync();
+        SqliteConnection.ClearAllPools();
+        await using (var connection = new SqliteConnection($"Data Source={_path};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var drop = connection.CreateCommand();
+            drop.CommandText = "ALTER TABLE Channels DROP COLUMN DownloadFolder; DROP TABLE VpnServers;";
+            await drop.ExecuteNonQueryAsync();
+        }
+
+        await using (var connection = new SqliteConnection($"Data Source={_path};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            using var model = MakeItOfflineDbContext.CreateModelOnly();
+
+            var parts = await SchemaRepair.FindMissingPartsAsync(model, connection);
+
+            parts.Select(p => p.Description).Should().Contain("column Channels.DownloadFolder");
+            parts.Should().Contain(p => p.Table == "VpnServers" && p.Sql.StartsWith("CREATE TABLE"));
+            parts.Should().NotContain(p => p.Table == "VpnServers" && p.Sql.StartsWith("ALTER TABLE"),
+                "a new table comes with its columns");
+            (await SchemaRepair.FindMissingPartsAsync(model, connection)).Should().HaveCount(parts.Count, "nothing was added");
+        }
+
+        await new DatabaseService(_path).InitializeAsync();
+        SqliteConnection.ClearAllPools();
+        await using (var connection = new SqliteConnection($"Data Source={_path};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            using var model = MakeItOfflineDbContext.CreateModelOnly();
+            (await SchemaRepair.FindMissingPartsAsync(model, connection)).Should().BeEmpty("the repair added them");
+        }
+    }
 }

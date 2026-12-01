@@ -165,4 +165,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private UpdateSettings _update = new UpdateSettings();
+
+    /// <summary>
+    /// Automatic database backups
+    /// </summary>
+    [ObservableProperty]
+    private BackupSettings _backup = new BackupSettings();
 }

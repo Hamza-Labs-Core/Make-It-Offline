@@ -299,6 +299,7 @@ internal sealed class Tour(AppFixture app)
     {
         await DoAsync("open", "settings");
         await LookAsync();
+        await BackupsAsync();
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
         await LookAsync();
@@ -315,6 +316,28 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("set", "Enable Splunk logging", "off");
         await DoAsync("set", "Enable bandwidth limiting", "off");
         await DoAsync("close");
+    }
+
+    /// <summary>The Backups part of Settings and the restore dialog, which is closed without restoring.</summary>
+    private async Task BackupsAsync()
+    {
+        await DoAsync("set", "Backup mode", "Every start");
+        await LookAsync();
+        await DoAsync("set", "Backup mode", "Keep one");
+        await DoAsync("click", "button:Back up now");
+        await DoAsync("wait", "button:Copy result");
+        await LookAsync();
+
+        await DoAsync("click", "button:Restore from backup…");
+        await DoAsync("wait", "button:Choose a file…");
+        await DoAsync("click", "#BackupList >> row:1");
+        await DoAsync("wait", "button:Restore…", "--enabled");
+        await LookAsync();
+        await DoAsync("vm", "set", "RestoreBackup.IsConfirming", "true");
+        await LookAsync();
+        await DoAsync("vm", "set", "RestoreBackup.IsConfirming", "false");
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", "button:Choose a file…", "--gone");
     }
 
     private async Task HiddenScreensAsync()

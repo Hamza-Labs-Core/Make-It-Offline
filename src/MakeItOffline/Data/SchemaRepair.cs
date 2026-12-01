@@ -30,11 +30,20 @@ public sealed class SchemaRepair
         try
         {
             var connection = (SqliteConnection)_context.Database.GetDbConnection();
-            await AddMissingTablesAsync(connection).ConfigureAwait(false);
+            foreach (var part in await FindMissingTablesAsync(_context, connection).ConfigureAwait(false))
+            {
+                await ExecuteAsync(connection, part.Sql).ConfigureAwait(false);
+                _logger.LogInformation("Added to the database: {Part}", part.Description);
+            }
 
+            // Read after the tables are added, so a new table's columns are not added a second time
             foreach (var entity in _context.Model.GetEntityTypes())
             {
-                await AddMissingColumnsAsync(connection, entity).ConfigureAwait(false);
+                foreach (var part in await FindMissingColumnsAsync(entity, connection).ConfigureAwait(false))
+                {
+                    await ExecuteAsync(connection, part.Sql).ConfigureAwait(false);
+                    _logger.LogInformation("Added to the database: {Part}", part.Description);
+                }
             }
         }
         finally
@@ -43,12 +52,32 @@ public sealed class SchemaRepair
         }
     }
 
-    private async Task AddMissingTablesAsync(SqliteConnection connection)
+    /// <summary>
+    /// What <see cref="AddMissingPartsAsync"/> would add to the database behind <paramref name="connection"/>, without
+    /// changing it. <paramref name="model"/> only supplies the model, e.g. <see cref="MakeItOfflineDbContext.CreateModelOnly"/>.
+    /// </summary>
+    public static async Task<IReadOnlyList<SchemaPart>> FindMissingPartsAsync(DbContext model, SqliteConnection connection)
+    {
+        var parts = new List<SchemaPart>(await FindMissingTablesAsync(model, connection).ConfigureAwait(false));
+        var created = parts.Select(p => p.Table).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var entity in model.Model.GetEntityTypes())
+        {
+            if (entity.GetTableName() is { } table && !created.Contains(table))
+            {
+                parts.AddRange(await FindMissingColumnsAsync(entity, connection).ConfigureAwait(false));
+            }
+        }
+
+        return parts;
+    }
+
+    private static async Task<List<SchemaPart>> FindMissingTablesAsync(DbContext model, SqliteConnection connection)
     {
         var existing = await ReadNamesAsync(connection, "SELECT name FROM sqlite_master WHERE type = 'table'").ConfigureAwait(false);
-        var statements = _context.Database.GenerateCreateScript()
+        var statements = model.Database.GenerateCreateScript()
             .Split(";", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
+        var parts = new List<SchemaPart>();
         foreach (var statement in statements)
         {
             // Indexes are only added together with their table: on existing data they could fail, or take long
@@ -59,17 +88,19 @@ public sealed class SchemaRepair
                 continue;
             }
 
-            await ExecuteAsync(connection, statement).ConfigureAwait(false);
-            _logger.LogInformation("Added to the database: {Part}", statement.Split('(')[0].Trim());
+            parts.Add(new SchemaPart(table, statement, statement.Split('(')[0].Trim()));
         }
+
+        return parts;
     }
 
-    private async Task AddMissingColumnsAsync(SqliteConnection connection, IEntityType entity)
+    private static async Task<List<SchemaPart>> FindMissingColumnsAsync(IEntityType entity, SqliteConnection connection)
     {
+        var parts = new List<SchemaPart>();
         var table = entity.GetTableName();
         if (table == null)
         {
-            return;
+            return parts;
         }
 
         var existing = await ReadNamesAsync(connection, $"SELECT name FROM pragma_table_info('{table}')").ConfigureAwait(false);
@@ -85,9 +116,13 @@ public sealed class SchemaRepair
 
             var type = property.GetColumnType();
             var constraint = property.IsNullable ? "NULL" : $"NOT NULL DEFAULT {GetDefault(property, type)}";
-            await ExecuteAsync(connection, $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {type} {constraint}").ConfigureAwait(false);
-            _logger.LogInformation("Added to the database: column {Table}.{Column}", table, column);
+            parts.Add(new SchemaPart(
+                table,
+                $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {type} {constraint}",
+                $"column {table}.{column}"));
         }
+
+        return parts;
     }
 
     private static string GetDefault(IProperty property, string type)
@@ -125,3 +160,8 @@ public sealed class SchemaRepair
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 }
+
+/// <summary>
+/// A table, index or column that the model has and the database lacks.
+/// </summary>
+public sealed record SchemaPart(string Table, string Sql, string Description);

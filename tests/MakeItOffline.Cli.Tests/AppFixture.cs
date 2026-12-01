@@ -102,6 +102,8 @@ public sealed class AppFixture : IAsyncLifetime
 
     public sealed class OtherApp(AppFixture app, string root, IReadOnlyDictionary<string, string?>? environment = null) : IAsyncDisposable
     {
+        public string Root => root;
+
         public MakeItOfflineDbContext OpenDatabase()
         {
             var path = Path.Combine(root, "Local", "Make-It-Offline", "makeitoffline.db");
