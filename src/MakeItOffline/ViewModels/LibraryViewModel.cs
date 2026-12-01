@@ -105,7 +105,7 @@ public partial class LibraryViewModel : ViewModelBase
     /// <summary>
     /// Everything the list is filtered by. Channel, playlist and library folder exclude each other; the rest combine with them.
     /// </summary>
-    public LibraryFilter CurrentFilter => new()
+    public LibraryFilter CurrentFilter => WithShowOnlyParts(new()
     {
         PlaylistId = PlaylistFilter?.Id,
         ChannelId = PlaylistFilter == null ? SelectedChannel?.Id : null,
@@ -116,7 +116,7 @@ public partial class LibraryViewModel : ViewModelBase
         Status = StatusFilter,
         SearchText = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery,
         WatchState = WatchFilter
-    };
+    });
 
     /// <summary>What the last action on videos did, or why it failed; shown above the list until dismissed.</summary>
     [ObservableProperty]
@@ -272,6 +272,8 @@ public partial class LibraryViewModel : ViewModelBase
         {
             _batchOperationService = batchOperationService;
         }
+
+        MarkSelectedSystemView();
 
         // Subscribe to SelectedVideos collection changes
         SelectedVideos.CollectionChanged += (s, e) =>
@@ -469,7 +471,11 @@ public partial class LibraryViewModel : ViewModelBase
     /// </summary>
     private void ClearStatusAndSearch()
     {
-        ChangeSource(ClearLibraryFolder);
+        ChangeSource(() =>
+        {
+            ClearLibraryFolder();
+            Show = LibraryShow.All;
+        });
         WatchFilter = WatchStateFilter.Any;
         IsFavoritesFilter = false;
         IsDownloadedFilter = false;
@@ -532,6 +538,9 @@ public partial class LibraryViewModel : ViewModelBase
 
             _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} of {Total} videos ({Filter})",
                 page, TotalPages, Videos.Count, TotalCount, filter);
+
+            // Marks may have changed: count the system views again
+            await RefreshSystemViewCountsAsync();
         }
         catch (Exception ex)
         {

@@ -16,7 +16,20 @@
   <UserControl.Resources>
     <converters:IsHttpUrlConverter x:Key="IsHttpUrlConverter"/>
     <converters:IsLocalFileConverter x:Key="IsLocalFileConverter"/>
+    <converters:ChannelNewCountConverter x:Key="ChannelNewCountConverter"/>
   </UserControl.Resources>
+
+  <UserControl.Styles>
+    <!-- System views in the Library section of the sidebar -->
+    <Style Selector="Button.SystemView">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.SystemView.Selected">
+      <Setter Property="Background" Value="{DynamicResource ControlBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
 
   <Design.DataContext>
     <vm:LibraryViewModel/>
@@ -33,7 +46,46 @@
             MaxWidth="400"
             Margin="12,12,0,12"
             IsVisible="{Binding IsSidebarVisible}">
-      <Grid Margin="10" RowDefinitions="Auto,Auto,*,Auto">
+      <DockPanel Margin="10">
+      <!-- Library section: system views like Tartube's system folders, with counts -->
+      <Expander DockPanel.Dock="Top"
+                x:Name="SystemViewsSection"
+                Header="Library"
+                IsExpanded="{Binding IsSystemViewsSectionOpen}"
+                ToolTip.Tip="New, watch later, bookmarks and other views of the whole library"
+                HorizontalAlignment="Stretch"
+                Margin="0,0,0,8"
+                Padding="2">
+        <StackPanel Spacing="1">
+          <ItemsControl ItemsSource="{Binding SystemViews}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:SystemViewItem">
+                <Button Classes="SystemView"
+                        Classes.Selected="{Binding IsSelected}"
+                        Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ShowSystemViewCommand}"
+                        CommandParameter="{Binding Show}"
+                        AutomationProperties.Name="{Binding AutomationName}"
+                        ToolTip.Tip="{Binding Tip}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        Padding="8,4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Text="{Binding Count}" Classes="Meta" Margin="8,0,0,0" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Mark all as not new"
+                  Command="{Binding MarkAllNotNewCommand}"
+                  IsVisible="{Binding CanMarkAllNotNew}"
+                  ToolTip.Tip="Every new video in this list stops being new"
+                  HorizontalAlignment="Left"
+                  Margin="8,4,0,0" />
+        </StackPanel>
+      </Expander>
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
         <!-- Header -->
         <TextBlock Grid.Row="0"
                    Text="Channels"
@@ -43,6 +95,7 @@
         <!-- All Videos button (show when channel selected) -->
         <Button Grid.Row="1"
                 Command="{Binding ClearChannelFilterCommand}"
+                AutomationProperties.Name="All Videos"
                 HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Left"
                 Margin="0,0,0,4"
@@ -68,7 +121,7 @@
                  Padding="0">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="models:Channel">
-              <Grid ColumnDefinitions="Auto,*" Margin="4,4" Background="Transparent">
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,4" Background="Transparent">
                 <Grid.ContextMenu>
                   <ContextMenu>
                     <MenuItem Header="Remove from library…"
@@ -110,6 +163,30 @@
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"
                            FontSize="13" />
+
+                <!-- New videos of the channel -->
+                <Border Grid.Column="2"
+                        Background="{DynamicResource AccentBrush}"
+                        CornerRadius="8"
+                        Padding="6,0"
+                        Margin="6,0,0,0"
+                        VerticalAlignment="Center"
+                        ToolTip.Tip="New videos">
+                  <Border.IsVisible>
+                    <MultiBinding Converter="{StaticResource ChannelNewCountConverter}">
+                      <Binding Path="Id" />
+                      <Binding Path="$parent[ListBox].((vm:LibraryViewModel)DataContext).NewCountsByChannel" />
+                    </MultiBinding>
+                  </Border.IsVisible>
+                  <TextBlock FontSize="11" Foreground="{DynamicResource OnAccentBrush}">
+                    <TextBlock.Text>
+                      <MultiBinding Converter="{StaticResource ChannelNewCountConverter}">
+                        <Binding Path="Id" />
+                        <Binding Path="$parent[ListBox].((vm:LibraryViewModel)DataContext).NewCountsByChannel" />
+                      </MultiBinding>
+                    </TextBlock.Text>
+                  </TextBlock>
+                </Border>
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
@@ -140,6 +217,7 @@
           </StackPanel>
         </Expander>
       </Grid>
+      </DockPanel>
     </Border>
 
     <!-- Resizable Splitter -->
@@ -259,6 +337,11 @@
         <ComboBoxItem Content="Unwatched" Tag="Unwatched" />
         <ComboBoxItem Content="Watched" Tag="Watched" />
         <ComboBoxItem Content="Continue watching" Tag="ContinueWatching" />
+        <ComboBoxItem Content="New" Tag="New" />
+        <ComboBoxItem Content="Watch later" Tag="WatchLater" />
+        <ComboBoxItem Content="Bookmarks" Tag="Bookmarks" />
+        <ComboBoxItem Content="Recent" Tag="Recent" />
+        <ComboBoxItem Content="Unsorted" Tag="Unsorted" />
       </ComboBox>
 
       <!-- Scan Files Button -->
@@ -376,6 +459,23 @@
                   Command="{Binding MarkUnwatchedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
+
+          <Button Content="More marks…"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  ToolTip.Tip="New, watch later and bookmarks for the selected videos"
+                  Classes="OnAccentButton">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="Mark as not new" Command="{Binding MarkNotNewCommand}" />
+                <Separator />
+                <MenuItem Header="Add to watch later" Command="{Binding AddToWatchLaterCommand}" />
+                <MenuItem Header="Remove from watch later" Command="{Binding RemoveFromWatchLaterCommand}" />
+                <Separator />
+                <MenuItem Header="Bookmark" Command="{Binding BookmarkCommand}" />
+                <MenuItem Header="Remove bookmark" Command="{Binding RemoveBookmarkCommand}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
         </StackPanel>
       </Grid>
     </Border>
@@ -446,6 +546,28 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkUnwatchedCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding IsWatched}" />
+                    <MenuItem Header="Mark as not new"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkNotNewCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsNew}" />
+                    <Separator />
+                    <MenuItem Header="Add to watch later"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AddToWatchLaterCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding !IsWatchLater}"
+                              ToolTip.Tip="Tartube calls this Waiting. It never downloads the video." />
+                    <MenuItem Header="Remove from watch later"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveFromWatchLaterCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding IsWatchLater}" />
+                    <MenuItem Header="Bookmark"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).BookmarkCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding !IsBookmarked}" />
+                    <MenuItem Header="Remove bookmark"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveBookmarkCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding IsBookmarked}" />
                   </ContextMenu>
                 </Border.ContextMenu>
                 <Grid ColumnDefinitions="Auto,128,*,Auto">
@@ -556,6 +678,36 @@
                                    FontSize="12"
                                    Foreground="{DynamicResource OnAccentBrush}" />
                       </Border>
+
+                      <Border Background="{DynamicResource SuccessBrush}"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="Downloaded and not watched yet"
+                              IsVisible="{Binding IsNew}">
+                        <TextBlock Text="New"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource OnAccentBrush}" />
+                      </Border>
+
+                      <!-- Marks: read-only icons -->
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <PathIcon Data="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"
+                                  Width="14" Height="14"
+                                  Foreground="{DynamicResource TextSecondaryBrush}"
+                                  ToolTip.Tip="In watch later"
+                                  IsVisible="{Binding IsWatchLater}" />
+                        <PathIcon Data="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z"
+                                  Width="14" Height="14"
+                                  Foreground="{DynamicResource AccentBrush}"
+                                  ToolTip.Tip="Bookmarked"
+                                  IsVisible="{Binding IsBookmarked}" />
+                        <PathIcon Data="M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z"
+                                  Width="14" Height="14"
+                                  Foreground="{DynamicResource TextSecondaryBrush}"
+                                  ToolTip.Tip="Archived"
+                                  IsVisible="{Binding IsArchived}" />
+                      </StackPanel>
 
                       <TextBlock FontSize="13"
                                  Foreground="{DynamicResource TextSecondaryBrush}"
@@ -699,6 +851,28 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkUnwatchedCommand}"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding IsWatched}" />
+                      <MenuItem Header="Mark as not new"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkNotNewCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsNew}" />
+                      <Separator />
+                      <MenuItem Header="Add to watch later"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).AddToWatchLaterCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding !IsWatchLater}"
+                                ToolTip.Tip="Tartube calls this Waiting. It never downloads the video." />
+                      <MenuItem Header="Remove from watch later"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RemoveFromWatchLaterCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding IsWatchLater}" />
+                      <MenuItem Header="Bookmark"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).BookmarkCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding !IsBookmarked}" />
+                      <MenuItem Header="Remove bookmark"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RemoveBookmarkCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding IsBookmarked}" />
                     </ContextMenu>
                   </Border.ContextMenu>
                   <Grid RowDefinitions="126,*">
@@ -751,6 +925,50 @@
                                        FontSize="11"
                                        Foreground="{DynamicResource OnAccentBrush}" />
                           </Border>
+
+                          <!-- New and the marks, bottom left -->
+                          <StackPanel Orientation="Horizontal"
+                                      Spacing="4"
+                                      Margin="4"
+                                      VerticalAlignment="Bottom"
+                                      HorizontalAlignment="Left">
+                            <Border Background="{DynamicResource SuccessBrush}"
+                                    Padding="4,1"
+                                    CornerRadius="3"
+                                    ToolTip.Tip="Downloaded and not watched yet"
+                                    IsVisible="{Binding IsNew}">
+                              <TextBlock Text="New"
+                                         FontSize="11"
+                                         Foreground="{DynamicResource OnAccentBrush}" />
+                            </Border>
+                            <Border Background="{DynamicResource OverlayBackgroundBrush}"
+                                    Padding="3"
+                                    CornerRadius="3"
+                                    ToolTip.Tip="In watch later"
+                                    IsVisible="{Binding IsWatchLater}">
+                              <PathIcon Data="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"
+                                        Width="12" Height="12"
+                                        Foreground="White" />
+                            </Border>
+                            <Border Background="{DynamicResource OverlayBackgroundBrush}"
+                                    Padding="3"
+                                    CornerRadius="3"
+                                    ToolTip.Tip="Bookmarked"
+                                    IsVisible="{Binding IsBookmarked}">
+                              <PathIcon Data="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z"
+                                        Width="12" Height="12"
+                                        Foreground="White" />
+                            </Border>
+                            <Border Background="{DynamicResource OverlayBackgroundBrush}"
+                                    Padding="3"
+                                    CornerRadius="3"
+                                    ToolTip.Tip="Archived"
+                                    IsVisible="{Binding IsArchived}">
+                              <PathIcon Data="M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z"
+                                        Width="12" Height="12"
+                                        Foreground="White" />
+                            </Border>
+                          </StackPanel>
 
                           <!-- Duration badge -->
                           <Border Background="{DynamicResource OverlayBackgroundBrush}"

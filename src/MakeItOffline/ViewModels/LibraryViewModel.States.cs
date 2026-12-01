@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MakeItOffline.Avalonia.ViewModels;
+
+/// <summary>
+/// The Library's "Show" choice, its system views in the sidebar (New, Watch later, Bookmarks…) and the
+/// new / watch later / bookmark marks on videos.
+/// </summary>
+public partial class LibraryViewModel
+{
+    /// <summary>
+    /// What "Show" and the system views choose. One source of truth: the combo and the sidebar both set it.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanMarkAllNotNew))]
+    private LibraryShow _show = LibraryShow.All;
+
+    /// <summary>The system views of the sidebar's Library section, with their counts.</summary>
+    public ObservableCollection<SystemViewItem> SystemViews { get; } = new(SystemViewItem.CreateAll());
+
+    /// <summary>The counts of the system views, from one query.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanMarkAllNotNew))]
+    private SystemViewCounts _systemViewCounts = SystemViewCounts.Empty;
+
+    /// <summary>How many new videos each channel has, for the channel rows of the sidebar.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, int> _newCountsByChannel = new Dictionary<int, int>();
+
+    /// <summary>"Mark all as not new" is offered while the New view shows videos.</summary>
+    public bool CanMarkAllNotNew => Show == LibraryShow.New && SystemViewCounts.New > 0;
+
+    private bool _systemViewsOpen = true;
+
+    /// <summary>Whether the Library section of the sidebar is open. Remembered in the settings.</summary>
+    public bool IsSystemViewsSectionOpen
+    {
+        get => CurrentSettings?.LibrarySystemViewsOpen ?? _systemViewsOpen;
+        set
+        {
+            if (IsSystemViewsSectionOpen == value)
+                return;
+
+            _systemViewsOpen = value;
+            if (CurrentSettings is { } settings)
+            {
+                settings.LibrarySystemViewsOpen = value;
+                _ = SaveSettingsAsync(settings);
+            }
+
+            _logger.LogInformation("Library section of the sidebar {State}", value ? "opened" : "closed");
+            OnPropertyChanged();
+        }
+    }
+
+    private AppSettings? CurrentSettings => _settings ?? App.ServiceProvider?.GetService<AppSettings>();
+
+    private async Task SaveSettingsAsync(AppSettings settings)
+    {
+        try
+        {
+            if (App.ServiceProvider?.GetService<ISettingsService>() is { } settingsService)
+                await settingsService.SaveSettingsAsync(settings);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not remember whether the Library section is open");
+        }
+    }
+
+    partial void OnShowChanged(LibraryShow value)
+    {
+        ApplyShowFlags(value);
+        MarkSelectedSystemView();
+        _logger.LogInformation("Library shows {Show}", value);
+        if (!_isChangingSource)
+            _ = LoadInitialDataAsync();
+    }
+
+    /// <summary>
+    /// Chooses what "Show" shows, from the combo or a system view. Choosing the same again applies it again, so
+    /// filters set another way are cleared.
+    /// </summary>
+    public void ChooseShow(LibraryShow show)
+    {
+        if (Show != show)
+        {
+            Show = show;
+            return;
+        }
+
+        ApplyShowFlags(show);
+        _ = LoadInitialDataAsync();
+    }
+
+    /// <summary>Sets the filters that "Show" choices had before the system views, so they stay in step.</summary>
+    private void ApplyShowFlags(LibraryShow show)
+    {
+        var filter = LibraryShowFilter.Apply(new LibraryFilter(), show, DateTime.UtcNow);
+        IsFavoritesFilter = filter.FavoritesOnly;
+        IsDownloadedFilter = filter.Downloaded == true;
+        IsNotDownloadedFilter = filter.Downloaded == false;
+        StatusFilter = filter.Status;
+        WatchFilter = filter.WatchState;
+    }
+
+    /// <summary>The parts of the filter that only the system views have: new, watch later, bookmarks, recent, unsorted.</summary>
+    private LibraryFilter WithShowOnlyParts(LibraryFilter filter)
+    {
+        var shown = LibraryShowFilter.Apply(new LibraryFilter(), Show, DateTime.UtcNow);
+        return filter with
+        {
+            NewOnly = shown.NewOnly,
+            WatchLaterOnly = shown.WatchLaterOnly,
+            BookmarksOnly = shown.BookmarksOnly,
+            DownloadedSince = shown.DownloadedSince,
+            UnsortedOnly = shown.UnsortedOnly
+        };
+    }
+
+    private void MarkSelectedSystemView()
+    {
+        foreach (var view in SystemViews)
+            view.IsSelected = view.Show == Show;
+    }
+
+    /// <summary>
+    /// A system view shows the whole library, like Tartube's system folders: the channel, playlist and library folder
+    /// are cleared. The search stays.
+    /// </summary>
+    [RelayCommand]
+    private void ShowSystemView(LibraryShow show)
+    {
+        _logger.LogInformation("Library system view chosen: {Show}", show);
+        ChangeSource(() =>
+        {
+            PlaylistFilter = null;
+            SelectedChannel = null;
+            ClearLibraryFolder();
+        });
+        ChooseShow(show);
+    }
+
+    /// <summary>Counts the system views and the new videos of each channel again.</summary>
+    public async Task RefreshSystemViewCountsAsync()
+    {
+        try
+        {
+            var counts = await _videoRepository.GetSystemViewCountsAsync() ?? SystemViewCounts.Empty;
+            SystemViewCounts = counts;
+            foreach (var view in SystemViews)
+                view.Count = counts.For(view.Show) ?? 0;
+
+            NewCountsByChannel = await _videoRepository.GetNewCountsByChannelAsync() ?? new Dictionary<int, int>();
+            _logger.LogDebug("Library system views counted: {Counts}; {Channels} channels with new videos", counts, NewCountsByChannel.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not count the Library system views");
+        }
+    }
+
+    /// <summary>Counts the system views again whenever a download finishes, so that New and Recent stay right.</summary>
+    public void WatchDownloads(IDownloadQueueManager queueManager)
+    {
+        void Watch(DownloadItem item) => item.PropertyChanged += OnDownloadChanged;
+
+        foreach (var item in queueManager.QueueItems.ToList())
+            Watch(item);
+
+        queueManager.QueueItems.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems != null)
+            {
+                foreach (var item in e.NewItems.OfType<DownloadItem>())
+                    Watch(item);
+            }
+
+            if (e.OldItems != null)
+            {
+                foreach (var item in e.OldItems.OfType<DownloadItem>())
+                    item.PropertyChanged -= OnDownloadChanged;
+            }
+        };
+    }
+
+    private void OnDownloadChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(DownloadItem.Status) || sender is not DownloadItem { Status: Models.DownloadStatus.Complete } item)
+            return;
+
+        _logger.LogDebug("Download {Title} finished; counting the Library system views again", item.Title);
+        Dispatcher.UIThread.Post(() => _ = RefreshSystemViewCountsAsync());
+    }
+
+    /// <summary>Marks one video (from its menu) or the selected videos (from the toolbar) as not new.</summary>
+    [RelayCommand]
+    private Task MarkNotNewAsync(Video? video) =>
+        ChangeMarkAsync(video, "not new", subject => $"Marked {subject} as not new.", ids => _videoStateService.SetNewAsync(ids, false));
+
+    /// <summary>"Mark all as not new": every new video the list shows, on all its pages.</summary>
+    [RelayCommand]
+    private async Task MarkAllNotNewAsync()
+    {
+        try
+        {
+            var cleared = await _videoStateService.ClearNewAsync(CurrentFilter);
+            ShowResult(cleared == 1 ? "Marked 1 video as not new." : $"Marked {cleared} videos as not new.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error marking all videos of the view as not new");
+            ShowResult($"Could not mark the videos as not new: {ex.Message}", isError: true);
+        }
+
+        await LoadPageAsync(1);
+    }
+
+    /// <summary>Adds one video or the selected videos to watch later. Never queues a download.</summary>
+    [RelayCommand]
+    private Task AddToWatchLaterAsync(Video? video) =>
+        ChangeMarkAsync(video, "watch later", subject => $"Added {subject} to watch later.", ids => _videoStateService.SetWatchLaterAsync(ids, true));
+
+    [RelayCommand]
+    private Task RemoveFromWatchLaterAsync(Video? video) =>
+        ChangeMarkAsync(video, "not watch later", subject => $"Removed {subject} from watch later.", ids => _videoStateService.SetWatchLaterAsync(ids, false));
+
+    [RelayCommand]
+    private Task BookmarkAsync(Video? video) =>
+        ChangeMarkAsync(video, "bookmarked", subject => $"Bookmarked {subject}.", ids => _videoStateService.SetBookmarkedAsync(ids, true));
+
+    [RelayCommand]
+    private Task RemoveBookmarkAsync(Video? video) =>
+        ChangeMarkAsync(video, "not bookmarked", subject => $"Removed the bookmark of {subject}.", ids => _videoStateService.SetBookmarkedAsync(ids, false));
+
+    /// <summary>Changes a mark on one video or the selected ones, shows what happened, and loads the page again.</summary>
+    private async Task ChangeMarkAsync(Video? video, string state, Func<string, string> done, Func<IReadOnlyCollection<int>, Task<int>> change)
+    {
+        var ids = video != null ? [video.Id] : SelectedVideos.Select(v => v.Id).ToList();
+        if (ids.Count == 0)
+        {
+            _logger.LogInformation("Marking as {State}: no video chosen", state);
+            return;
+        }
+
+        try
+        {
+            var changed = await change(ids);
+            if (video == null)
+                SelectedVideos.Clear();
+            ShowResult(video != null
+                ? done($"\"{video.Title}\"")
+                : $"{done(ids.Count == 1 ? "1 video" : $"{ids.Count} videos").TrimEnd('.')} ({changed} changed).");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error marking {Count} videos as {State}", ids.Count, state);
+            ShowResult($"Could not mark the videos as {state}: {ex.Message}", isError: true);
+        }
+
+        await LoadPageAsync(CurrentPage);
+    }
+}

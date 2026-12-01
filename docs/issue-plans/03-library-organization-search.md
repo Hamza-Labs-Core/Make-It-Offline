@@ -6,7 +6,7 @@
 
 Each story below is one PR and can be pasted into a GitHub issue as is.
 
-**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). See "Done" notes under each of them for where the code differs from the plan.
+**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). ✅ 3.14, 3.15, 3.16 and 3.17 are done (branch `feat/library-flags`, with plan 01 story 1.7). See "Done" notes under each of them for where the code differs from the plan.
 
 ---
 
@@ -75,10 +75,10 @@ Each story below is one PR and can be pasted into a GitHub issue as is.
 | 3.11 | Advanced filters in the Library | M | 3.1, 3.10 | #45 |
 | 3.12 | Saved searches in the Library | S | 3.11 | #45 |
 | 3.13 ✅ | Watched and unwatched in the Library | S | 3.1 | C17 |
-| 3.14 | New videos | M | 3.13 | C13, C17 |
-| 3.15 | Watch later and bookmarks | S | 3.13 | C13, C16 |
-| 3.16 | System views in the sidebar | S | 3.14, 3.15 (3.2 for layout) | C13 |
-| 3.17 | Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import | S | 3.14, 3.15 | #15, #23, I1 |
+| 3.14 ✅ | New videos | M | 3.13 | C13, C17 |
+| 3.15 ✅ | Watch later and bookmarks | S | 3.13 | C13, C16 |
+| 3.16 ✅ | System views in the sidebar | S | 3.14, 3.15 (3.2 for layout) | C13 |
+| 3.17 ✅ | Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import | S | 3.14, 3.15 | #15, #23, I1 |
 
 Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.9–3.12), states (3.13–3.17). They all edit `LibraryView.axaml` and `LibraryViewModel.cs`, so merge in story order within a track and rebase often. Total: roughly 9 S + 5 M ≈ 6–8 weeks for one developer.
 
@@ -435,7 +435,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.14 New videos — M (C13, C17)
+## 3.14 New videos — M (C13, C17) ✅ Done
+
+> **Done:** `Video.IsNew` / `NewSince` (`SchemaRepair`, index in `LibraryIndexSetup`). `DownloadService` marks a video new at its one completion point (`VideoMarks.MarkNew`), so every route is covered. The rules live in `Models/Data/VideoMarks.cs`: watching clears new, in `VideoStateService.SetWatchedAsync` (Library) and in `WatchHistoryRepository.SetWatchedAsync` (the player, at 90 % or by hand); marking unwatched does not bring it back. **Mark as not new** is in the video menu and in the selection toolbar's **More marks…** menu; **Mark all as not new** appears under the sidebar's Library section while the New view shows videos (it clears every new video of the current filter, on all pages). `Show` → **New**; rows and cards show a "New" badge; channel rows in the sidebar show their number of new videos. Existing videos are not new after the upgrade.
 
 **Problem:** After a check downloads twenty videos across my channels I cannot tell which ones arrived since I last looked. Tartube marks them "new" until watched.
 
@@ -463,7 +465,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.15 Watch later and bookmarks — S (C13, C16)
+## 3.15 Watch later and bookmarks — S (C13, C16) ✅ Done
+
+> **Done:** `Video.IsWatchLater` / `WatchLaterSince`, `IsBookmarked` / `BookmarkedAt` and two indexes. Video menu: **Add to watch later** / **Remove from watch later** (the tooltip says Tartube calls it Waiting), **Bookmark** / **Remove bookmark**; the same four in the selection toolbar's **More marks…** menu. `Show` → **Watch later** (oldest added first) and **Bookmarks**. Rows and cards show small read-only icons (also for archived). Watching removes a video from watch later and keeps its bookmark. The marks never touch the download status.
 
 **Problem:** Tartube lets me put videos in "Waiting" (watch later) and "Bookmarks". I want the same: a queue of things to watch next, and a list of videos I want to find again.
 
@@ -486,7 +490,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.16 System views in the sidebar — S (C13)
+## 3.16 System views in the sidebar — S (C13) ✅ Done
+
+> **Done:** a collapsible **Library** section above Channels (open by default; open/closed is saved as `AppSettings.LibrarySystemViewsOpen`) with All videos, New, Continue watching, Watch later, Bookmarks, Favorites, Unwatched, Recent (downloaded in the last 7 days) and Unsorted (no channel and no library folder), each with its count. One source of truth: `LibraryViewModel.Show` (a `LibraryShow` enum; `LibraryShowFilter.Apply` turns it into `LibraryFilter` parts), set by the `Show` combo and by the sidebar, and the combo follows. A system view shows the whole library, like Tartube's system folders: it clears the chosen channel, playlist or library folder (the search stays); the combo keeps them. Counts come from one `SELECT SUM(CASE …)` (`VideoRepository.GetSystemViewCountsAsync`) after every page load, when the Library is opened, and when a download finishes. The automation names are "<view> view" (for example `button:New view`) and the existing "All Videos" button got `AutomationProperties.Name="All Videos"`, so the selectors stay apart. `Performance/SystemViewCountsBenchmarks` measures the counts on 100k videos at about 60 ms (performance tests do not run in CI).
 
 **Problem:** The new views are buried in the `Show` list. Tartube shows them as system folders at the top of the tree with counts, so I can see at a glance that I have 12 new and 5 waiting videos.
 
@@ -510,7 +516,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.17 Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import — S (#15, #23, I1)
+## 3.17 Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import — S (#15, #23, I1) ✅ Done
+
+> **Done** with plan 01 story 1.7 (see its notes): `fav_flag` → `IsFavorite`, `bookmark_flag` → `IsBookmarked`, `waiting_flag` → `IsWatchLater` (no longer its own status branch), `new_flag` → `IsNew` (new videos only), `archive_flag` → `IsArchived`. The wizard has "Import favourites, bookmarks, watch-later and archive marks" (on), and steps 2 and 4 list the marks kept.
 
 **Problem:** When I import my Tartube database, my favourites, bookmarks, "waiting" videos and new markers are lost, and "waiting" videos are wrongly queued for download.
 

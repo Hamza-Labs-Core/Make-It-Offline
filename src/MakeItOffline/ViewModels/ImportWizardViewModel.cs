@@ -52,6 +52,10 @@ public partial class ImportWizardViewModel : ViewModelBase
     [ObservableProperty]
     private bool _importVideos = true;
 
+    /// <summary>Keep Tartube's favourite, bookmark, waiting (watch later), archive and new marks.</summary>
+    [ObservableProperty]
+    private bool _importUserMarks = true;
+
     [ObservableProperty]
     private ImportStatistics? _previewStatistics;
 
@@ -359,8 +363,9 @@ public partial class ImportWizardViewModel : ViewModelBase
             if (ImportSuccessful && ImportResult != null)
             {
                 _logger?.LogInformation(
-                    "Import completed successfully: {Summary}",
-                    GetImportSummary());
+                    "Import completed successfully: {Summary}; marked videos: {Marks}",
+                    GetImportSummary(),
+                    ImportResult.MarkedVideosSummary);
             }
             else
             {
@@ -394,7 +399,8 @@ public partial class ImportWizardViewModel : ViewModelBase
             MarkChannelsAsSubscribed = MarkChannelsAsSubscribed,
             PreserveAutoDownloadSettings = PreserveAutoDownloadSettings,
             ImportPlaylists = ImportPlaylists,
-            ImportVideos = ImportVideos
+            ImportVideos = ImportVideos,
+            ImportUserMarks = ImportUserMarks
         };
     }
 

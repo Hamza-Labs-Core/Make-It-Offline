@@ -461,6 +461,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize status bar
         _backgroundJobService = backgroundJobService;
         _backgroundJobService.TrackDownloads(downloadQueueManager, action => Dispatcher.UIThread.Post(action));
+        _libraryViewModel.WatchDownloads(downloadQueueManager);
         _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
 
         // Clipboard monitoring will be initialized later
@@ -848,6 +849,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
+        _ = _libraryViewModel.RefreshSystemViewCountsAsync();
     }
 
     /// <summary>Shows a finished download in the Library: all channels, searched by its title.</summary>

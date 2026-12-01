@@ -39,6 +39,8 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("press", "Escape");
 
+        await SystemViewsAsync();
+
         await DoAsync("click", "item:Seeded channel");
         await DoAsync("wait", "button:All Videos");
         await LookAsync();
@@ -85,6 +87,33 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("open", "notification");
         await LookAsync();
         await DoAsync("click", "button:Do it");
+    }
+
+    /// <summary>
+    /// The Library section of the sidebar: closed and opened again, and the New view with "Mark all as not new".
+    /// </summary>
+    private async Task SystemViewsAsync()
+    {
+        await DoAsync("click", "expander:Library");
+        await LookAsync();
+        await DoAsync("click", "expander:Library");
+
+        await using (var context = app.OpenDatabase())
+        {
+            var video = context.Videos.OrderBy(v => v.Id).First();
+            video.IsNew = true;
+            video.NewSince = DateTime.UtcNow;
+            await context.SaveChangesAsync();
+        }
+
+        await DoAsync("click", "Refresh library");
+        await DoAsync("click", "button:New view");
+        await DoAsync("wait", "button:Mark all as not new");
+        await LookAsync();
+        await DoAsync("click", "button:Mark all as not new");
+        await DoAsync("wait", "button:Mark all as not new", "--gone");
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("click", "button:All videos view");
     }
 
     /// <summary>
@@ -153,6 +182,28 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("menu", "#VideoListBox >> row:1", "Remove from library folder");
         await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
         await DoAsync("click", "button:Mark as unwatched");
+        await DoAsync("click", "button:Dismiss");
+
+        // New, watch later and bookmarks: the toolbar's menu, then the row's menu with each mark on and off
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:More marks…");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Add to watch later");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Bookmark");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("contextmenu", "#VideoListBox >> row:1");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Remove from watch later");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Remove bookmark");
+        await DoAsync("wait", "button:Dismiss");
         await DoAsync("click", "button:Dismiss");
 
         // Deleting the folders leaves the videos as they were
@@ -405,7 +456,9 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Next →");
         await DoAsync("wait", "button:Start Import", "--enabled");
+        await DoAsync("set", "Import favourites, bookmarks, watch-later and archive marks", "off");
         await LookAsync();
+        await DoAsync("set", "Import favourites, bookmarks, watch-later and archive marks", "on");
 
         // These pass too quickly to be seen
         await DoAsync("vm", "set", "ImportWizard.CurrentStep", "3");

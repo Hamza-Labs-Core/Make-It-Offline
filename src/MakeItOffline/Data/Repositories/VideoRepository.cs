@@ -586,17 +586,22 @@ public class VideoRepository : IVideoRepository
     private const string SystemViewCountsSql = """
         SELECT
             COUNT(*) AS "All",
-            COALESCE(SUM(CASE WHEN v."IsNew" THEN 1 ELSE 0 END), 0) AS "New",
-            COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM "WatchHistories" AS w WHERE w."VideoId" = v."Id"
-                AND NOT w."IsWatched" AND w."PercentComplete" > 0 AND w."PercentComplete" < 90) THEN 1 ELSE 0 END), 0) AS "ContinueWatching",
-            COALESCE(SUM(CASE WHEN v."IsWatchLater" THEN 1 ELSE 0 END), 0) AS "WatchLater",
-            COALESCE(SUM(CASE WHEN v."IsBookmarked" THEN 1 ELSE 0 END), 0) AS "Bookmarks",
-            COALESCE(SUM(CASE WHEN v."IsFavorite" THEN 1 ELSE 0 END), 0) AS "Favorites",
-            COALESCE(SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM "WatchHistories" AS w WHERE w."VideoId" = v."Id"
-                AND w."IsWatched") THEN 1 ELSE 0 END), 0) AS "Unwatched",
+            COALESCE(SUM(v."IsNew"), 0) AS "New",
+            COALESCE(SUM(COALESCE(w."Started", 0)), 0) AS "ContinueWatching",
+            COALESCE(SUM(v."IsWatchLater"), 0) AS "WatchLater",
+            COALESCE(SUM(v."IsBookmarked"), 0) AS "Bookmarks",
+            COALESCE(SUM(v."IsFavorite"), 0) AS "Favorites",
+            COALESCE(SUM(CASE WHEN COALESCE(w."Watched", 0) = 0 THEN 1 ELSE 0 END), 0) AS "Unwatched",
             COALESCE(SUM(CASE WHEN v."DownloadedAt" IS NOT NULL AND v."DownloadedAt" >= @recentSince THEN 1 ELSE 0 END), 0) AS "Recent",
             COALESCE(SUM(CASE WHEN v."ChannelId" IS NULL AND v."FolderId" IS NULL THEN 1 ELSE 0 END), 0) AS "Unsorted"
         FROM "Videos" AS v
+        LEFT JOIN (
+            SELECT h."VideoId",
+                   MAX(CASE WHEN h."IsWatched" THEN 1 ELSE 0 END) AS "Watched",
+                   MAX(CASE WHEN NOT h."IsWatched" AND h."PercentComplete" > 0 AND h."PercentComplete" < 90 THEN 1 ELSE 0 END) AS "Started"
+            FROM "WatchHistories" AS h
+            GROUP BY h."VideoId"
+        ) AS w ON w."VideoId" = v."Id"
         """;
 
     public async Task<Models.SystemViewCounts> GetSystemViewCountsAsync()
