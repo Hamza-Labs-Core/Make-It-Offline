@@ -61,6 +61,12 @@ public class DownloadService
     private readonly ICredentialService? _credentialService;
     private readonly IVpnGatewayManager? _vpnGatewayManager;
 
+    /// <summary>
+    /// Tartube's data folder, where a channel without a folder gets one when no channel has a folder yet.
+    /// Replaceable so tests never read the machine's Tartube installation.
+    /// </summary>
+    internal Func<string?> TartubeLibraryFolder { get; set; } = Import.TartubeLocator.FindDataDirectory;
+
     private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
         : _settings.DownloadFolder;
@@ -575,10 +581,15 @@ public class DownloadService
             VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
             // Videos of a channel or playlist go into its own folder (for Tartube imports, the folder Tartube used).
-            // A channel without a saved folder goes where its other videos already are.
+            // A channel without a saved folder is given one: where its other videos already are, else a folder
+            // named after it in the library (next to the other channels' folders, or Tartube's data folder).
             var channelFolder = videoEntity.Channel?.DownloadFolder;
             if (string.IsNullOrWhiteSpace(channelFolder) && videoEntity.ChannelId is int channelId)
-                channelFolder = await _videoRepository.GetChannelVideosFolderAsync(channelId, DownloadFolder);
+            {
+                channelFolder = await _videoRepository.GetChannelFolderAsync(channelId, DownloadFolder, TartubeLibraryFolder());
+                _logger.LogInformation("Channel {ChannelId} had no download folder; it now uses {ChannelFolder}",
+                    channelId, channelFolder ?? "(none found, the app's download folder)");
+            }
             var playlistFolder = string.IsNullOrWhiteSpace(channelFolder)
                 ? await _videoRepository.GetPlaylistDownloadFolderAsync(videoEntity.Id)
                 : null;
@@ -1991,7 +2002,7 @@ public class DownloadService
             SanitizeFolderName(channelName), fileName);
     }
 
-    private static string SanitizeFolderName(string name)
+    internal static string SanitizeFolderName(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
             return "Unknown";

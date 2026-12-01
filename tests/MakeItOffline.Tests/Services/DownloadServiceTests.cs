@@ -86,8 +86,13 @@ public class DownloadServiceTests : IDisposable
             _mockLogger.Object,
             credentialService,
             runner ?? new FakeYtDlpRunner(),
-            vpnGatewayManager);
+            vpnGatewayManager)
+        {
+            TartubeLibraryFolder = () => TartubeLibrary
+        };
     }
+
+    private static readonly string TartubeLibrary = Path.Combine(Path.GetTempPath(), "FakeTartubeLibrary");
 
     [Fact]
     public void VpnRoute_ShouldPreserveAudioOnlyFormatSelection()
@@ -945,7 +950,7 @@ public class DownloadServiceTests : IDisposable
             Channel = new Channel { Id = 4, Name = "Some Channel", Url = "https://example.com/@some" }
         };
         var mockRepo = CreateDefaultVideoRepositoryMock(existingVideo);
-        mockRepo.Setup(r => r.GetChannelVideosFolderAsync(4, It.IsAny<string?>())).ReturnsAsync(existingFolder);
+        mockRepo.Setup(r => r.GetChannelFolderAsync(4, It.IsAny<string?>(), TartubeLibrary)).ReturnsAsync(existingFolder);
         var runner = new FakeYtDlpRunner();
         var service = CreateService(videoRepository: mockRepo.Object, runner: runner);
 

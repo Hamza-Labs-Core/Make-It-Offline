@@ -57,19 +57,108 @@ public sealed class LibraryFolderRepairTests : IDisposable
     }
 
     [Fact]
-    public async Task ChannelVideosFolder_ShouldBeWhereMostOfItsVideosAreOutsideTheAppFolder()
+    public async Task ChannelFolder_ShouldBeWhereMostOfItsVideosAreOutsideTheAppFolder_AndBeSaved()
     {
         var channel = AddChannel("Speaker");
-        var other = AddChannel("Other");
         AddVideo(channel, Path.Combine(Library, "Speaker", "a.mp4"));
         AddVideo(channel, Path.Combine(AppFolder, "b.webm"));
         AddVideo(channel, Path.Combine(AppFolder, "c.webm"));
-        AddVideo(other, Path.Combine(Library, "Other", "d.mp4"));
         await _context.SaveChangesAsync();
         var repository = new VideoRepository(_factory);
 
-        (await repository.GetChannelVideosFolderAsync(channel.Id, AppFolder)).Should().Be(Path.Combine(Library, "Speaker"));
-        (await repository.GetChannelVideosFolderAsync(other.Id + 100, AppFolder)).Should().BeNull();
+        (await repository.GetChannelFolderAsync(channel.Id, AppFolder)).Should().Be(Path.Combine(Library, "Speaker"));
+        (await Reload(channel)).DownloadFolder.Should().Be(Path.Combine(Library, "Speaker"));
+        (await repository.GetChannelFolderAsync(channel.Id + 100, AppFolder)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ChannelFolder_WithoutVideos_ShouldBeNamedAfterItNextToTheOtherChannelFolders()
+    {
+        AddChannel("Known", Path.Combine(Library, "Known"));
+        AddChannel("Also known", Path.Combine(Library, "Also known"));
+        var channel = AddChannel("New: channel?");
+        await _context.SaveChangesAsync();
+
+        var folder = await new VideoRepository(_factory).GetChannelFolderAsync(channel.Id, AppFolder, fallbackLibraryFolder: AppFolder);
+
+        folder.Should().Be(Path.Combine(Library, "New_ channel_"), "the folder other channels are in wins over the fallback");
+    }
+
+    [Fact]
+    public async Task ChannelFolder_WhenNoChannelHasAFolder_ShouldUseTheTartubeLibraryFolder()
+    {
+        var tartube = Path.Combine(Path.GetTempPath(), "TartubeData-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(tartube, "أصحاب الحديث"));
+        try
+        {
+            var channel = AddChannel("أصحاب الحديث");
+            var fresh = AddChannel("Brand new");
+            await _context.SaveChangesAsync();
+            var repository = new VideoRepository(_factory);
+
+            (await repository.GetChannelFolderAsync(channel.Id, AppFolder, tartube)).Should().Be(Path.Combine(tartube, "أصحاب الحديث"));
+            (await repository.GetChannelFolderAsync(fresh.Id, AppFolder, tartube)).Should().Be(Path.Combine(tartube, "Brand new"));
+        }
+        finally
+        {
+            Directory.Delete(tartube, true);
+        }
+    }
+
+    [Fact]
+    public async Task ChannelFolder_WithNothingToGoBy_ShouldStayUnset()
+    {
+        var channel = AddChannel("Alone");
+        AddVideo(channel, Path.Combine(AppFolder, "Alone", "a.webm"));
+        await _context.SaveChangesAsync();
+
+        (await new VideoRepository(_factory).GetChannelFolderAsync(channel.Id, AppFolder)).Should().BeNull();
+        (await Reload(channel)).DownloadFolder.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Repair_WhenNoChannelHasAFolder_ShouldUseTheTartubeLibraryFolder()
+    {
+        var tartube = Path.Combine(Path.GetTempPath(), "TartubeData-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(tartube, "Speaker"));
+        try
+        {
+            var channel = AddChannel("Speaker");
+            await _context.SaveChangesAsync();
+
+            var result = await Repair().FillMissingFoldersAsync(AppFolder, tartube);
+
+            result.Channels.Should().Be(1);
+            (await Reload(channel)).DownloadFolder.Should().Be(Path.Combine(tartube, "Speaker"));
+        }
+        finally
+        {
+            Directory.Delete(tartube, true);
+        }
+    }
+
+    [Fact]
+    public async Task Repair_ShouldMoveAChannelWhoseFolderIsInsideTheAppFolderBackToItsLibraryFolder()
+    {
+        var tartube = Path.Combine(Path.GetTempPath(), "TartubeData-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(tartube, "Speaker"));
+        try
+        {
+            // An earlier repair took the folder the app had downloaded into by mistake
+            var channel = AddChannel("Speaker", Path.Combine(AppFolder, "Speaker"));
+            var chosen = AddChannel("Elsewhere", Path.Combine(AppFolder, "Elsewhere"));
+            await _context.SaveChangesAsync();
+
+            var result = await Repair().FillMissingFoldersAsync(AppFolder, tartube);
+
+            result.Channels.Should().Be(1);
+            (await Reload(channel)).DownloadFolder.Should().Be(Path.Combine(tartube, "Speaker"));
+            (await Reload(chosen)).DownloadFolder.Should().Be(Path.Combine(AppFolder, "Elsewhere"), "it has no library folder to go back to");
+        }
+        finally
+        {
+            Directory.Delete(tartube, true);
+        }
     }
 
     [Fact]

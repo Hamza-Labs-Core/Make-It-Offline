@@ -73,15 +73,41 @@ public class VideoRepository : IVideoRepository
             .FirstOrDefaultAsync();
     }
 
-    public async Task<string?> GetChannelVideosFolderAsync(int channelId, string? appDownloadFolder)
+    public async Task<string?> GetChannelFolderAsync(int channelId, string? appDownloadFolder, string? fallbackLibraryFolder = null)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        var channel = await context.Channels.FirstOrDefaultAsync(c => c.Id == channelId);
+        if (channel == null)
+            return null;
+        if (!string.IsNullOrWhiteSpace(channel.DownloadFolder))
+            return channel.DownloadFolder;
+
+        // Where its videos already are, else a folder named after it next to the other channels' folders
         var paths = await context.Videos
             .AsNoTracking()
             .Where(v => v.ChannelId == channelId && v.FilePath != null && v.FilePath != "")
             .Select(v => v.FilePath!)
             .ToListAsync();
-        return LibraryFolderRepair.PickFolder(paths, appDownloadFolder);
+        var folder = LibraryFolderRepair.PickFolder(paths, appDownloadFolder);
+        if (folder == null)
+        {
+            var channelFolders = await context.Channels
+                .AsNoTracking()
+                .Where(c => c.DownloadFolder != null && c.DownloadFolder != "")
+                .Select(c => c.DownloadFolder!)
+                .ToListAsync();
+            var libraryRoot = LibraryFolderRepair.PickLibraryRoot(channelFolders) ?? fallbackLibraryFolder;
+            if (libraryRoot != null)
+                folder = LibraryFolderRepair.ChannelFolderInLibrary(libraryRoot, channel.Name);
+        }
+
+        if (folder == null)
+            return null;
+
+        // Saved, so the channel keeps one folder and it shows in the channel's settings
+        channel.DownloadFolder = folder;
+        await context.SaveChangesAsync();
+        return folder;
     }
 
     public async Task<bool> IsDownloadedByVideoIdAsync(string videoId)
