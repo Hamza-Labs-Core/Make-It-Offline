@@ -163,6 +163,19 @@ internal static class Program
             await Task.Delay(100);
         }
 
+        // "mergebad": FFmpeg cannot merge this video and audio into WebM, only into MKV
+        if (id.StartsWith("mergebad", StringComparison.Ordinal))
+        {
+            var mkv = GetOption(args, "--merge-output-format") == "mkv";
+            path = Path.ChangeExtension(path, mkv ? "mkv" : "webm");
+            Console.WriteLine($"[Merger] Merging formats into \"{path}\"");
+            if (!mkv)
+            {
+                await Console.Error.WriteLineAsync("ERROR: Conversion failed!");
+                return 1;
+            }
+        }
+
         await File.WriteAllBytesAsync(path, new byte[1024]);
         WriteFinalPath(args, path);
 

@@ -40,9 +40,10 @@
         <!-- Toolbar - Scoped to Downloads tab, with explicit labels & honest enabled states -->
         <Border Grid.Row="1" Classes="Panel" Padding="8,6" Margin="0,0,0,8"
                 IsVisible="{Binding IsDownloadsTabSelected}">
-            <Grid ColumnDefinitions="Auto,*,Auto">
+            <!-- Groups wrap onto the next line in a narrow window instead of drawing over each other -->
+            <WrapPanel Orientation="Horizontal">
                 <!-- Left: Add Actions -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,16,2">
                     <Button x:Name="AddUrlButton"
                            Classes="ToolbarButton Accent"
                            Command="{Binding ShowAddUrlDialogCommand}"
@@ -77,7 +78,7 @@
                 </StackPanel>
 
                 <!-- Center: Queue Controls -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,16,2">
                     <Button x:Name="StartQueueButton"
                            Classes="ToolbarButton"
                            Command="{Binding StartQueueCommand}"
@@ -127,7 +128,7 @@
                 </StackPanel>
 
                 <!-- Right: Cleanup & Retry -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,0,2">
                     <Button Classes="ToolbarButton"
                            Command="{Binding RetryAllFailedCommand}"
                            IsEnabled="{Binding HasFailedDownloads}"
@@ -163,7 +164,7 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
-            </Grid>
+            </WrapPanel>
         </Border>
 
         <!-- Tabbed Content: Downloads and Operations -->
@@ -412,6 +413,7 @@
                             <Button Content="Clear Done" Command="{Binding ClearCompletedHistoryCommand}"
                                     Padding="10,4" FontSize="12"
                                     IsEnabled="{Binding OperationsHistory.Count}"/>
+                            <controls:LogActions/>
                         </StackPanel>
 
                         <!-- Operations list -->
@@ -461,10 +463,19 @@
                                                             </Grid>
                                                         </StackPanel>
 
-                                                        <!-- Duration -->
-                                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0"
-                                                                   FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
-                                                                   Text="{Binding DurationFormatted}"/>
+                                                        <!-- Duration, and copying what it did -->
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                            <TextBlock VerticalAlignment="Center"
+                                                                       FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
+                                                                       Text="{Binding DurationFormatted}"/>
+                                                            <Button Classes="RowAction"
+                                                                    Command="{Binding $parent[ItemsControl].((vm:QueueViewModel)DataContext).CopyOperationCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    ToolTip.Tip="Copy what this operation did"
+                                                                    AutomationProperties.Name="{Binding Title, StringFormat='Copy {0}'}">
+                                                                <PathIcon Data="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" Width="13" Height="13"/>
+                                                            </Button>
+                                                        </StackPanel>
                                                     </Grid>
 
                                                     <!-- Found Videos Action -->
@@ -535,6 +546,7 @@
                                             Padding="10,4" FontSize="12"/>
                                     <Button Content="Clear finished" Command="{Binding ClearCompletedTerminalsCommand}"
                                             Padding="10,4" FontSize="12"/>
+                                    <controls:LogActions/>
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -867,8 +879,11 @@
                                                  AutomationProperties.Name="Download output"/>
                         </ScrollViewer>
                     </Border>
-                    <Button Grid.Row="4" Content="Close" HorizontalAlignment="Right" Padding="14,4"
-                            Command="{Binding CloseDetailsCommand}"/>
+                    <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
+                        <controls:LogActions Text="{Binding DetailsText}" CopyLabel="Copy details"/>
+                        <Button Grid.Column="1" Content="Close" Padding="14,4"
+                                Command="{Binding CloseDetailsCommand}"/>
+                    </Grid>
                 </Grid>
             </Border>
         </Border>

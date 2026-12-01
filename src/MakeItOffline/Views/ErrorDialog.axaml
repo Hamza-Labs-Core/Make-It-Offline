@@ -3,6 +3,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
         mc:Ignorable="d" d:DesignWidth="500" d:DesignHeight="400"
         x:Class="MakeItOffline.Avalonia.Views.ErrorDialog"
         x:DataType="vm:ErrorDialogViewModel"
@@ -71,6 +72,7 @@
 
         <!-- Action Buttons -->
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <controls:LogActions/>
             <Button Content="Copy Error" Command="{Binding CopyErrorCommand}" />
             <Button Content="Close" Command="{Binding CloseCommand}" IsDefault="True" />
         </StackPanel>

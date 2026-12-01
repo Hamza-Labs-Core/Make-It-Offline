@@ -3,6 +3,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
         mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="500"
         x:Class="MakeItOffline.Avalonia.Views.ImportWizardView"
         x:DataType="vm:ImportWizardViewModel"
@@ -106,6 +107,7 @@
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource ErrorBrush}"/>
                         </DockPanel>
+                        <controls:LogActions/>
                         <TextBox Text="{Binding ErrorMessage, Mode=OneWay}"
                                  IsReadOnly="True"
                                  TextWrapping="Wrap"
@@ -319,6 +321,7 @@
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource ErrorBrush}"/>
                             </DockPanel>
+                            <controls:LogActions/>
                             <TextBox Text="{Binding ErrorMessage, Mode=OneWay}"
                                      IsReadOnly="True"
                                      TextWrapping="Wrap"

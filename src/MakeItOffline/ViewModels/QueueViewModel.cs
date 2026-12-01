@@ -736,13 +736,45 @@ public partial class QueueViewModel : ViewModelBase
 
     // Download details dialog: full error and the download's own tool output
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsDetailsOpen))]
+    [NotifyPropertyChangedFor(nameof(IsDetailsOpen), nameof(DetailsText))]
     private DownloadItem? _detailsItem;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DetailsText))]
     private string _detailsOutput = string.Empty;
 
     public bool IsDetailsOpen => DetailsItem != null;
+
+    /// <summary>Everything the details dialog shows, for "Copy details".</summary>
+    public string DetailsText => DetailsItem == null
+        ? string.Empty
+        : string.Join(Environment.NewLine, new[]
+            {
+                DetailsItem.Title,
+                DetailsItem.Url,
+                DetailsItem.Source,
+                string.IsNullOrEmpty(DetailsItem.FilePath) ? null : $"Saved: {DetailsItem.FilePath}",
+                $"Status: {DetailsItem.Status} · {DetailsItem.VpnRouteDisplay}",
+                string.IsNullOrEmpty(DetailsItem.ErrorMessage) ? null : DetailsItem.ErrorMessage,
+                "",
+                DetailsOutput
+            }.Where(line => line != null));
+
+    /// <summary>Copies what an operation did: its title, type, status, time, description, error and tool output.</summary>
+    [RelayCommand]
+    private async Task CopyOperationAsync(OperationHistoryEntry? entry)
+    {
+        if (entry == null)
+            return;
+        var lines = new List<string?>
+        {
+            $"{entry.Title} ({entry.OperationType}, {entry.Status}, {entry.DurationFormatted})",
+            string.IsNullOrEmpty(entry.Description) ? null : entry.Description,
+            string.IsNullOrEmpty(entry.ErrorMessage) ? null : $"Error: {entry.ErrorMessage}",
+            entry.HasToolOutput ? Environment.NewLine + entry.ToolOutput : null
+        };
+        await AppLog.CopyAsync(string.Join(Environment.NewLine, lines.Where(l => l != null)));
+    }
 
     [RelayCommand]
     private void ShowDetails(DownloadItem? item)

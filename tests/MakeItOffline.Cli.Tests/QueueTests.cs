@@ -48,7 +48,21 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
 
         await WaitForStatusAsync("addurl00001", "Complete");
         (await app.RunAsync("rows", Items)).Should().Contain("Fake video addurl00001");
-        Directory.GetFiles(app.Downloads, "*addurl00001*", SearchOption.AllDirectories).Should().ContainSingle();
+        Directory.GetFiles(app.Downloads, "*addurl00001*", SearchOption.AllDirectories).Should().ContainSingle(
+            "it went to {0}; log: {1}",
+            string.Join(", ", Directory.GetFiles(app.Root, "*addurl00001*", SearchOption.AllDirectories)),
+            app.ReadLog("addurl00001"));
+    }
+
+    [Fact]
+    public async Task FailedMerge_ShouldMergeIntoMkvInstead()
+    {
+        // FFmpeg cannot merge this video and audio into WebM ("Conversion failed!"); MKV takes any mix
+        await AddAsync("mergebad001");
+        await app.RunAsync("click", "Start queue");
+
+        await WaitForStatusAsync("mergebad001", "Complete");
+        Directory.GetFiles(app.Downloads, "*mergebad001*.mkv", SearchOption.AllDirectories).Should().ContainSingle();
     }
 
     [Fact]

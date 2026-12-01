@@ -174,6 +174,103 @@ public sealed class MisplacedVideoMoverTests : IDisposable
     }
 
     [Fact]
+    public async Task Move_ShouldTakeAlongAndRecordTheFilesNamedAfterTheVideoThatTheLibraryDidNotKnow()
+    {
+        var target = Path.Combine(_library, "Speaker");
+        Directory.CreateDirectory(target);
+        var channel = AddChannel("Speaker", target);
+        var source = Path.Combine(_appFolder, "Speaker");
+        var video = AddVideo(channel, File(source, "Talk.webm"));
+        File(source, "Talk.webp");
+        File(source, "Talk.en.vtt");
+        File(source, "Talk.info.json");
+        // Another video whose name starts the same: its files are its own
+        File(source, "Talk.Part2.mp4");
+        File(source, "Talk.Part2.webp");
+        await _context.SaveChangesAsync();
+        var mover = Mover();
+
+        var result = await mover.MoveAsync(await mover.FindAsync(_appFolder, null), _appFolder);
+
+        result.Moved.Should().Be(1);
+        await using var context = _factory.CreateDbContext();
+        var saved = await context.Videos.Include(v => v.SubtitleFiles).SingleAsync(v => v.Id == video.Id);
+        saved.ThumbnailFilePath.Should().Be(Path.Combine(target, "Talk.webp"));
+        saved.InfoJsonPath.Should().Be(Path.Combine(target, "Talk.info.json"));
+        saved.SubtitleFiles.Should().ContainSingle().Which.Should().Match<SubtitleFile>(s =>
+            s.FilePath == Path.Combine(target, "Talk.en.vtt") && s.LanguageCode == "en" && s.Format == "vtt");
+        System.IO.File.Exists(Path.Combine(target, "Talk.webp")).Should().BeTrue();
+        System.IO.File.Exists(Path.Combine(source, "Talk.Part2.webp")).Should().BeTrue("it belongs to Talk.Part2.mp4");
+        System.IO.File.Exists(Path.Combine(target, "Talk.Part2.webp")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Leftovers_OfVideosAlreadyInTheirFolder_ShouldMoveOnTheirOwnAndBeRecorded()
+    {
+        var target = Path.Combine(_library, "Speaker");
+        var channel = AddChannel("Speaker", target);
+        var video = AddVideo(channel, File(target, "Talk.mp4"));
+        var source = Path.Combine(_appFolder, "Speaker");
+        File(source, "Talk.webp");
+        File(source, ".thumbs", "Talk.jpg");
+        File(source, "Talk.ar.vtt");
+        File(source, "Unknown.webp");
+        // A video the library tracks in the app's folder takes its own files along, they are not leftovers
+        var stays = AddVideo(channel, File(_appFolder, "Other", "Lecture.webm"));
+        File(_appFolder, "Other", "Lecture.webp");
+        await _context.SaveChangesAsync();
+        var mover = Mover();
+
+        var leftovers = await mover.FindLeftoversAsync(_appFolder);
+
+        leftovers.Select(l => Path.GetFileName(l.FilePath)).Should().BeEquivalentTo("Talk.webp", "Talk.jpg", "Talk.ar.vtt");
+        leftovers.Single(l => l.FilePath.EndsWith("Talk.jpg")).TargetPath.Should().Be(Path.Combine(target, ".thumbs", "Talk.jpg"));
+        (await mover.FindLeftoversAsync(_appFolder, channel.Id + 100)).Should().BeEmpty();
+
+        var result = await mover.MoveAsync([], _appFolder, leftovers: leftovers);
+
+        result.FilesMoved.Should().Be(3);
+        System.IO.File.Exists(Path.Combine(target, "Talk.webp")).Should().BeTrue();
+        System.IO.File.Exists(Path.Combine(target, ".thumbs", "Talk.jpg")).Should().BeTrue();
+        System.IO.File.Exists(Path.Combine(source, "Unknown.webp")).Should().BeTrue("no video of that name is known");
+        await using var context = _factory.CreateDbContext();
+        var saved = await context.Videos.Include(v => v.SubtitleFiles).SingleAsync(v => v.Id == video.Id);
+        saved.ThumbnailFilePath.Should().NotBeNull().And.StartWith(target);
+        saved.SubtitleFiles.Should().ContainSingle().Which.LanguageCode.Should().Be("ar");
+        stays.Id.Should().BePositive();
+    }
+
+    [Fact]
+    public async Task Leftover_WhoseNameIsTakenNextToItsVideo_ShouldStay()
+    {
+        var target = Path.Combine(_library, "Speaker");
+        var channel = AddChannel("Speaker", target);
+        AddVideo(channel, File(target, "Talk.mp4"));
+        File(target, "Talk.webp");
+        var leftover = File(_appFolder, "Speaker", "Talk.webp");
+        await _context.SaveChangesAsync();
+        var mover = Mover();
+
+        var result = await mover.MoveAsync([], _appFolder, leftovers: await mover.FindLeftoversAsync(_appFolder));
+
+        result.FilesMoved.Should().Be(0);
+        result.Skipped.Should().ContainSingle().Which.Should().Contain("same name");
+        System.IO.File.Exists(leftover).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Talk.en.vtt", "Talk")]
+    [InlineData("Talk.info.json", "Talk")]
+    [InlineData("Talk.Part2.webp", "Talk.Part2")]
+    [InlineData("Talk.Part2.en.vtt", "Talk.Part2")]
+    [InlineData("Other.webp", null)]
+    public void OwnerName_ShouldBeTheLongestKnownVideoName(string file, string? owner)
+    {
+        var names = new[] { "Talk", "Talk.Part2" };
+        MisplacedVideoMover.OwnerName(file, n => names.Contains(n)).Should().Be(owner);
+    }
+
+    [Fact]
     public void Summary_ShouldNameEachChannelItsFolderAndHowManyVideosGoThere()
     {
         var videos = new[]

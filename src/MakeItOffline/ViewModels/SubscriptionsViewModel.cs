@@ -456,7 +456,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     /// <summary>The videos found in the app's own download folder; the move dialog is open while set.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMoveVideosOpen))]
+    [NotifyPropertyChangedFor(nameof(IsMoveVideosOpen), nameof(MoveVideosTotal))]
     private IReadOnlyList<MisplacedVideo>? _misplacedVideos;
 
     [ObservableProperty]
@@ -500,16 +500,19 @@ public partial class SubscriptionsViewModel : ViewModelBase
         var appFolder = AppDownloadFolder;
         try
         {
-            var found = await Task.Run(() => CreateMover().FindAsync(appFolder, Services.Import.TartubeLocator.FindDataDirectory(), channel?.Id));
-            if (found.Count == 0)
+            var mover = CreateMover();
+            var found = await Task.Run(() => mover.FindAsync(appFolder, Services.Import.TartubeLocator.FindDataDirectory(), channel?.Id));
+            var leftovers = await Task.Run(() => mover.FindLeftoversAsync(appFolder, channel?.Id));
+            if (found.Count == 0 && leftovers.Count == 0)
             {
                 _ = ShowCheckStatusAsync(channel == null
-                    ? "No videos to move: every channel's videos are in its folder"
-                    : $"{channel.Name}: no videos to move", 4000);
+                    ? "Nothing to move: every channel's videos and their files are in its folder"
+                    : $"{channel.Name}: nothing to move", 4000);
                 return;
             }
 
-            MoveVideosSummary = DescribeMisplaced(found, appFolder);
+            _leftovers = leftovers;
+            MoveVideosSummary = DescribeMisplaced(found, appFolder, leftovers.Count);
             MoveVideosResult = string.Empty;
             MoveVideosDone = 0;
             MisplacedVideos = found;
@@ -521,22 +524,32 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
-    internal static string DescribeMisplaced(IReadOnlyList<MisplacedVideo> videos, string appFolder)
+    internal static string DescribeMisplaced(IReadOnlyList<MisplacedVideo> videos, string appFolder, int leftoverFiles = 0)
     {
-        var channels = videos.GroupBy(v => (v.ChannelName, v.TargetFolder))
-            .OrderByDescending(g => g.Count())
-            .ThenBy(g => g.Key.ChannelName, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-        var lines = new List<string>
+        var lines = new List<string>();
+        if (videos.Count > 0)
         {
-            $"{videos.Count} video(s) of {channels.Count} channel(s) are in {appFolder}. They move to:"
-        };
-        lines.AddRange(channels.Take(15).Select(g => $"• {g.Key.ChannelName} → {g.Key.TargetFolder} ({g.Count()})"));
-        if (channels.Count > 15)
-            lines.Add($"…and {channels.Count - 15} more channel(s)");
-        lines.Add("Thumbnails, info files and subtitles move with them. Nothing is overwritten: a video whose name is already taken there stays where it is.");
+            var channels = videos.GroupBy(v => (v.ChannelName, v.TargetFolder))
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key.ChannelName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            lines.Add($"{videos.Count} video(s) of {channels.Count} channel(s) are in {appFolder}. They move to:");
+            lines.AddRange(channels.Take(15).Select(g => $"• {g.Key.ChannelName} → {g.Key.TargetFolder} ({g.Count()})"));
+            if (channels.Count > 15)
+                lines.Add($"…and {channels.Count - 15} more channel(s)");
+            lines.Add("Thumbnails, info files and subtitles move with them.");
+        }
+
+        if (leftoverFiles > 0)
+            lines.Add($"{leftoverFiles} thumbnail, subtitle and info file(s) in {appFolder} belong to videos already in their folders. They move next to their videos.");
+        lines.Add("The library keeps track of every file at its new place. Nothing is overwritten: a file whose name is already taken there stays where it is.");
         return string.Join(Environment.NewLine, lines);
     }
+
+    private IReadOnlyList<LeftoverFile> _leftovers = Array.Empty<LeftoverFile>();
+
+    /// <summary>How many steps the move takes: each video and each left-behind file.</summary>
+    public int MoveVideosTotal => (MisplacedVideos?.Count ?? 0) + _leftovers.Count;
 
     /// <summary>Moves the listed videos into their channels' folders.</summary>
     [RelayCommand]
@@ -553,14 +566,17 @@ public partial class SubscriptionsViewModel : ViewModelBase
         try
         {
             var progress = new Progress<int>(done => MoveVideosDone = done);
-            var result = await Task.Run(() => CreateMover().MoveAsync(videos, appFolder, progress));
-            var lines = new List<string> { $"Moved {result.Moved} of {videos.Count} video(s)." };
+            var leftovers = _leftovers;
+            var result = await Task.Run(() => CreateMover().MoveAsync(videos, appFolder, progress, default, leftovers));
+            var lines = new List<string>();
+            if (videos.Count > 0)
+                lines.Add($"Moved {result.Moved} of {videos.Count} video(s).");
+            if (leftovers.Count > 0)
+                lines.Add($"Moved {result.FilesMoved} of {leftovers.Count} thumbnail, subtitle and info file(s).");
             if (result.Skipped.Count > 0)
             {
                 lines.Add($"{result.Skipped.Count} stayed where they are:");
-                lines.AddRange(result.Skipped.Take(10).Select(reason => "• " + reason));
-                if (result.Skipped.Count > 10)
-                    lines.Add($"…and {result.Skipped.Count - 10} more (see the log)");
+                lines.AddRange(result.Skipped.Select(reason => "• " + reason));
             }
 
             MoveVideosResult = string.Join(Environment.NewLine, lines);
@@ -583,6 +599,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (IsMovingVideos)
             return;
         MisplacedVideos = null;
+        _leftovers = Array.Empty<LeftoverFile>();
         MoveVideosResult = string.Empty;
     }
 

@@ -113,7 +113,7 @@ public partial class App : Application
             var errorViewModel = new ViewModels.ErrorDialogViewModel(
                 "Initialization Failed",
                 "The application failed to initialize and must close.",
-                "Please check the logs for more details.",
+                "Copy the log or open the log folder (buttons below) for more details.",
                 ex.ToString());
 
             var errorDialog = new Views.ErrorDialog(errorViewModel);

@@ -586,14 +586,16 @@
                             <Run Text="Moving… " />
                             <Run Text="{Binding MoveVideosDone}" />
                             <Run Text="/" />
-                            <Run Text="{Binding MisplacedVideos.Count}" />
+                            <Run Text="{Binding MoveVideosTotal}" />
                         </TextBlock>
-                        <ProgressBar Minimum="0" Maximum="{Binding MisplacedVideos.Count}" Value="{Binding MoveVideosDone}" Height="6" />
+                        <ProgressBar Minimum="0" Maximum="{Binding MoveVideosTotal}" Value="{Binding MoveVideosDone}" Height="6" />
                     </StackPanel>
-                    <ScrollViewer MaxHeight="200" IsVisible="{Binding HasMoveVideosResult}">
+                    <ScrollViewer MaxHeight="260" IsVisible="{Binding HasMoveVideosResult}">
                         <SelectableTextBlock Text="{Binding MoveVideosResult}" TextWrapping="Wrap" FontWeight="SemiBold"
                                              Foreground="{DynamicResource TextPrimaryBrush}" />
                     </ScrollViewer>
+                    <controls:LogActions Text="{Binding MoveVideosResult}" CopyLabel="Copy result"
+                                         IsVisible="{Binding HasMoveVideosResult}"/>
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
                         <Button Content="Cancel" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding CanMoveVideos}" />
                         <Button Content="Close" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding HasMoveVideosResult}" />

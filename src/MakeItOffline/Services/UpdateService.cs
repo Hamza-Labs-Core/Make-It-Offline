@@ -191,7 +191,7 @@ public class UpdateService : IUpdateService
             if (automatic)
                 notifications?.ShowWarning("Update Failed", "Failed to auto-update yt-dlp. You can try updating manually in Settings.");
             else
-                notifications?.ShowError("Update Failed", "Failed to update yt-dlp. Check logs for details.");
+                notifications?.ShowError("Update Failed", "Failed to update yt-dlp. The log has the details: More options → View Logs.");
             return;
         }
 

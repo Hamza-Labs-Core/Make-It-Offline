@@ -255,9 +255,13 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("click", "row:Foldered channel >> Open folder of Foldered channel");
             (await app.RunAsync("opened")).Should().Be(folder);
 
-            // The library folder is the one the channel folders are in
+            // The library folder is the one most channel folders are in (other tests may have imported a library)
             await app.RunAsync("click", "Open library folder");
-            (await app.RunAsync("opened")).Should().Be(Path.GetDirectoryName(folder));
+            await using var context = app.OpenDatabase();
+            var parents = (await context.Channels.Where(c => c.DownloadFolder != null).Select(c => c.DownloadFolder!).ToListAsync())
+                .Select(Path.GetDirectoryName)
+                .ToList();
+            parents.Should().Contain(await app.RunAsync("opened"));
         }
         finally
         {
@@ -283,6 +287,18 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("click", move);
             await app.RunAsync("click", "button:Move");
             await app.RunAsync("wait", "text:Moved 1 of 1 video(s).", "--timeout", "30");
+
+            // The result, the log and its folder are one click away
+            await app.RunAsync("click", "button:Open log folder");
+            (await app.RunAsync("opened")).Should().Contain("logs");
+            if (!AppFixture.IsVisible)
+            {
+                await app.RunAsync("click", "button:Copy result");
+                (await app.RunAsync("clipboard")).Should().Contain("Moved 1 of 1 video(s).");
+                await app.RunAsync("click", "button:Copy log");
+                await AppFixture.EventuallyAsync(async () => (await app.RunAsync("clipboard")).StartsWith("Log: "), "the log is copied");
+            }
+
             await app.RunAsync("click", "button:Close");
 
             var moved = Path.Combine(folder, Path.GetFileName(file));
@@ -294,7 +310,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
 
             // Nothing is left to move
             await app.RunAsync("click", move);
-            await app.RunAsync("wait", "text:Misplaced speaker: no videos to move");
+            await app.RunAsync("wait", "text:Misplaced speaker: nothing to move");
         }
         finally
         {
