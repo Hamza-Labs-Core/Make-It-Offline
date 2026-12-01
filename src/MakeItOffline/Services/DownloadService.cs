@@ -1134,13 +1134,7 @@ public class DownloadService
         var fromProfile = SponsorBlockArguments(profile?.CustomArguments);
         if (fromProfile.Count > 0)
         {
-            foreach (var (option, value) in fromProfile)
-            {
-                if (value == null)
-                    options.AddCustomOption(option, true);
-                else
-                    options.AddCustomOption(option, value);
-            }
+            // They reach yt-dlp with the profile's other custom arguments; the setting is not added on top
             _logger.LogInformation("SponsorBlock from profile {Profile}: {Arguments}", profile!.Name,
                 string.Join(" ", fromProfile.Select(a => $"{a.Option} {a.Value}".Trim())));
             return;
