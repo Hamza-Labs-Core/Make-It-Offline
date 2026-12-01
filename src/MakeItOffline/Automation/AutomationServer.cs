@@ -38,13 +38,43 @@ public sealed class AutomationServer : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning("Command line control is off, another instance already provides it: {Message}", ex.Message);
-            return false;
+            // On Linux and macOS the channel is a file, left behind when an instance ended without closing it
+            if (!AutomationChannel.IsAbandoned(_channelName) || !TryRemoveAbandoned())
+            {
+                _logger.LogWarning("Command line control is off, another instance already provides it: {Message}", ex.Message);
+                return false;
+            }
+
+            try
+            {
+                first = CreatePipe(PipeOptions.FirstPipeInstance);
+            }
+            catch (Exception retry) when (retry is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning("Command line control is off: {Message}", retry.Message);
+                return false;
+            }
         }
 
         _ = AcceptAsync(first, _stopping.Token);
         _logger.LogInformation("Command line control is ready on channel {Channel}", _channelName);
         return true;
+    }
+
+    private bool TryRemoveAbandoned()
+    {
+        var path = AutomationChannel.GetSocketPath(_channelName);
+        try
+        {
+            File.Delete(path);
+            _logger.LogInformation("Removed the command line channel {Path} a closed instance left behind", path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Could not remove the abandoned command line channel {Path}: {Message}", path, ex.Message);
+            return false;
+        }
     }
 
     public void Dispose()

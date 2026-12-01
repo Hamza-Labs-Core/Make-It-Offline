@@ -212,7 +212,9 @@ public partial class BackupSettingsViewModel : ViewModelBase
         Dispatcher.UIThread.Post(() =>
         {
             if (global::Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
-                && !AppRestart.Restart(() => desktop.Shutdown(), out var error))
+                // TryShutdown runs the app's own closing (downloads stopped, command line control released),
+                // which Shutdown skips
+                && !AppRestart.Restart(() => desktop.TryShutdown(), out var error))
             {
                 StatusText = $"The restore is ready, but {error}";
             }

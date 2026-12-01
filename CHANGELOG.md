@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Removed videos showed "Unclassified error".** YouTube's other wordings ("This video is unavailable", "This video isn't available anymore", "This content isn't available", "This video is not available") are now recognised as "Video unavailable".
 - **Clear queue let new downloads start.** It cancelled only the running download, after which queued items started and held their slots. It now stops the queue first and cancels every active download.
+- After a restore the app restarted without its own closing steps, so downloads were not stopped and, on Linux and macOS, the command line control channel was left behind and the new instance could not take it. The restart now closes the app normally, and a channel left behind by an instance that ended without closing it is removed at the next start.
 - A channel schedule queued the channel's address as one download, so yt-dlp downloaded the whole channel without checking the library.
 
 ## [0.3.16-beta] - 2026-12-01
