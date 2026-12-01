@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.15-beta] - 2026-12-01
+
+### Added
+- **Move misplaced videos into their channel folders.** Videos the app downloaded into its own folder (`Videos\Make-It-Offline` unless changed) instead of their channel's folder can be moved where they belong: **Move misplaced videos** at the top of Subscriptions does every channel, and the folder button on a channel's row does that channel. A dialog lists each channel, its folder and how many videos go there before anything moves. The video moves with its thumbnail, info file, subtitles and unfinished download, the library is updated to the new paths, the channel keeps the folder for its next downloads, and emptied folders are removed. A video is never overwritten: when a file of the same name is already in the channel folder it stays and is listed. Nothing moves to a channel folder whose drive (or library folder) is not available, and nothing is created in its place.
+
 ## [0.3.14-beta] - 2026-12-01
 
 ### Fixed
