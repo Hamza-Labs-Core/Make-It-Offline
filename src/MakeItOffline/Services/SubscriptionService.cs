@@ -177,11 +177,20 @@ public class SubscriptionService : ISubscriptionService
     /// Fetches the videos of every address of a channel and merges them. Succeeds when at least one address
     /// answers; the errors of the others are kept in the output, marked with their address.
     /// </summary>
-    private async Task<RunResult<VideoData>> FetchChannelAsync(Channel channel)
+    private async Task<RunResult<VideoData>> FetchChannelAsync(Channel channel) =>
+        (await FetchChannelWithStartsAsync(channel)).Result;
+
+    /// <summary>
+    /// <see cref="FetchChannelAsync"/>, and where each address's entries start in the merged list, so a check can
+    /// count known videos for each address on its own.
+    /// </summary>
+    private async Task<(RunResult<VideoData> Result, int[] Starts)> FetchChannelWithStartsAsync(Channel channel)
     {
         var urls = channel.AllUrls;
         if (urls.Count == 1)
-            return await FetchThroughRouteAsync(urls[0], channel.VpnRoute, CreateFetchOptions);
+            return (await FetchThroughRouteAsync(urls[0], channel.VpnRoute, CreateFetchOptions), [0]);
+
+        var starts = new List<int>();
 
         VideoData? first = null;
         var entries = new List<VideoData>();
@@ -200,26 +209,36 @@ public class SubscriptionService : ISubscriptionService
 
             first ??= result.Data;
             var found = result.Data.Entries ?? [];
+            starts.Add(entries.Count);
             entries.AddRange(found.Where(entry => string.IsNullOrEmpty(entry.ID) || seen.Add(entry.ID)));
             _logger.LogInformation("Channel address checked: Channel={Channel}, URL={Url}, Entries={Count}", channel.Name, url, found.Length);
         }
 
         if (first == null)
-            return new RunResult<VideoData>(false, errors.ToArray(), null!);
+            return (new RunResult<VideoData>(false, errors.ToArray(), null!), [0]);
 
-        return new RunResult<VideoData>(true, errors.ToArray(), new VideoData
+        return (new RunResult<VideoData>(true, errors.ToArray(), new VideoData
         {
             ID = first.ID,
             Title = first.Title,
             ResultType = first.ResultType,
             Entries = entries.ToArray()
-        });
+        }), starts.ToArray());
     }
 
     /// <summary>
     /// The most entries a check of <paramref name="channel"/> reads: the limit for each of its addresses.
     /// </summary>
     private static int MaxEntries(Channel channel) => MaxVideosToCheck * Math.Max(1, channel.AllUrls.Count);
+
+    private void LogStoppedEarly(Channel channel, KnownVideoLimit limit) =>
+        _logger.LogInformation("Check of {ChannelName} (ID: {ChannelId}) stopped reading an address after {Limit} known videos in a row (setting)",
+            channel.Name, channel.Id, limit.Limit);
+
+    /// <summary>Said once in a playlist check's output when the known-videos limit is on: playlists are not newest first.</summary>
+    private string? PlaylistLimitNote() => _settings.StopCheckAfterKnownVideos > 0
+        ? $"Playlists are not in date order, so 'stop after {_settings.StopCheckAfterKnownVideos} known videos' is not used"
+        : null;
 
     /// <inheritdoc />
     public async Task<Channel> UpdateChannelUrlsAsync(int channelId, IEnumerable<string> urls)
@@ -906,7 +925,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var result = await FetchChannelAsync(channel);
+            var (result, starts) = await FetchChannelWithStartsAsync(channel);
             _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
                 channelId, result.Success);
 
@@ -924,16 +943,25 @@ public class SubscriptionService : ISubscriptionService
                 else
                 {
                     // Process each video entry from the channel
+                    var limit = new KnownVideoLimit(_settings.StopCheckAfterKnownVideos, starts);
+                    var index = -1;
                     foreach (var entry in entries.Take(MaxEntries(channel)))
                     {
-                        if (string.IsNullOrEmpty(entry.ID))
+                        index++;
+                        if (!limit.ShouldRead(index) || string.IsNullOrEmpty(entry.ID))
                             continue;
 
                         // Videos that are known but not downloaded yet are still reported as found
                         var isDownloaded = await _videoRepository.IsDownloadedByVideoIdAsync(entry.ID);
 
-                        if (!isDownloaded)
+                        if (isDownloaded)
                         {
+                            if (limit.Known())
+                                LogStoppedEarly(channel, limit);
+                        }
+                        else
+                        {
+                            limit.New();
                             var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: false);
                             if (isNew)
                             {
@@ -1004,7 +1032,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var fetchResult = await FetchChannelAsync(channel);
+            var (fetchResult, starts) = await FetchChannelWithStartsAsync(channel);
 
             // Log yt-dlp output
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -1057,9 +1085,13 @@ public class SubscriptionService : ISubscriptionService
 
             // Process each video entry from the channel
             int processed = 0;
+            var limit = new KnownVideoLimit(_settings.StopCheckAfterKnownVideos, starts);
             foreach (var entry in entryList.Take(MaxEntries(channel)))
             {
                 processed++;
+                if (!limit.ShouldRead(processed - 1))
+                    continue;
+
                 if (string.IsNullOrEmpty(entry.ID))
                 {
                     result.ToolOutput.Add($"  [{processed}/{totalToProcess}] Skipped: no ID");
@@ -1073,9 +1105,16 @@ public class SubscriptionService : ISubscriptionService
                 {
                     result.ExistingVideosSkipped++;
                     result.ToolOutput.Add($"  [{processed}/{totalToProcess}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    if (limit.Known())
+                    {
+                        result.ToolOutput.Add($"  {limit.Limit} known videos in a row: the rest of this address is older and is not read");
+                        LogStoppedEarly(channel, limit);
+                    }
+
                     continue;
                 }
 
+                limit.New();
                 var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: channel.VpnRoute == null);
                 if (result.NewVideos.All(v => v.Id != video.Id))
                 {
@@ -1091,6 +1130,11 @@ public class SubscriptionService : ISubscriptionService
             result.Success = true;
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Summary: {result.NewVideos.Count} new, {result.ExistingVideosSkipped} existing, {result.TotalEntriesFound} total");
+            if (limit.StoppedEarly)
+            {
+                result.StoppedEarly = true;
+                result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] {limit.StoppedMessage}");
+            }
 
             _logger.LogInformation("Checked channel {ChannelName} with details - found {Count} new videos",
                 channel.Name, result.NewVideos.Count);
@@ -1141,7 +1185,7 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            var fetchResult = await FetchChannelAsync(channel);
+            var (fetchResult, starts) = await FetchChannelWithStartsAsync(channel);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -1189,9 +1233,13 @@ public class SubscriptionService : ISubscriptionService
             Log($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
             int processed = 0;
+            var limit = new KnownVideoLimit(_settings.StopCheckAfterKnownVideos, starts);
             foreach (var entry in entryList.Take(MaxEntries(channel)))
             {
                 processed++;
+                if (!limit.ShouldRead(processed - 1))
+                    continue;
+
                 if (string.IsNullOrEmpty(entry.ID))
                 {
                     Log($"  [{processed}/{totalToProcess}] Skipped: no ID");
@@ -1204,9 +1252,16 @@ public class SubscriptionService : ISubscriptionService
                 {
                     result.ExistingVideosSkipped++;
                     Log($"  [{processed}/{totalToProcess}] Downloaded: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    if (limit.Known())
+                    {
+                        Log($"  {limit.Limit} known videos in a row: the rest of this address is older and is not read");
+                        LogStoppedEarly(channel, limit);
+                    }
+
                     continue;
                 }
 
+                limit.New();
                 var (video, isNew) = await GetOrAddChannelVideoAsync(entry, channel, downloadThumbnail: channel.VpnRoute == null);
                 if (result.NewVideos.All(v => v.Id != video.Id))
                 {
@@ -1222,6 +1277,11 @@ public class SubscriptionService : ISubscriptionService
             result.Success = true;
             Log($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
             Log($"[{DateTime.Now:HH:mm:ss}] Summary: {result.NewVideos.Count} new, {result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total");
+            if (limit.StoppedEarly)
+            {
+                result.StoppedEarly = true;
+                Log($"[{DateTime.Now:HH:mm:ss}] {limit.StoppedMessage}");
+            }
         }
         catch (Exception ex)
         {
@@ -1362,6 +1422,8 @@ public class SubscriptionService : ISubscriptionService
         result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Playlist: {playlist.Name}");
         result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] URL: {playlist.Url}");
         result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+        if (PlaylistLimitNote() is { } detailsNote)
+            result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] {detailsNote}");
 
         try
         {
@@ -1534,6 +1596,8 @@ public class SubscriptionService : ISubscriptionService
         Log($"[{DateTime.Now:HH:mm:ss}] Playlist: {playlist.Name}");
         Log($"[{DateTime.Now:HH:mm:ss}] URL: {playlist.Url}");
         Log($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+        if (PlaylistLimitNote() is { } streamingNote)
+            Log($"[{DateTime.Now:HH:mm:ss}] {streamingNote}");
 
         try
         {

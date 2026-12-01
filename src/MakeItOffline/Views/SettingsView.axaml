@@ -318,6 +318,18 @@
                           Maximum="1440"
                           Width="130"/>
         </Grid>
+        <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Classes="SectionDesc" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                       Text="Stop checking a channel after this many videos already in the library in a row (0 = check all). New videos come first, so this makes checks of big channels faster. Playlists are always checked in full."/>
+            <NumericUpDown Grid.Column="1"
+                           Value="{Binding Settings.StopCheckAfterKnownVideos}"
+                           Minimum="0"
+                           Maximum="1000"
+                           Increment="1"
+                           FormatString="0"
+                           AutomationProperties.Name="Stop after known videos"
+                           Width="130"/>
+        </Grid>
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 

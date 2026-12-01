@@ -29,6 +29,11 @@ public class ChannelCheckResult
     public int ExistingVideosSkipped { get; set; }
 
     /// <summary>
+    /// Whether the check stopped reading early because of "stop after N known videos in a row"
+    /// </summary>
+    public bool StoppedEarly { get; set; }
+
+    /// <summary>
     /// Whether the operation succeeded
     /// </summary>
     public bool Success { get; set; }

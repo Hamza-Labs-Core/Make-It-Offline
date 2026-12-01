@@ -66,6 +66,13 @@ public partial class AppSettings : ObservableObject
     private int _subscriptionPollingIntervalMinutes = 30;
 
     /// <summary>
+    /// Stop checking a channel address after this many videos already in the library in a row (newest come first).
+    /// 0 checks every entry.
+    /// </summary>
+    [ObservableProperty]
+    private int _stopCheckAfterKnownVideos;
+
+    /// <summary>
     /// Log level for application logging
     /// Valid values: Debug, Verbose, Information, Warning, Error, Fatal
     /// Default: Information
