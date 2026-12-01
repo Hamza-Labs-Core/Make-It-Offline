@@ -276,4 +276,97 @@ public class InitializationServiceTests : IDisposable
         ex.Message.Should().Be("Startup failed");
         ex.InnerException.Should().BeNull();
     }
+
+    [Fact]
+    public async Task InitializeAsync_ShouldPrepareTheBackupBeforeTheDatabaseIsOpened()
+    {
+        var databasePath = Path.Combine(_tempDir, "makeitoffline.db");
+        var existedWhenPrepared = (bool?)null;
+        var scheduled = new TaskCompletionSource();
+        var backups = new Mock<IBackupService>();
+        backups.Setup(b => b.PrepareDatabaseAsync(It.IsAny<System.Threading.CancellationToken>()))
+            .Callback(() => existedWhenPrepared = File.Exists(databasePath))
+            .ReturnsAsync(new StartupBackupReport(null, null));
+        backups.Setup(b => b.RunScheduledBackupAsync(It.IsAny<System.Threading.CancellationToken>()))
+            .Callback(() => scheduled.TrySetResult())
+            .ReturnsAsync((BackupResult?)null);
+        var services = new ServiceCollection();
+        services.AddSingleton(new SettingsService(_settingsPath));
+        services.AddSingleton(new DatabaseService(databasePath));
+        services.AddSingleton(backups.Object);
+
+        await new InitializationService(new SplashViewModel(), services.BuildServiceProvider()).InitializeAsync();
+
+        existedWhenPrepared.Should().BeFalse("the backup and restore run before the database is created or migrated");
+        File.Exists(databasePath).Should().BeTrue();
+        await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+
+    [Fact]
+    public async Task InitializeAsync_WhenTheSchemaWouldChange_ShouldKeepABackupOfTheDatabaseBeforeIt()
+    {
+        var databasePath = Path.Combine(_tempDir, "makeitoffline.db");
+        await new DatabaseService(databasePath).InitializeAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE Channels DROP COLUMN DownloadFolder";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var settings = new AppSettings();
+        var folder = Path.Combine(_tempDir, "backups");
+        var backups = new BackupService(settings, new Mock<ILoggerService>().Object, databasePath, folder, null);
+        var services = new ServiceCollection();
+        services.AddSingleton(new SettingsService(_settingsPath));
+        services.AddSingleton(new DatabaseService(databasePath));
+        services.AddSingleton<IBackupService>(backups);
+
+        await new InitializationService(new SplashViewModel(), services.BuildServiceProvider()).InitializeAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+        var before = Directory.GetFiles(folder, "*-before-schema-change.db").Should().ContainSingle().Subject;
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={before};Pooling=False;Mode=ReadOnly"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Channels') WHERE name = 'DownloadFolder'";
+            Convert.ToInt32(await command.ExecuteScalarAsync()).Should().Be(0, "the backup is from before the repair");
+        }
+    }
+
+    [Fact]
+    public void ReportStartupBackup_ShouldTellTheUserAboutARestoreAndAFailedBackup()
+    {
+        var notifications = new Mock<INotificationService>();
+        var shown = new System.Collections.Generic.List<AppNotification>();
+        notifications.Setup(n => n.Show(It.IsAny<AppNotification>())).Callback<AppNotification>(shown.Add);
+
+        InitializationService.ReportStartupBackup(
+            new StartupBackupReport(
+                BackupResult.Failed("The backup could not replace the library, so your library was not changed: locked"),
+                BackupResult.Failed("The backup failed: disk full")),
+            notifications.Object);
+
+        shown.Should().HaveCount(2);
+        shown.Should().OnlyContain(n => n.Type == NotificationType.Error && n.ActionText == "Open log folder");
+        shown[0].Title.Should().Be("Restore Failed");
+        shown[0].Message.Should().Contain("your library was not changed").And.Contain("Settings → Backups");
+        shown[1].Title.Should().Be("Backup Failed");
+    }
+
+    [Fact]
+    public void ReportStartupBackup_ShouldConfirmARestore()
+    {
+        var notifications = new Mock<INotificationService>();
+
+        InitializationService.ReportStartupBackup(
+            new StartupBackupReport(new BackupResult(true, "Restored the library from the backup (1 channels, 2 videos)."), null),
+            notifications.Object);
+
+        notifications.Verify(n => n.ShowSuccess("Library Restored", It.Is<string>(m => m.Contains("Restored")), 15), Times.Once);
+    }
 }

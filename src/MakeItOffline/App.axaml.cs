@@ -214,6 +214,8 @@ public partial class App : Application
         // Register other services
         services.AddSingleton<ILoggerService, LoggerService>();
         services.AddSingleton<DatabaseService>();
+        services.AddSingleton<IBackupService>(sp => new BackupService(
+            sp.GetRequiredService<Models.AppSettings>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton<IVpnServerRepository, VpnServerRepository>();
         services.AddSingleton<IVpnGatewayManager, VpnGatewayManager>();
         services.AddSingleton<IProtonVpnExportService, ProtonVpnExportService>();

@@ -204,4 +204,33 @@ public class SettingsServiceTests : IDisposable
         path.Should().EndWith("settings.json");
         path.Should().Contain("Make-It-Offline");
     }
+
+    [Fact]
+    public void LoadSettings_WithoutBackupSettings_ShouldUseTheDefaults()
+    {
+        File.WriteAllText(_testSettingsPath, """{ "MaxConcurrentDownloads": 4 }""");
+
+        var settings = new SettingsService(_testSettingsPath).Settings;
+
+        settings.MaxConcurrentDownloads.Should().Be(4);
+        settings.Backup.Mode.Should().Be(BackupMode.KeepOne);
+        settings.Backup.KeepCount.Should().Be(BackupSettings.DefaultKeepCount);
+    }
+
+    [Fact]
+    public async Task SaveSettings_ShouldKeepTheBackupModeByName()
+    {
+        var service = new SettingsService(_testSettingsPath);
+        service.Settings.Backup.Mode = BackupMode.Daily;
+        service.Settings.Backup.KeepCount = 9;
+
+        await service.SaveSettingsAsync(service.Settings);
+
+        File.ReadAllText(_testSettingsPath).Should().Contain("\"Daily\"");
+        var reloaded = new SettingsService(_testSettingsPath).Settings;
+        reloaded.Backup.Mode.Should().Be(BackupMode.Daily);
+        reloaded.Backup.KeepCount.Should().Be(9);
+        System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_testSettingsPath))!.Backup.Mode
+            .Should().Be(BackupMode.Daily, "the test harness reads the file without options");
+    }
 }

@@ -41,6 +41,10 @@ class Program
             Environment.Exit(2);
         }
 
+        // After a restart (e.g. to restore a backup), the previous instance must have closed the database first.
+        // Before Serilog, so the two instances never write the same log file at once.
+        args = Services.AppRestart.WaitForPreviousInstance(args);
+
         // Initialize Serilog BEFORE anything else
         ConfigureSerilog();
 

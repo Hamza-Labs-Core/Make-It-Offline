@@ -304,6 +304,11 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Updates yt-dlp; the app's service unless a test sets another.</summary>
     internal IUpdateService? YtDlpUpdater { get; set; }
 
+    /// <summary>The Backups part of Settings.</summary>
+    public ViewModels.Settings.BackupSettingsViewModel Backups { get; }
+
+    partial void OnSettingsChanged(AppSettings value) => Backups?.Refresh();
+
     /// <summary>
     /// Constructor for DI - uses injected services
     /// </summary>
@@ -320,7 +325,8 @@ public partial class MainWindowViewModel : ViewModelBase
         IVpnGatewayManager? vpnGatewayManager = null,
         IProtonVpnExportService? protonVpnExportService = null,
         ProfilesService? profilesService = null,
-        ScheduledDownloadViewModel? schedules = null)
+        ScheduledDownloadViewModel? schedules = null,
+        IBackupService? backupService = null)
         : this(
             contextFactory,
             videoRepository,
@@ -335,7 +341,8 @@ public partial class MainWindowViewModel : ViewModelBase
             vpnGatewayManager: vpnGatewayManager,
             protonVpnExportService: protonVpnExportService,
             profilesService: profilesService,
-            schedules: schedules)
+            schedules: schedules,
+            backupService: backupService)
     {
     }
 
@@ -353,7 +360,8 @@ public partial class MainWindowViewModel : ViewModelBase
         IVpnGatewayManager? vpnGatewayManager = null,
         IProtonVpnExportService? protonVpnExportService = null,
         ProfilesService? profilesService = null,
-        ScheduledDownloadViewModel? schedules = null)
+        ScheduledDownloadViewModel? schedules = null,
+        IBackupService? backupService = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _profilesService = profilesService ?? new ProfilesService(new ProfileRepository(contextFactory));
@@ -375,6 +383,10 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize download service
         _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
+
+        // Backups part of Settings
+        Backups = new ViewModels.Settings.BackupSettingsViewModel(
+            backupService ?? new BackupService(Settings, _logger), () => Settings, downloadQueueManager);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
@@ -435,6 +447,9 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize download service with default settings
         _downloadService = new DownloadService(Settings, _videoRepository, _logger);
+
+        // Backups part of Settings
+        Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
@@ -849,6 +864,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private void NavigateToSettings()
     {
         SyncStagedAppUpdateState();
+        Backups.Refresh();
         IsSettingsOverlayVisible = true;
         _ = RefreshProtonServerSummaryAsync();
         _ = _downloadProfiles.LoadAsync();
