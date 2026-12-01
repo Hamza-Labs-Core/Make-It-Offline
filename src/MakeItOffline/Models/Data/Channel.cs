@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MakeItOffline.Avalonia.Models.Data;
@@ -32,6 +33,30 @@ public partial class Channel : ObservableObject
 
     [ObservableProperty]
     private bool _autoDownload;
+
+    /// <summary>
+    /// More addresses of the same channel, one per line (e.g. its new handle after a rename, or its shorts tab).
+    /// Checks read every address and add what they find to this channel.
+    /// </summary>
+    public string? ExtraUrls { get; set; }
+
+    /// <summary>
+    /// The main address followed by the extra ones, without blanks or repeats.
+    /// </summary>
+    [NotMapped]
+    public IReadOnlyList<string> AllUrls => ParseUrls(Url + "\n" + ExtraUrls);
+
+    [NotMapped]
+    public int ExtraUrlCount => AllUrls.Count - 1;
+
+    /// <summary>
+    /// The addresses in <paramref name="text"/>, one per line, trimmed, in order, without blanks or repeats.
+    /// </summary>
+    public static IReadOnlyList<string> ParseUrls(string? text) =>
+        (text ?? string.Empty)
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public DateTime? LastChecked { get; set; }
     public string? LastCheckError { get; set; }

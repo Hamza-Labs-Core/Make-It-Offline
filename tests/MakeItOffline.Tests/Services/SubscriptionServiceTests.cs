@@ -530,6 +530,81 @@ public class SubscriptionServiceTests : IDisposable
         vpn.Verify(manager => manager.RotateRouteAsync(It.IsAny<string>(), true, nameof(YtDlpErrorType.BotDetection), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckChannel_ShouldReadEveryAddressAndMergeTheVideos(ChannelCheck check)
+    {
+        var channel = await AddChannelAsync();
+        await _service.UpdateChannelUrlsAsync(channel.Id, ["https://www.youtube.com/@oldhandle", "https://www.youtube.com/@newhandle/videos", "https://www.youtube.com/@newhandle/shorts"]);
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (url, _, _) => Task.FromResult(url switch
+            {
+                _ when url.Contains("oldhandle") => new RunResult<VideoData>(false, ["ERROR: [youtube:tab] @oldhandle: Unable to download API page: HTTP Error 404: Not Found"], null!),
+                _ when url.EndsWith("/videos") => new RunResult<VideoData>(true, [], new VideoData { Title = "Channel", Entries = [new VideoData { ID = "aaaaaaaaaaa", Title = "A" }, new VideoData { ID = "bbbbbbbbbbb", Title = "B" }] }),
+                _ => new RunResult<VideoData>(true, [], new VideoData { Title = "Channel", Entries = [new VideoData { ID = "bbbbbbbbbbb", Title = "B" }, new VideoData { ID = "ccccccccccc", Title = "C" }] })
+            })
+        };
+        var service = new SubscriptionService(_channelRepository, _playlistRepository, _videoRepository, _settings, runner);
+
+        var found = await RunCheckAsync(service, check, channel.Id);
+
+        runner.FetchCalls.Select(call => call.Url).Should().HaveCount(3);
+        found.Select(video => video.Url).Should().BeEquivalentTo(
+            "https://www.youtube.com/watch?v=aaaaaaaaaaa", "https://www.youtube.com/watch?v=bbbbbbbbbbb", "https://www.youtube.com/watch?v=ccccccccccc");
+        (await _channelRepository.GetByIdAsync(channel.Id))!.LastCheckError.Should().BeNull("the other addresses answered");
+    }
+
+    [Fact]
+    public async Task CheckChannel_WhenEveryAddressFails_ShouldFailWithTheirErrors()
+    {
+        var channel = await AddChannelAsync();
+        await _service.UpdateChannelUrlsAsync(channel.Id, ["https://www.youtube.com/@one", "https://www.youtube.com/@two"]);
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (url, _, _) => Task.FromResult(new RunResult<VideoData>(false, [$"ERROR: [youtube:tab] {url}: HTTP Error 404: Not Found"], null!))
+        };
+        var service = new SubscriptionService(_channelRepository, _playlistRepository, _videoRepository, _settings, runner);
+
+        var result = await service.CheckChannelForNewVideosStreamingAsync(channel.Id, _ => { });
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("@one").And.Contain("@two");
+    }
+
+    [Fact]
+    public async Task UpdateChannelUrls_ShouldKeepTheFirstAsMainAndDropBlanksAndRepeats()
+    {
+        var channel = await AddChannelAsync();
+
+        var saved = await _service.UpdateChannelUrlsAsync(channel.Id, [" https://www.youtube.com/@new ", "", "https://www.youtube.com/@old", "https://www.youtube.com/@NEW"]);
+
+        saved.Url.Should().Be("https://www.youtube.com/@new");
+        var stored = await _channelRepository.GetByIdAsync(channel.Id);
+        stored!.Url.Should().Be("https://www.youtube.com/@new");
+        stored.ExtraUrls.Should().Be("https://www.youtube.com/@old");
+        stored.AllUrls.Should().Equal("https://www.youtube.com/@new", "https://www.youtube.com/@old");
+
+        await _service.UpdateChannelUrlsAsync(channel.Id, ["https://www.youtube.com/@only"]);
+        (await _channelRepository.GetByIdAsync(channel.Id))!.ExtraUrls.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not a url")]
+    [InlineData("ftp://example.com/x")]
+    public async Task UpdateChannelUrls_ShouldRejectMissingOrInvalidAddresses(string url)
+    {
+        var channel = await AddChannelAsync();
+
+        var act = () => _service.UpdateChannelUrlsAsync(channel.Id, [url]);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        (await _channelRepository.GetByIdAsync(channel.Id))!.Url.Should().Be("https://youtube.com/@duplicates");
+    }
+
     private async Task<Channel> AddChannelAsync()
     {
         return await _channelRepository.AddAsync(new Channel

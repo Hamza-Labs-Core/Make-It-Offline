@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.12-beta] - 2026-11-30
+
+### Added
+- **Several URLs per channel.** Each channel has an **Edit channel URLs** button (pencil) that lists its URLs, one per line; the first is the main one. Checks read every URL and add what they find to the same channel and folder, so a channel that changed its handle (e.g. `@sobihe` → `@sobihe65`) keeps working, and its shorts or streams tabs can be added too. A URL that fails is shown in the check's output while the others still count; the check fails only when none answers. The row shows "+N more" when a channel has extra URLs.
+
 ## [0.3.11-beta] - 2026-11-30
 
 ### Fixed
