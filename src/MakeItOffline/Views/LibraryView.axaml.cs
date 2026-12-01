@@ -119,6 +119,7 @@ public partial class LibraryView : UserControl
         {
             { WatchFilter: not WatchStateFilter.Any } => viewModel.WatchFilter.ToString(),
             { IsFavoritesFilter: true } => "Favorites",
+            { IsArchivedFilter: true } => "Archived",
             { IsDownloadedFilter: true } => "Downloaded",
             { IsNotDownloadedFilter: true } => "NotDownloaded",
             { StatusFilter: { } status } => status.ToString(),
@@ -151,6 +152,7 @@ public partial class LibraryView : UserControl
 
         // Reset all filter flags first
         viewModel.IsFavoritesFilter = false;
+        viewModel.IsArchivedFilter = false;
         viewModel.IsDownloadedFilter = false;
         viewModel.IsNotDownloadedFilter = false;
         viewModel.StatusFilter = null;
@@ -163,6 +165,10 @@ public partial class LibraryView : UserControl
         else if (tag == "Favorites")
         {
             viewModel.IsFavoritesFilter = true;
+        }
+        else if (tag == "Archived")
+        {
+            viewModel.IsArchivedFilter = true;
         }
         else if (tag == "Downloaded")
         {

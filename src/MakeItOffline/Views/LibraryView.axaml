@@ -250,6 +250,7 @@
                 SelectionChanged="StatusFilterComboBox_SelectionChanged">
         <ComboBoxItem Content="All Videos" Tag="All" />
         <ComboBoxItem Content="Favorites" Tag="Favorites" />
+        <ComboBoxItem Content="Archived" Tag="Archived" />
         <ComboBoxItem Content="Downloaded" Tag="Downloaded" />
         <ComboBoxItem Content="Not Downloaded" Tag="NotDownloaded" />
         <ComboBoxItem Content="Complete" Tag="Complete" />
@@ -376,6 +377,17 @@
                   Command="{Binding MarkUnwatchedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
+
+          <Button Content="Archive (keep)"
+                  Command="{Binding ArchiveCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  ToolTip.Tip="Keep the selected videos: archived videos are never auto-deleted. Files do not move."
+                  Classes="OnAccentButton" />
+
+          <Button Content="Unarchive"
+                  Command="{Binding UnarchiveCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  Classes="OnAccentButton" />
         </StackPanel>
       </Grid>
     </Border>
@@ -446,6 +458,15 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkUnwatchedCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding IsWatched}" />
+                    <Separator />
+                    <MenuItem Header="Archive (keep)"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ArchiveCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding !IsArchived}" />
+                    <MenuItem Header="Unarchive"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsArchived}" />
                   </ContextMenu>
                 </Border.ContextMenu>
                 <Grid ColumnDefinitions="Auto,128,*,Auto">
@@ -555,6 +576,19 @@
                         <TextBlock Text="Watched"
                                    FontSize="12"
                                    Foreground="{DynamicResource OnAccentBrush}" />
+                      </Border>
+
+                      <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                              BorderBrush="{DynamicResource BorderBrush}"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="Archived: kept, never auto-deleted"
+                              IsVisible="{Binding IsArchived}">
+                        <TextBlock Text="Archived"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
                       </Border>
 
                       <TextBlock FontSize="13"
@@ -699,6 +733,15 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkUnwatchedCommand}"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding IsWatched}" />
+                      <Separator />
+                      <MenuItem Header="Archive (keep)"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ArchiveCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding !IsArchived}" />
+                      <MenuItem Header="Unarchive"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsArchived}" />
                     </ContextMenu>
                   </Border.ContextMenu>
                   <Grid RowDefinitions="126,*">
@@ -750,6 +793,20 @@
                             <TextBlock Text="Watched"
                                        FontSize="11"
                                        Foreground="{DynamicResource OnAccentBrush}" />
+                          </Border>
+
+                          <!-- Archived mark -->
+                          <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                                  VerticalAlignment="Top"
+                                  HorizontalAlignment="Right"
+                                  Margin="4"
+                                  Padding="4,1"
+                                  CornerRadius="3"
+                                  ToolTip.Tip="Archived: kept, never auto-deleted"
+                                  IsVisible="{Binding IsArchived}">
+                            <TextBlock Text="Archived"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
                           </Border>
 
                           <!-- Duration badge -->

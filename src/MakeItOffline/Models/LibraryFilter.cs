@@ -32,6 +32,9 @@ public sealed record LibraryFilter
     /// <summary>Only favourite videos.</summary>
     public bool FavoritesOnly { get; init; }
 
+    /// <summary>Only archived videos: kept, never auto-deleted.</summary>
+    public bool ArchivedOnly { get; init; }
+
     /// <summary>True: only videos with a file; false: only videos without one.</summary>
     public bool? Downloaded { get; init; }
 
@@ -59,7 +62,7 @@ public sealed record LibraryFilter
     public WatchStateFilter WatchState { get; init; }
 
     /// <summary>Whether nothing is filtered.</summary>
-    public bool IsEmpty => ChannelId == null && PlaylistId == null && !FavoritesOnly && Downloaded == null && Status == null
+    public bool IsEmpty => ChannelId == null && PlaylistId == null && !FavoritesOnly && !ArchivedOnly && Downloaded == null && Status == null
                            && string.IsNullOrWhiteSpace(SearchText) && LibraryFolderId == null && TagId == null
                            && CollectionId == null && WatchState == WatchStateFilter.Any;
 }

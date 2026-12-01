@@ -114,4 +114,10 @@ public interface IVideoRepository
     Task<IEnumerable<Video>> GetFavoritesAsync(int skip, int take);
     Task<int> GetFavoritesCountAsync();
     Task ToggleFavoriteAsync(int videoId);
+
+    /// <summary>
+    /// Archives (keeps) or unarchives videos: sets or clears <see cref="Video.IsArchived"/> and its date. Archived
+    /// videos are never auto-deleted or moved. Files do not move. Returns how many changed.
+    /// </summary>
+    Task<int> SetArchivedAsync(IReadOnlyCollection<int> videoIds, bool archived);
 }
