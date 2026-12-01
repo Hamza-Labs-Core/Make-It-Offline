@@ -1161,7 +1161,13 @@ public class DownloadServiceTests : IDisposable
         var profiles = new Mock<IProfileRepository>();
         profiles.Setup(p => p.GetDefaultProfileAsync()).ReturnsAsync(new DownloadProfile
         {
-            Id = 1, Name = "Best Quality", VideoQuality = "best", Format = "mp4", EmbedMetadata = true, IsBuiltIn = true, IsDefault = true
+            Id = 1,
+            Name = "Best Quality",
+            VideoQuality = "best",
+            Format = "mp4",
+            EmbedMetadata = true,
+            IsBuiltIn = true,
+            IsDefault = true
         });
         var settings = new AppSettings { DownloadFolder = _testDownloadFolder, PreferredQuality = "720p" };
 
@@ -1198,7 +1204,11 @@ public class DownloadServiceTests : IDisposable
         var profile = new DownloadProfile { Id = 61, Name = "Dated", OutputTemplate = "%(upload_date)s %(title)s.%(ext)s" };
         var video = ExistingVideo(26, new Channel
         {
-            Id = 12, Name = "Lectures channel", Url = "https://www.youtube.com/@lectures", DownloadFolder = channelFolder, DownloadProfile = profile
+            Id = 12,
+            Name = "Lectures channel",
+            Url = "https://www.youtube.com/@lectures",
+            DownloadFolder = channelFolder,
+            DownloadProfile = profile
         });
 
         var options = await DownloadAsync(video);
@@ -1213,7 +1223,11 @@ public class DownloadServiceTests : IDisposable
         var profile = new DownloadProfile { Id = 62, Name = "Old", OutputTemplate = "%(uploader)s/%(title)s.%(ext)s" };
         var video = ExistingVideo(27, new Channel
         {
-            Id = 13, Name = "Old profile channel", Url = "https://www.youtube.com/@old", DownloadFolder = channelFolder, DownloadProfile = profile
+            Id = 13,
+            Name = "Old profile channel",
+            Url = "https://www.youtube.com/@old",
+            DownloadFolder = channelFolder,
+            DownloadProfile = profile
         });
 
         var options = await DownloadAsync(video);

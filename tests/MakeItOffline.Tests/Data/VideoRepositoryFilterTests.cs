@@ -95,8 +95,8 @@ public sealed class VideoRepositoryFilterTests : IDisposable
         context.PlaylistVideos.Add(new PlaylistVideo { Playlist = playlist, Video = delta, Position = 2 });
         context.PlaylistVideos.Add(new PlaylistVideo { Playlist = playlist, Video = epsilon, Position = 1 });
         context.SaveChanges();
-        context.Database.ExecuteSqlRaw($"INSERT INTO CollectionVideo (CollectionId, VideoId) VALUES ({collection.Id}, {gamma.Id})");
-        context.Database.ExecuteSqlRaw($"INSERT INTO VideoTag (VideoId, TagId) VALUES ({gamma.Id}, {tag.Id})");
+        context.Database.ExecuteSql($"INSERT INTO CollectionVideo (CollectionId, VideoId) VALUES ({collection.Id}, {gamma.Id})");
+        context.Database.ExecuteSql($"INSERT INTO VideoTag (VideoId, TagId) VALUES ({gamma.Id}, {tag.Id})");
 
         context.WatchHistories.AddRange(
             new WatchHistory { VideoId = beta.Id, IsWatched = true, PercentComplete = 100, LastWatchedAt = DateTime.UtcNow.AddHours(-3), CreatedAt = DateTime.UtcNow },

@@ -70,8 +70,12 @@ public sealed class VideoStateServiceTests : IDisposable
         {
             context.WatchHistories.Add(new WatchHistory
             {
-                VideoId = id, IsWatched = true, PercentComplete = 100, LastPositionSeconds = 42,
-                LastWatchedAt = DateTime.UtcNow, CreatedAt = DateTime.UtcNow
+                VideoId = id,
+                IsWatched = true,
+                PercentComplete = 100,
+                LastPositionSeconds = 42,
+                LastWatchedAt = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow
             });
             await context.SaveChangesAsync();
         }

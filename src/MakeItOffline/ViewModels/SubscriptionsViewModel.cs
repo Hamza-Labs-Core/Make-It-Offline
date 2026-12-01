@@ -381,8 +381,14 @@ public partial class SubscriptionsViewModel : ViewModelBase
             _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                 new
                 {
-                    Type = "Many", Count = urls.Count, result.Added, result.Merged, result.Resubscribed,
-                    result.AlreadySubscribed, result.Failed, Summary = result.Summary
+                    Type = "Many",
+                    Count = urls.Count,
+                    result.Added,
+                    result.Merged,
+                    result.Resubscribed,
+                    result.AlreadySubscribed,
+                    result.Failed,
+                    Summary = result.Summary
                 });
             await LoadSubscriptionsAsync();
             await LoadStatsAsync();

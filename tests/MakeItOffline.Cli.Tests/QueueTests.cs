@@ -248,7 +248,11 @@ public sealed class QueueTests(AppFixture app) : IAsyncLifetime
             context.Channels.Add(channel);
             context.Videos.Add(new Video
             {
-                Url = Url("chanprof001"), Title = "Profiled video", Channel = channel, Status = DownloadStatus.Queued, CreatedAt = DateTime.UtcNow
+                Url = Url("chanprof001"),
+                Title = "Profiled video",
+                Channel = channel,
+                Status = DownloadStatus.Queued,
+                CreatedAt = DateTime.UtcNow
             });
             await context.SaveChangesAsync();
         }

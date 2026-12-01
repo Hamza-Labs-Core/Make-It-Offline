@@ -119,7 +119,12 @@ public partial class ProfileEditorViewModel : ViewModelBase
         _cloneSource = null;
         Fill(new DownloadProfile
         {
-            Name = string.Empty, VideoQuality = "best", Format = "mp4", AudioFormat = "mp3", AudioQuality = "192", EmbedMetadata = true
+            Name = string.Empty,
+            VideoQuality = "best",
+            Format = "mp4",
+            AudioFormat = "mp3",
+            AudioQuality = "192",
+            EmbedMetadata = true
         });
         Title = "New profile";
         Show("new");

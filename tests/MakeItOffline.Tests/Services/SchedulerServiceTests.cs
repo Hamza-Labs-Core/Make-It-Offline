@@ -464,7 +464,11 @@ public class SchedulerServiceTests : IDisposable
         GivenCheckFinds(channel.Id, null);
         var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
         {
-            Name = "Quiet", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddMinutes(-1), CreatedAt = DateTime.UtcNow
+            Name = "Quiet",
+            ChannelId = channel.Id,
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = _now.AddMinutes(-1),
+            CreatedAt = DateTime.UtcNow
         });
 
         (await _service.ExecuteScheduleAsync(schedule.Id)).Should().Be("No new videos");
@@ -480,7 +484,11 @@ public class SchedulerServiceTests : IDisposable
             new ChannelCheckRun(new OperationHistoryEntry(), new ChannelCheckResult { Success = false, ErrorMessage = "Channel unavailable" }));
         var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
         {
-            Name = "Failing", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddMinutes(-1), CreatedAt = DateTime.UtcNow
+            Name = "Failing",
+            ChannelId = channel.Id,
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = _now.AddMinutes(-1),
+            CreatedAt = DateTime.UtcNow
         });
 
         (await _service.ExecuteScheduleAsync(schedule.Id)).Should().Be("Check failed: Channel unavailable");
@@ -497,7 +505,11 @@ public class SchedulerServiceTests : IDisposable
         var channel = await AddChannelAsync();
         var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
         {
-            Name = "Orphan", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddMinutes(-1), CreatedAt = DateTime.UtcNow
+            Name = "Orphan",
+            ChannelId = channel.Id,
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = _now.AddMinutes(-1),
+            CreatedAt = DateTime.UtcNow
         });
         _context.Channels.Remove(channel);
         await _context.SaveChangesAsync();
@@ -519,7 +531,11 @@ public class SchedulerServiceTests : IDisposable
         GivenCheckFinds(channel.Id, null, "v1");
         await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
         {
-            Name = "Nightly", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddDays(-5), CreatedAt = DateTime.UtcNow
+            Name = "Nightly",
+            ChannelId = channel.Id,
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = _now.AddDays(-5),
+            CreatedAt = DateTime.UtcNow
         });
 
         // The app starts, then the timer comes round three more times
@@ -542,7 +558,11 @@ public class SchedulerServiceTests : IDisposable
         var due = _now.AddMinutes(-1);
         await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
         {
-            Name = "Nightly", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = due, CreatedAt = DateTime.UtcNow
+            Name = "Nightly",
+            ChannelId = channel.Id,
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = due,
+            CreatedAt = DateTime.UtcNow
         });
 
         _updatingYtDlp = true;
@@ -561,8 +581,12 @@ public class SchedulerServiceTests : IDisposable
         var next = _now.AddDays(3);
         var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
         {
-            Name = "Later", Url = "https://youtube.com/watch?v=later", ScheduleType = ScheduleType.Once,
-            NextRunTime = next, IsEnabled = false, CreatedAt = DateTime.UtcNow
+            Name = "Later",
+            Url = "https://youtube.com/watch?v=later",
+            ScheduleType = ScheduleType.Once,
+            NextRunTime = next,
+            IsEnabled = false,
+            CreatedAt = DateTime.UtcNow
         });
 
         (await _service.ExecuteScheduleAsync(schedule.Id)).Should().BeNull("a switched-off schedule does not run by itself");
