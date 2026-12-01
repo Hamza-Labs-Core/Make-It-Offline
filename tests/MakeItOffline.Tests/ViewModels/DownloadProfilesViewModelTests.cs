@@ -1,0 +1,227 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels.Settings;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace MakeItOffline.Tests.ViewModels;
+
+/// <summary>
+/// The Download profiles section of Settings: list, new, clone, edit and delete.
+/// </summary>
+public sealed class DownloadProfilesViewModelTests : IAsyncLifetime
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", "ProfilesVM", Guid.NewGuid().ToString("N"));
+    private Factory _factory = null!;
+    private ProfilesService _service = null!;
+    private DownloadProfilesViewModel _viewModel = null!;
+
+    public async Task InitializeAsync()
+    {
+        Directory.CreateDirectory(_folder);
+        _factory = new Factory(Path.Combine(_folder, "profiles.db"));
+        await using (var db = _factory.CreateDbContext())
+            await db.Database.EnsureCreatedAsync();
+
+        _service = new ProfilesService(new ProfileRepository(_factory));
+        await _service.InitializeDefaultProfilesAsync();
+        _viewModel = new DownloadProfilesViewModel(_service);
+        await _viewModel.LoadAsync();
+    }
+
+    public Task DisposeAsync()
+    {
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(_folder, true);
+        }
+        catch (IOException)
+        {
+            // Best effort: the temporary folder is removed by the system later
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private DownloadProfileRow Row(string name) => _viewModel.Profiles.Single(p => p.Name == name);
+
+    [Fact]
+    public void Load_ShouldListTheSixBuiltInProfilesThatCannotBeChanged()
+    {
+        _viewModel.Profiles.Select(p => p.Name).Should().BeEquivalentTo(
+            "Best Quality", "1080p", "720p", "480p", "Audio Only (MP3)", "Audio Only (Best)");
+        _viewModel.Profiles.Should().OnlyContain(p => p.IsBuiltIn && !p.CanChange);
+        Row("720p").EditTip.Should().Be("Built-in profiles cannot be changed — clone it");
+        Row("Audio Only (MP3)").Summary.Should().Contain("Audio only");
+        Row("720p").UsageText.Should().Be("Not used by any channel or playlist");
+    }
+
+    [Fact]
+    public async Task NewThenSave_ShouldAddTheProfile()
+    {
+        _viewModel.NewProfileCommand.Execute(null);
+        var editor = _viewModel.Editor;
+        editor.IsOpen.Should().BeTrue();
+        editor.CanSave.Should().BeFalse("a profile needs a name");
+
+        editor.Name = "My 720p";
+        editor.VideoQuality = "720";
+        editor.Container = "mkv";
+        editor.EmbedThumbnail = true;
+        editor.OutputTemplate = "%(upload_date)s %(title)s.%(ext)s";
+        editor.CustomArguments = "--no-mtime";
+        editor.CanSave.Should().BeTrue();
+        await editor.SaveCommand.ExecuteAsync(null);
+
+        editor.IsOpen.Should().BeFalse();
+        _viewModel.StatusMessage.Should().Contain("My 720p");
+        var saved = (await _service.GetAllProfilesAsync()).Single(p => p.Name == "My 720p");
+        saved.IsBuiltIn.Should().BeFalse();
+        saved.VideoQuality.Should().Be("720");
+        saved.Format.Should().Be("mkv");
+        saved.EmbedThumbnail.Should().BeTrue();
+        saved.OutputTemplate.Should().Be("%(upload_date)s %(title)s.%(ext)s");
+        saved.CustomArguments.Should().Be("--no-mtime");
+        Row("My 720p").CanChange.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Edit_ShouldBeRefusedForABuiltInProfile()
+    {
+        await _viewModel.EditProfileCommand.ExecuteAsync(Row("720p"));
+
+        _viewModel.Editor.IsOpen.Should().BeFalse();
+        _viewModel.ErrorMessage.Should().Contain("clone it");
+    }
+
+    [Fact]
+    public async Task Clone_ShouldCopyTheSettingsUnderANewName()
+    {
+        await _viewModel.CloneProfileCommand.ExecuteAsync(Row("Audio Only (MP3)"));
+        var editor = _viewModel.Editor;
+        editor.IsOpen.Should().BeTrue();
+        editor.Name.Should().Be("Audio Only (MP3) copy");
+        editor.AudioOnly.Should().BeTrue();
+        editor.AudioFormat.Should().Be("mp3");
+        editor.AudioQuality.Should().Be("192");
+
+        editor.Name = "My MP3";
+        editor.AudioQuality = "320";
+        await editor.SaveCommand.ExecuteAsync(null);
+
+        var saved = (await _service.GetAllProfilesAsync()).Single(p => p.Name == "My MP3");
+        saved.IsBuiltIn.Should().BeFalse();
+        saved.AudioOnly.Should().BeTrue();
+        saved.AudioFormat.Should().Be("mp3");
+        saved.AudioQuality.Should().Be("320");
+        (await _service.GetAllProfilesAsync()).Single(p => p.Name == "Audio Only (MP3)").AudioQuality.Should().Be("192");
+    }
+
+    [Fact]
+    public async Task Edit_ShouldSaveTheChangesOfAUserProfile()
+    {
+        var mine = await _service.CreateProfileAsync(new DownloadProfile { Name = "Mine", VideoQuality = "1080", Format = "mp4" });
+        await _viewModel.LoadAsync();
+
+        await _viewModel.EditProfileCommand.ExecuteAsync(Row("Mine"));
+        _viewModel.Editor.VideoQuality.Should().Be("1080");
+        _viewModel.Editor.VideoQuality = "480";
+        await _viewModel.Editor.SaveCommand.ExecuteAsync(null);
+
+        (await _service.GetProfileByIdAsync(mine.Id))!.VideoQuality.Should().Be("480");
+        Row("Mine").Summary.Should().Contain("480p");
+    }
+
+    [Fact]
+    public async Task Delete_OfAProfileInUse_ShouldShowWhyAndKeepIt()
+    {
+        var mine = await _service.CreateProfileAsync(new DownloadProfile { Name = "Used", VideoQuality = "720" });
+        await using (var db = _factory.CreateDbContext())
+        {
+            db.Channels.Add(new Channel { Name = "Music", Url = "https://www.youtube.com/@music", DownloadProfileId = mine.Id, CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        await _viewModel.LoadAsync();
+        Row("Used").UsageText.Should().Be("Used by 1 channel or playlist");
+
+        await _viewModel.DeleteProfileCommand.ExecuteAsync(Row("Used"));
+
+        _viewModel.ErrorMessage.Should().Contain("used by 1 channel(s) or playlist(s)");
+        _viewModel.Profiles.Should().Contain(p => p.Name == "Used");
+        (await _service.GetProfileByIdAsync(mine.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Delete_OfAProfileNotInUse_ShouldRemoveIt()
+    {
+        await _service.CreateProfileAsync(new DownloadProfile { Name = "Spare" });
+        await _viewModel.LoadAsync();
+
+        await _viewModel.DeleteProfileCommand.ExecuteAsync(Row("Spare"));
+
+        _viewModel.ErrorMessage.Should().BeNullOrEmpty();
+        _viewModel.Profiles.Should().NotContain(p => p.Name == "Spare");
+    }
+
+    [Theory]
+    [InlineData("%(uploader)s/%(title)s.%(ext)s", null)]
+    [InlineData(null, "--exec \"rm x\"")]
+    public void Save_ShouldStayDisabledWhileAValueIsNotAllowed(string? template, string? arguments)
+    {
+        _viewModel.NewProfileCommand.Execute(null);
+        var editor = _viewModel.Editor;
+        editor.Name = "Bad";
+        editor.OutputTemplate = template;
+        editor.CustomArguments = arguments;
+
+        editor.CanSave.Should().BeFalse();
+        editor.SaveCommand.CanExecute(null).Should().BeFalse();
+        editor.ValidationError.Should().NotBeNullOrEmpty();
+
+        editor.OutputTemplate = null;
+        editor.CustomArguments = null;
+        editor.ValidationError.Should().BeNull();
+        editor.SaveCommand.CanExecute(null).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Save_WithANameInUse_ShouldShowTheErrorAndStayOpen()
+    {
+        _viewModel.NewProfileCommand.Execute(null);
+        _viewModel.Editor.Name = "720p";
+
+        await _viewModel.Editor.SaveCommand.ExecuteAsync(null);
+
+        _viewModel.Editor.IsOpen.Should().BeTrue();
+        _viewModel.Editor.ErrorMessage.Should().Contain("already exists");
+    }
+
+    [Fact]
+    public void Cancel_ShouldCloseTheEditorWithoutSaving()
+    {
+        _viewModel.NewProfileCommand.Execute(null);
+        _viewModel.Editor.Name = "Not saved";
+
+        _viewModel.Editor.CancelCommand.Execute(null);
+
+        _viewModel.Editor.IsOpen.Should().BeFalse();
+        _viewModel.Profiles.Should().NotContain(p => p.Name == "Not saved");
+    }
+
+    private sealed class Factory(string path) : IDbContextFactory<MakeItOfflineDbContext>
+    {
+        private readonly DbContextOptions<MakeItOfflineDbContext> _options =
+            new DbContextOptionsBuilder<MakeItOfflineDbContext>().UseSqlite($"Data Source={path}").Options;
+
+        public MakeItOfflineDbContext CreateDbContext() => new(_options);
+    }
+}

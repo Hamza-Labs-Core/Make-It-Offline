@@ -121,6 +121,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:Cancel");
         await DoAsync("click", "#AddUrlButton");
         await LookAsync();
+        await DoAsync("set", "Download profile", "720p");
         await DoAsync("type", "textbox:URL", "https://www.youtube.com/playlist?list=tourlist");
         await DoAsync("click", "button:Add");
         await DoAsync("wait", "text:Playlist Detected");
@@ -208,6 +209,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("home");
         await DoAsync("open", "add-download");
         await LookAsync();
+        await DoAsync("set", "Download profile", "720p");
         await DoAsync("click", "button:Cancel");
 
         foreach (var screen in new[] { "about", "welcome", "error", "scanner" })
@@ -299,6 +301,7 @@ internal sealed class Tour(AppFixture app)
     {
         await DoAsync("open", "settings");
         await LookAsync();
+        await ProfilesAsync();
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
         await LookAsync();
@@ -315,6 +318,36 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("set", "Enable Splunk logging", "off");
         await DoAsync("set", "Enable bandwidth limiting", "off");
         await DoAsync("close");
+    }
+
+    /// <summary>
+    /// The Download profiles section, and its editor for a new, cloned and own profile, with errors.
+    /// </summary>
+    private async Task ProfilesAsync()
+    {
+        const string profiles = "#ProfilesList";
+        await DoAsync("click", "button:New profile");
+        await LookAsync();
+        await DoAsync("check", "Audio only");
+        await DoAsync("vm", "set", "ProfileEditor.ErrorMessage", "Example");
+        await LookAsync();
+        await DoAsync("vm", "set", "ProfileEditor.ErrorMessage", "");
+        await DoAsync("click", "button:Cancel");
+
+        await DoAsync("click", $"{profiles} >> row:720p >> Clone");
+        await DoAsync("type", "Profile name", "Tour profile");
+        await DoAsync("click", "button:Save profile");
+        await DoAsync("wait", $"{profiles} >> row:Tour profile");
+        await DoAsync("click", $"{profiles} >> row:Tour profile >> Edit");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+
+        await DoAsync("vm", "set", "DownloadProfiles.ErrorMessage", "Example");
+        await DoAsync("vm", "set", "DownloadProfiles.StatusMessage", "Example");
+        await LookAsync();
+        await DoAsync("vm", "set", "DownloadProfiles.ErrorMessage", "");
+        await DoAsync("click", $"{profiles} >> row:Tour profile >> Delete");
+        await DoAsync("wait", $"{profiles} >> row:Tour profile", "--gone");
     }
 
     private async Task HiddenScreensAsync()

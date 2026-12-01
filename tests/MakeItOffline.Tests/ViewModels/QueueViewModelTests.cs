@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using MakeItOffline.Avalonia.Models;
@@ -200,6 +201,62 @@ public class QueueViewModelTests
         _mockQueueManager.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=dQw4w9WgXcQ", DownloadPriority.Normal), Times.Once);
         _viewModel.IsAddUrlDialogOpen.Should().BeFalse();
         _viewModel.NewUrl.Should().BeEmpty();
+    }
+
+    private static QueueViewModel CreateWithProfiles(
+        Mock<IDownloadQueueManager> queueManager,
+        IPlaylistInfoService? playlists = null)
+    {
+        var repository = new Mock<MakeItOffline.Avalonia.Data.Repositories.IProfileRepository>();
+        repository.Setup(r => r.GetAllAsync()).ReturnsAsync(new[]
+        {
+            new MakeItOffline.Avalonia.Models.Data.DownloadProfile { Id = 5, Name = "Audio Only (MP3)", AudioOnly = true, IsBuiltIn = true },
+            new MakeItOffline.Avalonia.Models.Data.DownloadProfile { Id = 6, Name = "720p", VideoQuality = "720", IsBuiltIn = true }
+        });
+        return new QueueViewModel(queueManager.Object, new Mock<ILoggerService>().Object, new Mock<IBatchImportService>().Object,
+            playlists, profilesService: new ProfilesService(repository.Object));
+    }
+
+    [Fact]
+    public async Task AddUrl_WithAProfile_ShouldQueueWithThatProfile()
+    {
+        var viewModel = CreateWithProfiles(_mockQueueManager);
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        await viewModel.ProfileChoicesLoaded;
+
+        viewModel.AvailableProfiles.Select(p => p.Name).Should().Equal(ProfileChoice.UseSettings.Name, "Audio Only (MP3)", "720p");
+        viewModel.SelectedProfile.Should().Be(ProfileChoice.UseSettings);
+
+        viewModel.SelectedProfile = viewModel.AvailableProfiles.Single(p => p.Name == "Audio Only (MP3)");
+        viewModel.NewUrl = "https://www.youtube.com/watch?v=mp3video01";
+        await viewModel.AddUrlCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=mp3video01", DownloadPriority.Normal, null, 5), Times.Once);
+
+        // Opened again, the dialog starts from settings
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        await viewModel.ProfileChoicesLoaded;
+        viewModel.SelectedProfile.Should().Be(ProfileChoice.UseSettings);
+    }
+
+    [Fact]
+    public async Task DownloadPlaylist_WithAProfile_ShouldQueueEveryVideoWithThatProfile()
+    {
+        var playlists = new Mock<IPlaylistInfoService>();
+        playlists.Setup(p => p.GetPlaylistVideosAsync(It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(new List<PlaylistVideoEntry>
+        {
+            new() { Url = "https://www.youtube.com/watch?v=list0000001", Title = "One" },
+            new() { Url = "https://www.youtube.com/watch?v=list0000002", Title = "Two" }
+        });
+        var viewModel = CreateWithProfiles(_mockQueueManager, playlists.Object);
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        await viewModel.ProfileChoicesLoaded;
+        viewModel.SelectedProfile = viewModel.AvailableProfiles.Single(p => p.Name == "720p");
+        viewModel.NewUrl = "https://www.youtube.com/playlist?list=profiles";
+
+        await viewModel.DownloadPlaylistCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Verify(q => q.AddToQueueAsync(It.Is<string>(u => u.Contains("list000000")), DownloadPriority.Normal, null, 6), Times.Exactly(2));
     }
 
     [Fact]

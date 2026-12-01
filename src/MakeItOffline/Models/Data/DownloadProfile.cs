@@ -77,17 +77,19 @@ public class DownloadProfile
     public bool IsBuiltIn { get; set; }
 
     /// <summary>
-    /// Whether this is the default profile for new downloads
+    /// Whether pickers list this profile first. It never changes a download by itself: downloads without a chosen
+    /// profile (on the download, its channel or its playlist) follow Settings.
     /// </summary>
     public bool IsDefault { get; set; }
 
     /// <summary>
-    /// Custom output template (optional)
+    /// File-name template, e.g. "%(upload_date)s %(title)s.%(ext)s". A file name only: the folder comes from the
+    /// channel or playlist (see <see cref="Services.ProfileValidator"/>).
     /// </summary>
     public string? OutputTemplate { get; set; }
 
     /// <summary>
-    /// Additional yt-dlp arguments (advanced users)
+    /// Extra yt-dlp options (advanced users). Options that would move files or run programs are refused.
     /// </summary>
     public string? CustomArguments { get; set; }
 

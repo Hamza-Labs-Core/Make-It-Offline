@@ -35,6 +35,8 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly INotificationService? _notificationService;
     private readonly IVpnGatewayManager? _vpnGatewayManager;
     private readonly IProtonVpnExportService? _protonVpnExportService;
+    private readonly ProfilesService _profilesService;
+    private readonly ViewModels.Settings.DownloadProfilesViewModel _downloadProfiles;
     private AppUpdateCheckResult? _latestAppUpdateCheck;
     private IThemeService? _themeService;
 
@@ -95,6 +97,19 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _selectedVpnRoute = VpnRoutes.Default;
+
+    /// <summary>"Use settings (no profile)" and every download profile, loaded each time Add Download opens.</summary>
+    [ObservableProperty]
+    private List<ProfileChoice> _availableProfiles = [ProfileChoice.UseSettings];
+
+    [ObservableProperty]
+    private ProfileChoice? _selectedProfile = ProfileChoice.UseSettings;
+
+    /// <summary>Finishes when the profiles of the open Add Download dialog are listed.</summary>
+    internal Task ProfileChoicesLoaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The Download profiles section of Settings.</summary>
+    public ViewModels.Settings.DownloadProfilesViewModel DownloadProfiles => _downloadProfiles;
 
     public IReadOnlyList<ManagedVpnRoute> ManagedVpnRoutes => Settings.ManagedVpnRoutes;
 
@@ -298,7 +313,8 @@ public partial class MainWindowViewModel : ViewModelBase
         IAppUpdateService? appUpdateService = null,
         INotificationService? notificationService = null,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProtonVpnExportService? protonVpnExportService = null)
+        IProtonVpnExportService? protonVpnExportService = null,
+        ProfilesService? profilesService = null)
         : this(
             contextFactory,
             videoRepository,
@@ -311,7 +327,8 @@ public partial class MainWindowViewModel : ViewModelBase
             appUpdateService: appUpdateService,
             notificationService: notificationService,
             vpnGatewayManager: vpnGatewayManager,
-            protonVpnExportService: protonVpnExportService)
+            protonVpnExportService: protonVpnExportService,
+            profilesService: profilesService)
     {
     }
 
@@ -327,9 +344,12 @@ public partial class MainWindowViewModel : ViewModelBase
         IAppUpdateService? appUpdateService = null,
         INotificationService? notificationService = null,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProtonVpnExportService? protonVpnExportService = null)
+        IProtonVpnExportService? protonVpnExportService = null,
+        ProfilesService? profilesService = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
+        _profilesService = profilesService ?? new ProfilesService(new ProfileRepository(contextFactory));
+        _downloadProfiles = new ViewModels.Settings.DownloadProfilesViewModel(_profilesService);
         _settingsService = settingsService;
         _contextFactory = contextFactory;
         _videoRepository = videoRepository;
@@ -363,7 +383,8 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize queue view model
         var batchImportService = new Services.BatchImportService(_logger);
         var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger, Settings);
-        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService, settings: Settings);
+        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService, settings: Settings,
+            profilesService: _profilesService);
         _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
 
         // Initialize background import service
@@ -400,6 +421,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _settingsService = new SettingsService();
         _contextFactory = new SimpleDbContextFactory();
         _videoRepository = new VideoRepository(_contextFactory);
+        _profilesService = new ProfilesService(new ProfileRepository(_contextFactory));
+        _downloadProfiles = new ViewModels.Settings.DownloadProfilesViewModel(_profilesService);
 
         // Initialize download service with default settings
         _downloadService = new DownloadService(Settings, _videoRepository, _logger);
@@ -426,7 +449,7 @@ public partial class MainWindowViewModel : ViewModelBase
             var queueManager = new Services.DownloadQueueManager(queueRepo, _downloadService, _logger, throttleService, Settings);
             _downloadQueueManager = queueManager;
             var batchImportService = new Services.BatchImportService(_logger);
-            _queueViewModel = new QueueViewModel(queueManager, _logger, batchImportService);
+            _queueViewModel = new QueueViewModel(queueManager, _logger, batchImportService, profilesService: _profilesService);
             _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
             _logger.LogInformation("Queue management initialized successfully");
         }
@@ -633,8 +656,16 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(AvailableVpnRoutes));
         SelectedVpnRoute = VpnRoutes.Default;
+        ProfileChoicesLoaded = LoadProfileChoicesAsync();
         IsAddDownloadDialogOpen = true;
         NewDownloadUrl = string.Empty;
+    }
+
+    private async Task LoadProfileChoicesAsync()
+    {
+        var choices = await ProfileChoice.LoadAsync(_profilesService, _logger);
+        AvailableProfiles = choices;
+        SelectedProfile = choices[0];
     }
 
     [RelayCommand]
@@ -653,12 +684,17 @@ public partial class MainWindowViewModel : ViewModelBase
         if (_downloadQueueManager != null)
         {
             var url = NewDownloadUrl.Trim();
+            var profile = SelectedProfile ?? ProfileChoice.UseSettings;
             IsAddDownloadDialogOpen = false;
             NewDownloadUrl = string.Empty;
 
             try
             {
-                await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute));
+                if (profile.Id == null)
+                    await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute));
+                else
+                    await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute), profile.Id);
+                _logger.LogInformation("Download added: {Url}, Profile={Profile}", url, profile.Name);
                 NavigateToQueue();
             }
             catch (Exception ex)
@@ -673,6 +709,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             Url = NewDownloadUrl,
             VpnRoute = VpnRoutes.Selection(SelectedVpnRoute),
+            ProfileId = SelectedProfile?.Id,
             Title = "Fetching video info...",
             Status = DownloadStatus.Queued,
             ProgressInfo = "Fetching info..."
@@ -805,6 +842,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SyncStagedAppUpdateState();
         IsSettingsOverlayVisible = true;
         _ = RefreshProtonServerSummaryAsync();
+        _ = _downloadProfiles.LoadAsync();
     }
 
     [RelayCommand]

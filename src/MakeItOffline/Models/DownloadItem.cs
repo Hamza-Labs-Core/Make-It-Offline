@@ -25,6 +25,17 @@ public partial class DownloadItem : ObservableObject
 
     public string? VpnRoute { get; init; }
 
+    /// <summary>The download profile chosen when the download was added, or null to follow Settings.</summary>
+    public int? ProfileId { get; init; }
+
+    /// <summary>The name of <see cref="ProfileId"/>, looked up when the download is queued or restored.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProfileDisplay))]
+    private string? _profileName;
+
+    /// <summary>"Profile: 720p" when a profile was chosen, else null (the row then shows no profile line).</summary>
+    public string? ProfileDisplay => string.IsNullOrWhiteSpace(ProfileName) ? null : $"Profile: {ProfileName}";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
     private string? _activeVpnRoute;

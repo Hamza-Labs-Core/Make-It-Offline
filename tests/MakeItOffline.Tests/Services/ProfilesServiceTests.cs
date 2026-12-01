@@ -295,11 +295,60 @@ public class ProfilesServiceTests : IDisposable
     public async Task InitializeDefaultProfilesAsync_WhenRepositoryThrows_ShouldPropagate()
     {
         var mockRepo = new Mock<IProfileRepository>();
-        mockRepo.Setup(r => r.GetBuiltInProfilesAsync()).ThrowsAsync(new IOException("DB locked"));
+        mockRepo.Setup(r => r.GetAllAsync()).ThrowsAsync(new IOException("DB locked"));
         var svc = new ProfilesService(mockRepo.Object);
 
         await FluentActions.Awaiting(() => svc.InitializeDefaultProfilesAsync())
             .Should().ThrowAsync<IOException>();
+    }
+
+    [Fact]
+    public async Task InitializeDefaultProfilesAsync_WhenAUserProfileHasABuiltInName_ShouldKeepItAndSkipThatBuiltIn()
+    {
+        await _repository.AddAsync(new DownloadProfile { Name = "720p", VideoQuality = "360", IsBuiltIn = false });
+
+        await _service.InitializeDefaultProfilesAsync();
+
+        var all = (await _service.GetAllProfilesAsync()).ToList();
+        all.Should().HaveCount(6);
+        all.Count(p => p.IsBuiltIn).Should().Be(5);
+        var kept = all.Single(p => p.Name == "720p");
+        kept.IsBuiltIn.Should().BeFalse("the user's own profile is never replaced or renamed");
+        kept.VideoQuality.Should().Be("360");
+    }
+
+    [Theory]
+    [InlineData("%(uploader)s/%(title)s.%(ext)s")]
+    [InlineData("%(channel)s - %(title)s.%(ext)s")]
+    [InlineData("..%(title)s.%(ext)s")]
+    public async Task CreateProfileAsync_WithATemplateThatLeavesTheChannelFolder_ShouldBeRefused(string template)
+    {
+        var act = () => _service.CreateProfileAsync(new DownloadProfile { Name = "Sorted", OutputTemplate = template });
+
+        (await act.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain("file-name template");
+        (await _service.GetAllProfilesAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("--exec \"rm -rf x\"")]
+    [InlineData("-o x.%(ext)s")]
+    [InlineData("--download-archive archive.txt")]
+    public async Task CreateProfileAsync_WithForbiddenArguments_ShouldBeRefused(string arguments)
+    {
+        var act = () => _service.CreateProfileAsync(new DownloadProfile { Name = "Unsafe", CustomArguments = arguments });
+
+        (await act.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain("cannot be used");
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_WithABadTemplate_ShouldBeRefusedAndKeepTheSavedValue()
+    {
+        var created = await _service.CreateProfileAsync(new DownloadProfile { Name = "Mine", OutputTemplate = "%(title)s.%(ext)s" });
+        created.OutputTemplate = "%(uploader)s/%(title)s.%(ext)s";
+
+        await FluentActions.Awaiting(() => _service.UpdateProfileAsync(created)).Should().ThrowAsync<ArgumentException>();
+
+        (await _service.GetProfileByIdAsync(created.Id))!.OutputTemplate.Should().Be("%(title)s.%(ext)s");
     }
 
     private sealed class TestProfileDbContextFactory : IDbContextFactory<MakeItOfflineDbContext>

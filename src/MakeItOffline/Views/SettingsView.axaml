@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
              x:Class="MakeItOffline.Avalonia.Views.SettingsView"
              x:DataType="vm:MainWindowViewModel">
 
@@ -188,6 +189,10 @@
                 <ComboBoxItem Content="360p" Tag="360p"/>
             </ComboBox>
         </Grid>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
+        <settings:DownloadProfilesPanel DataContext="{Binding DownloadProfiles}"/>
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 

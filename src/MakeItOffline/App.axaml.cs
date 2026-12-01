@@ -201,6 +201,7 @@ public partial class App : Application
         services.AddSingleton<IFolderRepository, FolderRepository>();
         services.AddSingleton<ITagRepository, TagRepository>();
         services.AddSingleton<IProfileRepository, ProfileRepository>();
+        services.AddSingleton<ProfilesService>();
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();
         services.AddSingleton<ICollectionRepository, CollectionRepository>();
         services.AddScoped<IWatchHistoryRepository, WatchHistoryRepository>();

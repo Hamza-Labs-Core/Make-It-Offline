@@ -73,6 +73,18 @@ public class VideoRepository : IVideoRepository
             .FirstOrDefaultAsync();
     }
 
+    public async Task<PlaylistProfile?> GetPlaylistProfileAsync(int videoId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var found = await context.PlaylistVideos
+            .AsNoTracking()
+            .Where(pv => pv.VideoId == videoId && pv.Playlist.DownloadProfileId != null)
+            .OrderBy(pv => pv.Playlist.Name)
+            .Select(pv => new { pv.Playlist.Name, pv.Playlist.DownloadProfile })
+            .FirstOrDefaultAsync();
+        return found?.DownloadProfile == null ? null : new PlaylistProfile(found.Name, found.DownloadProfile);
+    }
+
     public async Task<string?> GetChannelFolderAsync(int channelId, string? appDownloadFolder, string? fallbackLibraryFolder = null)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();

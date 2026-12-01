@@ -46,11 +46,14 @@ public sealed class DownloadOutputPathTests
     }
 
     [Fact]
-    public void ProfileTemplateSortedByUploader_ShouldKeepItsOwnLayout()
+    public void ProfileFileNameTemplate_ShouldStillGoIntoTheChannelsFolder()
     {
-        var template = Path.Combine(AppFolder, "%(uploader)s", "%(title)s.%(ext)s");
+        var template = Path.Combine(AppFolder, "%(uploader)s - %(title)s.%(ext)s");
 
-        DownloadService.OrganizeOutputPath(template, AppFolder, "AntiShubohat", TartubeChannel, null).Should().Be(template);
+        DownloadService.OrganizeOutputPath(template, AppFolder, "AntiShubohat", TartubeChannel, null)
+            .Should().Be(Path.Combine(TartubeChannel, "%(uploader)s - %(title)s.%(ext)s"));
+        DownloadService.OrganizeOutputPath(template, AppFolder, "Some Channel", null, TartubePlaylist)
+            .Should().Be(Path.Combine(TartubePlaylist, "%(uploader)s - %(title)s.%(ext)s"));
     }
 
     [Fact]
