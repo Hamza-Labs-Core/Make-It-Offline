@@ -43,6 +43,22 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty]
     private int _perDomainConcurrentLimit = 2;
 
+    /// <summary>Stop each batch of downloads (Download All, a schedule run) after this many videos; 0 = no limit.</summary>
+    [ObservableProperty]
+    private int _batchStopAfterVideos;
+
+    /// <summary>Stop each batch after this much was downloaded, in <see cref="BatchStopSizeUnit"/>; 0 = no limit.</summary>
+    [ObservableProperty]
+    private int _batchStopAfterSize;
+
+    /// <summary>"MB" or "GB", for <see cref="BatchStopAfterSize"/>.</summary>
+    [ObservableProperty]
+    private string _batchStopSizeUnit = "MB";
+
+    /// <summary>Stop each batch this many minutes after it was queued; 0 = no limit.</summary>
+    [ObservableProperty]
+    private int _batchStopAfterMinutes;
+
     [ObservableProperty]
     private string _preferredQuality = "best";
 

@@ -1,14 +1,24 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
+using Video = MakeItOffline.Avalonia.Models.Data.Video;
 
 namespace MakeItOffline.Avalonia.Services;
 
+/// <summary>What queueing found videos did.</summary>
+/// <param name="Added">How many were put in the queue.</param>
+/// <param name="Total">How many were to be queued.</param>
+/// <param name="Batch">The batch they form when limits apply; null without limits.</param>
+public sealed record QueuedVideos(int Added, int Total, DownloadBatch? Batch);
+
 /// <summary>
 /// Queues the videos a check found, one by one on the check's VPN route: the Download All button of a check, and
-/// schedules that download what they find.
+/// schedules that download what they find. With batch limits they are queued as one batch; when it stops at a
+/// limit, the videos left out are found videos of the operation again, so Download All can queue them later.
 /// </summary>
 public sealed class FoundVideoQueuer
 {
@@ -27,22 +37,89 @@ public sealed class FoundVideoQueuer
     /// Queues the operation's found videos and says on it how many were queued. The found videos are cleared first,
     /// so pressing the button twice queues them once.
     /// </summary>
+    /// <param name="limits">The batch's limits; null or none queues them without a batch.</param>
     /// <returns>How many were queued.</returns>
-    public async Task<int> QueueAsync(OperationHistoryEntry entry)
+    public async Task<int> QueueAsync(OperationHistoryEntry entry, BatchLimits? limits = null) =>
+        (await QueueFoundAsync(entry, limits).ConfigureAwait(false)).Added;
+
+    /// <summary><see cref="QueueAsync"/>, also returning the batch.</summary>
+    public async Task<QueuedVideos> QueueFoundAsync(OperationHistoryEntry entry, BatchLimits? limits)
     {
-        string[] urls = [];
+        Video[] videos = [];
         await _onUi(() =>
         {
-            urls = entry.FoundVideos.Where(v => !string.IsNullOrEmpty(v.Url)).Select(v => v.Url!).ToArray();
-            if (urls.Length == 0)
+            videos = entry.FoundVideos.Where(v => !string.IsNullOrEmpty(v.Url)).ToArray();
+            if (videos.Length == 0)
                 return;
             entry.ClearFoundVideos();
-            entry.Description = $"Queueing {urls.Length} videos...";
+            entry.Description = $"Queueing {videos.Length} videos...";
         }).ConfigureAwait(false);
 
-        if (urls.Length == 0)
-            return 0;
+        return await QueueVideosAsync(entry, videos, limits).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Queues these videos for the operation, on its route, and says on it how many were queued. With limits they
+    /// form one batch; the operation gets back the videos the batch leaves out.
+    /// </summary>
+    public async Task<QueuedVideos> QueueVideosAsync(OperationHistoryEntry entry, IReadOnlyList<Video> videos, BatchLimits? limits)
+    {
+        var urls = videos.Where(v => !string.IsNullOrEmpty(v.Url)).Select(v => v.Url).Distinct().ToArray();
+        if (urls.Length == 0)
+            return new QueuedVideos(0, 0, null);
+
+        if (limits == null || limits.IsOff)
+        {
+            var added = await QueueOneByOneAsync(entry, urls).ConfigureAwait(false);
+            return new QueuedVideos(added, urls.Length, null);
+        }
+
+        var batch = await _queue.AddBatchToQueueAsync(urls, entry.VpnRoute, limits).ConfigureAwait(false);
+        if (batch == null)
+            return new QueuedVideos(0, urls.Length, null);
+
+        var once = new StrongBox<int>(0);
+        batch.Stopped += stop => _ = OnStoppedAsync(entry, videos, stop, once);
+        await _onUi(() =>
+        {
+            entry.BatchId = batch.Id;
+            entry.Description = batch.Stop?.Message ?? $"Queued {batch.Queued} of {urls.Length} videos (stops after {limits.Describe()})";
+        }).ConfigureAwait(false);
+        if (batch.Stop is { } already)
+            await OnStoppedAsync(entry, videos, already, once).ConfigureAwait(false);
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.BatchDownload, new
+        {
+            AddedCount = batch.Queued,
+            TotalCount = urls.Length,
+            Operation = entry.OperationType,
+            entry.Title,
+            entry.VpnRoute,
+            BatchId = batch.Id,
+            Limits = limits.Describe()
+        });
+        return new QueuedVideos(batch.Queued, urls.Length, batch);
+    }
+
+    private async Task OnStoppedAsync(OperationHistoryEntry entry, IReadOnlyList<Video> videos, BatchStop stop, StrongBox<int> once)
+    {
+        // The event and an already stopped batch can both report the same stop
+        if (System.Threading.Interlocked.Exchange(ref once.Value, 1) == 1)
+            return;
+
+        var left = videos.Where(v => stop.RemovedUrls.Contains(v.Url)).ToList();
+        await _onUi(() =>
+        {
+            if (left.Count > 0)
+                entry.AddFoundVideos(left);
+            entry.Description = stop.Message;
+        }).ConfigureAwait(false);
+        _logger.LogInformation("Operation {Title}: {Message}; {Count} videos can be queued again with Download All",
+            entry.Title, stop.Message, left.Count);
+    }
+
+    private async Task<int> QueueOneByOneAsync(OperationHistoryEntry entry, string[] urls)
+    {
         // One at a time, because the queue's database work must not overlap
         var added = 0;
         foreach (var url in urls)

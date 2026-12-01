@@ -1129,7 +1129,8 @@ public partial class QueueViewModel : ViewModelBase
 
         try
         {
-            await new FoundVideoQueuer(_queueManager).QueueAsync(entry);
+            var limits = _settings == null ? null : BatchLimits.FromSettings(_settings);
+            await new FoundVideoQueuer(_queueManager).QueueAsync(entry, limits);
         }
         catch (Exception ex)
         {

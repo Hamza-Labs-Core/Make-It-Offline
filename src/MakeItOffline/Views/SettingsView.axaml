@@ -302,6 +302,34 @@
                               Width="130"
                               Height="26"/>
             </Grid>
+
+            <!-- Batch limits: Download All, a schedule run or a rule's downloads stop as a whole -->
+            <StackPanel Spacing="4" Margin="0,6,0,0">
+                <TextBlock Text="Stop each batch" FontSize="12" FontWeight="SemiBold"/>
+                <TextBlock Classes="SectionDesc" TextWrapping="Wrap"
+                           Text="A batch is the videos queued together by Download All, a schedule or a rule. When a limit is reached, running downloads finish and the rest are taken off the queue; they stay on the check's operation for Download All. 0 = no limit. Sizes count finished files and the progress downloads report."/>
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                        <TextBlock Text="after" FontSize="12" VerticalAlignment="Center"/>
+                        <NumericUpDown Value="{Binding Settings.BatchStopAfterVideos}" Minimum="0" Maximum="100000" Increment="1"
+                                       FormatString="0" Width="110" Height="26" AutomationProperties.Name="Batch video limit"/>
+                        <TextBlock Text="videos" FontSize="12" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                        <TextBlock Text="or" FontSize="12" VerticalAlignment="Center"/>
+                        <NumericUpDown Value="{Binding Settings.BatchStopAfterSize}" Minimum="0" Maximum="10000000" Increment="100"
+                                       FormatString="0" Width="120" Height="26" AutomationProperties.Name="Batch size limit"/>
+                        <ComboBox ItemsSource="{x:Static models:BatchLimits.SizeUnits}" SelectedItem="{Binding Settings.BatchStopSizeUnit}"
+                                  Width="80" AutomationProperties.Name="Batch size unit"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                        <TextBlock Text="or" FontSize="12" VerticalAlignment="Center"/>
+                        <NumericUpDown Value="{Binding Settings.BatchStopAfterMinutes}" Minimum="0" Maximum="100000" Increment="10"
+                                       FormatString="0" Width="110" Height="26" AutomationProperties.Name="Batch time limit"/>
+                        <TextBlock Text="minutes" FontSize="12" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </WrapPanel>
+            </StackPanel>
         </StackPanel>
 
         <Separator Background="{DynamicResource BorderBrush}"/>

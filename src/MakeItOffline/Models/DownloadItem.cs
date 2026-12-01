@@ -40,6 +40,12 @@ public partial class DownloadItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
     private string? _activeVpnRoute;
 
+    /// <summary>
+    /// The batch it was queued with (Download All, a schedule run, a rule's downloads), whose limits can stop it;
+    /// null for a single download. Not kept across restarts.
+    /// </summary>
+    public Guid? BatchId { get; init; }
+
     /// <summary>The channel and playlists the video belongs to, e.g. "Channel: Speaker · Playlist: Lectures".</summary>
     [ObservableProperty]
     private string? _source;
