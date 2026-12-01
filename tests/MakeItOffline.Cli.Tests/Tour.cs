@@ -183,6 +183,9 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "row:Seeded channel >> View channel details");
         await LookAsync();
         await DoAsync("click", "button:Close");
+        await DoAsync("click", "row:Seeded channel >> Edit channel URLs");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
     }
 
     private async Task DialogsAsync()

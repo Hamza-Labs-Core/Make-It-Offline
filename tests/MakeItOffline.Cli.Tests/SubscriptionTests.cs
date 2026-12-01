@@ -214,6 +214,36 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ChannelUrls_ShouldBeEditableAndAllChecked()
+    {
+        await SubscribeAsync("https://www.youtube.com/@renamed", "Fake renamed");
+
+        // The old handle is gone; the channel now lives at a new one too
+        await app.RunAsync("click", "row:Fake renamed >> Edit channel URLs");
+        await app.RunAsync("type", "textbox:Channel URLs", "https://www.youtube.com/@deletedcheck\nhttps://www.youtube.com/@renamed\n\nnot a url");
+        await app.RunAsync("click", "button:Save URLs");
+        await app.RunAsync("wait", "text:Not a web address: not a url");
+        await app.RunAsync("type", "textbox:Channel URLs", "https://www.youtube.com/@deletedcheck\nhttps://www.youtube.com/@renamed\nhttps://www.youtube.com/@renamed");
+        await app.RunAsync("click", "button:Save URLs");
+        await app.RunAsync("wait", "button:Save URLs", "--gone");
+
+        await using (var context = app.OpenDatabase())
+        {
+            var channel = await context.Channels.SingleAsync(c => c.Name == "Fake renamed");
+            channel.Url.Should().Be("https://www.youtube.com/@deletedcheck");
+            channel.ExtraUrls.Should().Be("https://www.youtube.com/@renamed");
+        }
+
+        await app.RunAsync("wait", "row:Fake renamed", "--value", "+1 more");
+        await app.RunAsync("click", "row:Fake renamed >> Check for new videos");
+        await app.RunAsync("wait", "row:Fake renamed", "--value", "3 videos", "--timeout", "30");
+        await using (var context = app.OpenDatabase())
+            (await context.Channels.SingleAsync(c => c.Name == "Fake renamed")).LastCheckError.Should().BeNull("one address answered");
+
+        await app.RunAsync("click", "row:Fake renamed >> Unsubscribe");
+    }
+
+    [Fact]
     public async Task CheckAll_ShouldGiveEachChannelItsOwnCheckToDownloadFrom()
     {
         await SubscribeAsync("https://www.youtube.com/@checkall", "Fake checkall");

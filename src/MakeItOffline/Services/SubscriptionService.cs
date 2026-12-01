@@ -171,6 +171,76 @@ public class SubscriptionService : ISubscriptionService
         return last ?? new RunResult<VideoData>(false, ["ERROR: No route available for the check."], null!);
     }
 
+    /// <summary>
+    /// Fetches the videos of every address of a channel and merges them. Succeeds when at least one address
+    /// answers; the errors of the others are kept in the output, marked with their address.
+    /// </summary>
+    private async Task<RunResult<VideoData>> FetchChannelAsync(Channel channel)
+    {
+        var urls = channel.AllUrls;
+        if (urls.Count == 1)
+            return await FetchThroughRouteAsync(urls[0], channel.VpnRoute, CreateFetchOptions);
+
+        VideoData? first = null;
+        var entries = new List<VideoData>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var errors = new List<string>();
+        foreach (var url in urls)
+        {
+            var result = await FetchThroughRouteAsync(url, channel.VpnRoute, CreateFetchOptions);
+            if (!result.Success || result.Data == null)
+            {
+                _logger.LogWarning("Channel address failed: Channel={Channel}, URL={Url}", channel.Name, url);
+                errors.Add($"{url}:");
+                errors.AddRange(result.ErrorOutput ?? []);
+                continue;
+            }
+
+            first ??= result.Data;
+            var found = result.Data.Entries ?? [];
+            entries.AddRange(found.Where(entry => string.IsNullOrEmpty(entry.ID) || seen.Add(entry.ID)));
+            _logger.LogInformation("Channel address checked: Channel={Channel}, URL={Url}, Entries={Count}", channel.Name, url, found.Length);
+        }
+
+        if (first == null)
+            return new RunResult<VideoData>(false, errors.ToArray(), null!);
+
+        return new RunResult<VideoData>(true, errors.ToArray(), new VideoData
+        {
+            ID = first.ID,
+            Title = first.Title,
+            ResultType = first.ResultType,
+            Entries = entries.ToArray()
+        });
+    }
+
+    /// <summary>
+    /// The most entries a check of <paramref name="channel"/> reads: the limit for each of its addresses.
+    /// </summary>
+    private static int MaxEntries(Channel channel) => MaxVideosToCheck * Math.Max(1, channel.AllUrls.Count);
+
+    /// <inheritdoc />
+    public async Task<Channel> UpdateChannelUrlsAsync(int channelId, IEnumerable<string> urls)
+    {
+        var list = Channel.ParseUrls(string.Join("\n", urls));
+        if (list.Count == 0)
+            throw new ArgumentException("A channel needs at least one address.", nameof(urls));
+        var invalid = list.FirstOrDefault(url =>
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps));
+        if (invalid != null)
+            throw new ArgumentException($"Not a web address: {invalid}", nameof(urls));
+
+        var channel = await _channelRepository.GetByIdAsync(channelId)
+                      ?? throw new InvalidOperationException($"Channel not found: ID {channelId}");
+        var before = channel.AllUrls;
+        channel.Url = list[0];
+        channel.ExtraUrls = list.Count > 1 ? string.Join("\n", list.Skip(1)) : null;
+        await _channelRepository.UpdateAsync(channel);
+        _logger.LogInformation("Channel addresses changed: Channel={Channel}, Before={Before}, After={After}",
+            channel.Name, string.Join(" | ", before), string.Join(" | ", list));
+        return channel;
+    }
+
     #region Channel Operations
 
     public Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false)
@@ -530,7 +600,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var result = await FetchThroughRouteAsync(channel.Url, channel.VpnRoute, CreateFetchOptions);
+            var result = await FetchChannelAsync(channel);
             _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
                 channelId, result.Success);
 
@@ -548,7 +618,7 @@ public class SubscriptionService : ISubscriptionService
                 else
                 {
                     // Process each video entry from the channel
-                    foreach (var entry in entries.Take(MaxVideosToCheck))
+                    foreach (var entry in entries.Take(MaxEntries(channel)))
                     {
                         if (string.IsNullOrEmpty(entry.ID))
                             continue;
@@ -621,14 +691,14 @@ public class SubscriptionService : ISubscriptionService
         result.ChannelName = channel.Name;
         result.Url = channel.Url;
         result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Channel: {channel.Name}");
-        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] URL: {channel.Url}");
-        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] URL: {string.Join(", ", channel.AllUrls)}");
+        result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos per address)...");
 
         try
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var fetchResult = await FetchThroughRouteAsync(channel.Url, channel.VpnRoute, CreateFetchOptions);
+            var fetchResult = await FetchChannelAsync(channel);
 
             // Log yt-dlp output
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -675,13 +745,13 @@ public class SubscriptionService : ISubscriptionService
 
             var entryList = entries.ToList();
             result.TotalEntriesFound = entryList.Count;
-            var totalToProcess = Math.Min(entryList.Count, MaxVideosToCheck);
+            var totalToProcess = Math.Min(entryList.Count, MaxEntries(channel));
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
             result.ToolOutput.Add($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
             // Process each video entry from the channel
             int processed = 0;
-            foreach (var entry in entryList.Take(MaxVideosToCheck))
+            foreach (var entry in entryList.Take(MaxEntries(channel)))
             {
                 processed++;
                 if (string.IsNullOrEmpty(entry.ID))
@@ -760,12 +830,12 @@ public class SubscriptionService : ISubscriptionService
         result.ChannelName = channel.Name;
         result.Url = channel.Url;
         Log($"[{DateTime.Now:HH:mm:ss}] Channel: {channel.Name}");
-        Log($"[{DateTime.Now:HH:mm:ss}] URL: {channel.Url}");
-        Log($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos)...");
+        Log($"[{DateTime.Now:HH:mm:ss}] URL: {string.Join(", ", channel.AllUrls)}");
+        Log($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos per address)...");
 
         try
         {
-            var fetchResult = await FetchThroughRouteAsync(channel.Url, channel.VpnRoute, CreateFetchOptions);
+            var fetchResult = await FetchChannelAsync(channel);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -808,12 +878,12 @@ public class SubscriptionService : ISubscriptionService
 
             var entryList = entries.ToList();
             result.TotalEntriesFound = entryList.Count;
-            var totalToProcess = Math.Min(entryList.Count, MaxVideosToCheck);
+            var totalToProcess = Math.Min(entryList.Count, MaxEntries(channel));
             Log($"[{DateTime.Now:HH:mm:ss}] Total entries found: {entryList.Count}");
             Log($"[{DateTime.Now:HH:mm:ss}] Processing {totalToProcess} videos...");
 
             int processed = 0;
-            foreach (var entry in entryList.Take(MaxVideosToCheck))
+            foreach (var entry in entryList.Take(MaxEntries(channel)))
             {
                 processed++;
                 if (string.IsNullOrEmpty(entry.ID))

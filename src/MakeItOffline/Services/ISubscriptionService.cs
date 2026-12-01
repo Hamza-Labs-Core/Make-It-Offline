@@ -33,6 +33,12 @@ public interface ISubscriptionService
     Task<Playlist?> GetPlaylistByIdAsync(int playlistId);
     Task UpdatePlaylistSettingsAsync(int playlistId, bool autoDownload);
 
+    /// <summary>
+    /// Sets the addresses of a channel: the first is its main one, the others are checked too.
+    /// Blank lines and repeats are dropped. Throws <see cref="ArgumentException"/> when none is left or one is not a web address.
+    /// </summary>
+    Task<Channel> UpdateChannelUrlsAsync(int channelId, IEnumerable<string> urls);
+
     // Metadata fetching
     Task<Channel> FetchChannelMetadataAsync(Channel channel);
     Task<Playlist> FetchPlaylistMetadataAsync(Playlist playlist);

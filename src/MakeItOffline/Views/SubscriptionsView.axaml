@@ -158,7 +158,11 @@
                                                         <TextBlock Text="Channel" />
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+                                                    <TextBlock Text="{Binding Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding ExtraUrlCount, StringFormat='+{0} more'}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               IsVisible="{Binding ExtraUrlCount}" ToolTip.Tip="{Binding ExtraUrls}" />
+                                                </StackPanel>
                                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
                                                     <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
                                                         <Run Text="{Binding VideoCount}"/>
@@ -183,6 +187,11 @@
                                                         ToolTip.Tip="Check for new videos">
                                                         <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
                                                       </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Edit channel URLs">
+                                                    <PathIcon Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" Width="14" Height="14"/>
+                                                </Button>
                                                 <Button Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
                                                         Command="{Binding $parent[ItemsControl].DataContext.ToggleChannelAutoDownloadCommand}"
                                                         CommandParameter="{Binding}"
@@ -263,6 +272,11 @@
                                                         ToolTip.Tip="View videos">
                                                         <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
                                                       </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Edit channel URLs">
+                                                    <PathIcon Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" Width="14" Height="14"/>
+                                                </Button>
                                                 <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
@@ -503,6 +517,29 @@
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
                         <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" />
                         <Button Content="Add Subscription" Classes="PrimaryButton" Command="{Binding AddSubscriptionCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+
+        <!-- Edit Channel URLs Dialog -->
+        <Panel Grid.RowSpan="3" IsVisible="{Binding IsEditUrlsOpen}"
+               Background="{DynamicResource OverlayBackgroundBrush}">
+            <Border Classes="Dialog" Width="560" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Channel URLs" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Text="{Binding EditingUrlsChannel.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="One URL per line. The first is the main one. Checks read every URL and add the videos to this channel and its folder, e.g. its new handle after a rename, or its shorts and streams."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBox AutomationProperties.Name="Channel URLs" Text="{Binding EditUrlsText}"
+                             AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="120" MaxHeight="260"
+                             Watermark="https://www.youtube.com/@name/videos" />
+                    <TextBlock Text="{Binding EditUrlsError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                               IsVisible="{Binding EditUrlsError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Button Content="Cancel" Command="{Binding CancelEditChannelUrlsCommand}" />
+                        <Button Content="Save URLs" Classes="PrimaryButton" Command="{Binding SaveChannelUrlsCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

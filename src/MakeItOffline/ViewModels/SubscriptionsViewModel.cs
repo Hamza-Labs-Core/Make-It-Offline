@@ -359,6 +359,71 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+    // ===== Channel addresses =====
+
+    /// <summary>The channel whose addresses are being edited; the dialog is open while set.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditUrlsOpen))]
+    private Channel? _editingUrlsChannel;
+
+    /// <summary>The addresses being edited, one per line; the first is the main one.</summary>
+    [ObservableProperty]
+    private string _editUrlsText = string.Empty;
+
+    [ObservableProperty]
+    private string _editUrlsError = string.Empty;
+
+    public bool IsEditUrlsOpen => EditingUrlsChannel != null;
+
+    [RelayCommand]
+    private void EditChannelUrls(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "EditChannelUrls", ChannelId = channel.Id, ChannelName = channel.Name });
+        EditUrlsText = string.Join(Environment.NewLine, channel.AllUrls);
+        EditUrlsError = string.Empty;
+        EditingUrlsChannel = channel;
+    }
+
+    [RelayCommand]
+    private void CancelEditChannelUrls()
+    {
+        EditingUrlsChannel = null;
+        EditUrlsError = string.Empty;
+    }
+
+    /// <summary>
+    /// Saves the edited addresses of the channel. Its next check reads all of them.
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveChannelUrlsAsync()
+    {
+        var channel = EditingUrlsChannel;
+        if (channel == null)
+            return;
+
+        try
+        {
+            var saved = await _subscriptionService.UpdateChannelUrlsAsync(channel.Id, Channel.ParseUrls(EditUrlsText));
+            EditingUrlsChannel = null;
+            EditUrlsError = string.Empty;
+            await LoadSubscriptionsAsync();
+            _ = ShowCheckStatusAsync($"{saved.Name}: {saved.AllUrls.Count} address(es) saved");
+        }
+        catch (ArgumentException ex)
+        {
+            EditUrlsError = ex.Message.Split(" (Parameter")[0];
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the addresses of channel {ChannelId}", channel.Id);
+            EditUrlsError = $"Could not save: {ex.Message}";
+        }
+    }
+
     [RelayCommand]
     private async Task ToggleChannelAutoDownloadAsync(Channel? channel)
     {
