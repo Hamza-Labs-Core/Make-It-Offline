@@ -244,6 +244,43 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task MisplacedVideos_ShouldMoveIntoTheChannelsFolderAfterAsking()
+    {
+        var (file, folder) = await app.SeedMisplacedVideoAsync("Misplaced speaker");
+        try
+        {
+            await app.RunAsync("vm", "run", "Subscriptions.Refresh");
+            const string move = "row:Misplaced speaker >> Move videos of Misplaced speaker into its folder";
+
+            // Cancelling moves nothing
+            await app.RunAsync("click", move);
+            await app.RunAsync("wait", "text:Misplaced speaker → " + folder + " (1)");
+            await app.RunAsync("click", "button:Cancel");
+            File.Exists(file).Should().BeTrue();
+
+            await app.RunAsync("click", move);
+            await app.RunAsync("click", "button:Move");
+            await app.RunAsync("wait", "text:Moved 1 of 1 video(s).", "--timeout", "30");
+            await app.RunAsync("click", "button:Close");
+
+            var moved = Path.Combine(folder, Path.GetFileName(file));
+            File.Exists(moved).Should().BeTrue();
+            File.Exists(file).Should().BeFalse();
+            Directory.Exists(Path.GetDirectoryName(file)).Should().BeFalse("the emptied folder is removed");
+            await using var context = app.OpenDatabase();
+            (await context.Videos.SingleAsync(v => v.Title == "Misplaced speaker talk")).FilePath.Should().Be(moved);
+
+            // Nothing is left to move
+            await app.RunAsync("click", move);
+            await app.RunAsync("wait", "text:Misplaced speaker: no videos to move");
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Misplaced speaker");
+        }
+    }
+
+    [Fact]
     public async Task CheckAll_ShouldGiveEachChannelItsOwnCheckToDownloadFrom()
     {
         await SubscribeAsync("https://www.youtube.com/@checkall", "Fake checkall");

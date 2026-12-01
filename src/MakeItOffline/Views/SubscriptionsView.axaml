@@ -58,6 +58,8 @@
                                   IsVisible="{Binding IsGridView}" />
                     </Panel>
                 </ToggleButton>
+                <Button Content="Move misplaced videos" Command="{Binding FindMisplacedVideosCommand}"
+                        ToolTip.Tip="Move videos downloaded into the app's own folder into their channels' folders" />
                 <Button Content="Check All" Command="{Binding CheckAllNowCommand}"
                         IsEnabled="{Binding !IsCheckingSubscriptions}" />
                 <Button Content="+ Add" Command="{Binding ShowAddSubscriptionDialogCommand}"
@@ -187,6 +189,12 @@
                                                         ToolTip.Tip="Check for new videos">
                                                         <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
                                                       </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.FindMisplacedChannelVideosCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Move this channel's videos from the app's folder into its folder"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Move videos of {0} into its folder'}">
+                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 12v-3h-4v-4h4V8l5 5-5 5z" Width="14" Height="14"/>
+                                                </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Edit channel URLs">
@@ -272,6 +280,12 @@
                                                         ToolTip.Tip="View videos">
                                                         <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
                                                       </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.FindMisplacedChannelVideosCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Move this channel's videos from the app's folder into its folder"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Move videos of {0} into its folder'}">
+                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 12v-3h-4v-4h4V8l5 5-5 5z" Width="14" Height="14"/>
+                                                </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Edit channel URLs">
@@ -517,6 +531,39 @@
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
                         <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" />
                         <Button Content="Add Subscription" Classes="PrimaryButton" Command="{Binding AddSubscriptionCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+
+        <!-- Move Misplaced Videos Dialog -->
+        <Panel Grid.RowSpan="3" IsVisible="{Binding IsMoveVideosOpen}"
+               Background="{DynamicResource OverlayBackgroundBrush}">
+            <Border Classes="Dialog" Width="640" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Move videos into their channel folders" FontSize="20" FontWeight="Bold" />
+                    <ScrollViewer MaxHeight="320">
+                        <SelectableTextBlock Text="{Binding MoveVideosSummary}" TextWrapping="Wrap"
+                                             Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </ScrollViewer>
+                    <StackPanel Spacing="4" IsVisible="{Binding IsMovingVideos}">
+                        <TextBlock FontSize="12">
+                            <Run Text="Moving… " />
+                            <Run Text="{Binding MoveVideosDone}" />
+                            <Run Text="/" />
+                            <Run Text="{Binding MisplacedVideos.Count}" />
+                        </TextBlock>
+                        <ProgressBar Minimum="0" Maximum="{Binding MisplacedVideos.Count}" Value="{Binding MoveVideosDone}" Height="6" />
+                    </StackPanel>
+                    <ScrollViewer MaxHeight="200" IsVisible="{Binding HasMoveVideosResult}">
+                        <SelectableTextBlock Text="{Binding MoveVideosResult}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                             Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </ScrollViewer>
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Button Content="Cancel" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding CanMoveVideos}" />
+                        <Button Content="Close" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding HasMoveVideosResult}" />
+                        <Button Content="Move" Classes="PrimaryButton" Command="{Binding ConfirmMoveVideosCommand}"
+                                IsVisible="{Binding CanMoveVideos}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

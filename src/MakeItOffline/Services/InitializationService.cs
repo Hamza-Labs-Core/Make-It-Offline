@@ -198,9 +198,7 @@ public class InitializationService
             {
                 // The default folder when none is set, so files the app put there are never taken for a channel's folder
                 var settings = _serviceProvider.GetService<Models.AppSettings>();
-                var appFolder = string.IsNullOrWhiteSpace(settings?.DownloadFolder)
-                    ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
-                    : settings.DownloadFolder;
+                var appFolder = DownloadService.AppDownloadFolder(settings);
                 await new Data.LibraryFolderRepair(contextFactory, logger)
                     .FillMissingFoldersAsync(appFolder, Import.TartubeLocator.FindDataDirectory());
             }

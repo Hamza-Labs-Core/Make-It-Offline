@@ -359,6 +359,139 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+    // ===== Misplaced videos =====
+
+    /// <summary>The videos found in the app's own download folder; the move dialog is open while set.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMoveVideosOpen))]
+    private IReadOnlyList<MisplacedVideo>? _misplacedVideos;
+
+    [ObservableProperty]
+    private string _moveVideosSummary = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMoveVideosResult), nameof(CanMoveVideos))]
+    private string _moveVideosResult = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanMoveVideos))]
+    private bool _isMovingVideos;
+
+    [ObservableProperty]
+    private int _moveVideosDone;
+
+    public bool IsMoveVideosOpen => MisplacedVideos != null;
+    public bool HasMoveVideosResult => !string.IsNullOrEmpty(MoveVideosResult);
+    public bool CanMoveVideos => !IsMovingVideos && !HasMoveVideosResult;
+
+    private string AppDownloadFolder => DownloadService.AppDownloadFolder(_settings);
+
+    private MisplacedVideoMover CreateMover() => new(
+        App.ServiceProvider?.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>>() ?? new SimpleDbContextFactory(),
+        _logger);
+
+    /// <summary>Lists every channel's videos that were downloaded into the app's folder instead of the channel's folder.</summary>
+    [RelayCommand]
+    private Task FindMisplacedVideosAsync() => FindMisplacedAsync(null);
+
+    /// <summary>Lists this channel's videos that were downloaded into the app's folder instead of its folder.</summary>
+    [RelayCommand]
+    private Task FindMisplacedChannelVideosAsync(Channel? channel) =>
+        channel == null ? Task.CompletedTask : FindMisplacedAsync(channel);
+
+    private async Task FindMisplacedAsync(Channel? channel)
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "FindMisplacedVideos", ChannelId = channel?.Id, ChannelName = channel?.Name });
+        var appFolder = AppDownloadFolder;
+        try
+        {
+            var found = await Task.Run(() => CreateMover().FindAsync(appFolder, Services.Import.TartubeLocator.FindDataDirectory(), channel?.Id));
+            if (found.Count == 0)
+            {
+                _ = ShowCheckStatusAsync(channel == null
+                    ? "No videos to move: every channel's videos are in its folder"
+                    : $"{channel.Name}: no videos to move", 4000);
+                return;
+            }
+
+            MoveVideosSummary = DescribeMisplaced(found, appFolder);
+            MoveVideosResult = string.Empty;
+            MoveVideosDone = 0;
+            MisplacedVideos = found;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not look for misplaced videos in {Folder}", appFolder);
+            _ = ShowCheckStatusAsync($"Could not look for videos to move: {ex.Message}", 5000);
+        }
+    }
+
+    internal static string DescribeMisplaced(IReadOnlyList<MisplacedVideo> videos, string appFolder)
+    {
+        var channels = videos.GroupBy(v => (v.ChannelName, v.TargetFolder))
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Key.ChannelName, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var lines = new List<string>
+        {
+            $"{videos.Count} video(s) of {channels.Count} channel(s) are in {appFolder}. They move to:"
+        };
+        lines.AddRange(channels.Take(15).Select(g => $"• {g.Key.ChannelName} → {g.Key.TargetFolder} ({g.Count()})"));
+        if (channels.Count > 15)
+            lines.Add($"…and {channels.Count - 15} more channel(s)");
+        lines.Add("Thumbnails, info files and subtitles move with them. Nothing is overwritten: a video whose name is already taken there stays where it is.");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Moves the listed videos into their channels' folders.</summary>
+    [RelayCommand]
+    private async Task ConfirmMoveVideosAsync()
+    {
+        var videos = MisplacedVideos;
+        if (videos == null || !CanMoveVideos)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "MoveMisplacedVideos", Count = videos.Count });
+        IsMovingVideos = true;
+        var appFolder = AppDownloadFolder;
+        try
+        {
+            var progress = new Progress<int>(done => MoveVideosDone = done);
+            var result = await Task.Run(() => CreateMover().MoveAsync(videos, appFolder, progress));
+            var lines = new List<string> { $"Moved {result.Moved} of {videos.Count} video(s)." };
+            if (result.Skipped.Count > 0)
+            {
+                lines.Add($"{result.Skipped.Count} stayed where they are:");
+                lines.AddRange(result.Skipped.Take(10).Select(reason => "• " + reason));
+                if (result.Skipped.Count > 10)
+                    lines.Add($"…and {result.Skipped.Count - 10} more (see the log)");
+            }
+
+            MoveVideosResult = string.Join(Environment.NewLine, lines);
+            await LoadSubscriptionsAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Moving misplaced videos failed");
+            MoveVideosResult = $"Moving stopped: {ex.Message}";
+        }
+        finally
+        {
+            IsMovingVideos = false;
+        }
+    }
+
+    [RelayCommand]
+    private void CloseMoveVideos()
+    {
+        if (IsMovingVideos)
+            return;
+        MisplacedVideos = null;
+        MoveVideosResult = string.Empty;
+    }
+
     // ===== Channel addresses =====
 
     /// <summary>The channel whose addresses are being edited; the dialog is open while set.</summary>

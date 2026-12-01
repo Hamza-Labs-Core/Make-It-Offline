@@ -67,9 +67,12 @@ public class DownloadService
     /// </summary>
     internal Func<string?> TartubeLibraryFolder { get; set; } = Import.TartubeLocator.FindDataDirectory;
 
-    private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
+    private string DownloadFolder => AppDownloadFolder(_settings);
+
+    /// <summary>The app's own download folder: the one set in Settings, or Videos\Make-It-Offline.</summary>
+    public static string AppDownloadFolder(AppSettings? settings) => string.IsNullOrWhiteSpace(settings?.DownloadFolder)
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
-        : _settings.DownloadFolder;
+        : settings.DownloadFolder;
 
     public DownloadService(
         AppSettings settings,
