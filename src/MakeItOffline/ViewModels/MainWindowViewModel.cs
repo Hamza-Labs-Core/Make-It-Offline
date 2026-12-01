@@ -27,6 +27,11 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly LibraryViewModel _libraryViewModel;
     private readonly SubscriptionsViewModel _subscriptionsViewModel;
+    // The Schedules tab of Subscriptions; a field so that the command line finds it while the tab is not shown
+    private readonly ScheduledDownloadViewModel? _scheduledDownloadViewModel;
+
+    /// <summary>The Schedules tab of Subscriptions, when the app's services made one.</summary>
+    public ScheduledDownloadViewModel? Schedules => _scheduledDownloadViewModel;
     private readonly QueueViewModel? _queueViewModel;
     private readonly ILoggerService _logger;
     private readonly IClipboardMonitorService? _clipboardMonitorService;
@@ -298,7 +303,8 @@ public partial class MainWindowViewModel : ViewModelBase
         IAppUpdateService? appUpdateService = null,
         INotificationService? notificationService = null,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProtonVpnExportService? protonVpnExportService = null)
+        IProtonVpnExportService? protonVpnExportService = null,
+        ScheduledDownloadViewModel? schedules = null)
         : this(
             contextFactory,
             videoRepository,
@@ -311,7 +317,8 @@ public partial class MainWindowViewModel : ViewModelBase
             appUpdateService: appUpdateService,
             notificationService: notificationService,
             vpnGatewayManager: vpnGatewayManager,
-            protonVpnExportService: protonVpnExportService)
+            protonVpnExportService: protonVpnExportService,
+            schedules: schedules)
     {
     }
 
@@ -327,7 +334,8 @@ public partial class MainWindowViewModel : ViewModelBase
         IAppUpdateService? appUpdateService = null,
         INotificationService? notificationService = null,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProtonVpnExportService? protonVpnExportService = null)
+        IProtonVpnExportService? protonVpnExportService = null,
+        ScheduledDownloadViewModel? schedules = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _settingsService = settingsService;
@@ -354,7 +362,8 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize subscriptions view model
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings);
+        _scheduledDownloadViewModel = schedules;
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules);
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;

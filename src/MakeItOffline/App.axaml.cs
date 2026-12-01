@@ -240,6 +240,7 @@ public partial class App : Application
         services.AddSingleton<BackgroundPollingService>();
         services.AddSingleton<AutoDownloadService>();
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
+        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>()));
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<BackgroundJobService>();
 
@@ -253,6 +254,7 @@ public partial class App : Application
 
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();
+        services.AddTransient<ScheduledDownloadViewModel>();
         services.AddTransient<ImportWizardViewModel>();
         services.AddTransient<ClipboardNotificationViewModel>();
 

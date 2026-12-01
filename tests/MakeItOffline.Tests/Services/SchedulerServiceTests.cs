@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Tests.Fixtures;
@@ -27,7 +28,10 @@ public class SchedulerServiceTests : IDisposable
     private readonly TestDbContextFactory _contextFactory;
     private readonly ScheduledDownloadRepository _scheduledDownloadRepository;
     private readonly Mock<IDownloadQueueManager> _mockQueueManager;
+    private readonly Mock<IChannelCheckRunner> _mockCheckRunner;
     private readonly SchedulerService _service;
+    private bool _updatingYtDlp;
+    private DateTime _now = DateTime.UtcNow;
 
     public SchedulerServiceTests()
     {
@@ -45,8 +49,35 @@ public class SchedulerServiceTests : IDisposable
         _contextFactory = new TestDbContextFactory(options);
         _scheduledDownloadRepository = new ScheduledDownloadRepository(_contextFactory);
         _mockQueueManager = new Mock<IDownloadQueueManager>();
+        _mockCheckRunner = new Mock<IChannelCheckRunner>();
 
-        _service = new SchedulerService(_scheduledDownloadRepository, _mockQueueManager.Object);
+        _service = CreateService();
+    }
+
+    private SchedulerService CreateService() => new(_scheduledDownloadRepository, _mockQueueManager.Object, _mockCheckRunner.Object,
+        () => _updatingYtDlp, () => _now, action =>
+        {
+            action();
+            return Task.CompletedTask;
+        });
+
+    private async Task<Channel> AddChannelAsync(string name = "Test Channel", string? route = null)
+    {
+        var channel = new Channel { Name = name, Url = "https://youtube.com/@testchannel", VpnRoute = route, CreatedAt = DateTime.UtcNow };
+        _context.Channels.Add(channel);
+        await _context.SaveChangesAsync();
+        return channel;
+    }
+
+    private void GivenCheckFinds(int channelId, string? route, params string[] ids)
+    {
+        _mockCheckRunner.Setup(r => r.CheckChannelAsync(channelId, CheckTrigger.Schedule)).ReturnsAsync(() =>
+        {
+            var videos = ids.Select(id => new Video { Url = $"https://www.youtube.com/watch?v={id}", Title = id }).ToList();
+            var operation = new OperationHistoryEntry { Title = "Check Test Channel (scheduled)", VpnRoute = videos.Count > 0 ? route : null };
+            operation.AddFoundVideos(videos);
+            return new ChannelCheckRun(operation, new ChannelCheckResult { Success = true, NewVideos = videos });
+        });
     }
 
     public void Dispose()
@@ -58,97 +89,95 @@ public class SchedulerServiceTests : IDisposable
 
     #region Schedule Calculation Tests
 
+    private static readonly TimeZoneInfo Utc = TimeZoneInfo.Utc;
+
+    /// <summary>UTC+1, and UTC+2 from the last Sunday of March 02:00 to the last Sunday of October 03:00.</summary>
+    private static readonly TimeZoneInfo CentralEurope = TimeZoneInfo.CreateCustomTimeZone("Test/Central", TimeSpan.FromHours(1), "Test", "Test",
+        "Test summer", [
+            TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(DateTime.MinValue.Date, DateTime.MaxValue.Date, TimeSpan.FromHours(1),
+                TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 5, DayOfWeek.Sunday),
+                TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 3, 0, 0), 10, 5, DayOfWeek.Sunday))
+        ]);
+
+    private static DateTime At(int year, int month, int day, int hour, int minute = 0) => new(year, month, day, hour, minute, 0, DateTimeKind.Utc);
+
     [Fact]
-    public void CalculateNextRunTime_DailySchedule_ShouldReturnNextDay()
+    public void NextOccurrenceAfter_Daily_ShouldBeTheNextDayAtTheSameTime()
     {
-        // Arrange
-        var baseTime = new DateTime(2025, 1, 15, 14, 30, 0, DateTimeKind.Utc);
-        var scheduleType = ScheduleType.Daily;
-
-        // Act
-        var result = SchedulerService.CalculateNextRunTime(scheduleType, baseTime);
-
-        // Assert
-        result.Should().Be(new DateTime(2025, 1, 16, 14, 30, 0, DateTimeKind.Utc));
-        result.Day.Should().Be(16);
-        result.Hour.Should().Be(14);
-        result.Minute.Should().Be(30);
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Daily, At(2025, 1, 15, 14, 30), At(2025, 1, 15, 14, 31), Utc)
+            .Should().Be(At(2025, 1, 16, 14, 30));
     }
 
     [Fact]
-    public void CalculateNextRunTime_WeeklySchedule_ShouldReturnNextWeek()
+    public void NextOccurrenceAfter_DailyMissedFiveDays_ShouldBeInTheFutureOnce()
     {
-        // Arrange - Wednesday, January 15, 2025
-        var baseTime = new DateTime(2025, 1, 15, 14, 30, 0, DateTimeKind.Utc);
-        var scheduleType = ScheduleType.Weekly;
-
-        // Act
-        var result = SchedulerService.CalculateNextRunTime(scheduleType, baseTime);
-
-        // Assert - Should be next Wednesday
-        result.Should().Be(new DateTime(2025, 1, 22, 14, 30, 0, DateTimeKind.Utc));
-        result.DayOfWeek.Should().Be(baseTime.DayOfWeek);
-        result.Hour.Should().Be(14);
-        result.Minute.Should().Be(30);
+        // Due five days ago at 02:00, the app starts at 10:00: it runs once now, and next tomorrow at 02:00
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Daily, At(2025, 1, 10, 2), At(2025, 1, 15, 10), Utc)
+            .Should().Be(At(2025, 1, 16, 2));
     }
 
     [Fact]
-    public void CalculateNextRunTime_MonthlySchedule_ShouldReturnNextMonth()
+    public void NextOccurrenceAfter_DailyMissedForYears_ShouldStillBeTheNextDay()
     {
-        // Arrange
-        var baseTime = new DateTime(2025, 1, 15, 14, 30, 0, DateTimeKind.Utc);
-        var scheduleType = ScheduleType.Monthly;
-
-        // Act
-        var result = SchedulerService.CalculateNextRunTime(scheduleType, baseTime);
-
-        // Assert
-        result.Should().Be(new DateTime(2025, 2, 15, 14, 30, 0, DateTimeKind.Utc));
-        result.Day.Should().Be(15);
-        result.Hour.Should().Be(14);
-        result.Minute.Should().Be(30);
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Daily, At(2015, 3, 1, 2), At(2025, 1, 15, 10), Utc)
+            .Should().Be(At(2025, 1, 16, 2));
     }
 
     [Fact]
-    public void CalculateNextRunTime_MonthlySchedule_EndOfMonth_ShouldHandleCorrectly()
+    public void NextOccurrenceAfter_Weekly_ShouldKeepTheWeekday()
     {
-        // Arrange - January 31st
-        var baseTime = new DateTime(2025, 1, 31, 14, 30, 0, DateTimeKind.Utc);
-        var scheduleType = ScheduleType.Monthly;
+        // Wednesday January 15; two weeks and a day later the next Wednesday is February 5
+        var next = SchedulerService.NextOccurrenceAfter(ScheduleType.Weekly, At(2025, 1, 15, 14, 30), At(2025, 1, 30, 9), Utc);
 
-        // Act
-        var result = SchedulerService.CalculateNextRunTime(scheduleType, baseTime);
-
-        // Assert - February only has 28 days in 2025, should use last day of month
-        result.Should().Be(new DateTime(2025, 2, 28, 14, 30, 0, DateTimeKind.Utc));
+        next.Should().Be(At(2025, 2, 5, 14, 30));
+        next.DayOfWeek.Should().Be(DayOfWeek.Wednesday);
     }
 
     [Fact]
-    public void CalculateNextRunTime_MonthlySchedule_LeapYear_ShouldHandleCorrectly()
+    public void NextOccurrenceAfter_Monthly_ShouldKeepTheDay()
     {
-        // Arrange - January 29, 2024 (leap year)
-        var baseTime = new DateTime(2024, 1, 29, 14, 30, 0, DateTimeKind.Utc);
-        var scheduleType = ScheduleType.Monthly;
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Monthly, At(2025, 1, 15, 14, 30), At(2025, 1, 15, 15), Utc)
+            .Should().Be(At(2025, 2, 15, 14, 30));
+    }
 
-        // Act
-        var result = SchedulerService.CalculateNextRunTime(scheduleType, baseTime);
-
-        // Assert - February has 29 days in 2024
-        result.Should().Be(new DateTime(2024, 2, 29, 14, 30, 0, DateTimeKind.Utc));
+    [Theory]
+    [InlineData(2025, 2, 28)]
+    [InlineData(2024, 2, 29)]
+    public void NextOccurrenceAfter_MonthlyOnThe31st_ShouldUseTheLastDayOfAShorterMonth(int year, int month, int day)
+    {
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Monthly, At(year, 1, 31, 8), At(year, 2, 1, 8), Utc)
+            .Should().Be(At(year, month, day, 8));
     }
 
     [Fact]
-    public void CalculateNextRunTime_OnceSchedule_ShouldReturnSameTime()
+    public void NextOccurrenceAfter_MonthlyMissedForYears_ShouldBeThisMonthsOccurrence()
     {
-        // Arrange
-        var baseTime = new DateTime(2025, 1, 15, 14, 30, 0, DateTimeKind.Utc);
-        var scheduleType = ScheduleType.Once;
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Monthly, At(2015, 1, 31, 8), At(2025, 6, 15, 8), Utc)
+            .Should().Be(At(2025, 6, 30, 8));
+    }
 
-        // Act
-        var result = SchedulerService.CalculateNextRunTime(scheduleType, baseTime);
+    [Fact]
+    public void NextOccurrenceAfter_AcrossTheSpringClockChange_ShouldKeepTheLocalTime()
+    {
+        // 09:00 local is 08:00 UTC in winter and 07:00 UTC in summer; clocks go forward on Sunday March 30 2025
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Daily, At(2025, 3, 29, 8), At(2025, 3, 29, 9), CentralEurope)
+            .Should().Be(At(2025, 3, 30, 7));
+    }
 
-        // Assert - Should return same time (no recurrence)
-        result.Should().Be(baseTime);
+    [Fact]
+    public void NextOccurrenceAfter_AcrossTheAutumnClockChange_ShouldKeepTheLocalTime()
+    {
+        // 09:00 local is 07:00 UTC in summer and 08:00 UTC in winter; clocks go back on Sunday October 26 2025
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Weekly, At(2025, 10, 19, 7), At(2025, 10, 20, 7), CentralEurope)
+            .Should().Be(At(2025, 10, 26, 8));
+    }
+
+    [Fact]
+    public void NextOccurrenceAfter_ATimeTheClocksSkip_ShouldRunLaterThatDay()
+    {
+        // 02:30 local does not exist on March 30 2025; it runs at 03:00 local (01:00 UTC)
+        SchedulerService.NextOccurrenceAfter(ScheduleType.Daily, At(2025, 3, 29, 1, 30), At(2025, 3, 29, 2), CentralEurope)
+            .Should().Be(At(2025, 3, 30, 1));
     }
 
     #endregion
@@ -363,12 +392,13 @@ public class SchedulerServiceTests : IDisposable
         // Act
         await _service.ExecuteScheduleAsync(schedule.Id);
 
-        // Assert - Next run time should be updated to next day
+        // Assert - Next run time should be the next day at the same time after now, however long ago it was due
         var updated = await _scheduledDownloadRepository.GetByIdAsync(schedule.Id);
         updated.Should().NotBeNull();
-        updated!.LastRunTime.Should().NotBeNull();
-        updated.NextRunTime.Should().BeAfter(initialTime);
-        updated.NextRunTime.Day.Should().Be(initialTime.Day + 1);
+        updated!.LastRunTime.Should().Be(_now);
+        updated.LastResult.Should().Be("Queued https://youtube.com/watch?v=test");
+        updated.NextRunTime.Should().BeAfter(_now).And.BeOnOrBefore(_now.AddDays(1).AddHours(1));
+        DateTime.SpecifyKind(updated.NextRunTime, DateTimeKind.Utc).ToLocalTime().TimeOfDay.Should().Be(initialTime.ToLocalTime().TimeOfDay);
     }
 
     [Fact]
@@ -396,36 +426,162 @@ public class SchedulerServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteScheduleAsync_ChannelSchedule_ShouldQueueChannelUrl()
+    public async Task ExecuteScheduleAsync_ChannelSchedule_ShouldCheckTheChannelAndQueueWhatItFindsOnItsRoute()
     {
-        // Arrange - Create channel
-        var channel = new Channel
-        {
-            Name = "Test Channel",
-            Url = "https://youtube.com/@testchannel",
-            CreatedAt = DateTime.UtcNow
-        };
-        _context.Channels.Add(channel);
-        await _context.SaveChangesAsync();
-
-        var schedule = new ScheduledDownload
+        var channel = await AddChannelAsync(route: "Channel gateway");
+        GivenCheckFinds(channel.Id, "Channel gateway", "new1", "new2");
+        var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
         {
             Name = "Channel Schedule",
             ChannelId = channel.Id,
             ScheduleType = ScheduleType.Daily,
-            NextRunTime = DateTime.UtcNow,
-            IsEnabled = true,
+            NextRunTime = _now.AddMinutes(-1),
             CreatedAt = DateTime.UtcNow
-        };
-        schedule = await _scheduledDownloadRepository.AddAsync(schedule);
+        });
 
-        // Act
-        await _service.ExecuteScheduleAsync(schedule.Id);
+        var result = await _service.ExecuteScheduleAsync(schedule.Id);
 
-        // Assert - Should queue channel URL
-        _mockQueueManager.Verify(
-            m => m.AddToQueueAsync(channel.Url, It.IsAny<DownloadPriority>()),
-            Times.Once);
+        result.Should().Be("Queued 2 of 2 videos");
+        _mockCheckRunner.Verify(r => r.CheckChannelAsync(channel.Id, CheckTrigger.Schedule), Times.Once);
+        _mockQueueManager.Verify(m => m.AddToQueueAsync("https://www.youtube.com/watch?v=new1", DownloadPriority.Normal, "Channel gateway"), Times.Once);
+        _mockQueueManager.Verify(m => m.AddToQueueAsync("https://www.youtube.com/watch?v=new2", DownloadPriority.Normal, "Channel gateway"), Times.Once);
+        _mockQueueManager.Verify(m => m.AddToQueueAsync(channel.Url, It.IsAny<DownloadPriority>()), Times.Never);
+        _mockQueueManager.Verify(m => m.AddToQueueAsync(channel.Url, It.IsAny<DownloadPriority>(), It.IsAny<string?>()), Times.Never);
+
+        var updated = await _scheduledDownloadRepository.GetByIdAsync(schedule.Id);
+        updated!.LastResult.Should().Be("Queued 2 of 2 videos");
+        updated.IsEnabled.Should().BeTrue();
+        updated.NextRunTime.Should().BeAfter(_now);
+
+        // The channel loaded with the schedule was not saved over
+        (await _context.Channels.AsNoTracking().SingleAsync(c => c.Id == channel.Id)).VpnRoute.Should().Be("Channel gateway");
+    }
+
+    [Fact]
+    public async Task ExecuteScheduleAsync_ChannelWithNothingNew_ShouldQueueNothing()
+    {
+        var channel = await AddChannelAsync();
+        GivenCheckFinds(channel.Id, null);
+        var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
+        {
+            Name = "Quiet", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddMinutes(-1), CreatedAt = DateTime.UtcNow
+        });
+
+        (await _service.ExecuteScheduleAsync(schedule.Id)).Should().Be("No new videos");
+
+        _mockQueueManager.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ExecuteScheduleAsync_FailedCheck_ShouldSaySoAndRunAgainNextTime()
+    {
+        var channel = await AddChannelAsync();
+        _mockCheckRunner.Setup(r => r.CheckChannelAsync(channel.Id, CheckTrigger.Schedule)).ReturnsAsync(
+            new ChannelCheckRun(new OperationHistoryEntry(), new ChannelCheckResult { Success = false, ErrorMessage = "Channel unavailable" }));
+        var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
+        {
+            Name = "Failing", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddMinutes(-1), CreatedAt = DateTime.UtcNow
+        });
+
+        (await _service.ExecuteScheduleAsync(schedule.Id)).Should().Be("Check failed: Channel unavailable");
+
+        var updated = await _scheduledDownloadRepository.GetByIdAsync(schedule.Id);
+        updated!.IsEnabled.Should().BeTrue();
+        updated.NextRunTime.Should().BeAfter(_now);
+        _mockQueueManager.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ExecuteScheduleAsync_DeletedChannel_ShouldSwitchTheScheduleOff()
+    {
+        var channel = await AddChannelAsync();
+        var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
+        {
+            Name = "Orphan", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddMinutes(-1), CreatedAt = DateTime.UtcNow
+        });
+        _context.Channels.Remove(channel);
+        await _context.SaveChangesAsync();
+
+        (await _service.ExecuteScheduleAsync(schedule.Id)).Should().Be(SchedulerService.ChannelGone);
+        await _service.ProcessSchedulesAsync();
+
+        var updated = await _scheduledDownloadRepository.GetByIdAsync(schedule.Id);
+        updated!.IsEnabled.Should().BeFalse();
+        updated.LastResult.Should().Be("Channel no longer exists");
+        _mockCheckRunner.VerifyNoOtherCalls();
+        _mockQueueManager.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ProcessSchedulesAsync_MissedForFiveDays_ShouldRunOnce()
+    {
+        var channel = await AddChannelAsync();
+        GivenCheckFinds(channel.Id, null, "v1");
+        await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
+        {
+            Name = "Nightly", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddDays(-5), CreatedAt = DateTime.UtcNow
+        });
+
+        // The app starts, then the timer comes round three more times
+        for (var cycle = 0; cycle < 4; cycle++)
+        {
+            await _service.ProcessSchedulesAsync();
+            _now = _now.AddMinutes(1);
+        }
+
+        _mockCheckRunner.Verify(r => r.CheckChannelAsync(channel.Id, CheckTrigger.Schedule), Times.Once);
+        var schedule = (await _scheduledDownloadRepository.GetAllAsync()).Single();
+        schedule.NextRunTime.Should().BeAfter(_now).And.BeBefore(_now.AddDays(1));
+    }
+
+    [Fact]
+    public async Task ProcessSchedulesAsync_WhileYtDlpIsUpdated_ShouldWaitForTheNextCycle()
+    {
+        var channel = await AddChannelAsync();
+        GivenCheckFinds(channel.Id, null);
+        var due = _now.AddMinutes(-1);
+        await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
+        {
+            Name = "Nightly", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = due, CreatedAt = DateTime.UtcNow
+        });
+
+        _updatingYtDlp = true;
+        await _service.ProcessSchedulesAsync();
+        _mockCheckRunner.Verify(r => r.CheckChannelAsync(It.IsAny<int>(), It.IsAny<CheckTrigger>()), Times.Never);
+        (await _scheduledDownloadRepository.GetAllAsync()).Single().NextRunTime.Should().Be(due);
+
+        _updatingYtDlp = false;
+        await _service.ProcessSchedulesAsync();
+        _mockCheckRunner.Verify(r => r.CheckChannelAsync(channel.Id, CheckTrigger.Schedule), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteScheduleAsync_RunNow_ShouldRunASwitchedOffScheduleAndKeepItsNextTime()
+    {
+        var next = _now.AddDays(3);
+        var schedule = await _scheduledDownloadRepository.AddAsync(new ScheduledDownload
+        {
+            Name = "Later", Url = "https://youtube.com/watch?v=later", ScheduleType = ScheduleType.Once,
+            NextRunTime = next, IsEnabled = false, CreatedAt = DateTime.UtcNow
+        });
+
+        (await _service.ExecuteScheduleAsync(schedule.Id)).Should().BeNull("a switched-off schedule does not run by itself");
+        (await _service.ExecuteScheduleAsync(schedule.Id, runNow: true)).Should().Be("Queued https://youtube.com/watch?v=later");
+
+        var updated = await _scheduledDownloadRepository.GetByIdAsync(schedule.Id);
+        updated!.NextRunTime.Should().Be(next);
+        updated.IsEnabled.Should().BeFalse();
+        updated.LastRunTime.Should().Be(_now);
+        _mockQueueManager.Verify(m => m.AddToQueueAsync("https://youtube.com/watch?v=later", It.IsAny<DownloadPriority>()), Times.Once);
+    }
+
+    [Fact]
+    public void YtDlpUpdateGate_ShouldSayAnUpdateRunsUntilItEnds()
+    {
+        using (YtDlpUpdateGate.Begin())
+        {
+            YtDlpUpdateGate.IsUpdating.Should().BeTrue();
+        }
     }
 
     #endregion

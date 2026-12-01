@@ -18,6 +18,7 @@ public sealed class AppFixture : IAsyncLifetime
 {
     public const int SeededVideos = 40;
     public const int SeededDownloads = 10;
+    public const string SeededSchedule = "Seeded nightly";
 
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(150);
 
@@ -315,6 +316,16 @@ public sealed class AppFixture : IAsyncLifetime
         };
         context.Channels.Add(channel);
         await context.SaveChangesAsync();
+
+        // A schedule that is not due while the tests run
+        context.ScheduledDownloads.Add(new ScheduledDownload
+        {
+            Name = SeededSchedule,
+            ChannelId = channel.Id,
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = DateTime.UtcNow.AddDays(2),
+            CreatedAt = DateTime.UtcNow
+        });
 
         for (var i = 1; i <= SeededVideos; i++)
         {

@@ -354,6 +354,21 @@ Right-click on subscription for options:
 - **View Channel/Playlist** (opens in browser)
 - **Unsubscribe**
 
+### Schedules
+
+**Subscriptions → Schedules** lists your schedules: what each one checks, when it runs (in your computer's local time), its next and last run, and what its last run did.
+
+- **+ Add schedule** opens a form above the list. Give it a name, choose a **channel to check** (or enter a URL to download instead), a **repeat** (Once, Daily, Weekly, Monthly), a date and a time. Under **Advanced** you can use a cron expression (`minute hour day month weekday`, e.g. `0 2 * * 1-5`) instead.
+- The clock button on a channel's row (**Schedule checks of …**) opens the same form with that channel chosen.
+- If something is missing or wrong, the form says what under its fields: no channel or URL, a time that has passed for a one-time schedule, or a cron expression it cannot read.
+- Each schedule has a switch to turn it on or off, **Run now**, **Edit** and **Delete** (which asks first). **Run now** keeps the schedule's next time as it is; its result can be copied, and the log copied or opened, from the panel it shows.
+
+When a channel's schedule runs, it **checks the channel** the same way the check button does: the check is its own operation in **Queue → Operations**, it reads every address of the channel and skips videos already in the library, and the new videos it finds are queued one by one on the channel's VPN route. A URL schedule queues the URL.
+
+- A schedule that was due while the app was closed runs **once** when the app starts, then waits for its next time. It does not run once for every missed day.
+- A schedule does not start while yt-dlp is being updated; it runs a minute later.
+- If its channel was removed, the schedule switches itself off and says "Channel no longer exists".
+
 ### Auto-Download Rules
 
 Configure when new videos should be downloaded:

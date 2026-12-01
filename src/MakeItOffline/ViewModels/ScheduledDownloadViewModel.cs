@@ -1,25 +1,28 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
 /// <summary>
-/// ViewModel for managing scheduled downloads
+/// The Schedules tab of Subscriptions: lists the schedules, and adds, edits, deletes and runs them.
+/// Nothing is loaded until the tab is first shown.
 /// </summary>
 public partial class ScheduledDownloadViewModel : ViewModelBase
 {
     private readonly IScheduledDownloadRepository _repository;
     private readonly IChannelRepository _channelRepository;
-    private readonly IProfileRepository _profileRepository;
     private readonly SchedulerService _schedulerService;
     private readonly ILoggerService _logger;
+    private Task? _firstLoad;
 
     [ObservableProperty]
     private ObservableCollection<ScheduledDownload> _schedules = new();
@@ -28,80 +31,108 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
     private ObservableCollection<Channel> _availableChannels = new();
 
     [ObservableProperty]
-    private ObservableCollection<DownloadProfile> _availableProfiles = new();
+    private bool _isLoading;
 
     [ObservableProperty]
-    private ScheduledDownload? _selectedSchedule;
+    private bool _isLoaded;
+
+    // ===== The add/edit form =====
+
+    /// <summary>The schedule being edited; null while adding one.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FormTitle), nameof(SaveLabel))]
+    private ScheduledDownload? _editingSchedule;
 
     [ObservableProperty]
-    private bool _isAddDialogOpen = false;
-
-    [ObservableProperty]
-    private bool _isEditDialogOpen = false;
+    private bool _isFormOpen;
 
     [ObservableProperty]
     private string _newScheduleName = string.Empty;
 
     [ObservableProperty]
-    private string _newScheduleUrl = string.Empty;
+    private Channel? _newScheduleChannel;
 
     [ObservableProperty]
-    private int? _newScheduleChannelId;
+    private string _newScheduleUrl = string.Empty;
 
     [ObservableProperty]
     private ScheduleType _newScheduleType = ScheduleType.Daily;
 
     [ObservableProperty]
+    private DateTimeOffset? _newScheduleDate;
+
+    [ObservableProperty]
+    private TimeSpan? _newScheduleTime;
+
+    /// <summary>Use a cron expression instead of the repeat, date and time (Advanced).</summary>
+    [ObservableProperty]
+    private bool _useCronExpression;
+
+    [ObservableProperty]
     private string _newScheduleCronExpression = string.Empty;
 
     [ObservableProperty]
-    private DateTime _newScheduleNextRunTime = DateTime.Now.AddHours(1);
+    [NotifyPropertyChangedFor(nameof(HasValidationMessage))]
+    private string _validationMessage = string.Empty;
+
+    public bool HasValidationMessage => ValidationMessage.Length > 0;
+
+    public string FormTitle => EditingSchedule == null ? "Add schedule" : "Edit schedule";
+
+    public string SaveLabel => EditingSchedule == null ? "Add schedule" : "Save schedule";
+
+    /// <summary>The repeats offered in the form; cron is under Advanced.</summary>
+    public static ScheduleType[] RepeatTypes { get; } = [ScheduleType.Once, ScheduleType.Daily, ScheduleType.Weekly, ScheduleType.Monthly];
+
+    // ===== Delete, run now =====
 
     [ObservableProperty]
-    private int? _newScheduleProfileId;
+    [NotifyPropertyChangedFor(nameof(IsDeleteConfirmOpen))]
+    private ScheduledDownload? _pendingDelete;
+
+    public bool IsDeleteConfirmOpen => PendingDelete != null;
 
     [ObservableProperty]
-    private bool _newScheduleIsEnabled = true;
+    private bool _isRunning;
 
+    /// <summary>What the last "Run now" did; shown with the log actions until closed.</summary>
     [ObservableProperty]
-    private ScheduleStatistics? _statistics;
+    [NotifyPropertyChangedFor(nameof(HasRunResult))]
+    private string _runResult = string.Empty;
 
-    [ObservableProperty]
-    private bool _isLoading = false;
+    public bool HasRunResult => RunResult.Length > 0;
 
     public ScheduledDownloadViewModel(
         IScheduledDownloadRepository repository,
         IChannelRepository channelRepository,
-        IProfileRepository profileRepository,
         SchedulerService schedulerService)
     {
         _logger = LoggerService.ForContext<ScheduledDownloadViewModel>();
         _repository = repository;
         _channelRepository = channelRepository;
-        _profileRepository = profileRepository;
         _schedulerService = schedulerService;
-
-        // Load initial data
-        _ = LoadSchedulesAsync();
-        _ = LoadChannelsAsync();
-        _ = LoadProfilesAsync();
-        _ = LoadStatisticsAsync();
     }
 
-    #region Data Loading
+    /// <summary>Loads the schedules the first time the tab is shown; later calls wait for that same load.</summary>
+    public Task EnsureLoadedAsync() => _firstLoad ??= LoadAsync();
 
-    private async Task LoadSchedulesAsync()
+    /// <summary>Reloads the schedules and the channels to choose from.</summary>
+    [RelayCommand]
+    private async Task LoadAsync()
     {
         try
         {
             IsLoading = true;
-            var schedules = await _repository.GetAllAsync();
-            Schedules = new ObservableCollection<ScheduledDownload>(schedules);
-            _logger.LogDebug("Loaded {Count} scheduled downloads", Schedules.Count);
+            await LoadSchedulesAsync();
+            var channels = await _channelRepository.GetAllAsync();
+            AvailableChannels = new ObservableCollection<Channel>(channels.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase));
+            IsLoaded = true;
+            _logger.LogDebug("Schedules tab loaded: {Schedules} schedule(s), {Channels} channel(s)", Schedules.Count, AvailableChannels.Count);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error loading scheduled downloads");
+            RunResult = $"Could not load the schedules: {ex.Message}";
         }
         finally
         {
@@ -109,105 +140,37 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         }
     }
 
-    private async Task LoadChannelsAsync()
+    private async Task LoadSchedulesAsync()
     {
-        try
-        {
-            var channels = await _channelRepository.GetAllAsync();
-            AvailableChannels = new ObservableCollection<Channel>(channels);
-            _logger.LogDebug("Loaded {Count} channels for schedule selection", AvailableChannels.Count);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error loading channels");
-        }
+        var schedules = await _repository.GetAllAsync();
+        Schedules = new ObservableCollection<ScheduledDownload>(schedules);
     }
 
-    private async Task LoadProfilesAsync()
-    {
-        try
-        {
-            var profiles = await _profileRepository.GetAllAsync();
-            AvailableProfiles = new ObservableCollection<DownloadProfile>(profiles);
-            _logger.LogDebug("Loaded {Count} download profiles for schedule selection", AvailableProfiles.Count);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error loading download profiles");
-        }
-    }
-
-    private async Task LoadStatisticsAsync()
-    {
-        try
-        {
-            Statistics = await _schedulerService.GetStatisticsAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error loading schedule statistics");
-        }
-    }
-
-    #endregion
-
-    #region Commands
+    // ===== Form =====
 
     [RelayCommand]
-    private void ShowAddDialog()
+    private async Task ShowAddDialogAsync()
     {
-        ResetDialogFields();
-        IsAddDialogOpen = true;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "AddSchedule" });
+        await EnsureLoadedAsync();
+        OpenForm(null);
     }
 
-    [RelayCommand]
-    private void CloseAddDialog()
+    /// <summary>Opens the form to add a schedule for this channel.</summary>
+    public async Task ShowAddForChannelAsync(Channel channel)
     {
-        IsAddDialogOpen = false;
-    }
-
-    [RelayCommand]
-    private async Task AddScheduleAsync()
-    {
-        if (string.IsNullOrWhiteSpace(NewScheduleName))
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ScheduleChannel", ChannelId = channel.Id, ChannelName = channel.Name });
+        await EnsureLoadedAsync();
+        OpenForm(null);
+        NewScheduleChannel = AvailableChannels.FirstOrDefault(c => c.Id == channel.Id);
+        if (NewScheduleChannel == null)
         {
-            _logger.LogWarning("Cannot add schedule: Name is required");
-            return;
+            AvailableChannels.Add(channel);
+            NewScheduleChannel = channel;
         }
 
-        if (string.IsNullOrWhiteSpace(NewScheduleUrl) && !NewScheduleChannelId.HasValue)
-        {
-            _logger.LogWarning("Cannot add schedule: Either URL or Channel must be specified");
-            return;
-        }
-
-        try
-        {
-            var schedule = new ScheduledDownload
-            {
-                Name = NewScheduleName,
-                Url = string.IsNullOrWhiteSpace(NewScheduleUrl) ? null : NewScheduleUrl,
-                ChannelId = NewScheduleChannelId,
-                ScheduleType = NewScheduleType,
-                CronExpression = string.IsNullOrWhiteSpace(NewScheduleCronExpression) ? null : NewScheduleCronExpression,
-                NextRunTime = NewScheduleNextRunTime.ToUniversalTime(),
-                DownloadProfileId = NewScheduleProfileId,
-                IsEnabled = NewScheduleIsEnabled,
-                CreatedAt = DateTime.UtcNow
-            };
-
-            var created = await _schedulerService.CreateScheduleAsync(schedule);
-            Schedules.Add(created);
-            IsAddDialogOpen = false;
-
-            await LoadStatisticsAsync();
-
-            _logger.LogInformation("Added new schedule: {ScheduleName}", created.Name);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error adding schedule: {ScheduleName}", NewScheduleName);
-        }
+        NewScheduleName = $"Check {channel.Name}";
     }
 
     [RelayCommand]
@@ -216,83 +179,184 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         if (schedule == null)
             return;
 
-        SelectedSchedule = schedule;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "EditSchedule", ScheduleId = schedule.Id, ScheduleName = schedule.Name });
+        OpenForm(schedule);
         NewScheduleName = schedule.Name;
         NewScheduleUrl = schedule.Url ?? string.Empty;
-        NewScheduleChannelId = schedule.ChannelId;
-        NewScheduleType = schedule.ScheduleType;
+        NewScheduleChannel = schedule.ChannelId is int channelId ? AvailableChannels.FirstOrDefault(c => c.Id == channelId) : null;
+        UseCronExpression = schedule.ScheduleType == ScheduleType.Custom;
+        NewScheduleType = UseCronExpression ? ScheduleType.Daily : schedule.ScheduleType;
         NewScheduleCronExpression = schedule.CronExpression ?? string.Empty;
-        NewScheduleNextRunTime = schedule.NextRunTime.ToLocalTime();
-        NewScheduleProfileId = schedule.DownloadProfileId;
-        NewScheduleIsEnabled = schedule.IsEnabled;
+        var local = schedule.LocalNextRunTime;
+        NewScheduleDate = new DateTimeOffset(local.Date);
+        NewScheduleTime = local.TimeOfDay;
+    }
 
-        IsEditDialogOpen = true;
+    private void OpenForm(ScheduledDownload? editing)
+    {
+        EditingSchedule = editing;
+        var inAnHour = DateTime.Now.AddHours(1);
+        NewScheduleName = string.Empty;
+        NewScheduleChannel = null;
+        NewScheduleUrl = string.Empty;
+        NewScheduleType = ScheduleType.Daily;
+        NewScheduleDate = new DateTimeOffset(inAnHour.Date);
+        NewScheduleTime = new TimeSpan(inAnHour.Hour, 0, 0);
+        UseCronExpression = false;
+        NewScheduleCronExpression = string.Empty;
+        ValidationMessage = string.Empty;
+        IsFormOpen = true;
     }
 
     [RelayCommand]
-    private void CloseEditDialog()
-    {
-        IsEditDialogOpen = false;
-        SelectedSchedule = null;
-    }
+    private void ClearChannel() => NewScheduleChannel = null;
 
     [RelayCommand]
-    private async Task UpdateScheduleAsync()
+    private void CloseForm()
     {
-        if (SelectedSchedule == null)
+        IsFormOpen = false;
+        EditingSchedule = null;
+        ValidationMessage = string.Empty;
+    }
+
+    /// <summary>
+    /// Why the form cannot be saved, or null when it can. <paramref name="nextRunUtc"/> is when it runs first.
+    /// </summary>
+    internal string? Validate(DateTime nowUtc, out DateTime nextRunUtc)
+    {
+        nextRunUtc = default;
+        if (string.IsNullOrWhiteSpace(NewScheduleName))
+            return "Give the schedule a name";
+
+        var url = NewScheduleUrl.Trim();
+        if (NewScheduleChannel == null && url.Length == 0)
+            return "Choose a channel or enter a URL";
+        if (NewScheduleChannel != null && url.Length > 0)
+            return "Choose a channel or enter a URL, not both";
+        if (url.Length > 0 && !(Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)))
+            return $"Not a web address: {url}";
+
+        if (UseCronExpression)
+        {
+            if (!IsCronExpression(NewScheduleCronExpression))
+                return "Not a cron expression: use five parts, minute hour day month weekday, e.g. 0 2 * * *";
+            var nextLocal = SchedulerService.ParseCronExpression(NewScheduleCronExpression.Trim(), nowUtc.ToLocalTime());
+            nextRunUtc = DateTime.SpecifyKind(nextLocal, DateTimeKind.Local).ToUniversalTime();
+            return null;
+        }
+
+        if (NewScheduleDate is not { } date || NewScheduleTime is not { } time)
+            return "Choose a date and a time";
+
+        var chosenUtc = DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local).ToUniversalTime();
+        if (chosenUtc > nowUtc)
+        {
+            nextRunUtc = chosenUtc;
+            return null;
+        }
+
+        if (NewScheduleType == ScheduleType.Once)
+            return "That time has passed: choose a time in the future";
+
+        // A repeating schedule starts at its next time from now
+        nextRunUtc = SchedulerService.NextOccurrenceAfter(NewScheduleType, chosenUtc, nowUtc);
+        return null;
+    }
+
+    /// <summary>Five parts, each a number, a range, a list, * or */n.</summary>
+    internal static bool IsCronExpression(string? expression)
+    {
+        var parts = (expression ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 5 && parts.All(p => Regex.IsMatch(p, @"^(\*(/\d+)?|\d+(-\d+)?(,\d+(-\d+)?)*)$"));
+    }
+
+    /// <summary>Adds the schedule, or saves the one being edited. Shows why when it cannot.</summary>
+    [RelayCommand]
+    private async Task SaveScheduleAsync()
+    {
+        var editing = EditingSchedule;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new
+        {
+            Action = editing == null ? "SaveNewSchedule" : "SaveSchedule",
+            ScheduleId = editing?.Id,
+            Name = NewScheduleName,
+            ChannelId = NewScheduleChannel?.Id,
+            Url = NewScheduleUrl,
+            Type = UseCronExpression ? ScheduleType.Custom : NewScheduleType
+        });
+
+        var problem = Validate(DateTime.UtcNow, out var nextRun);
+        if (problem != null)
+        {
+            ValidationMessage = problem;
+            _logger.LogWarning("Schedule not saved: {Problem}", problem);
             return;
+        }
+
+        var schedule = editing ?? new ScheduledDownload { Name = NewScheduleName.Trim(), CreatedAt = DateTime.UtcNow };
+        schedule.Name = NewScheduleName.Trim();
+        schedule.Url = NewScheduleChannel == null ? NewScheduleUrl.Trim() : null;
+        schedule.ChannelId = NewScheduleChannel?.Id;
+        schedule.ScheduleType = UseCronExpression ? ScheduleType.Custom : NewScheduleType;
+        schedule.CronExpression = UseCronExpression ? NewScheduleCronExpression.Trim() : null;
+        schedule.NextRunTime = nextRun;
+        // The queue has no download profiles, so schedules do not offer one
+        schedule.DownloadProfileId = null;
+        if (editing == null)
+            schedule.IsEnabled = true;
 
         try
         {
-            SelectedSchedule.Name = NewScheduleName;
-            SelectedSchedule.Url = string.IsNullOrWhiteSpace(NewScheduleUrl) ? null : NewScheduleUrl;
-            SelectedSchedule.ChannelId = NewScheduleChannelId;
-            SelectedSchedule.ScheduleType = NewScheduleType;
-            SelectedSchedule.CronExpression = string.IsNullOrWhiteSpace(NewScheduleCronExpression) ? null : NewScheduleCronExpression;
-            SelectedSchedule.NextRunTime = NewScheduleNextRunTime.ToUniversalTime();
-            SelectedSchedule.DownloadProfileId = NewScheduleProfileId;
-            SelectedSchedule.IsEnabled = NewScheduleIsEnabled;
-
-            var updated = await _schedulerService.UpdateScheduleAsync(SelectedSchedule);
-
-            // Update in collection
-            var index = Schedules.IndexOf(SelectedSchedule);
-            if (index >= 0)
+            if (editing == null)
             {
-                Schedules[index] = updated;
+                schedule.Channel = null;
+                await _schedulerService.CreateScheduleAsync(schedule);
+            }
+            else
+            {
+                await _schedulerService.UpdateScheduleAsync(schedule);
             }
 
-            IsEditDialogOpen = false;
-            SelectedSchedule = null;
-
-            await LoadStatisticsAsync();
-
-            _logger.LogInformation("Updated schedule: {ScheduleName}", updated.Name);
+            CloseForm();
+            await LoadSchedulesAsync();
+            _logger.LogInformation("Schedule saved: {ScheduleName} (ID: {ScheduleId}), next run {NextRunTime:u}",
+                schedule.Name, schedule.Id, schedule.NextRunTime);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error updating schedule: {ScheduleName}", SelectedSchedule?.Name);
+            _logger.LogError(ex, "Error saving schedule: {ScheduleName}", schedule.Name);
+            ValidationMessage = $"Could not save: {ex.Message}";
         }
     }
 
+    // ===== Row actions =====
+
     [RelayCommand]
-    private async Task DeleteScheduleAsync(ScheduledDownload? schedule)
+    private void RequestDeleteSchedule(ScheduledDownload? schedule) => PendingDelete = schedule;
+
+    [RelayCommand]
+    private void CancelDelete() => PendingDelete = null;
+
+    [RelayCommand]
+    private async Task ConfirmDeleteAsync()
     {
+        var schedule = PendingDelete;
+        PendingDelete = null;
         if (schedule == null)
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "DeleteSchedule", ScheduleId = schedule.Id, ScheduleName = schedule.Name });
         try
         {
             await _schedulerService.DeleteScheduleAsync(schedule.Id);
             Schedules.Remove(schedule);
-
-            await LoadStatisticsAsync();
-
-            _logger.LogInformation("Deleted schedule: {ScheduleName}", schedule.Name);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting schedule: {ScheduleName}", schedule.Name);
+            RunResult = $"Could not delete {schedule.Name}: {ex.Message}";
         }
     }
 
@@ -302,89 +366,66 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         if (schedule == null)
             return;
 
+        schedule.IsEnabled = !schedule.IsEnabled;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ToggleSchedule", ScheduleId = schedule.Id, ScheduleName = schedule.Name, schedule.IsEnabled });
         try
         {
-            schedule.IsEnabled = !schedule.IsEnabled;
+            if (schedule.IsEnabled && schedule.NextRunTime <= DateTime.UtcNow)
+            {
+                // Switched back on: it runs at its next time from now, not straight away for every missed time
+                if (schedule.ScheduleType == ScheduleType.Once)
+                {
+                    schedule.IsEnabled = false;
+                    RunResult = $"{schedule.Name}: its time has passed. Edit it to choose a new time.";
+                    return;
+                }
+
+                schedule.NextRunTime = schedule.ScheduleType == ScheduleType.Custom && schedule.CronExpression is { } cron
+                    ? DateTime.SpecifyKind(SchedulerService.ParseCronExpression(cron, DateTime.Now), DateTimeKind.Local).ToUniversalTime()
+                    : SchedulerService.NextOccurrenceAfter(schedule.ScheduleType, schedule.NextRunTime, DateTime.UtcNow);
+            }
+
             await _schedulerService.UpdateScheduleAsync(schedule);
-
-            await LoadStatisticsAsync();
-
-            _logger.LogInformation("Toggled schedule {ScheduleName}: IsEnabled={IsEnabled}",
-                schedule.Name, schedule.IsEnabled);
+            await LoadSchedulesAsync();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error toggling schedule: {ScheduleName}", schedule?.Name ?? "Unknown");
-            schedule.IsEnabled = !schedule.IsEnabled; // Revert on error
+            _logger.LogError(ex, "Error toggling schedule: {ScheduleName}", schedule.Name);
+            schedule.IsEnabled = !schedule.IsEnabled;
+            RunResult = $"Could not switch {schedule.Name}: {ex.Message}";
         }
     }
 
+    /// <summary>Runs the schedule now. A channel's check shows in Queue → Operations with its own Download All.</summary>
     [RelayCommand]
     private async Task ExecuteNowAsync(ScheduledDownload? schedule)
     {
-        if (schedule == null)
+        if (schedule == null || IsRunning)
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "RunScheduleNow", ScheduleId = schedule.Id, ScheduleName = schedule.Name });
+        IsRunning = true;
+        RunResult = $"{schedule.Name}: running…";
         try
         {
-            _logger.LogInformation("Manually executing schedule: {ScheduleName}", schedule.Name);
-            await _schedulerService.ExecuteScheduleAsync(schedule.Id);
-
-            // Reload schedules to reflect updated times
+            var result = await Task.Run(() => _schedulerService.ExecuteScheduleAsync(schedule.Id, runNow: true));
+            RunResult = $"{schedule.Name}: {result ?? "it no longer exists"}";
+            _logger.LogInformation("Schedule run by the user: {ScheduleName}: {Result}", schedule.Name, result ?? "not run");
             await LoadSchedulesAsync();
-            await LoadStatisticsAsync();
-
-            _logger.LogInformation("Schedule executed successfully: {ScheduleName}", schedule.Name);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error executing schedule: {ScheduleName}", schedule.Name);
+            RunResult = $"{schedule.Name} failed: {ex.Message}";
+        }
+        finally
+        {
+            IsRunning = false;
         }
     }
 
     [RelayCommand]
-    private async Task RefreshAsync()
-    {
-        await LoadSchedulesAsync();
-        await LoadStatisticsAsync();
-    }
-
-    #endregion
-
-    #region Helper Methods
-
-    private void ResetDialogFields()
-    {
-        NewScheduleName = string.Empty;
-        NewScheduleUrl = string.Empty;
-        NewScheduleChannelId = null;
-        NewScheduleType = ScheduleType.Daily;
-        NewScheduleCronExpression = string.Empty;
-        NewScheduleNextRunTime = DateTime.Now.AddHours(1);
-        NewScheduleProfileId = null;
-        NewScheduleIsEnabled = true;
-    }
-
-    /// <summary>
-    /// Get display text for schedule type
-    /// </summary>
-    public static string GetScheduleTypeDisplay(ScheduleType type)
-    {
-        return type switch
-        {
-            ScheduleType.Once => "One-time",
-            ScheduleType.Daily => "Daily",
-            ScheduleType.Weekly => "Weekly",
-            ScheduleType.Monthly => "Monthly",
-            ScheduleType.Custom => "Custom (Cron)",
-            _ => "Unknown"
-        };
-    }
-
-    /// <summary>
-    /// Get all schedule type options for UI binding
-    /// </summary>
-    public static ScheduleType[] ScheduleTypes => Enum.GetValues<ScheduleType>();
-
-    #endregion
+    private void CloseRunResult() => RunResult = string.Empty;
 }

@@ -1113,35 +1113,7 @@ public partial class QueueViewModel : ViewModelBase
 
         try
         {
-            // Collect URLs first (snapshot to avoid collection modified issues)
-            var urls = entry.FoundVideos
-                .Where(v => !string.IsNullOrEmpty(v.Url))
-                .Select(v => v.Url!)
-                .ToList();
-
-            // Clear immediately to prevent double-clicks
-            entry.ClearFoundVideos();
-            entry.Description = $"Queueing {videoCount} videos...";
-
-            // Add URLs one at a time to avoid DbContext concurrency
-            var added = 0;
-            foreach (var url in urls)
-            {
-                try
-                {
-                    await QueueOnRouteAsync(url, entry.VpnRoute);
-                    added++;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning("Event: {Event}, Data: {@Data}", LogEvents.DownloadFailed,
-                        new { Url = url, Error = ex.Message });
-                }
-            }
-
-            entry.Description = $"Queued {added} of {videoCount} videos";
-            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.BatchDownload,
-                new { AddedCount = added, TotalCount = videoCount, Operation = entry.OperationType });
+            await new FoundVideoQueuer(_queueManager).QueueAsync(entry);
         }
         catch (Exception ex)
         {
