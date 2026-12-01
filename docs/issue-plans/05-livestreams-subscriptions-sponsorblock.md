@@ -17,7 +17,7 @@ Every story follows the project's Definition of Done (`CLAUDE.md`). Write the fa
 
 **Goal.** Close D25, SC6, I5, C22, D26 and D30 by building on the subscription, check, download-folder and queue work in v0.3.10–v0.3.16, without replacing any of it.
 
-**Status:** SI-1, SI-2, SI-3, SI-4 and SB-1 are done on branch `feat/subscription-import` (builds on v0.3.16-beta, PR #74). The other stories are open.
+**Status:** SI-1, SI-2, SI-3, SI-4 and SB-1 are done on branch `feat/subscription-import` (builds on v0.3.16-beta, PR #74). SB-2 is done on `feat/profiles-subtitles`, as a download profile field (see its section). The other stories are open.
 
 **Stories**
 
@@ -33,7 +33,7 @@ Every story follows the project's Definition of Done (`CLAUDE.md`). Write the fa
 | SI-3 | Paste several URLs into **+ Add** ✅ Done | S | SI-2 |
 | SI-4 | Import YouTube subscriptions from a Takeout or OPML file, with a preview ✅ Done | M | SI-2 |
 | SB-1 | SponsorBlock: mark or remove segments on download ✅ Done | S | — |
-| SB-2 | SponsorBlock choice per channel | S | SB-1 |
+| SB-2 | SponsorBlock choice per channel ✅ Done | S | SB-1 |
 | SB-3 | Refresh the metadata and thumbnail of downloaded videos | M | — |
 
 **Suggested order:** SI-1 → SI-2 → SI-3 → SB-1 → SB-3 → SI-4 → LS-1 → LS-2 → LS-3 → LS-4 → LS-5 → SB-2. Subscription import and SponsorBlock are small and stand alone. Livestreams is the largest track. Its first two stories already stop the failures users see today.
@@ -423,7 +423,12 @@ This is what each story reuses and must not break. Reviewers should check these 
 
 ---
 
-## SB-2 · SponsorBlock choice per channel
+## SB-2 · SponsorBlock choice per channel ✅ Done
+
+**Status: ✅ Done** on `feat/profiles-subtitles`, the way this story's risk note asks once the profiles UI exists: the choice is a download profile field, not a channel column.
+- `DownloadProfile.SponsorBlockMode` (nullable, stored as text; null = **App setting**). The profile editor has a **SponsorBlock** box: App setting, Off, Mark segments as chapters, Remove segments. `SchemaRepair` adds the column; old profiles read App setting.
+- A channel or playlist gets a SponsorBlock choice by choosing a profile for it (story 1.4 of plan 01), so the choice also works per playlist and per download. The categories and API URL always come from Settings; a profile's own `--sponsorblock-*` extra arguments still win, and FFmpeg is still required.
+- Tests: `DownloadSponsorBlockTests` (profile beats setting, Off turns it off, no choice follows the setting), `SchemaRepairTests`, and CLI `SubscriptionTests.DownloadProfile_ChosenForAPlaylist_ShouldBringItsSponsorBlockChoice`.
 
 **Size:** S · **Depends on:** SB-1 · **Gap:** D26 (per-channel, as Tartube's per-channel download options allow)
 

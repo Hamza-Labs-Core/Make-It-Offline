@@ -75,8 +75,6 @@ public sealed class ScreenCatalog
                 })),
             new("bandwidth-settings", "Bandwidth limits and schedule", false, () =>
                 Host("Bandwidth", new BandwidthSettingsPanel { DataContext = Create<BandwidthSettingsViewModel>() })),
-            new("subtitle-settings", "Subtitle languages and formats", false, () =>
-                Host("Subtitles", new SubtitleSettingsPanel { DataContext = Create<SubtitleSettingsViewModel>() })),
             new("clipboard-settings", "Clipboard monitoring", false, () =>
                 Host("Clipboard", new ClipboardMonitorSettingsPanel { DataContext = Get<AppSettings>().ClipboardMonitor })),
             new("translation-settings", "Subtitle translation account", false, () =>

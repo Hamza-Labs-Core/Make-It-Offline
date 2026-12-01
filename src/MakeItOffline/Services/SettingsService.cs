@@ -66,8 +66,7 @@ public class SettingsService : ISettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = File.ReadAllText(_settingsPath);
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions);
-                return settings ?? new AppSettings();
+                return Migrate(JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions) ?? new AppSettings());
             }
         }
         catch (Exception ex)
@@ -89,8 +88,7 @@ public class SettingsService : ISettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = await File.ReadAllTextAsync(_settingsPath);
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions);
-                return settings ?? new AppSettings();
+                return Migrate(JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions) ?? new AppSettings());
             }
         }
         catch (Exception ex)
@@ -116,6 +114,7 @@ public class SettingsService : ISettingsService
                 Directory.CreateDirectory(directory);
             }
 
+            Settings.CopySubtitleChoiceToOldSwitch();
             var json = JsonSerializer.Serialize(Settings, _jsonOptions);
             File.WriteAllText(_settingsPath, json);
         }
@@ -139,6 +138,8 @@ public class SettingsService : ISettingsService
                 Directory.CreateDirectory(directory);
             }
 
+            // The old subtitle switch is written as a copy of the new one, for older builds
+            settings.CopySubtitleChoiceToOldSwitch();
             var json = JsonSerializer.Serialize(settings, _jsonOptions);
             await File.WriteAllTextAsync(_settingsPath, json);
 
@@ -162,6 +163,22 @@ public class SettingsService : ISettingsService
     {
         var defaults = new AppSettings();
         await SaveSettingsAsync(defaults);
+    }
+
+    /// <summary>
+    /// Settings read from an older file, with their old choices moved to where they are kept now.
+    /// </summary>
+    private AppSettings Migrate(AppSettings settings)
+    {
+        var wasSaving = settings.Download?.WriteSubtitles;
+        if (settings.MigrateSubtitleChoices())
+        {
+            _logger.LogInformation("Subtitle settings moved to Settings → Subtitles: Save={Save}, AllLanguages={All}, Languages={Languages}, OldSaveAll={OldSaveAll}",
+                settings.Subtitle.AutoDownload, settings.Subtitle.DownloadAllLanguages,
+                string.Join(",", settings.Subtitle.PreferredLanguages), wasSaving ?? false);
+        }
+
+        return settings;
     }
 
     /// <summary>

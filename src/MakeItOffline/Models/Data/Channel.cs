@@ -69,6 +69,10 @@ public partial class Channel : ObservableObject
     [NotMapped]
     public int VideoCount { get; set; }
 
+    /// <summary>"Profile: 720p" when downloads use a profile (needs <see cref="DownloadProfile"/> loaded), else empty.</summary>
+    [NotMapped]
+    public string ProfileDisplay => DownloadProfile == null ? string.Empty : $"Profile: {DownloadProfile.Name}";
+
     [NotMapped]
     public string VpnRouteDisplay => string.IsNullOrWhiteSpace(VpnRoute)
         ? "VPN: Automatic"

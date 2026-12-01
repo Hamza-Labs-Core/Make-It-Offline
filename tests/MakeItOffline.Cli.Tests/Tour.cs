@@ -253,15 +253,23 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "tab:Playlists");
         await DoAsync("wait", "row:Fake tourplay", "--timeout", "30");
         await LookAsync();
+        await ProfileDialogAsync("Fake tourplay");
         await DoAsync("click", "Toggle List/Grid view");
         await LookAsync();
+        await ProfileDialogAsync("Fake tourplay");
         await DoAsync("click", "row:Fake tourplay >> Remove Fake tourplay from library");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
         await DoAsync("click", "row:Fake tourplay >> Unsubscribe");
         await DoAsync("click", "tab:Channels");
         await LookAsync();
+        await ProfileDialogAsync("Seeded channel");
         await DoAsync("click", "Toggle List/Grid view");
+        await ProfileDialogAsync("Seeded channel");
+        await DoAsync("click", "row:Seeded channel >> Download profile for Seeded channel");
+        await DoAsync("vm", "set", "Subscriptions.EditProfileError", "Example");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
         await DoAsync("click", "row:Seeded channel >> View channel details");
         await LookAsync();
         await DoAsync("click", "button:Close");
@@ -286,6 +294,16 @@ internal sealed class Tour(AppFixture app)
 
         await AddManyAsync();
         await ImportSubscriptionsAsync();
+    }
+
+    /// <summary>The download profile dialog of a channel or playlist, opened and closed without saving.</summary>
+    private async Task ProfileDialogAsync(string name)
+    {
+        await DoAsync("click", $"row:{name} >> Download profile for {name}");
+        await DoAsync("wait", "Profile for downloads");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+        await DoAsync("wait", "Profile for downloads", "--gone");
     }
 
     /// <summary>Several URLs pasted into + Add: what happened to each, and the result's buttons.</summary>
@@ -445,6 +463,7 @@ internal sealed class Tour(AppFixture app)
     {
         await DoAsync("open", "settings");
         await LookAsync();
+        await SubtitlesAsync();
         await ProfilesAsync();
         await BackupsAsync();
         await ImportVpnForCoverageAsync();
@@ -467,12 +486,43 @@ internal sealed class Tour(AppFixture app)
     }
 
     /// <summary>
+    /// Settings → Subtitles: chosen languages with the search, add and remove, each format, convert and embed.
+    /// Nothing is saved: Reset puts the defaults back.
+    /// </summary>
+    private async Task SubtitlesAsync()
+    {
+        await DoAsync("click", "Chosen languages");
+        await DoAsync("type", "Search subtitle languages", "Arabic");
+        await DoAsync("click", "button:Add language");
+        await LookAsync();
+        await DoAsync("click", "Remove Arabic");
+        foreach (var format in new[] { "SRT", "VTT", "ASS" })
+            await DoAsync("set", "Subtitle format", format);
+        await DoAsync("check", "Convert to this format");
+        await DoAsync("check", "Embed in video file");
+        await DoAsync("check", "Include auto-generated");
+        await LookAsync();
+        await DoAsync("click", "Remove English");
+        await LookAsync();
+        await DoAsync("uncheck", "Save subtitles");
+        await LookAsync();
+        await DoAsync("click", "button:Reset subtitles to defaults");
+    }
+
+    /// <summary>
     /// The Download profiles section, and its editor for a new, cloned and own profile, with errors.
     /// </summary>
     private async Task ProfilesAsync()
     {
         const string profiles = "#ProfilesList";
         await DoAsync("click", "button:New profile");
+        await LookAsync();
+        await DoAsync("set", "Profile subtitles", "Custom");
+        await DoAsync("type", "Search subtitle languages", "Spanish");
+        await DoAsync("click", "button:Add language");
+        await LookAsync();
+        await DoAsync("check", "Profile all subtitle languages");
+        await DoAsync("set", "Profile SponsorBlock", "Remove segments");
         await LookAsync();
         await DoAsync("check", "Audio only");
         await DoAsync("vm", "set", "ProfileEditor.ErrorMessage", "Example");
@@ -522,7 +572,7 @@ internal sealed class Tour(AppFixture app)
     {
         foreach (var screen in new[]
                  {
-                     "player", "bandwidth-settings", "subtitle-settings", "clipboard-settings", "translation-settings", "update-settings"
+                     "player", "bandwidth-settings", "clipboard-settings", "translation-settings", "update-settings"
                  })
         {
             await DoAsync("open", screen);

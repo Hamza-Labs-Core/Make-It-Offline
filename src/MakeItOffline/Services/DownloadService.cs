@@ -1081,12 +1081,7 @@ public class DownloadService
             options.WriteDescription = true;
         }
 
-        var subtitleArgs = GetSubtitleOptionsFromSettings(profile);
-        if (subtitleArgs.Count == 0 && (_settings.Download?.WriteSubtitles ?? true))
-        {
-            subtitleArgs = [.. AllCreatorSubtitles];
-        }
-        ApplySubtitleArgs(options, subtitleArgs);
+        ApplySubtitleArgs(options, GetSubtitleOptionsFromSettings(profile));
         ApplySponsorBlock(options, profile);
 
         if (profile == null)
@@ -1126,8 +1121,9 @@ public class DownloadService
         (App.ServiceProvider?.GetService(typeof(INotificationService)) as INotificationService)?.ShowWarning(title, message, 10);
 
     /// <summary>
-    /// Marks or removes SponsorBlock segments as chosen in Settings. A profile's own --sponsorblock-* arguments
-    /// win over the setting. Skipped, with a warning, when FFmpeg cannot be found, since both need it.
+    /// Marks or removes SponsorBlock segments as chosen in Settings, or in the profile (e.g. a channel's profile).
+    /// A profile's own --sponsorblock-* arguments win over both. The categories always come from Settings.
+    /// Skipped, with a warning, when FFmpeg cannot be found, since both need it.
     /// </summary>
     private void ApplySponsorBlock(OptionSet options, DownloadProfile? profile)
     {
@@ -1141,16 +1137,19 @@ public class DownloadService
         }
 
         var download = _settings.Download;
-        if (download == null || download.SponsorBlockMode == SponsorBlockMode.Off)
+        var mode = profile?.SponsorBlockMode ?? download?.SponsorBlockMode ?? SponsorBlockMode.Off;
+        if (profile?.SponsorBlockMode != null)
+            _logger.LogInformation("SponsorBlock from profile {Profile}: {Mode}", profile.Name, mode);
+        if (mode == SponsorBlockMode.Off)
             return;
 
         var categories = SponsorBlockCategory.All
-            .Where(c => download.SponsorBlockCategories?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true)
+            .Where(c => (download?.SponsorBlockCategories ?? [.. SponsorBlockCategory.Defaults]).Contains(c.Id, StringComparer.OrdinalIgnoreCase))
             .Select(c => c.Id)
             .ToList();
         if (categories.Count == 0)
         {
-            _logger.LogWarning("SponsorBlock is {Mode} but no category is ticked; nothing to do", download.SponsorBlockMode);
+            _logger.LogWarning("SponsorBlock is {Mode} but no category is ticked; nothing to do", mode);
             return;
         }
 
@@ -1163,9 +1162,9 @@ public class DownloadService
             return;
         }
 
-        var modeOption = download.SponsorBlockMode == SponsorBlockMode.Remove ? "--sponsorblock-remove" : "--sponsorblock-mark";
+        var modeOption = mode == SponsorBlockMode.Remove ? "--sponsorblock-remove" : "--sponsorblock-mark";
         options.AddCustomOption(modeOption, string.Join(",", categories));
-        if (!string.IsNullOrWhiteSpace(download.SponsorBlockApiUrl))
+        if (!string.IsNullOrWhiteSpace(download?.SponsorBlockApiUrl))
             options.AddCustomOption("--sponsorblock-api", download.SponsorBlockApiUrl.Trim());
         _logger.LogDebug("SponsorBlock: {Option} {Categories}", modeOption, string.Join(",", categories));
     }
@@ -1488,12 +1487,7 @@ public class DownloadService
             }
         }
 
-        // Embedding options
-        if (profile.EmbedSubtitles)
-        {
-            options.EmbedSubs = true;
-        }
-
+        // Embedding subtitles is part of the profile's subtitle choice (GetSubtitleOptionsFromSettings)
         if (profile.EmbedThumbnail)
         {
             options.EmbedThumbnail = true;
@@ -1778,9 +1772,6 @@ public class DownloadService
         return options;
     }
 
-    /// <summary>Every creator-made subtitle in any language; no auto-generated or live-chat tracks.</summary>
-    internal static readonly string[] AllCreatorSubtitles = ["--write-subs", "--sub-langs", "all,-live_chat"];
-
     /// <summary>
     /// Turns subtitle arguments (as built from settings or a profile) into yt-dlp options.
     /// </summary>
@@ -1817,52 +1808,21 @@ public class DownloadService
     }
 
     /// <summary>
-    /// Get subtitle options from settings (global or profile-specific)
+    /// The subtitle arguments: the profile's own when it has a choice (its languages, or none), otherwise
+    /// Settings → Subtitles.
     /// </summary>
     private List<string> GetSubtitleOptionsFromSettings(DownloadProfile? profile)
     {
-        var options = new List<string>();
-
-        // Check if profile has subtitle settings
-        bool hasProfileSubtitleSettings = profile != null &&
-            (!string.IsNullOrEmpty(profile.SubtitleLanguages) || profile.DownloadAllSubtitles);
-
-        if (hasProfileSubtitleSettings)
+        if (profile?.BuildSubtitleOptions() is { } fromProfile)
         {
-            // Use profile-specific subtitle settings
-            options.Add("--write-subs");
-
-            if (profile!.IncludeAutoGeneratedSubtitles)
-            {
-                options.Add("--write-auto-subs");
-            }
-
-            if (profile.DownloadAllSubtitles)
-            {
-                options.Add("--sub-langs");
-                options.Add("all");
-            }
-            else if (!string.IsNullOrEmpty(profile.SubtitleLanguages))
-            {
-                options.Add("--sub-langs");
-                options.Add(profile.SubtitleLanguages);
-            }
-
-            if (profile.EmbedSubtitles)
-            {
-                options.Add("--embed-subs");
-            }
-        }
-        else if (_settings.Subtitle != null && _settings.Subtitle.AutoDownload)
-        {
-            // Use global subtitle settings from AppSettings
-            var globalOptions = _settings.Subtitle.ToYtDlpOptions();
-            options.AddRange(globalOptions);
-
-            _logger.LogDebug("Applying global subtitle settings: {SubtitleOptions}", string.Join(" ", globalOptions));
+            _logger.LogDebug("Subtitles from profile {ProfileName} ({Mode}): {SubtitleOptions}",
+                profile.Name, profile.SubtitleMode, fromProfile.Count == 0 ? "none" : string.Join(" ", fromProfile));
+            return fromProfile;
         }
 
-        return options;
+        var fromSettings = _settings.Subtitle?.ToYtDlpOptions() ?? [];
+        _logger.LogDebug("Subtitles from Settings: {SubtitleOptions}", fromSettings.Count == 0 ? "none" : string.Join(" ", fromSettings));
+        return fromSettings;
     }
 
     /// <summary>

@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using MakeItOffline.Avalonia.Data;
+using SponsorBlockMode = MakeItOffline.Avalonia.Models.SponsorBlockMode;
+using SubtitleFormat = MakeItOffline.Avalonia.Models.SubtitleFormat;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 using Microsoft.Data.Sqlite;
@@ -83,6 +85,37 @@ public sealed class SchemaRepairTests : IDisposable
         var channel = await other.Channels.SingleAsync();
         channel.Name.Should().Be("Kept");
         channel.ThumbnailFilePath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OldProfiles_ShouldFollowSettingsForSubtitlesAndSponsorBlockAfterTheRepair()
+    {
+        await new DatabaseService(_path).InitializeAsync();
+        await using (var context = Open())
+        {
+            context.DownloadProfiles.Add(new DownloadProfile { Name = "Old profile", VideoQuality = "720", SubtitleLanguages = "fr" });
+            await context.SaveChangesAsync();
+            await context.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE DownloadProfiles DROP COLUMN SubtitleMode; ALTER TABLE DownloadProfiles DROP COLUMN SubtitleFormat; ALTER TABLE DownloadProfiles DROP COLUMN SponsorBlockMode");
+        }
+
+        await new DatabaseService(_path).InitializeAsync();
+
+        await using var other = Open();
+        var profile = await other.DownloadProfiles.SingleAsync(p => p.Name == "Old profile");
+        profile.SubtitleMode.Should().Be(ProfileSubtitleMode.Settings);
+        profile.SubtitleFormat.Should().BeNull();
+        profile.SponsorBlockMode.Should().BeNull();
+        profile.SubtitleLanguages.Should().Be("fr");
+
+        profile.SubtitleMode = ProfileSubtitleMode.Custom;
+        profile.SubtitleFormat = SubtitleFormat.VTT;
+        profile.SponsorBlockMode = SponsorBlockMode.Remove;
+        await other.SaveChangesAsync();
+        await using var third = Open();
+        var saved = await third.DownloadProfiles.SingleAsync(p => p.Name == "Old profile");
+        saved.SubtitleFormat.Should().Be(SubtitleFormat.VTT);
+        saved.SponsorBlockMode.Should().Be(SponsorBlockMode.Remove);
     }
 
     [Fact]

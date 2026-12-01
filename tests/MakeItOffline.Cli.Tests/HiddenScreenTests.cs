@@ -78,24 +78,6 @@ public sealed class HiddenScreenTests(AppFixture app)
     }
 
     [Fact]
-    public async Task Subtitles_ShouldBeSaved()
-    {
-        await OpenAsync("subtitle-settings");
-        await app.RunAsync("check", "Automatically download subtitles for all videos");
-        await app.RunAsync("set", "combobox:Subtitle format", "VTT (WebVTT)");
-        var languages = (await app.RunAsync("options", "combobox:Preferred Languages")).Split('\n');
-        languages.Should().NotBeEmpty();
-        await app.RunAsync("set", "combobox:Preferred Languages", languages[^1].Trim());
-        await app.RunAsync("click", "button:Add");
-        await app.RunAsync("click", "button:Save");
-        await AppFixture.EventuallyAsync(() => Task.FromResult(app.ReadSettings().Subtitle.Format.ToString() == "VTT"), "it is saved");
-
-        await app.RunAsync("click", "button:Reset to Defaults");
-        await app.RunAsync("click", "button:Save");
-        await CloseAsync();
-    }
-
-    [Fact]
     public async Task Translation_ShouldNeedAnAccount()
     {
         await OpenAsync("translation-settings");

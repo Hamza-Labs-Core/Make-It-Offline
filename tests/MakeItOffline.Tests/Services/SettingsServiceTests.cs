@@ -255,4 +255,55 @@ public class SettingsServiceTests : IDisposable
         loaded.Download.SponsorBlockApiUrl.Should().Be("https://sponsor.example.org");
         loaded.Download.Clone().SponsorBlockCategories.Should().Equal("sponsor", "intro");
     }
+
+    private SettingsService ServiceWith(string fixture)
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Settings", fixture), _testSettingsPath, overwrite: true);
+        return new SettingsService(_testSettingsPath);
+    }
+
+    [Fact]
+    public async Task OldDefaultFile_ShouldStillSaveEveryCreatorMadeSubtitle()
+    {
+        var service = ServiceWith("v0.3.17-default.json");
+
+        foreach (var settings in new[] { service.Settings, service.LoadSettings(), await service.LoadSettingsAsync() })
+        {
+            settings.Subtitle.AutoDownload.Should().BeTrue();
+            settings.Subtitle.ToYtDlpOptions().Should().Equal("--write-subs", "--sub-langs", "all,-live_chat");
+        }
+    }
+
+    [Fact]
+    public async Task OldFileWithSubtitlesOff_ShouldKeepThemOff()
+    {
+        var service = ServiceWith("v0.3.17-subtitles-off.json");
+
+        (await service.LoadSettingsAsync()).Subtitle.ToYtDlpOptions().Should().BeEmpty();
+        service.Settings.Subtitle.AutoDownload.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OldFileWithAutoDownload_ShouldKeepItsLanguagesAndFormat()
+    {
+        var settings = await ServiceWith("v0.3.17-auto-download.json").LoadSettingsAsync();
+
+        settings.Subtitle.PreferredLanguages.Should().Equal("ar", "en");
+        settings.Subtitle.Format.Should().Be(SubtitleFormat.VTT);
+        settings.Subtitle.ToYtDlpOptions().Should().Equal("--write-subs", "--write-auto-subs", "--sub-langs", "ar,en",
+            "--sub-format", "vtt/best", "--embed-subs");
+    }
+
+    [Fact]
+    public async Task SavingWithSubtitlesOff_ShouldKeepThemOffAfterTheNextStart()
+    {
+        var service = ServiceWith("v0.3.17-default.json");
+        service.Settings.Subtitle.AutoDownload = false;
+
+        await service.SaveSettingsAsync(service.Settings);
+
+        var reread = new SettingsService(_testSettingsPath).Settings;
+        reread.Subtitle.AutoDownload.Should().BeFalse();
+        reread.Download.WriteSubtitles.Should().BeFalse("older builds read the same choice");
+    }
 }

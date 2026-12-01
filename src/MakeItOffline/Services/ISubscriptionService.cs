@@ -41,6 +41,19 @@ public interface ISubscriptionService
     /// </summary>
     Task<Channel> UpdateChannelUrlsAsync(int channelId, IEnumerable<string> urls);
 
+    /// <summary>
+    /// The download profile for the channel's videos queued from now on; null follows Settings. Nothing else of the
+    /// channel changes (its folder, addresses and route stay).
+    /// </summary>
+    /// <exception cref="ArgumentException">The profile does not exist.</exception>
+    Task SetChannelDownloadProfileAsync(int channelId, int? profileId);
+
+    /// <summary>
+    /// The download profile for the playlist's videos queued from now on; null follows Settings.
+    /// </summary>
+    /// <exception cref="ArgumentException">The profile does not exist.</exception>
+    Task SetPlaylistDownloadProfileAsync(int playlistId, int? profileId);
+
     // Many at once (imports and several pasted addresses)
 
     /// <summary>

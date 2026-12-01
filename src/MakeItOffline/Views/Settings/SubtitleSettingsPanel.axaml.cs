@@ -3,7 +3,7 @@ using Avalonia.Controls;
 namespace MakeItOffline.Avalonia.Views.Settings;
 
 /// <summary>
-/// Subtitle settings panel view
+/// Settings → Subtitles: save or not, languages, format and embedding.
 /// </summary>
 public partial class SubtitleSettingsPanel : UserControl
 {
