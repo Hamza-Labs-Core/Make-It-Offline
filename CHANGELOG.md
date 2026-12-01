@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.17-beta] - 2026-12-01
+
+### Added
+- **Download profiles** (#78). Six built-in profiles are created, and every profile setting now reaches yt-dlp (audio format, container, extra arguments). Settings has a profile manager (New, Clone, Edit, Delete; built-ins are read-only), and Add Download and Add URL have a profile choice that is remembered and shown on the queue row. A profile is used only when chosen (download, video, channel or playlist); otherwise Settings apply. A profile's file-name template can no longer bypass the channel or playlist folder.
+- **Scheduled checks and a Schedules tab** (#76). A channel schedule checks the channel and queues only its new videos on the channel's VPN route, instead of queueing the whole channel. A schedule missed while the app was closed runs once. Subscriptions has a Schedules tab (add, edit, delete, run now, on/off) and a "Schedule checks" button on each channel row.
+- **Database backups and restore** (#75). Backups of the library database at startup (Off, Keep one, Daily, Every start) and before every schema change, each checked. Settings → Backups has the mode, how many to keep, Back up now, Open backups folder and Restore from backup…; a restore checks the backup, keeps a copy of the current library and applies it on restart.
+- **Subscription import and several URLs at once** (#77). Import… in Subscriptions reads a YouTube Takeout CSV, OPML or a URL list and previews what each row will do. + Add takes one URL per line. A channel already in the library gets the new URL instead of a second row.
+- **SponsorBlock** (#77): mark or remove segments, off by default, in Settings. A profile's own SponsorBlock arguments win.
+- **Library folders, one combined filter and watched state** (#79). Library folders in the Library sidebar (create, rename, delete, Add to library folder…) only group videos in the app: they never move files or change a channel's download folder. Videos can be marked watched or unwatched.
+- `docs/feature-parity-report.md` (Tartube feature parity) and `docs/issue-plans/` (the plans these features follow).
+
+### Fixed
+- **Removed videos showed "Unclassified error".** YouTube's other wordings ("This video is unavailable", "This video isn't available anymore", "This content isn't available", "This video is not available") are now recognised as "Video unavailable".
+- **Clear queue let new downloads start.** It cancelled only the running download, after which queued items started and held their slots. It now stops the queue first and cancels every active download.
+- A channel schedule queued the channel's address as one download, so yt-dlp downloaded the whole channel without checking the library.
+
 ## [0.3.16-beta] - 2026-12-01
 
 ### Added
