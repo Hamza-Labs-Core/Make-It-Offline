@@ -156,10 +156,13 @@ public class DownloadQueueManager : IDownloadQueueManager
     public Task AddToQueueAsync(string url, Models.DownloadPriority priority = Models.DownloadPriority.Normal)
         => AddToQueueAsync(url, priority, null);
 
-    public async Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute)
+    public Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute)
+        => AddToQueueAsync(url, priority, vpnRoute, null);
+
+    public async Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId)
     {
         var stopwatch = Stopwatch.StartNew();
-        _logger.LogDebug("AddToQueueAsync started: URL={Url}, Priority={Priority}", url, priority);
+        _logger.LogDebug("AddToQueueAsync started: URL={Url}, Priority={Priority}, ProfileId={ProfileId}", url, priority, profileId?.ToString() ?? "none");
 
         await _queueLock.WaitAsync();
         try
@@ -175,6 +178,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             {
                 Url = url,
                 VpnRoute = vpnRoute,
+                ProfileId = profileId,
                 Domain = ExtractDomain(url),
                 Status = Models.DownloadStatus.Queued,
                 Priority = priority,
@@ -206,10 +210,11 @@ public class DownloadQueueManager : IDownloadQueueManager
             });
 
             _logger.LogInformation(
-                "Added to queue: {Url} (Priority: {Priority}, Position: {Position}, Duration={Duration}ms)",
+                "Added to queue: {Url} (Priority: {Priority}, Position: {Position}, Profile: {Profile}, Duration={Duration}ms)",
                 url,
                 priority,
                 dbItem.QueuePosition,
+                profileId == null ? "settings" : $"{queueItem.ProfileName ?? "(not found)"} ({profileId})",
                 stopwatch.ElapsedMilliseconds);
 
             // Start processing if not already running, unless the user paused everything
@@ -324,13 +329,32 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     public async Task ClearAllAsync()
     {
-        foreach (var item in QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading).ToList())
+        // Stop starting downloads first: otherwise each stopped download frees a slot that the next item takes,
+        // and those keep running (and keep their slots) after they leave the list
+        _queueCts?.Cancel();
+        _isProcessing = false;
+
+        var running = QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading)
+            .Concat(_activeDownloads.Values)
+            .DistinctBy(q => q.QueueId)
+            .ToList();
+        foreach (var item in running)
         {
             _logger.LogInformation("Stopping download because the queue is cleared: {Url}", item.Url);
             await CancelDownloadAsync(item.QueueId);
         }
 
-        await StopQueueAsync();
+        // Wait for the stopped downloads to end and give back their slots
+        var timeout = Task.Delay(TimeSpan.FromSeconds(10));
+        while (_activeDownloads.Count > 0 && !timeout.IsCompleted)
+        {
+            await Task.Delay(100);
+        }
+
+        if (_activeDownloads.Count > 0)
+        {
+            _logger.LogWarning("Clearing the queue while {Count} downloads are still ending", _activeDownloads.Count);
+        }
 
         await _queueLock.WaitAsync();
         try
@@ -763,6 +787,10 @@ public class DownloadQueueManager : IDownloadQueueManager
             return;
         }
 
+        // Stopped, paused or cleared: a download that ends does not start the next one
+        if (!_isProcessing)
+            return;
+
         if (_activeDownloads.Count >= MaxConcurrentDownloads)
             return;
 
@@ -1049,6 +1077,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             QueueId = item.QueueId,
             Url = item.Url,
             VpnRoute = item.VpnRoute,
+            ProfileId = item.ProfileId,
             Title = item.Title,
             ThumbnailUrl = item.ThumbnailUrl,
             Status = MapToDbStatus(item.Status),
@@ -1108,6 +1137,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             QueueId = dbItem.QueueId,
             Url = dbItem.Url,
             VpnRoute = dbItem.VpnRoute,
+            ProfileId = dbItem.ProfileId,
             Domain = ExtractDomain(dbItem.Url), // Extract domain from URL
             Title = dbItem.Title ?? "Unknown",
             ThumbnailUrl = dbItem.ThumbnailUrl ?? string.Empty,

@@ -11,6 +11,9 @@ public class DownloadQueueItem
     public Guid QueueId { get; set; }
     public string Url { get; set; } = string.Empty;
     public string? VpnRoute { get; set; }
+
+    /// <summary>The download profile chosen when it was added; null follows Settings. Added by SchemaRepair.</summary>
+    public int? ProfileId { get; set; }
     public string? Title { get; set; }
     public string? ThumbnailUrl { get; set; }
     public DownloadStatus Status { get; set; }

@@ -208,6 +208,11 @@
                                                           TextTrimming="CharacterEllipsis"
                                                           ToolTip.Tip="{Binding Source}"
                                                           IsVisible="{Binding Source, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <TextBlock Text="{Binding ProfileDisplay}"
+                                                          FontSize="12"
+                                                          Foreground="{DynamicResource TextSecondaryBrush}"
+                                                          TextTrimming="CharacterEllipsis"
+                                                          IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <TextBlock Text="{Binding Url}"
                                                           Classes="Meta"
                                                           TextTrimming="CharacterEllipsis"/>
@@ -664,7 +669,7 @@
                IsVisible="{Binding IsAddUrlDialogOpen}">
             <Border Classes="Dialog"
                    Width="500"
-                   MaxHeight="400"
+                   MaxHeight="560"
                     VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto,Auto,Auto">
                     <!-- Dialog Header -->
@@ -694,6 +699,12 @@
                                 <ComboBox AutomationProperties.Name="VPN route"
                                           ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
                                 <TextBlock Text="App default automatically cycles imported servers when needed." Classes="Meta" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,0,12" Spacing="4">
+                                <TextBlock Text="Download profile" Classes="SectionHeader"/>
+                                <ComboBox AutomationProperties.Name="Download profile"
+                                          ItemsSource="{Binding AvailableProfiles}" SelectedItem="{Binding SelectedProfile}"/>
+                                <TextBlock Text="Use settings follows Settings. A playlist's videos all get the chosen profile." Classes="Meta" TextWrapping="Wrap"/>
                             </StackPanel>
 
                             <!-- Playlist Info Panel (Shown when playlist detected) -->

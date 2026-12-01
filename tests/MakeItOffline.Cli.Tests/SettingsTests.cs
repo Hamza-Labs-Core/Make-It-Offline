@@ -1,4 +1,6 @@
 using FluentAssertions;
+using MakeItOffline.Avalonia.Models.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace MakeItOffline.Cli.Tests;
 
@@ -217,6 +219,124 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
     {
         await app.RunAsync("click", "Close settings");
         await app.RunAsync("wait", "button:Reset to Defaults", "--gone");
+    }
+
+    private const string Profiles = "#ProfilesList";
+
+    private DownloadProfile? FindProfile(string name)
+    {
+        using var context = app.OpenDatabase();
+        return context.DownloadProfiles.AsNoTracking().FirstOrDefault(p => p.Name == name);
+    }
+
+    [Fact]
+    public async Task Profiles_ShouldListTheBuiltInOnes()
+    {
+        var rows = await app.RowsAsync(Profiles);
+
+        foreach (var name in new[] { "Best Quality", "1080p", "720p", "480p", "Audio Only (MP3)", "Audio Only (Best)" })
+            rows.Should().Contain(r => r.Contains(name) && r.Contains("Built-in"), $"{name} is built in");
+        (await app.RunAsync("get", $"{Profiles} >> row:720p >> Edit", "enabled")).Should().Be("no");
+    }
+
+    [Fact]
+    public async Task Profiles_New_ShouldSaveTheProfile()
+    {
+        await app.RunAsync("click", "button:New profile");
+        await app.RunAsync("type", "Profile name", "My 720p");
+        await app.RunAsync("set", "Profile video quality", "720");
+        await app.RunAsync("set", "Profile container", "mkv");
+        await app.RunAsync("check", "Embed thumbnail");
+        await app.RunAsync("type", "Profile extra arguments", "--no-mtime");
+        await app.RunAsync("click", "button:Save profile");
+
+        await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(Profiles)).Any(r => r.Contains("My 720p")), "the profile is listed");
+        var saved = FindProfile("My 720p")!;
+        saved.IsBuiltIn.Should().BeFalse();
+        saved.VideoQuality.Should().Be("720");
+        saved.Format.Should().Be("mkv");
+        saved.EmbedThumbnail.Should().BeTrue();
+        saved.CustomArguments.Should().Be("--no-mtime");
+    }
+
+    [Fact]
+    public async Task Profiles_CloneThenEdit_ShouldSaveTheCopy()
+    {
+        await app.RunAsync("click", $"{Profiles} >> row:Audio Only (MP3) >> Clone");
+        (await app.RunAsync("get", "Profile name")).Should().Be("Audio Only (MP3) copy");
+        await app.RunAsync("type", "Profile name", "My MP3");
+        await app.RunAsync("set", "Profile audio quality", "320");
+        await app.RunAsync("click", "button:Save profile");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(FindProfile("My MP3") != null), "the copy is saved");
+        FindProfile("My MP3")!.AudioQuality.Should().Be("320");
+        FindProfile("My MP3")!.AudioOnly.Should().BeTrue();
+
+        await app.RunAsync("click", $"{Profiles} >> row:My MP3 >> Edit");
+        await app.RunAsync("set", "Profile audio format", "m4a");
+        await app.RunAsync("click", "button:Save profile");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(FindProfile("My MP3")?.AudioFormat == "m4a"), "the change is saved");
+        FindProfile("Audio Only (MP3)")!.AudioQuality.Should().Be("192", "the built-in profile is not changed");
+    }
+
+    [Fact]
+    public async Task Profiles_NotAllowedValues_ShouldKeepSaveDisabled()
+    {
+        await app.RunAsync("click", "button:New profile");
+        await app.RunAsync("type", "Profile name", "Sorted by uploader");
+        await app.RunAsync("type", "Profile file-name template", "%(uploader)s/%(title)s.%(ext)s");
+        (await app.RunAsync("get", "button:Save profile", "enabled")).Should().Be("no");
+        (await app.RunAsync("text")).Should().Contain("file name only");
+
+        await app.RunAsync("clear", "Profile file-name template");
+        await app.RunAsync("type", "Profile extra arguments", "--exec \"rm x\"");
+        (await app.RunAsync("get", "button:Save profile", "enabled")).Should().Be("no");
+        (await app.RunAsync("text")).Should().Contain("cannot be used in a profile");
+
+        await app.RunAsync("click", "button:Cancel");
+        FindProfile("Sorted by uploader").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Profiles_DeleteOfAProfileInUse_ShouldBeRefused()
+    {
+        await using (var context = app.OpenDatabase())
+        {
+            var profile = new DownloadProfile { Name = "Used by a channel", VideoQuality = "720", CreatedAt = DateTime.UtcNow };
+            context.DownloadProfiles.Add(profile);
+            context.Channels.Add(new Channel
+            {
+                Url = "https://www.youtube.com/@profileuser",
+                Name = "Profile user",
+                IsSubscribed = true,
+                LastChecked = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
+                DownloadProfile = profile
+            });
+            await context.SaveChangesAsync();
+        }
+
+        try
+        {
+            // Opening Settings lists the profiles again
+            await app.RunAsync("home");
+            await app.RunAsync("open", "settings");
+            await app.RunAsync("wait", $"{Profiles} >> row:Used by a channel");
+            (await app.RowsAsync(Profiles)).Single(r => r.Contains("Used by a channel")).Should().Contain("Used by 1 channel or playlist");
+
+            await app.RunAsync("click", $"{Profiles} >> row:Used by a channel >> Delete");
+
+            await app.RunAsync("wait", "text:used by 1 channel(s) or playlist(s)");
+            FindProfile("Used by a channel").Should().NotBeNull();
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Profile user");
+        }
+
+        await app.RunAsync("home");
+        await app.RunAsync("open", "settings");
+        await app.RunAsync("click", $"{Profiles} >> row:Used by a channel >> Delete");
+        await AppFixture.EventuallyAsync(() => Task.FromResult(FindProfile("Used by a channel") == null), "an unused profile is deleted");
     }
 
     private static string Config(string privateKey, string publicKey) => $"""

@@ -189,6 +189,21 @@ public class InitializationService
             await VideoPlayerService.WarmUpAsync(playerLogger);
         });
 
+        // The built-in download profiles; a profile only applies when one is chosen, so this changes no download
+        var profiles = _serviceProvider.GetService<ProfilesService>();
+        if (profiles != null)
+        {
+            try
+            {
+                await profiles.InitializeDefaultProfilesAsync();
+            }
+            catch (Exception ex)
+            {
+                // Downloads still work without them; the profile lists are then empty
+                Log.Error(ex, "Failed to create the built-in download profiles");
+            }
+        }
+
         // Channels imported before download folders were stored get the folder their videos live in
         var contextFactory = _serviceProvider.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<Data.MakeItOfflineDbContext>>();
         var logger = _serviceProvider.GetService<ILoggerService>();

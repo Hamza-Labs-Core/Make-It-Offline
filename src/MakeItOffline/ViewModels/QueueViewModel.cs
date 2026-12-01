@@ -30,8 +30,19 @@ public partial class QueueViewModel : ViewModelBase
     private readonly IDuplicateDetectionService? _duplicateDetectionService;
     private readonly DispatcherTimer _statisticsTimer;
     private readonly AppSettings? _settings;
+    private readonly ProfilesService? _profilesService;
 
     public List<string> AvailableVpnRoutes => VpnRoutes.Choices(_settings?.VpnGateways);
+
+    /// <summary>"Use settings (no profile)" and every download profile, loaded each time Add URL opens.</summary>
+    [ObservableProperty]
+    private List<ProfileChoice> _availableProfiles = [ProfileChoice.UseSettings];
+
+    [ObservableProperty]
+    private ProfileChoice? _selectedProfile = ProfileChoice.UseSettings;
+
+    /// <summary>Finishes when the profiles of the open Add URL dialog are listed.</summary>
+    internal Task ProfileChoicesLoaded { get; private set; } = Task.CompletedTask;
 
     [ObservableProperty]
     private string _selectedVpnRoute = VpnRoutes.Default;
@@ -129,8 +140,10 @@ public partial class QueueViewModel : ViewModelBase
         IBatchImportService batchImportService,
         IPlaylistInfoService? playlistInfoService = null,
         IDuplicateDetectionService? duplicateDetectionService = null,
-        AppSettings? settings = null)
+        AppSettings? settings = null,
+        ProfilesService? profilesService = null)
     {
+        _profilesService = profilesService;
         _queueManager = queueManager;
         _logger = logger;
         _batchImportService = batchImportService;
@@ -241,6 +254,7 @@ public partial class QueueViewModel : ViewModelBase
     private void ShowAddUrlDialog()
     {
         ResetVpnRoute();
+        ProfileChoicesLoaded = LoadProfileChoicesAsync();
         NewUrl = string.Empty;
         IsPlaylistMode = false;
         PlaylistVideoCount = 0;
@@ -273,6 +287,7 @@ public partial class QueueViewModel : ViewModelBase
         {
             var trimmedUrl = NewUrl.Trim();
             var route = VpnRoutes.Selection(SelectedVpnRoute);
+            var profile = SelectedProfile ?? ProfileChoice.UseSettings;
 
             // Check for duplicates if service is available
             if (_duplicateDetectionService != null)
@@ -324,8 +339,8 @@ public partial class QueueViewModel : ViewModelBase
             }
 
             // Add as single URL
-            await QueueOnRouteAsync(trimmedUrl, route);
-            _logger.LogInformation("Added URL to queue: {Url}", trimmedUrl);
+            await QueueOnRouteAsync(trimmedUrl, route, profile.Id);
+            _logger.LogInformation("Added URL to queue: {Url}, Profile={Profile}", trimmedUrl, profile.Name);
             IsAddUrlDialogOpen = false;
             NewUrl = string.Empty;
             IsPlaylistMode = false;
@@ -350,8 +365,9 @@ public partial class QueueViewModel : ViewModelBase
         {
             var trimmedUrl = NewUrl.Trim();
             var route = VpnRoutes.Selection(SelectedVpnRoute);
-            _logger.LogInformation("Downloading playlist: URL={Url}, DownloadThumbnails={Thumbnails}, DownloadSubtitles={Subtitles}",
-                trimmedUrl, DownloadThumbnails, DownloadSubtitles);
+            var profile = SelectedProfile ?? ProfileChoice.UseSettings;
+            _logger.LogInformation("Downloading playlist: URL={Url}, DownloadThumbnails={Thumbnails}, DownloadSubtitles={Subtitles}, Profile={Profile}",
+                trimmedUrl, DownloadThumbnails, DownloadSubtitles, profile.Name);
 
             // Fetch all videos in the playlist
             var videos = route == null
@@ -366,7 +382,7 @@ public partial class QueueViewModel : ViewModelBase
 
             // Add all video URLs to the queue
             var videoUrls = videos.Select(v => v.Url).ToList();
-            await QueueBatchOnRouteAsync(videoUrls, route);
+            await QueueBatchOnRouteAsync(videoUrls, route, profile.Id);
 
             _logger.LogInformation("Added {Count} videos from playlist to queue", videos.Count);
 
@@ -414,7 +430,7 @@ public partial class QueueViewModel : ViewModelBase
             _logger.LogInformation("User chose to download anyway despite duplicates: {Url}", trimmedUrl);
 
             // Add to queue without checking duplicates again
-            await QueueOnRouteAsync(trimmedUrl, VpnRoutes.Selection(SelectedVpnRoute));
+            await QueueOnRouteAsync(trimmedUrl, VpnRoutes.Selection(SelectedVpnRoute), SelectedProfile?.Id);
             _logger.LogInformation("Added URL to queue (override duplicates): {Url}", trimmedUrl);
 
             IsAddUrlDialogOpen = false;
@@ -1156,21 +1172,30 @@ public partial class QueueViewModel : ViewModelBase
         SelectedVpnRoute = VpnRoutes.Default;
     }
 
-    private Task QueueOnRouteAsync(string url, string? route)
-        => route == null
-            ? _queueManager.AddToQueueAsync(url)
-            : _queueManager.AddToQueueAsync(url, Models.DownloadPriority.Normal, route);
-
-    private async Task QueueBatchOnRouteAsync(List<string> urls, string? route)
+    private async Task LoadProfileChoicesAsync()
     {
-        if (route == null)
+        var choices = await ProfileChoice.LoadAsync(_profilesService, _logger);
+        AvailableProfiles = choices;
+        SelectedProfile = choices[0];
+    }
+
+    private Task QueueOnRouteAsync(string url, string? route, int? profileId = null)
+        => profileId != null
+            ? _queueManager.AddToQueueAsync(url, Models.DownloadPriority.Normal, route, profileId)
+            : route == null
+                ? _queueManager.AddToQueueAsync(url)
+                : _queueManager.AddToQueueAsync(url, Models.DownloadPriority.Normal, route);
+
+    private async Task QueueBatchOnRouteAsync(List<string> urls, string? route, int? profileId = null)
+    {
+        if (route == null && profileId == null)
         {
             await _queueManager.AddBatchToQueueAsync(urls);
             return;
         }
 
         foreach (var url in urls)
-            await QueueOnRouteAsync(url, route);
+            await QueueOnRouteAsync(url, route, profileId);
     }
 
     #endregion

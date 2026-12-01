@@ -78,7 +78,8 @@ public class DownloadServiceTests : IDisposable
         IVideoRepository? videoRepository = null,
         ICredentialService? credentialService = null,
         FakeYtDlpRunner? runner = null,
-        IVpnGatewayManager? vpnGatewayManager = null)
+        IVpnGatewayManager? vpnGatewayManager = null,
+        IProfileRepository? profileRepository = null)
     {
         return new DownloadService(
             settings ?? _testSettings,
@@ -86,7 +87,8 @@ public class DownloadServiceTests : IDisposable
             _mockLogger.Object,
             credentialService,
             runner ?? new FakeYtDlpRunner(),
-            vpnGatewayManager)
+            vpnGatewayManager,
+            profileRepository)
         {
             TartubeLibraryFolder = () => TartubeLibrary
         };
@@ -1044,6 +1046,195 @@ public class DownloadServiceTests : IDisposable
         opts.ExtractAudio.Should().BeTrue();
         opts.Username.Should().Be("alice");
         opts.Password.Should().Be("secret123");
+    }
+
+    #endregion
+
+    #region Which profile a download uses, and what it changes
+
+    private static DownloadProfile Mp3Profile(int id = 50) => new()
+    {
+        Id = id,
+        Name = "Audio Only (MP3)",
+        AudioOnly = true,
+        AudioFormat = "mp3",
+        AudioQuality = "192",
+        IsBuiltIn = true
+    };
+
+    private static DownloadProfile HdProfile(int id = 51) => new()
+    {
+        Id = id,
+        Name = "720p",
+        VideoQuality = "720",
+        Format = "mkv",
+        IsBuiltIn = true
+    };
+
+    private Video ExistingVideo(int id, Channel? channel = null) => new()
+    {
+        Id = id,
+        Url = $"https://www.youtube.com/watch?v=profile{id:0000}",
+        Title = $"Profile video {id}",
+        ChannelId = channel?.Id,
+        Channel = channel
+    };
+
+    private async Task<OptionSet> DownloadAsync(
+        Video video,
+        Mock<IVideoRepository>? repository = null,
+        IProfileRepository? profiles = null,
+        DownloadItem? item = null,
+        AppSettings? settings = null)
+    {
+        var runner = new FakeYtDlpRunner();
+        var service = CreateService(settings: settings, videoRepository: (repository ?? CreateDefaultVideoRepositoryMock(video)).Object,
+            runner: runner, profileRepository: profiles);
+
+        await service.DownloadVideoAsync(item ?? new DownloadItem { Url = video.Url, Title = video.Title });
+
+        runner.DownloadCalls.Should().ContainSingle();
+        return runner.DownloadCalls[0].Options!;
+    }
+
+    [Fact]
+    public async Task Download_WhenOnlyItsPlaylistHasAProfile_ShouldUseThePlaylistsProfile()
+    {
+        var video = ExistingVideo(20, new Channel { Id = 8, Name = "No profile", Url = "https://www.youtube.com/@noprofile" });
+        var repository = CreateDefaultVideoRepositoryMock(video);
+        repository.Setup(r => r.GetPlaylistProfileAsync(20)).ReturnsAsync(new PlaylistProfile("Lectures", Mp3Profile()));
+
+        var options = await DownloadAsync(video, repository);
+
+        options.ExtractAudio.Should().BeTrue();
+        options.AudioFormat.Should().Be(AudioConversionFormat.Mp3);
+    }
+
+    [Fact]
+    public async Task Download_WhenItsChannelAndPlaylistHaveProfiles_ShouldUseTheChannelsProfile()
+    {
+        var video = ExistingVideo(21, new Channel { Id = 9, Name = "HD channel", Url = "https://www.youtube.com/@hd", DownloadProfile = HdProfile() });
+        var repository = CreateDefaultVideoRepositoryMock(video);
+        repository.Setup(r => r.GetPlaylistProfileAsync(21)).ReturnsAsync(new PlaylistProfile("Lectures", Mp3Profile()));
+
+        var options = await DownloadAsync(video, repository);
+
+        options.ExtractAudio.Should().NotBe(true);
+        options.Format.Should().Be("bestvideo[height<=720]+bestaudio/best[height<=720]");
+        options.MergeOutputFormat.Should().Be(DownloadMergeFormat.Mkv);
+    }
+
+    [Fact]
+    public async Task Download_WithAProfileChosenForTheItem_ShouldBeatTheChannelsProfile()
+    {
+        var video = ExistingVideo(22, new Channel { Id = 10, Name = "HD channel", Url = "https://www.youtube.com/@hd2", DownloadProfile = HdProfile() });
+        var profiles = new Mock<IProfileRepository>();
+        profiles.Setup(p => p.GetByIdAsync(50)).ReturnsAsync(Mp3Profile());
+
+        var options = await DownloadAsync(video, profiles: profiles.Object,
+            item: new DownloadItem { Url = video.Url, Title = video.Title, ProfileId = 50 });
+
+        options.ExtractAudio.Should().BeTrue();
+        options.AudioFormat.Should().Be(AudioConversionFormat.Mp3);
+        options.ToString().Should().Contain("--audio-quality \"192K\"");
+    }
+
+    [Fact]
+    public async Task Download_WhenTheChosenProfileWasDeleted_ShouldUseSettingsAndStillDownload()
+    {
+        var video = ExistingVideo(23);
+        var profiles = new Mock<IProfileRepository>();
+        profiles.Setup(p => p.GetByIdAsync(77)).ReturnsAsync((DownloadProfile?)null);
+        var settings = new AppSettings { DownloadFolder = _testDownloadFolder, PreferredQuality = "480p" };
+
+        var options = await DownloadAsync(video, profiles: profiles.Object, settings: settings,
+            item: new DownloadItem { Url = video.Url, Title = video.Title, ProfileId = 77 });
+
+        options.ExtractAudio.Should().NotBe(true);
+        options.Format.Should().Be("bestvideo[height<=480]+bestaudio/best[height<=480]");
+    }
+
+    [Fact]
+    public async Task Download_WithoutAChosenProfile_ShouldFollowSettingsEvenWhenADefaultProfileExists()
+    {
+        var video = ExistingVideo(24);
+        var profiles = new Mock<IProfileRepository>();
+        profiles.Setup(p => p.GetDefaultProfileAsync()).ReturnsAsync(new DownloadProfile
+        {
+            Id = 1, Name = "Best Quality", VideoQuality = "best", Format = "mp4", EmbedMetadata = true, IsBuiltIn = true, IsDefault = true
+        });
+        var settings = new AppSettings { DownloadFolder = _testDownloadFolder, PreferredQuality = "720p" };
+
+        var options = await DownloadAsync(video, profiles: profiles.Object, settings: settings);
+
+        options.Format.Should().Be("bestvideo[height<=720]+bestaudio/best[height<=720]");
+        options.MergeOutputFormat.Should().NotBe(DownloadMergeFormat.Mp4);
+        options.EmbedMetadata.Should().NotBe(true);
+        profiles.Verify(p => p.GetDefaultProfileAsync(), Times.Never);
+    }
+
+    [Fact]
+    public async Task Download_WithExtraArguments_ShouldPassThemToYtDlpButNeverForbiddenOnes()
+    {
+        var profile = new DownloadProfile
+        {
+            Id = 60,
+            Name = "Mine",
+            // Saved before the rules existed: the forbidden ones are left out with a warning
+            CustomArguments = "--no-mtime --limit-rate 2M --exec \"rm x\" --sponsorblock-remove \"sponsor,intro\" -o x.%(ext)s"
+        };
+        var video = ExistingVideo(25, new Channel { Id = 11, Name = "Args", Url = "https://www.youtube.com/@args", DownloadProfile = profile });
+
+        var arguments = (await DownloadAsync(video)).ToString();
+
+        arguments.Should().Contain("--no-mtime").And.Contain("--limit-rate \"2M\"").And.Contain("--sponsorblock-remove \"sponsor,intro\"");
+        arguments.Should().NotContain("--exec").And.NotContain("-o x.");
+    }
+
+    [Fact]
+    public async Task Download_WithAProfileFileNameTemplate_ShouldStillGoIntoTheChannelsFolder()
+    {
+        var channelFolder = Path.Combine(_testDownloadFolder, "Library", "Lectures channel");
+        var profile = new DownloadProfile { Id = 61, Name = "Dated", OutputTemplate = "%(upload_date)s %(title)s.%(ext)s" };
+        var video = ExistingVideo(26, new Channel
+        {
+            Id = 12, Name = "Lectures channel", Url = "https://www.youtube.com/@lectures", DownloadFolder = channelFolder, DownloadProfile = profile
+        });
+
+        var options = await DownloadAsync(video);
+
+        options.Output.Should().Be(Path.Combine(channelFolder, "%(upload_date)s %(title)s.%(ext)s"));
+    }
+
+    [Fact]
+    public async Task Download_WithASavedTemplateThatHasFolders_ShouldIgnoreItAndUseTheChannelsFolder()
+    {
+        var channelFolder = Path.Combine(_testDownloadFolder, "Library", "Old profile channel");
+        var profile = new DownloadProfile { Id = 62, Name = "Old", OutputTemplate = "%(uploader)s/%(title)s.%(ext)s" };
+        var video = ExistingVideo(27, new Channel
+        {
+            Id = 13, Name = "Old profile channel", Url = "https://www.youtube.com/@old", DownloadFolder = channelFolder, DownloadProfile = profile
+        });
+
+        var options = await DownloadAsync(video);
+
+        options.Output.Should().Be(Path.Combine(channelFolder, "%(title)s.%(ext)s"));
+    }
+
+    [Theory]
+    [InlineData("mp3", AudioConversionFormat.Mp3)]
+    [InlineData("m4a", AudioConversionFormat.M4a)]
+    [InlineData("opus", AudioConversionFormat.Opus)]
+    [InlineData("best", AudioConversionFormat.Best)]
+    public async Task Download_WithAnAudioOnlyProfile_ShouldAskForItsAudioFormat(string format, AudioConversionFormat expected)
+    {
+        var profile = new DownloadProfile { Id = 63, Name = "Audio", AudioOnly = true, AudioFormat = format };
+        var video = ExistingVideo(28, new Channel { Id = 14, Name = "Audio", Url = "https://www.youtube.com/@audio", DownloadProfile = profile });
+
+        var options = await DownloadAsync(video);
+
+        options.ExtractAudio.Should().BeTrue();
+        options.AudioFormat.Should().Be(expected);
     }
 
     #endregion

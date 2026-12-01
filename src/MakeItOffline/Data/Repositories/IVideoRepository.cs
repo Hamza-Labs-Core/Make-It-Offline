@@ -19,6 +19,11 @@ public enum VideoSortBy
 }
 
 /// <summary>
+/// The download profile of a playlist that holds a video, and that playlist's name for the log.
+/// </summary>
+public sealed record PlaylistProfile(string PlaylistName, DownloadProfile Profile);
+
+/// <summary>
 /// Repository interface for Video entity operations
 /// </summary>
 public interface IVideoRepository
@@ -34,6 +39,11 @@ public interface IVideoRepository
     /// Download folder of a playlist containing the video, if any playlist has one (alphabetical by name when several do).
     /// </summary>
     Task<string?> GetPlaylistDownloadFolderAsync(int videoId);
+
+    /// <summary>
+    /// The profile of the first playlist (alphabetical by name) that holds the video and has a profile, or null.
+    /// </summary>
+    Task<PlaylistProfile?> GetPlaylistProfileAsync(int videoId);
 
     /// <summary>
     /// A channel's download folder. A channel without one is given the folder holding most of its downloaded

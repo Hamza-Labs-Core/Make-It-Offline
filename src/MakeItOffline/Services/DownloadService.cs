@@ -62,6 +62,7 @@ public class DownloadService
     private readonly AppSettings _settings;
     private readonly ICredentialService? _credentialService;
     private readonly IVpnGatewayManager? _vpnGatewayManager;
+    private readonly IProfileRepository? _profileRepository;
 
     /// <summary>
     /// Tartube's data folder, where a channel without a folder gets one when no channel has a folder yet.
@@ -81,8 +82,9 @@ public class DownloadService
         IVideoRepository videoRepository,
         ILoggerService logger,
         ICredentialService? credentialService = null,
-        IVpnGatewayManager? vpnGatewayManager = null)
-        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null, vpnGatewayManager)
+        IVpnGatewayManager? vpnGatewayManager = null,
+        IProfileRepository? profileRepository = null)
+        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null, vpnGatewayManager, profileRepository)
     {
     }
 
@@ -92,13 +94,15 @@ public class DownloadService
         ILoggerService logger,
         ICredentialService? credentialService,
         IYtDlpRunner? ytDlpRunner,
-        IVpnGatewayManager? vpnGatewayManager = null)
+        IVpnGatewayManager? vpnGatewayManager = null,
+        IProfileRepository? profileRepository = null)
     {
         _settings = settings;
         _videoRepository = videoRepository;
         _logger = logger;
         _credentialService = credentialService;
         _vpnGatewayManager = vpnGatewayManager;
+        _profileRepository = profileRepository;
         _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
 
         var downloadFolder = DownloadFolder;
@@ -268,6 +272,31 @@ public class DownloadService
         {
             _logger.LogWarning("Could not look up the channel and playlists of {Url}: {Error}", item.Url, ex.Message);
         }
+
+        await FillProfileNameAsync(item);
+    }
+
+    /// <summary>
+    /// Shows on the item the name of the profile chosen for it. A profile deleted since shows nothing; the
+    /// download then follows Settings.
+    /// </summary>
+    private async Task FillProfileNameAsync(DownloadItem item)
+    {
+        if (item.ProfileId is not int profileId || _profileRepository == null)
+            return;
+
+        try
+        {
+            var profile = await _profileRepository.GetByIdAsync(profileId);
+            item.ProfileName = profile?.Name;
+            if (profile == null)
+                _logger.LogWarning("The profile {ProfileId} chosen for {Url} no longer exists; it will download with Settings",
+                    profileId, item.Url);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not look up profile {ProfileId} for {Url}: {Error}", profileId, item.Url, ex.Message);
+        }
     }
 
     /// <summary>
@@ -432,6 +461,7 @@ public class DownloadService
         var stopwatch = Stopwatch.StartNew();
         var downloadId = Guid.NewGuid();
         var initialTitle = GetInitialTerminalTitle(item);
+        profile ??= await FindChosenProfileAsync(item);
 
         terminal.AppendLine($"Starting download: {initialTitle}");
         terminal.AppendLine($"URL: {item.Url}");
@@ -523,17 +553,33 @@ public class DownloadService
                 videoEntity = await _videoRepository.UpdateAsync(videoEntity);
             }
 
-            // Resolve download profile: use passed profile, or video's profile, or channel's profile
+            // The profile chosen for this download, else the video's, the channel's, then a playlist's.
+            // Without any of them the download follows Settings: a default profile never applies by itself.
             if (profile == null)
             {
-                profile = videoEntity.DownloadProfile
-                    ?? videoEntity.Channel?.DownloadProfile;
+                var from = videoEntity.DownloadProfile != null ? "video"
+                    : videoEntity.Channel?.DownloadProfile != null ? "channel"
+                    : null;
+                profile = videoEntity.DownloadProfile ?? videoEntity.Channel?.DownloadProfile;
+                if (profile == null && videoEntity.Id > 0)
+                {
+                    var playlistProfile = await _videoRepository.GetPlaylistProfileAsync(videoEntity.Id);
+                    if (playlistProfile != null)
+                    {
+                        profile = playlistProfile.Profile;
+                        from = $"playlist '{playlistProfile.PlaylistName}'";
+                    }
+                }
 
                 if (profile != null)
                 {
-                    _logger.LogInformation("Using profile from {Source}: ProfileId={ProfileId}, ProfileName={ProfileName}",
-                        videoEntity.DownloadProfile != null ? "video" : "channel",
-                        profile.Id, profile.Name);
+                    _logger.LogInformation("Using profile from {Source}: ProfileId={ProfileId}, ProfileName={ProfileName}, Url={Url}",
+                        from ?? "video", profile.Id, profile.Name, item.Url);
+                    terminal.AppendLine($"Profile: {profile.Name} (from the {from})");
+                }
+                else
+                {
+                    _logger.LogDebug("No profile for {Url}: following Settings", item.Url);
                 }
             }
 
@@ -1262,18 +1308,51 @@ public class DownloadService
     }
 
     /// <summary>
+    /// The profile chosen when the download was added. A profile deleted since is skipped with a warning, and the
+    /// download goes on with the video's, channel's or playlist's profile, or Settings.
+    /// </summary>
+    private async Task<DownloadProfile?> FindChosenProfileAsync(DownloadItem item)
+    {
+        if (item.ProfileId is not int profileId)
+            return null;
+        if (_profileRepository == null)
+        {
+            _logger.LogWarning("Profile {ProfileId} was chosen for {Url}, but profiles are not available here", profileId, item.Url);
+            return null;
+        }
+
+        try
+        {
+            var profile = await _profileRepository.GetByIdAsync(profileId);
+            if (profile == null)
+            {
+                _logger.LogWarning("The profile {ProfileId} chosen for {Url} was deleted; downloading without it", profileId, item.Url);
+                return null;
+            }
+
+            _logger.LogInformation("Using the profile chosen for the download: ProfileId={ProfileId}, ProfileName={ProfileName}, Url={Url}",
+                profile.Id, profile.Name, item.Url);
+            return profile;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not read profile {ProfileId} for {Url}; downloading without it", profileId, item.Url);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Apply profile settings to OptionSet
     /// </summary>
     private void ApplyProfileSettings(DownloadProfile profile, OptionSet options)
     {
-
-        // Apply profile settings
         if (profile.AudioOnly)
         {
             options.ExtractAudio = true;
-            if (!string.IsNullOrEmpty(profile.AudioFormat))
+            options.AudioFormat = ToAudioFormat(profile.AudioFormat);
+            if (TryGetBitrate(profile.AudioQuality, out var kbps))
             {
-                options.AudioFormat = YoutubeDLSharp.Options.AudioConversionFormat.Best;
+                options.AddCustomOption("--audio-quality", $"{kbps}K");
             }
         }
         else
@@ -1300,32 +1379,12 @@ public class DownloadService
             }
 
             // Merge output format
-            if (!string.IsNullOrEmpty(profile.Format))
+            var container = ToMergeFormat(profile.Format);
+            if (container != DownloadMergeFormat.Unspecified)
             {
-                options.MergeOutputFormat = YoutubeDLSharp.Options.DownloadMergeFormat.Mp4;
+                options.MergeOutputFormat = container;
             }
         }
-
-        // Subtitle options
-        // Note: These options may require specific yt-dlp configuration
-        // if (!string.IsNullOrEmpty(profile.SubtitleLanguages) || profile.DownloadAllSubtitles)
-        // {
-        //     options.WriteSubtitles = true;
-
-        //     if (profile.IncludeAutoGeneratedSubtitles)
-        //     {
-        //         options.WriteAutoSub = true;
-        //     }
-
-        //     if (profile.DownloadAllSubtitles)
-        //     {
-        //         options.SubLang = "all";
-        //     }
-        //     else if (!string.IsNullOrEmpty(profile.SubtitleLanguages))
-        //     {
-        //         options.SubLang = profile.SubtitleLanguages;
-        //     }
-        // }
 
         // Embedding options
         if (profile.EmbedSubtitles)
@@ -1343,12 +1402,22 @@ public class DownloadService
             options.EmbedMetadata = true;
         }
 
-        // Custom output template
-        if (!string.IsNullOrEmpty(profile.OutputTemplate))
+        // A file name only: the folder still comes from the channel or playlist (OrganizeOutputPath)
+        if (!string.IsNullOrWhiteSpace(profile.OutputTemplate))
         {
-            options.Output = Path.Combine(DownloadFolder, profile.OutputTemplate);
+            var problem = ProfileValidator.ValidateOutputTemplate(profile.OutputTemplate);
+            if (problem == null)
+            {
+                options.Output = Path.Combine(DownloadFolder, profile.OutputTemplate);
+            }
+            else
+            {
+                _logger.LogWarning("Profile '{ProfileName}' ({ProfileId}) has a file-name template that is not used: {Problem}",
+                    profile.Name, profile.Id, problem);
+            }
         }
 
+        ApplyCustomArguments(profile, options);
 
         // Apply bandwidth limiting options
         var bandwidthOptions = GetBandwidthOptionsFromSettings();
@@ -1370,11 +1439,73 @@ public class DownloadService
         {
             _logger.LogDebug("Applying cookie authentication: {CookieOptions}", string.Join(" ", cookieOptions));
         }
-
-        // Custom arguments would need to be handled separately as YoutubeDLSharp
-        // doesn't expose all yt-dlp options directly
-        // They would be passed via the CustomArgs property if available
     }
+
+    /// <summary>
+    /// The profile's extra yt-dlp options. Options that would move files or run programs are left out with a
+    /// warning (profiles saved before the rules existed may have them).
+    /// </summary>
+    private void ApplyCustomArguments(DownloadProfile profile, OptionSet options)
+    {
+        if (string.IsNullOrWhiteSpace(profile.CustomArguments))
+            return;
+
+        IReadOnlyList<(string Flag, string? Value)> arguments;
+        try
+        {
+            arguments = ProfileValidator.ParseArguments(profile.CustomArguments);
+        }
+        catch (FormatException ex)
+        {
+            _logger.LogWarning("Profile '{ProfileName}' ({ProfileId}) has extra arguments that are not used: {Problem}",
+                profile.Name, profile.Id, ex.Message);
+            return;
+        }
+
+        var applied = new List<string>();
+        foreach (var (flag, value) in arguments)
+        {
+            if (ProfileValidator.IsForbidden(flag))
+            {
+                _logger.LogWarning("Profile '{ProfileName}' ({ProfileId}): {Argument} is not passed to yt-dlp, it cannot be used in a profile",
+                    profile.Name, profile.Id, flag);
+                continue;
+            }
+
+            if (value == null)
+                options.AddCustomOption(flag, true);
+            else
+                options.AddCustomOption(flag, value);
+            applied.Add(value == null ? flag : $"{flag} {value}");
+        }
+
+        _logger.LogInformation("Profile '{ProfileName}' ({ProfileId}) extra arguments: {Arguments}",
+            profile.Name, profile.Id, string.Join(" ", applied));
+    }
+
+    private static AudioConversionFormat ToAudioFormat(string? format) => format?.Trim().ToLowerInvariant() switch
+    {
+        "mp3" => AudioConversionFormat.Mp3,
+        "m4a" => AudioConversionFormat.M4a,
+        "opus" => AudioConversionFormat.Opus,
+        "aac" => AudioConversionFormat.Aac,
+        "flac" => AudioConversionFormat.Flac,
+        "vorbis" => AudioConversionFormat.Vorbis,
+        "wav" => AudioConversionFormat.Wav,
+        _ => AudioConversionFormat.Best
+    };
+
+    private static DownloadMergeFormat ToMergeFormat(string? container) => container?.Trim().ToLowerInvariant() switch
+    {
+        "mp4" => DownloadMergeFormat.Mp4,
+        "mkv" => DownloadMergeFormat.Mkv,
+        "webm" => DownloadMergeFormat.Webm,
+        _ => DownloadMergeFormat.Unspecified
+    };
+
+    /// <summary>"192" or "192k" is a bitrate in kbps; "best" and empty leave the quality to yt-dlp.</summary>
+    private static bool TryGetBitrate(string? quality, out int kbps) =>
+        int.TryParse(quality?.Trim().TrimEnd('k', 'K'), out kbps) && kbps > 0;
 
     /// <summary>
     /// Apply authentication options to OptionSet based on URL domain
@@ -1993,7 +2124,7 @@ public class DownloadService
     /// <summary>
     /// Where a download is saved. A channel's own folder wins (for Tartube imports, the folder Tartube used),
     /// then a playlist's folder, then a subfolder named after the channel inside the app's download folder.
-    /// A profile template that already sorts by %(channel)s or %(uploader)s keeps its own layout.
+    /// A profile's template only names the file: the folder is always decided here.
     /// </summary>
     /// <summary>
     /// Makes yt-dlp append the final file path to <paramref name="file"/> in UTF-8 once the file is in place.
@@ -2038,12 +2169,6 @@ public class DownloadService
         string? channelFolder,
         string? playlistFolder)
     {
-        if (currentOutput.Contains("%(channel)s", StringComparison.Ordinal) ||
-            currentOutput.Contains("%(uploader)s", StringComparison.Ordinal))
-        {
-            return currentOutput;
-        }
-
         var fileName = Path.GetFileName(currentOutput);
         var ownFolder = !string.IsNullOrWhiteSpace(channelFolder) ? channelFolder
             : !string.IsNullOrWhiteSpace(playlistFolder) ? playlistFolder
