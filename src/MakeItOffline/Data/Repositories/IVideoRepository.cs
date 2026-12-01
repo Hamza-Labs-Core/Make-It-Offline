@@ -36,10 +36,12 @@ public interface IVideoRepository
     Task<string?> GetPlaylistDownloadFolderAsync(int videoId);
 
     /// <summary>
-    /// The folder holding most of a channel's downloaded videos, ignoring files inside the app's own
-    /// download folder, or null when it has none elsewhere.
+    /// A channel's download folder. A channel without one is given the folder holding most of its downloaded
+    /// videos (outside the app's own download folder), else a folder named after it in the folder where the
+    /// other channels' folders are (or <paramref name="fallbackLibraryFolder"/> when no channel has a folder);
+    /// the folder found is saved. Null when there is nothing to go by.
     /// </summary>
-    Task<string?> GetChannelVideosFolderAsync(int channelId, string? appDownloadFolder);
+    Task<string?> GetChannelFolderAsync(int channelId, string? appDownloadFolder, string? fallbackLibraryFolder = null);
     /// <summary>
     /// Check if a video with the given video ID is downloaded (status = Complete).
     /// Searches for URLs containing the video ID.

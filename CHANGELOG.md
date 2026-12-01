@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.14-beta] - 2026-12-01
+
+### Fixed
+- **Channels without a download folder still downloaded into `Videos\Make-It-Offline`.** The folder repair only gave a channel a folder when its video files or a library folder pointed at one, and found the library only from channels that already had folders. The app now reads Tartube's data folder from Tartube's own `settings.json` (on Windows in its bundled MSYS2 home, on Linux and macOS in the user's configuration folder). A channel without a folder gets an existing folder named after it there, or a new `<library>\<channel name>`, at startup and before each download; the folder is saved to the channel and logged.
+- At startup the repair was given an empty app download folder when the default one was in use, so videos the app had put into `Videos\Make-It-Offline` could become a channel's folder. It now ignores the default folder too, never takes it for the library folder, and moves a channel whose folder is inside it back to its library folder when one exists.
+- The import wizard auto-detects `tartube.db` in the folder Tartube's settings point at.
+- Tests never look at the machine's real Tartube installation.
+
 ## [0.3.13-beta] - 2026-12-01
 
 ### Fixed

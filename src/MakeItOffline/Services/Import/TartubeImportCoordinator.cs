@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Import;
@@ -490,7 +491,11 @@ public class TartubeImportCoordinator
             Path.Combine(home, "Library", "Application Support", "tartube", "tartube.db"),
         };
 
-        foreach (var path in possiblePaths)
+        // The data folder Tartube's own settings point at comes first: it is the one Tartube really uses
+        var dataDirectory = TartubeLocator.FindDataDirectory();
+        var fromSettings = dataDirectory == null ? Array.Empty<string>() : [Path.Combine(dataDirectory, "tartube.db")];
+
+        foreach (var path in fromSettings.Concat(possiblePaths))
         {
             if (File.Exists(path))
             {

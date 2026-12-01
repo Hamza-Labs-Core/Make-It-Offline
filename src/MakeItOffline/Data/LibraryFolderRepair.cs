@@ -30,9 +30,13 @@ public sealed class LibraryFolderRepair
     /// The app's own download folder. Files the app put there itself (into the wrong place) are ignored,
     /// so they never become a channel's folder.
     /// </param>
+    /// <param name="fallbackLibraryFolder">
+    /// The library folder to look in when no channel has a folder to tell where the library is (Tartube's data folder).
+    /// </param>
     /// <returns>How many channels and playlists received a folder.</returns>
     public async Task<(int Channels, int Playlists)> FillMissingFoldersAsync(
         string? appDownloadFolder,
+        string? fallbackLibraryFolder = null,
         CancellationToken cancellationToken = default)
     {
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
@@ -63,13 +67,16 @@ public sealed class LibraryFolderRepair
         // Tartube keeps every channel and playlist in a folder named after it, directly inside its downloads
         // folder. That folder is the common parent of the channel folders found above. A playlist's videos sit
         // in their channels' folders, so for playlists (and channels without videos) the name decides.
-        // Folders already saved, plus the ones just found (not saved yet, so not visible to a query)
+        // Folders already saved, plus the ones just found (not saved yet, so not visible to a query).
+        // Folders inside the app's own download folder say nothing about where the library is.
         var savedFolders = await context.Channels.AsNoTracking()
             .Where(c => c.DownloadFolder != null && c.DownloadFolder != "")
             .Select(c => c.DownloadFolder!)
             .ToListAsync(cancellationToken);
-        var libraryRoot = PickLibraryRoot(savedFolders.Concat(
-            channels.Where(c => !string.IsNullOrWhiteSpace(c.DownloadFolder)).Select(c => c.DownloadFolder!)));
+        var libraryRoot = PickLibraryRoot(savedFolders
+                .Concat(channels.Where(c => !string.IsNullOrWhiteSpace(c.DownloadFolder)).Select(c => c.DownloadFolder!))
+                .Where(folder => !IsInside(folder, appDownloadFolder)))
+            ?? fallbackLibraryFolder;
         var playlistCount = 0;
         if (libraryRoot != null)
         {
@@ -81,6 +88,26 @@ public sealed class LibraryFolderRepair
                 channel.DownloadFolder = folder;
                 channelCount++;
                 _logger.LogInformation("Channel {Channel} now downloads to its existing folder {Folder}", channel.Name, folder);
+            }
+
+            // A channel given a folder inside the app's own download folder (where downloads landed by mistake)
+            // goes back to its library folder when it has one
+            if (!string.IsNullOrWhiteSpace(appDownloadFolder))
+            {
+                var misplaced = (await context.Channels
+                        .Where(c => c.DownloadFolder != null && c.DownloadFolder != "")
+                        .ToListAsync(cancellationToken))
+                    .Where(c => IsInside(c.DownloadFolder!, appDownloadFolder));
+                foreach (var channel in misplaced)
+                {
+                    var folder = FolderByName(libraryRoot, channel.Name);
+                    if (folder == null)
+                        continue;
+                    _logger.LogInformation("Channel {Channel} moves from {OldFolder} back to its library folder {Folder}",
+                        channel.Name, channel.DownloadFolder!, folder);
+                    channel.DownloadFolder = folder;
+                    channelCount++;
+                }
             }
 
             var playlists = await context.Playlists
@@ -102,6 +129,16 @@ public sealed class LibraryFolderRepair
         _logger.LogInformation("Library folder repair: {Channels} channels and {Playlists} playlists received a folder",
             channelCount, playlistCount);
         return (channelCount, playlistCount);
+    }
+
+    /// <summary>Whether a folder is the app's own download folder or inside it.</summary>
+    internal static bool IsInside(string folder, string? appDownloadFolder)
+    {
+        if (string.IsNullOrWhiteSpace(appDownloadFolder))
+            return false;
+        var appRoot = Path.TrimEndingDirectorySeparator(appDownloadFolder) + Path.DirectorySeparatorChar;
+        return (Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar)
+            .StartsWith(appRoot, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -126,6 +163,13 @@ public sealed class LibraryFolderRepair
         var folder = Path.Combine(libraryRoot, name);
         return Directory.Exists(folder) ? folder : null;
     }
+
+    /// <summary>
+    /// The folder a channel without one gets inside the library folder: an existing folder named after it,
+    /// or a new one with its name made safe for the file system.
+    /// </summary>
+    internal static string ChannelFolderInLibrary(string libraryRoot, string name) =>
+        FolderByName(libraryRoot, name) ?? Path.Combine(libraryRoot, DownloadService.SanitizeFolderName(name));
 
     /// <summary>
     /// The folder holding most of the given files, ignoring files inside the app's own download folder.
