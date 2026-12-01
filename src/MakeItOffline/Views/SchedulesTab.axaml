@@ -1,0 +1,161 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:MakeItOffline.Avalonia.ViewModels"
+             xmlns:data="using:MakeItOffline.Avalonia.Models.Data"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             x:Class="MakeItOffline.Avalonia.Views.SchedulesTab"
+             x:DataType="vm:ScheduledDownloadViewModel">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="0,8,0,0">
+        <!-- What schedules do, and adding one -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,14,8">
+            <TextBlock Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center" Classes="Meta"
+                       Text="A schedule checks a channel at the times you choose and downloads the new videos it finds, each check its own operation in Queue → Operations. A URL schedule downloads the URL. Times are your computer's local time. A schedule missed while the app was closed runs once when it starts." />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Top">
+                <Button Content="Refresh" Command="{Binding LoadCommand}" Padding="10,4"
+                        AutomationProperties.Name="Refresh schedules" ToolTip.Tip="Show the schedules' latest runs" />
+                <Button Content="+ Add schedule" Command="{Binding ShowAddDialogCommand}" Classes="PrimaryButton" />
+            </StackPanel>
+        </Grid>
+
+        <!-- What the last "Run now" did -->
+        <Border Grid.Row="1" Classes="Card" Margin="0,0,14,8" IsVisible="{Binding HasRunResult}">
+            <StackPanel Spacing="8">
+                <SelectableTextBlock Text="{Binding RunResult}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                     Foreground="{DynamicResource TextPrimaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <controls:LogActions Text="{Binding RunResult}" CopyLabel="Copy result" />
+                    <Button Content="Close" Command="{Binding CloseRunResultCommand}" Padding="10,4"
+                            AutomationProperties.Name="Close result" IsEnabled="{Binding !IsRunning}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Add or edit, in place -->
+        <Border Grid.Row="2" Classes="Card" Margin="0,0,14,8" IsVisible="{Binding IsFormOpen}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="{Binding FormTitle}" FontSize="16" FontWeight="SemiBold" />
+
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Name" Classes="SectionHeader" />
+                    <TextBox AutomationProperties.Name="Schedule name" Text="{Binding NewScheduleName}" Watermark="e.g. Nightly check" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Channel to check" Classes="SectionHeader" />
+                    <Grid ColumnDefinitions="*,Auto">
+                        <ComboBox Grid.Column="0" AutomationProperties.Name="Channel to check" HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding AvailableChannels}" SelectedItem="{Binding NewScheduleChannel}"
+                                  PlaceholderText="Choose a channel">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="data:Channel">
+                                    <TextBlock Text="{Binding Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="1" Content="Clear" Command="{Binding ClearChannelCommand}" Margin="6,0,0,0" Padding="10,4"
+                                AutomationProperties.Name="Clear channel" ToolTip.Tip="Download a URL instead of checking a channel" />
+                    </Grid>
+                    <TextBox AutomationProperties.Name="Or a URL to download" Text="{Binding NewScheduleUrl}"
+                             Watermark="Or a URL to download, e.g. https://www.youtube.com/watch?v=..." />
+                </StackPanel>
+
+                <StackPanel Spacing="4" IsEnabled="{Binding !UseCronExpression}">
+                    <TextBlock Text="When" Classes="SectionHeader" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox AutomationProperties.Name="Repeat" MinWidth="120"
+                                  ItemsSource="{x:Static vm:ScheduledDownloadViewModel.RepeatTypes}"
+                                  SelectedItem="{Binding NewScheduleType}" />
+                        <DatePicker AutomationProperties.Name="Date" SelectedDate="{Binding NewScheduleDate}" />
+                        <TimePicker AutomationProperties.Name="Time" SelectedTime="{Binding NewScheduleTime}" ClockIdentifier="24HourClock" />
+                    </StackPanel>
+                    <TextBlock Classes="Meta" TextWrapping="Wrap"
+                               Text="Daily, Weekly and Monthly repeat from this date at this time. A time that has passed starts at its next repeat." />
+                </StackPanel>
+
+                <Expander Header="Advanced" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="6">
+                        <CheckBox Content="Use a cron expression instead" IsChecked="{Binding UseCronExpression}" />
+                        <TextBox AutomationProperties.Name="Cron expression" Text="{Binding NewScheduleCronExpression}"
+                                 Watermark="minute hour day month weekday, e.g. 0 2 * * 1-5" IsEnabled="{Binding UseCronExpression}" />
+                    </StackPanel>
+                </Expander>
+
+                <TextBlock Text="{Binding ValidationMessage}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                           IsVisible="{Binding HasValidationMessage}" />
+
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                    <Button Content="Cancel" Command="{Binding CloseFormCommand}" AutomationProperties.Name="Cancel schedule" />
+                    <Button Content="{Binding SaveLabel}" Classes="PrimaryButton" Command="{Binding SaveScheduleCommand}"
+                            AutomationProperties.Name="Save schedule" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Delete, after asking -->
+        <Border Grid.Row="3" Classes="Card" Margin="0,0,14,8" IsVisible="{Binding IsDeleteConfirmOpen}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Delete this schedule?" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding PendingDelete.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="Its channel and downloads stay. Only the schedule is deleted." Classes="Meta" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                    <Button Content="Cancel" Command="{Binding CancelDeleteCommand}" AutomationProperties.Name="Keep schedule" />
+                    <Button Content="Delete" Classes="DangerButton" Command="{Binding ConfirmDeleteCommand}"
+                            AutomationProperties.Name="Confirm delete" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- The schedules -->
+        <Grid Grid.Row="4">
+            <TextBlock Text="No schedules yet. Click '+ Add schedule' to check a channel every night."
+                       IsVisible="{Binding !Schedules.Count}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       FontSize="13" Foreground="{DynamicResource TextTertiaryBrush}" />
+            <ScrollViewer>
+                <ItemsControl ItemsSource="{Binding Schedules}" IsVisible="{Binding Schedules.Count}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="data:ScheduledDownload">
+                            <Border Classes="Card" Margin="0,0,14,8">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="2">
+                                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Target}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Description}" Classes="Meta" />
+                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                            <TextBlock Text="{Binding NextRunDisplay}" Classes="Meta" />
+                                            <TextBlock Text="{Binding LastRunDisplay}" Classes="Meta" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding LastResult}" Classes="Meta" TextWrapping="Wrap"
+                                                   IsVisible="{Binding LastResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <ToggleSwitch IsChecked="{Binding IsEnabled, Mode=OneWay}" OnContent="On" OffContent="Off"
+                                                      Command="{Binding $parent[ItemsControl].((vm:ScheduledDownloadViewModel)DataContext).ToggleScheduleCommand}"
+                                                      CommandParameter="{Binding}"
+                                                      AutomationProperties.Name="Schedule on" ToolTip.Tip="Switch this schedule on or off" />
+                                        <Button Content="Run now" Padding="10,4"
+                                                Command="{Binding $parent[ItemsControl].((vm:ScheduledDownloadViewModel)DataContext).ExecuteNowCommand}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip.Tip="Run it now; its next time stays as it is" />
+                                        <Button Classes="RowAction"
+                                                Command="{Binding $parent[ItemsControl].((vm:ScheduledDownloadViewModel)DataContext).ShowEditDialogCommand}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip.Tip="Edit schedule">
+                                            <PathIcon Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" Width="14" Height="14"/>
+                                        </Button>
+                                        <Button Classes="RowAction Danger"
+                                                Command="{Binding $parent[ItemsControl].((vm:ScheduledDownloadViewModel)DataContext).RequestDeleteScheduleCommand}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip.Tip="Delete schedule">
+                                            <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

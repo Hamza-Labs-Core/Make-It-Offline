@@ -12,6 +12,7 @@ internal sealed class Tour(AppFixture app)
         await LibraryAsync();
         await QueueAsync();
         await SubscriptionsAsync();
+        await SchedulesAsync();
         await DialogsAsync();
         await SettingsAsync();
         await HiddenScreensAsync();
@@ -202,6 +203,31 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close");
         await app.ForgetChannelAsync("Tour misplaced");
+    }
+
+    private async Task SchedulesAsync()
+    {
+        // The list, the form with its Advanced part, the question before deleting, and the result of a run
+        await DoAsync("open", "subscriptions");
+        await DoAsync("click", "tab:Schedules");
+        await DoAsync("wait", $"row:{AppFixture.SeededSchedule}");
+        await LookAsync();
+        await DoAsync("click", "+ Add schedule");
+        await DoAsync("set", "expander:Advanced", "on");
+        await LookAsync();
+        await DoAsync("click", "button:Clear channel");
+        await DoAsync("click", "button:Cancel schedule");
+        await DoAsync("click", $"row:{AppFixture.SeededSchedule} >> Edit schedule");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel schedule");
+        await DoAsync("click", $"row:{AppFixture.SeededSchedule} >> Delete schedule");
+        await LookAsync();
+        await DoAsync("click", "button:Keep schedule");
+        await DoAsync("vm", "set", "ScheduledDownload.RunResult", "Tour: nothing ran");
+        await LookAsync();
+        await DoAsync("click", "button:Close result");
+        await DoAsync("click", "button:Refresh schedules");
+        await DoAsync("click", "tab:Channels");
     }
 
     private async Task DialogsAsync()

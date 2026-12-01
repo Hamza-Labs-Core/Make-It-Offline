@@ -169,6 +169,7 @@ public class UpdateService : IUpdateService
 
     public async Task<bool> UpdateYtDlpAsync(IProgress<double>? progress = null)
     {
+        using var updating = YtDlpUpdateGate.Begin();
         var terminal = TerminalService.Instance.CreateStandaloneTerminal("yt-dlp update");
         LastUpdateTerminal = terminal;
         var success = false;

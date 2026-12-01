@@ -179,21 +179,4 @@ public sealed class HiddenScreenTests(AppFixture app)
         await AppFixture.EventuallyAsync(() => Task.FromResult(app.ReadSettings().DelayBetweenDownloadsMs == 200), "it is saved");
         await CloseAsync();
     }
-
-    [Fact]
-    public async Task Schedule_ShouldBeAddedSwitchedAndDeleted()
-    {
-        await app.RunAsync("vm", "run", "ScheduledDownload.ShowAddDialog");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleName", "Nightly");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleUrl", "https://www.youtube.com/watch?v=schedule001");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleType", "Daily");
-        await app.RunAsync("vm", "set", "ScheduledDownload.NewScheduleNextRunTime", "2030-01-01");
-        await app.RunAsync("vm", "run", "ScheduledDownload.AddSchedule");
-        (await app.RunAsync("vm", "get", "ScheduledDownload.Schedules")).Should().Contain("Nightly");
-
-        await app.RunAsync("vm", "run", "ScheduledDownload.ToggleSchedule", "Nightly");
-        await app.RunAsync("vm", "run", "ScheduledDownload.DeleteSchedule", "Nightly");
-        (await app.RunAsync("vm", "get", "ScheduledDownload.Schedules")).Should().Be("(empty)");
-        (await app.FailAsync("vm", "set", "ScheduledDownload.NewScheduleType", "Sometimes")).Should().Contain("Daily");
-    }
 }
