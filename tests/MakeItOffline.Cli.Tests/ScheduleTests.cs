@@ -39,7 +39,7 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
     {
         await app.RunAsync("click", "+ Add schedule");
         await app.RunAsync("type", "Schedule name", "Weekly talks");
-        await app.RunAsync("set", "combobox:Channel to check", "Seeded channel");
+        await app.RunAsync("check", "Channel: Seeded channel");
         await app.RunAsync("set", "combobox:Repeat", "Weekly");
         await app.RunAsync("set", "Date", InAWeek);
         await app.RunAsync("set", "Time", "03:00");
@@ -48,8 +48,8 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
 
         await using (var context = app.OpenDatabase())
         {
-            var saved = await context.ScheduledDownloads.Include(s => s.Channel).SingleAsync(s => s.Name == "Weekly talks");
-            saved.Channel!.Name.Should().Be("Seeded channel");
+            var saved = await context.ScheduledDownloads.Include(s => s.Targets).ThenInclude(t => t.Channel).SingleAsync(s => s.Name == "Weekly talks");
+            saved.Targets.Should().ContainSingle().Which.Channel!.Name.Should().Be("Seeded channel");
             saved.ScheduleType.Should().Be(ScheduleType.Weekly);
             DateTime.SpecifyKind(saved.NextRunTime, DateTimeKind.Utc).ToLocalTime()
                 .Should().Be(DateTime.Today.AddDays(7).AddHours(3), "the time is the user's local time");
@@ -94,10 +94,13 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "+ Add schedule");
         await app.RunAsync("type", "Schedule name", "Mistakes");
         await app.RunAsync("click", "button:Save schedule");
-        await app.RunAsync("wait", "text:Choose a channel or enter a URL");
+        await app.RunAsync("wait", "text:Choose at least one channel or playlist");
 
         // A time in the past cannot run once
-        await app.RunAsync("type", "Or a URL to download", "https://www.youtube.com/watch?v=past0001");
+        await app.RunAsync("set", "What it checks", "A URL to download");
+        await app.RunAsync("click", "button:Save schedule");
+        await app.RunAsync("wait", "text:Enter a URL to download");
+        await app.RunAsync("type", "URL to download", "https://www.youtube.com/watch?v=past0001");
         await app.RunAsync("set", "combobox:Repeat", "Once");
         await app.RunAsync("set", "Date", "2020-01-01");
         await app.RunAsync("set", "Time", "10:00");
@@ -130,7 +133,7 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "row:Fake scheduled >> Schedule checks of Fake scheduled");
 
         // The Schedules tab opens with the channel chosen
-        (await app.RunAsync("get", "combobox:Channel to check")).Should().Be("Fake scheduled");
+        (await app.RunAsync("get", "checkbox:Channel: Fake scheduled")).Should().Be("on");
         (await app.RunAsync("get", "Schedule name")).Should().Be("Check Fake scheduled");
         await app.RunAsync("click", "button:Save schedule");
         await app.RunAsync("wait", "row:Check Fake scheduled");
@@ -185,5 +188,118 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("wait", "row:Check Fake scheduled", "--gone");
         await app.RunAsync("click", "tab:Channels");
         await app.RunAsync("click", "row:Fake scheduled >> Unsubscribe");
+    }
+
+    [Fact]
+    public async Task AllSubscriptionsCheckOnly_ShouldGiveEachChannelAndPlaylistItsOwnCheckAndQueueNothing()
+    {
+        await app.RunAsync("click", "tab:Channels");
+        await app.RunAsync("click", "+ Add");
+        await app.RunAsync("type", "textbox:URL", "https://www.youtube.com/playlist?list=schedall");
+        await app.RunAsync("click", "button:Add Subscription");
+        await app.RunAsync("click", "tab:Playlists");
+        await app.RunAsync("wait", "row:Fake schedall", "--timeout", "30");
+        try
+        {
+            await app.RunAsync("click", "tab:Schedules");
+            await app.RunAsync("click", "+ Add schedule");
+            await app.RunAsync("type", "Schedule name", "Everything, every 6 hours");
+            await app.RunAsync("set", "What it checks", "All channels and playlists");
+            await app.RunAsync("set", "What it does", "Check only");
+            await app.RunAsync("set", "combobox:Repeat", "Every…");
+            await app.RunAsync("set", "Every", "6");
+            await app.RunAsync("set", "Every unit", "hours");
+            await app.RunAsync("set", "Date", InAWeek);
+            await app.RunAsync("set", "Time", "03:00");
+            await app.RunAsync("click", "button:Save schedule");
+            await app.RunAsync("wait", "row:Everything, every 6 hours", "--value", "Every 6 hours · Check only");
+            (await app.RunAsync("text", "row:Everything, every 6 hours")).Should().Contain("All channels and playlists");
+
+            await app.RunAsync("click", "row:Everything, every 6 hours >> Run now");
+            await app.RunAsync("wait", "text:Everything, every 6 hours: Checked", "--timeout", "90");
+
+            // One check per channel and playlist, each with its own Download All, and nothing queued
+            await app.RunAsync("open", "queue");
+            await app.RunAsync("click", "tab:Operations");
+            await app.RunAsync("wait", "row:Check Seeded channel (scheduled) >> Download All", "--timeout", "30");
+            await app.RunAsync("wait", "row:Check Fake schedall (scheduled) >> Download All", "--timeout", "30");
+            await using (var context = app.OpenDatabase())
+            {
+                (await context.DownloadQueue.CountAsync(q => q.Url.Contains("schedall") || q.Url.Contains("seeded1"))).Should().Be(0, "check only queues nothing");
+                var saved = await context.ScheduledDownloads.SingleAsync(s => s.Name == "Everything, every 6 hours");
+                saved.Should().BeEquivalentTo(new { TargetKind = ScheduleTargetKind.All, Mode = ScheduleMode.CheckOnly, ScheduleType = ScheduleType.Interval, IntervalMinutes = 360 });
+                saved.LastResult.Should().Contain("wait for Download All");
+            }
+        }
+        finally
+        {
+            await app.RunAsync("open", "subscriptions");
+            await app.RunAsync("click", "tab:Schedules");
+            await app.TryRunAsync("click", "row:Everything, every 6 hours >> Delete schedule");
+            await app.TryRunAsync("click", "button:Confirm delete");
+            await app.RunAsync("click", "tab:Playlists");
+            await app.TryRunAsync("click", "row:Fake schedall >> Unsubscribe");
+        }
+    }
+
+    [Fact]
+    public async Task TwoTargetsWithALimit_ShouldStopEachBatchAtItsLimitAndSaySo()
+    {
+        await app.RunAsync("click", "tab:Channels");
+        await app.RunAsync("set", "Toggle List/Grid view", "off");
+        foreach (var handle in new[] { "limitone", "limittwo" })
+        {
+            await app.RunAsync("click", "+ Add");
+            await app.RunAsync("type", "textbox:URL", $"https://www.youtube.com/@{handle}");
+            await app.RunAsync("click", "button:Add Subscription");
+            await app.RunAsync("wait", $"row:Fake {handle}", "--timeout", "30");
+        }
+
+        try
+        {
+            await app.RunAsync("click", "tab:Schedules");
+            await app.RunAsync("click", "+ Add schedule");
+            await app.RunAsync("type", "Schedule name", "Two with a limit");
+            await app.RunAsync("check", "Channel: Fake limitone");
+            await app.RunAsync("check", "Channel: Fake limittwo");
+            await app.RunAsync("set", "expander:Advanced", "on");
+            await app.RunAsync("set", "expander:Limits", "on");
+            await app.RunAsync("set", "Schedule video limit", "2");
+            await app.RunAsync("set", "Date", InAWeek);
+            await app.RunAsync("set", "Time", "03:00");
+            await app.RunAsync("click", "button:Save schedule");
+            await app.RunAsync("wait", "row:Two with a limit", "--value", "Fake limitone, Fake limittwo");
+
+            await app.RunAsync("click", "row:Two with a limit >> Run now");
+            await app.RunAsync("wait", "text:Two with a limit: Checked 2 of 2: queued 6 of 6 videos", "--timeout", "90");
+
+            // Each channel's batch downloads 2 of its 3 videos; the third is taken off the queue
+            await AppFixture.EventuallyAsync(async () =>
+            {
+                await using var context = app.OpenDatabase();
+                var schedule = await context.ScheduledDownloads.SingleAsync(s => s.Name == "Two with a limit");
+                return schedule.LastResult?.Contains("stopped at limit (2 videos)") == true;
+            }, "the schedule's last result says it stopped at its limit", seconds: 90);
+            await AppFixture.EventuallyAsync(async () =>
+            {
+                await using var context = app.OpenDatabase();
+                return await context.DownloadQueue.CountAsync(q => q.Url.Contains("limit") && q.Status == DownloadStatus.Complete) == 4
+                       && await context.DownloadQueue.CountAsync(q => q.Url.Contains("limit") && q.Status != DownloadStatus.Complete) == 0;
+            }, "two of each channel's videos are downloaded and the rest are no longer queued", seconds: 90);
+
+            await app.RunAsync("open", "queue");
+            await app.RunAsync("click", "tab:Operations");
+            await app.RunAsync("wait", "row:Check Fake limitone (scheduled)", "--value", "Stopped after 2 videos (limit); 1 not downloaded", "--timeout", "30");
+            await app.RunAsync("wait", "row:Check Fake limitone (scheduled) >> Download All");
+        }
+        finally
+        {
+            await app.RunAsync("open", "subscriptions");
+            await app.RunAsync("click", "tab:Schedules");
+            await app.TryRunAsync("click", "row:Two with a limit >> Delete schedule");
+            await app.TryRunAsync("click", "button:Confirm delete");
+            await app.RunAsync("click", "tab:Channels");
+            await app.ForgetChannelsAtAsync("@limit");
+        }
     }
 }

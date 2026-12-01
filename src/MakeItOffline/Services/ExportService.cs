@@ -31,6 +31,30 @@ public class ExportService
         };
     }
 
+    /// <summary>A schedule as it is exported: its targets, mode, repeat and limits.</summary>
+    internal static ScheduledDownloadExport ToExport(Models.Data.ScheduledDownload s) => new()
+    {
+        Id = s.Id,
+        Name = s.Name,
+        Url = s.Url,
+        ScheduleType = s.ScheduleType.ToString(),
+        IsEnabled = s.IsEnabled,
+        NextRunTime = s.NextRunTime,
+        CronExpression = s.CronExpression,
+        ChannelId = s.ChannelId,
+        TargetKind = s.EffectiveTargetKind.ToString(),
+        Targets = s.ChosenTargets.Select(t => new ScheduledDownloadTargetExport { ChannelId = t.ChannelId, PlaylistId = t.PlaylistId }).ToList(),
+        Mode = s.Mode.ToString(),
+        IntervalMinutes = s.IntervalMinutes,
+        Weekdays = s.Weekdays.ToString(),
+        LimitVideos = s.LimitVideos,
+        LimitMegabytes = s.LimitMegabytes,
+        LimitMinutes = s.LimitMinutes
+    };
+
+    /// <summary>The options exports are written with.</summary>
+    internal JsonSerializerOptions JsonOptions => _jsonOptions;
+
     /// <summary>
     /// Export all library data to a JSON file
     /// </summary>
@@ -151,18 +175,8 @@ public class ExportService
             result.RulesExported = exportData.DownloadRules.Count;
 
             // Export Scheduled Downloads
-            var schedules = await context.ScheduledDownloads.AsNoTracking().ToListAsync();
-            exportData.ScheduledDownloads = schedules.Select(s => new ScheduledDownloadExport
-            {
-                Id = s.Id,
-                Name = s.Name,
-                Url = s.Url,
-                ScheduleType = s.ScheduleType.ToString(),
-                IsEnabled = s.IsEnabled,
-                NextRunTime = s.NextRunTime,
-                CronExpression = s.CronExpression,
-                ChannelId = s.ChannelId
-            }).ToList();
+            var schedules = await context.ScheduledDownloads.AsNoTracking().Include(s => s.Targets).ToListAsync();
+            exportData.ScheduledDownloads = schedules.Select(ToExport).ToList();
             result.SchedulesExported = exportData.ScheduledDownloads.Count;
 
             // Write to file
@@ -313,6 +327,30 @@ public class ScheduledDownloadExport
     public DateTime? NextRunTime { get; set; }
     public string? CronExpression { get; set; }
     public int? ChannelId { get; set; }
+
+    /// <summary>Chosen, All or Url.</summary>
+    public string TargetKind { get; set; } = string.Empty;
+
+    /// <summary>The channels and playlists it checks when the target kind is Chosen.</summary>
+    public List<ScheduledDownloadTargetExport> Targets { get; set; } = new();
+
+    /// <summary>CheckAndDownload or CheckOnly.</summary>
+    public string Mode { get; set; } = string.Empty;
+
+    public int IntervalMinutes { get; set; }
+
+    /// <summary>The days of a weekly schedule, e.g. "Monday, Friday"; "None" is the day of its date.</summary>
+    public string Weekdays { get; set; } = string.Empty;
+
+    public int? LimitVideos { get; set; }
+    public int? LimitMegabytes { get; set; }
+    public int? LimitMinutes { get; set; }
+}
+
+public class ScheduledDownloadTargetExport
+{
+    public int? ChannelId { get; set; }
+    public int? PlaylistId { get; set; }
 }
 
 #endregion

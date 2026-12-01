@@ -332,8 +332,17 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "+ Add schedule");
         await DoAsync("set", "expander:Advanced", "on");
+        await DoAsync("set", "expander:Limits", "on");
         await LookAsync();
-        await DoAsync("click", "button:Clear channel");
+        await DoAsync("click", "button:Clear targets");
+        await DoAsync("set", "combobox:Repeat", "Weekly");
+        await LookAsync();
+        await DoAsync("set", "combobox:Repeat", "Every…");
+        await DoAsync("set", "What it checks", "A URL to download");
+        await LookAsync();
+        await DoAsync("set", "combobox:Repeat", "At startup");
+        await DoAsync("set", "What it checks", "All channels and playlists");
+        await LookAsync();
         await DoAsync("click", "button:Cancel schedule");
         await DoAsync("click", $"row:{AppFixture.SeededSchedule} >> Edit schedule");
         await LookAsync();

@@ -70,4 +70,13 @@ public interface IScheduledDownloadRepository
     /// Get count of enabled scheduled downloads
     /// </summary>
     Task<int> GetEnabledCountAsync();
+
+    /// <summary>Saves only what the schedule's last run did, e.g. when its batch stopped at a limit later.</summary>
+    Task UpdateLastResultAsync(int id, string lastResult);
+
+    /// <summary>
+    /// Turns schedules made before schedules had several targets into the new form: a channel becomes a one-item
+    /// target list, a URL schedule's kind becomes URL. Returns how many changed.
+    /// </summary>
+    Task<int> MigrateOldSchedulesAsync();
 }

@@ -609,6 +609,20 @@ public class InitializationService
             {
                 await schedulerService.StartAsync();
                 Log.Information("SchedulerService started successfully");
+
+                // At-startup schedules run once per launch, in the background, so the window does not wait for them
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var ran = await schedulerService.RunStartupSchedulesAsync();
+                        Log.Information("At-startup schedules done: {Count} ran", ran);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error(ex, "At-startup schedules failed");
+                    }
+                });
             }
 
             // Start the clipboard monitoring service

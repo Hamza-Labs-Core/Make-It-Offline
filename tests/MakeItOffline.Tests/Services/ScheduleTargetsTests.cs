@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Moq;
+using Xunit;
+using DownloadPriority = MakeItOffline.Avalonia.Models.DownloadPriority;
+
+namespace MakeItOffline.Tests.Services;
+
+/// <summary>
+/// Schedules with several channels and playlists, all subscriptions, check only, At startup, every N and weekdays
+/// (issue plan 02, story 4), and their own batch limits (story 7).
+/// </summary>
+public sealed class ScheduleTargetsTests : IDisposable
+{
+    private static readonly TimeZoneInfo Utc = TimeZoneInfo.Utc;
+    private readonly SqliteConnection _connection;
+    private readonly MakeItOfflineDbContext _context;
+    private readonly ScheduledDownloadRepository _repository;
+    private readonly Mock<IDownloadQueueManager> _queue = new();
+    private readonly Mock<IChannelCheckRunner> _runner = new();
+    private readonly Mock<ISubscriptionService> _subscriptions = new();
+    private readonly AppSettings _settings = new();
+    private readonly List<string> _checked = new();
+    private DateTime _now = new(2026, 12, 1, 9, 30, 0, DateTimeKind.Utc);
+
+    public ScheduleTargetsTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>().UseSqlite(_connection).Options;
+        _context = new MakeItOfflineDbContext(options);
+        _context.Database.EnsureCreated();
+        _repository = new ScheduledDownloadRepository(new TestDbContextFactory(options));
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+    }
+
+    private SchedulerService Scheduler() => new(_repository, _queue.Object, _runner.Object, () => false, () => _now, action =>
+    {
+        action();
+        return Task.CompletedTask;
+    }, _subscriptions.Object, _settings);
+
+    private async Task<Channel> AddChannelAsync(string name)
+    {
+        var channel = new Channel { Name = name, Url = $"https://www.youtube.com/@{name.Replace(" ", "")}", IsSubscribed = true, CreatedAt = DateTime.UtcNow };
+        _context.Channels.Add(channel);
+        await _context.SaveChangesAsync();
+        return channel;
+    }
+
+    private async Task<Playlist> AddPlaylistAsync(string name)
+    {
+        var playlist = new Playlist { Name = name, Url = $"https://www.youtube.com/playlist?list={name.Replace(" ", "")}", IsSubscribed = true, CreatedAt = DateTime.UtcNow };
+        _context.Playlists.Add(playlist);
+        await _context.SaveChangesAsync();
+        return playlist;
+    }
+
+    /// <summary>Every check finds these videos, named after the channel or playlist, and is recorded in order.</summary>
+    private void GivenChecksFind(int count, CheckTrigger trigger = CheckTrigger.Schedule)
+    {
+        ChannelCheckRun Run(string name)
+        {
+            _checked.Add(name);
+            var videos = Enumerable.Range(1, count).Select(i => new Video { Url = $"https://www.youtube.com/watch?v={name}{i}", Title = $"{name} {i}" }).ToList();
+            var operation = new OperationHistoryEntry { Title = $"Check {name}" };
+            operation.AddFoundVideos(videos);
+            return new ChannelCheckRun(operation, new ChannelCheckResult { Success = true, NewVideos = videos });
+        }
+
+        _runner.Setup(r => r.CheckChannelAsync(It.IsAny<int>(), trigger)).ReturnsAsync((int id, CheckTrigger _) => Run($"channel{id}"));
+        _runner.Setup(r => r.CheckPlaylistAsync(It.IsAny<int>(), trigger)).ReturnsAsync((int id, CheckTrigger _) => Run($"playlist{id}"));
+    }
+
+    private Task<ScheduledDownload> AddScheduleAsync(Action<ScheduledDownload> configure)
+    {
+        var schedule = new ScheduledDownload
+        {
+            Name = "Nightly",
+            ScheduleType = ScheduleType.Daily,
+            NextRunTime = _now.AddMinutes(-1),
+            CreatedAt = DateTime.UtcNow
+        };
+        configure(schedule);
+        return _repository.AddAsync(schedule);
+    }
+
+    // ===== Times =====
+
+    [Fact]
+    public void Interval_ShouldRunAWholeNumberOfIntervalsAfterItsStart()
+    {
+        var start = new DateTime(2026, 12, 1, 2, 0, 0, DateTimeKind.Utc);
+
+        SchedulerService.NextIntervalAfter(start, 360, start.AddHours(7.5)).Should().Be(start.AddHours(12));
+        SchedulerService.NextIntervalAfter(start, 360, start.AddDays(30).AddMinutes(1)).Should().Be(start.AddDays(30).AddHours(6), "missed runs are made up once");
+        SchedulerService.NextIntervalAfter(start.AddDays(1), 360, start).Should().Be(start.AddDays(1), "a start still to come is the next run");
+    }
+
+    [Fact]
+    public void Weekdays_ShouldRunOnTheTickedDaysAtTheTimeIncludingLaterToday()
+    {
+        // Tuesday 1 December 2026; 02:00 on Monday, Wednesday and Friday, and Tuesday later today
+        var anchor = new DateTime(2026, 11, 30, 2, 0, 0, DateTimeKind.Utc);
+        var days = ScheduleWeekdays.Monday | ScheduleWeekdays.Wednesday | ScheduleWeekdays.Friday;
+
+        SchedulerService.NextWeekdayAfter(anchor, days, new DateTime(2026, 12, 1, 1, 0, 0, DateTimeKind.Utc), Utc)
+            .Should().Be(new DateTime(2026, 12, 2, 2, 0, 0, DateTimeKind.Utc));
+        SchedulerService.NextWeekdayAfter(anchor, days | ScheduleWeekdays.Tuesday, new DateTime(2026, 12, 1, 1, 0, 0, DateTimeKind.Utc), Utc)
+            .Should().Be(new DateTime(2026, 12, 1, 2, 0, 0, DateTimeKind.Utc), "today, later");
+        SchedulerService.NextWeekdayAfter(anchor, days, new DateTime(2026, 12, 4, 3, 0, 0, DateTimeKind.Utc), Utc)
+            .Should().Be(new DateTime(2026, 12, 7, 2, 0, 0, DateTimeKind.Utc), "Friday has passed, next is Monday");
+    }
+
+    [Fact]
+    public void Descriptions_ShouldSayWhenAndWhat()
+    {
+        new ScheduledDownload { Name = "x", ScheduleType = ScheduleType.Interval, IntervalMinutes = 360, TargetKind = ScheduleTargetKind.All, Mode = ScheduleMode.CheckOnly }
+            .Description.Should().Be("Every 6 hours · Check only");
+        new ScheduledDownload { Name = "x", ScheduleType = ScheduleType.AtStartup, TargetKind = ScheduleTargetKind.All, IsEnabled = true }
+            .Should().BeEquivalentTo(new { Description = "When the app starts · Check and download", NextRunDisplay = "Next: when the app starts", Target = "All channels and playlists" });
+        ScheduledDownload.DescribeInterval(90).Should().Be("Every 90 minutes");
+        ScheduledDownload.DescribeInterval(2880).Should().Be("Every 2 days");
+    }
+
+    // ===== Runs =====
+
+    [Fact]
+    public async Task All_ShouldCheckTheSubscriptionsAsTheyAreWhenItRunsEachAsItsOwnOperationInTurn()
+    {
+        GivenChecksFind(1);
+        var channels = new List<Channel> { new() { Id = 1, Name = "B channel", Url = "u1", IsSubscribed = true }, new() { Id = 2, Name = "A channel", Url = "u2", IsSubscribed = true } };
+        _subscriptions.Setup(s => s.GetAllChannelSubscriptionsAsync()).ReturnsAsync(() => channels.ToList());
+        _subscriptions.Setup(s => s.GetAllPlaylistSubscriptionsAsync()).ReturnsAsync([new Playlist { Id = 7, Name = "Lectures", Url = "p", IsSubscribed = true }]);
+        var schedule = await AddScheduleAsync(s => { s.TargetKind = ScheduleTargetKind.All; s.Mode = ScheduleMode.CheckOnly; });
+        var scheduler = Scheduler();
+
+        (await scheduler.ExecuteScheduleAsync(schedule.Id, runNow: true)).Should().Be("Checked 3 of 3: 3 new videos wait for Download All on their checks");
+        _checked.Should().Equal("channel2", "channel1", "playlist7");
+
+        channels.Add(new Channel { Id = 3, Name = "C channel", Url = "u3", IsSubscribed = true });
+        _checked.Clear();
+        await scheduler.ExecuteScheduleAsync(schedule.Id, runNow: true);
+        _checked.Should().Equal("channel2", "channel1", "channel3", "playlist7");
+    }
+
+    [Fact]
+    public async Task CheckOnly_ShouldQueueNothingAndLeaveTheVideosOnTheOperation()
+    {
+        var channel = await AddChannelAsync("Quiet");
+        OperationHistoryEntry? operation = null;
+        _runner.Setup(r => r.CheckChannelAsync(channel.Id, CheckTrigger.Schedule)).ReturnsAsync(() =>
+        {
+            operation = new OperationHistoryEntry();
+            var videos = new List<Video> { new() { Url = "https://www.youtube.com/watch?v=a", Title = "a" }, new() { Url = "https://www.youtube.com/watch?v=b", Title = "b" } };
+            operation.AddFoundVideos(videos);
+            return new ChannelCheckRun(operation, new ChannelCheckResult { Success = true, NewVideos = videos });
+        });
+        var schedule = await AddScheduleAsync(s =>
+        {
+            s.Targets = [new ScheduledDownloadTarget { ChannelId = channel.Id }];
+            s.Mode = ScheduleMode.CheckOnly;
+        });
+
+        (await Scheduler().ExecuteScheduleAsync(schedule.Id)).Should().Be("Found 2 new videos: Download All on its check");
+
+        _queue.VerifyNoOtherCalls();
+        operation!.FoundVideos.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ChosenTargets_ShouldCheckEachChannelAndPlaylistAndSkipARemovedOne()
+    {
+        GivenChecksFind(1);
+        var first = await AddChannelAsync("First");
+        var gone = await AddChannelAsync("Gone");
+        var playlist = await AddPlaylistAsync("Lectures");
+        var schedule = await AddScheduleAsync(s => s.Targets =
+        [
+            new ScheduledDownloadTarget { ChannelId = first.Id },
+            new ScheduledDownloadTarget { ChannelId = gone.Id },
+            new ScheduledDownloadTarget { PlaylistId = playlist.Id }
+        ]);
+        _context.Channels.Remove(gone);
+        await _context.SaveChangesAsync();
+
+        var result = await Scheduler().ExecuteScheduleAsync(schedule.Id);
+
+        result.Should().Be("Checked 2 of 2: queued 2 of 2 videos");
+        _checked.Should().Equal($"channel{first.Id}", $"playlist{playlist.Id}");
+        _queue.Verify(q => q.AddToQueueAsync($"https://www.youtube.com/watch?v=playlist{playlist.Id}1", DownloadPriority.Normal), Times.Once);
+        var saved = await _repository.GetByIdAsync(schedule.Id);
+        saved!.Targets.Should().HaveCount(2, "a removed channel leaves its schedules");
+        saved.IsEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AtStartup_ShouldRunOncePerLaunchAndNeverByTheClock()
+    {
+        GivenChecksFind(0, CheckTrigger.Startup);
+        var channel = await AddChannelAsync("Startup");
+        var schedule = await AddScheduleAsync(s =>
+        {
+            s.ScheduleType = ScheduleType.AtStartup;
+            s.NextRunTime = ScheduledDownload.NotByTheClock;
+            s.Targets = [new ScheduledDownloadTarget { ChannelId = channel.Id }];
+        });
+        var scheduler = Scheduler();
+
+        await scheduler.ProcessSchedulesAsync();
+        _checked.Should().BeEmpty("the clock does not run it");
+
+        (await scheduler.RunStartupSchedulesAsync()).Should().Be(1);
+        (await scheduler.RunStartupSchedulesAsync()).Should().Be(0, "once per launch");
+        _checked.Should().ContainSingle();
+
+        var saved = await _repository.GetByIdAsync(schedule.Id);
+        saved!.IsEnabled.Should().BeTrue();
+        saved.LastResult.Should().Be("No new videos");
+        saved.NextRunTime.Should().Be(ScheduledDownload.NotByTheClock);
+        (await Scheduler().RunStartupSchedulesAsync()).Should().Be(1, "the next launch runs it again");
+    }
+
+    [Fact]
+    public async Task Interval_AfterARun_ShouldSetTheNextRunNIntervalsOn()
+    {
+        GivenChecksFind(0);
+        var channel = await AddChannelAsync("Often");
+        var start = _now.AddHours(-7);
+        var schedule = await AddScheduleAsync(s =>
+        {
+            s.ScheduleType = ScheduleType.Interval;
+            s.IntervalMinutes = 360;
+            s.NextRunTime = start;
+            s.Targets = [new ScheduledDownloadTarget { ChannelId = channel.Id }];
+        });
+
+        await Scheduler().ProcessSchedulesAsync();
+
+        (await _repository.GetByIdAsync(schedule.Id))!.NextRunTime.Should().Be(start.AddHours(12));
+    }
+
+    [Fact]
+    public async Task Migrate_ShouldTurnAnOldChannelScheduleIntoATargetAndAUrlScheduleIntoAUrlOne()
+    {
+        var channel = await AddChannelAsync("Old");
+        var old = await _repository.AddAsync(new ScheduledDownload { Name = "Old channel", ChannelId = channel.Id, ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddDays(1) });
+        var url = await _repository.AddAsync(new ScheduledDownload { Name = "Old URL", Url = "https://www.youtube.com/watch?v=x", ScheduleType = ScheduleType.Daily, NextRunTime = _now.AddDays(1) });
+
+        (await _repository.MigrateOldSchedulesAsync()).Should().Be(2);
+        (await _repository.MigrateOldSchedulesAsync()).Should().Be(0);
+
+        var migrated = await _repository.GetByIdAsync(old.Id);
+        migrated!.ChannelId.Should().BeNull();
+        migrated.Targets.Should().ContainSingle().Which.ChannelId.Should().Be(channel.Id);
+        migrated.Target.Should().Be("Old");
+        (await _repository.GetByIdAsync(url.Id))!.TargetKind.Should().Be(ScheduleTargetKind.Url);
+    }
+
+    [Fact]
+    public void Export_ShouldKeepTargetsModeRepeatAndLimits()
+    {
+        var schedule = new ScheduledDownload
+        {
+            Id = 4,
+            Name = "Weekdays",
+            ScheduleType = ScheduleType.Weekly,
+            Weekdays = ScheduleWeekdays.Monday | ScheduleWeekdays.Friday,
+            Mode = ScheduleMode.CheckOnly,
+            Targets = [new ScheduledDownloadTarget { ChannelId = 1 }, new ScheduledDownloadTarget { PlaylistId = 2 }],
+            LimitVideos = 2,
+            LimitMinutes = 30,
+            NextRunTime = _now
+        };
+        var export = new ExportService();
+
+        var json = JsonSerializer.Serialize(ExportService.ToExport(schedule), export.JsonOptions);
+        var back = JsonSerializer.Deserialize<ScheduledDownloadExport>(json, export.JsonOptions)!;
+
+        back.Should().BeEquivalentTo(new
+        {
+            Name = "Weekdays",
+            ScheduleType = "Weekly",
+            TargetKind = "Chosen",
+            Mode = "CheckOnly",
+            Weekdays = "Monday, Friday",
+            LimitVideos = (int?)2,
+            LimitMegabytes = (int?)null,
+            LimitMinutes = (int?)30
+        });
+        back.Targets.Select(t => (t.ChannelId, t.PlaylistId)).Should().Equal((1, null), (null, 2));
+    }
+
+    // ===== Limits (story 7) =====
+
+    [Fact]
+    public void Limits_TheSchedulesOwnShouldOverrideSettingsAndEmptyFallsBack()
+    {
+        _settings.BatchStopAfterVideos = 20;
+        _settings.BatchStopAfterMinutes = 60;
+        var scheduler = Scheduler();
+
+        scheduler.LimitsFor(new ScheduledDownload { Name = "x", LimitVideos = 2 }).Should().Be(new BatchLimits(2, 0, 60));
+        scheduler.LimitsFor(new ScheduledDownload { Name = "x" }).Should().Be(new BatchLimits(20, 0, 60));
+        scheduler.LimitsFor(new ScheduledDownload { Name = "x", LimitMinutes = 0, LimitMegabytes = 500 }).Should().Be(new BatchLimits(20, 500L * 1024 * 1024, 0));
+    }
+
+    [Fact]
+    public async Task Limits_ShouldApplyToEachOperationOfARunAndShowWhenABatchStopped()
+    {
+        GivenChecksFind(3);
+        var first = await AddChannelAsync("First");
+        var second = await AddChannelAsync("Second");
+        var batches = new List<DownloadBatch>();
+        _queue.Setup(q => q.AddBatchToQueueAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<BatchLimits>()))
+            .ReturnsAsync((IReadOnlyList<string> urls, string? _, BatchLimits limits) =>
+            {
+                var batch = new DownloadBatch(limits, _now) { Queued = urls.Count };
+                batches.Add(batch);
+                return batch;
+            });
+        var schedule = await AddScheduleAsync(s =>
+        {
+            s.Targets = [new ScheduledDownloadTarget { ChannelId = first.Id }, new ScheduledDownloadTarget { ChannelId = second.Id }];
+            s.LimitVideos = 2;
+        });
+
+        var result = await Scheduler().ExecuteScheduleAsync(schedule.Id);
+
+        result.Should().Be("Checked 2 of 2: queued 6 of 6 videos");
+        batches.Should().HaveCount(2).And.OnlyContain(b => b.Limits == new BatchLimits(2, 0, 0));
+
+        batches[0].TryBeginStop();
+        batches[0].MarkStopped(new BatchStop("2 videos", 2, ["x"]));
+        await Task.Delay(200);
+
+        (await _repository.GetByIdAsync(schedule.Id))!.LastResult.Should().Be("Checked 2 of 2: queued 6 of 6 videos; stopped at limit (2 videos)");
+    }
+}
