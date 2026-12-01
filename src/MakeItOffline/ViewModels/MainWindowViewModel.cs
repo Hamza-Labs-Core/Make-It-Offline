@@ -438,7 +438,9 @@ public partial class MainWindowViewModel : ViewModelBase
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _scheduledDownloadViewModel = schedules;
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules);
+        // Checks from the Subscriptions screen judge the download rules too
+        var checkRunner = new ChannelCheckRunner(subscriptionService, App.ServiceProvider?.GetService<IDownloadRuleService>(), downloadQueueManager, Settings);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules);
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;

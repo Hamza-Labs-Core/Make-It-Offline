@@ -195,6 +195,62 @@ public class ChannelCheckRunnerTests
         entry.Description.Should().Be("Queued 1 of 1 videos");
     }
 
+    [Fact]
+    public async Task CheckChannel_WithRules_ShouldNotOfferSkippedVideosAndQueueDownloadMatchesOnTheRoute()
+    {
+        var rules = new Mock<IDownloadRuleService>();
+        var queue = new Mock<IDownloadQueueManager>();
+        var skip = new DownloadRule { Name = "No shorts", ConditionsJson = "[]", ActionsJson = "{}" };
+        var download = new DownloadRule { Name = "Tutorials", ConditionsJson = "[]", ActionsJson = "{}" };
+        Video a = Found("a"), shorts = Found("shorts"), tutorial = Found("tutorial");
+        rules.Setup(r => r.ApplyToFoundVideosAsync(It.IsAny<IReadOnlyList<Video>>(), 7, null)).ReturnsAsync(() =>
+        {
+            var outcome = new FoundVideoRules();
+            outcome.Unmatched.Add(a);
+            outcome.Skipped.Add(new RuleMatch(shorts, skip));
+            outcome.ToDownload.Add(new RuleMatch(tutorial, download));
+            outcome.Notes.Add("Skipped by rule 'No shorts': shorts");
+            outcome.Notes.Add("Queued by rule 'Tutorials': tutorial");
+            return outcome;
+        });
+        var runner = new ChannelCheckRunner(_subscriptions.Object, _history, title => new FakeTerminal(title), action =>
+        {
+            action();
+            return Task.CompletedTask;
+        }, rules.Object, queue.Object, new AppSettings());
+        GivenChannel(7, "Seeded channel", "Channel gateway", new ChannelCheckResult { Success = true, NewVideos = [a, shorts, tutorial] });
+
+        var run = await runner.CheckChannelAsync(7, CheckTrigger.User);
+
+        run.Operation.FoundVideos.Should().Equal(a);
+        run.Result.NewVideos.Should().Equal(a);
+        run.Result.SkippedByRules.Should().Be(1);
+        run.Result.QueuedByRules.Should().Be(1);
+        run.Operation.OutputLines.Should().Contain("  Skipped by rule 'No shorts': shorts").And.Contain(l => l.Contains("Queued 1 of 1 videos chosen by rules"));
+        run.Operation.Description.Should().Be("Found 1 new video(s) - click Download All to queue (1 skipped, 1 queued by rules)");
+        queue.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=tutorial", DownloadPriority.Normal, "Channel gateway"), Times.Once);
+        queue.Verify(q => q.AddToQueueAsync("https://www.youtube.com/watch?v=shorts", It.IsAny<DownloadPriority>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CheckChannel_WhenRulesFail_ShouldOfferEveryVideo()
+    {
+        var rules = new Mock<IDownloadRuleService>();
+        rules.Setup(r => r.ApplyToFoundVideosAsync(It.IsAny<IReadOnlyList<Video>>(), It.IsAny<int?>(), It.IsAny<int?>()))
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        var runner = new ChannelCheckRunner(_subscriptions.Object, _history, title => new FakeTerminal(title), action =>
+        {
+            action();
+            return Task.CompletedTask;
+        }, rules.Object, new Mock<IDownloadQueueManager>().Object, null);
+        GivenChannel(7, "Seeded channel", null, new ChannelCheckResult { Success = true, NewVideos = [Found("a"), Found("b")] });
+
+        var run = await runner.CheckChannelAsync(7, CheckTrigger.User);
+
+        run.Operation.FoundVideos.Should().HaveCount(2);
+        run.Operation.OutputLines.Should().Contain("[WARN] Rules could not be used: database is locked");
+    }
+
     private sealed class FakeTerminal(string title) : ICheckTerminal
     {
         public string Title { get; } = title;

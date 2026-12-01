@@ -64,8 +64,37 @@ public enum RuleConditionType
     /// <summary>
     /// View count is within range
     /// </summary>
-    ViewCountRange
+    ViewCountRange,
+
+    /// <summary>
+    /// The video was found in one of these channels or playlists (JSON: {"ChannelIds": [1], "PlaylistIds": [2]}).
+    /// Limits the rule to them; it is not combined with All/Any.
+    /// </summary>
+    ChannelIs,
+
+    /// <summary>
+    /// Uploaded in the last N days (the value is N)
+    /// </summary>
+    UploadedWithinDays
 }
+
+/// <summary>What a rule does with the videos it matches.</summary>
+public enum RuleEffect
+{
+    /// <summary>Queue them, even when the channel's auto-download is off.</summary>
+    Download,
+
+    /// <summary>Do not offer them for download.</summary>
+    Skip
+}
+
+/// <summary>The channels and playlists a <see cref="RuleConditionType.ChannelIs"/> condition limits a rule to.</summary>
+public class RuleScope
+{
+    public List<int> ChannelIds { get; set; } = new();
+    public List<int> PlaylistIds { get; set; } = new();
+}
+
 
 /// <summary>
 /// Single condition for a download rule
@@ -154,6 +183,20 @@ public class RuleCondition
                 return Value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
                        Value.Equals("false", StringComparison.OrdinalIgnoreCase);
 
+            case RuleConditionType.UploadedWithinDays:
+                return int.TryParse(Value, out var days) && days > 0;
+
+            case RuleConditionType.ChannelIs:
+                try
+                {
+                    var scope = JsonSerializer.Deserialize<RuleScope>(Value);
+                    return scope != null && scope.ChannelIds.Count + scope.PlaylistIds.Count > 0;
+                }
+                catch
+                {
+                    return false;
+                }
+
             default:
                 return false;
         }
@@ -193,50 +236,15 @@ public class ViewCountRange
 public class RuleAction
 {
     /// <summary>
-    /// Download profile ID to use (null = use default)
+    /// Skip the matched videos, or download them. Rules saved before there was a choice download (the default).
+    /// The file always goes to the channel's or playlist's folder; a rule never changes where.
     /// </summary>
-    public int? DownloadProfileId { get; set; }
+    public RuleEffect Effect { get; set; } = RuleEffect.Download;
 
     /// <summary>
-    /// Destination folder ID (null = use default)
-    /// </summary>
-    public int? DestinationFolderId { get; set; }
-
-    /// <summary>
-    /// Tag IDs to apply to downloaded videos (JSON array)
-    /// </summary>
-    public string? TagIdsJson { get; set; }
-
-    /// <summary>
-    /// Download priority to use
+    /// Download priority to use when a single video is queued by the rule
     /// </summary>
     public Data.DownloadPriority Priority { get; set; } = Data.DownloadPriority.Normal;
-
-    /// <summary>
-    /// Parse tag IDs from JSON
-    /// </summary>
-    public List<int> GetTagIds()
-    {
-        if (string.IsNullOrWhiteSpace(TagIdsJson))
-            return new List<int>();
-
-        try
-        {
-            return JsonSerializer.Deserialize<List<int>>(TagIdsJson) ?? new List<int>();
-        }
-        catch
-        {
-            return new List<int>();
-        }
-    }
-
-    /// <summary>
-    /// Set tag IDs as JSON
-    /// </summary>
-    public void SetTagIds(List<int> tagIds)
-    {
-        TagIdsJson = JsonSerializer.Serialize(tagIds);
-    }
 }
 
 /// <summary>

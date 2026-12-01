@@ -62,7 +62,8 @@ public sealed class FoundVideoQueuer
     /// Queues these videos for the operation, on its route, and says on it how many were queued. With limits they
     /// form one batch; the operation gets back the videos the batch leaves out.
     /// </summary>
-    public async Task<QueuedVideos> QueueVideosAsync(OperationHistoryEntry entry, IReadOnlyList<Video> videos, BatchLimits? limits)
+    /// <param name="describe">Whether the operation's description says how many were queued.</param>
+    public async Task<QueuedVideos> QueueVideosAsync(OperationHistoryEntry entry, IReadOnlyList<Video> videos, BatchLimits? limits, bool describe = true)
     {
         var urls = videos.Where(v => !string.IsNullOrEmpty(v.Url)).Select(v => v.Url).Distinct().ToArray();
         if (urls.Length == 0)
@@ -70,7 +71,7 @@ public sealed class FoundVideoQueuer
 
         if (limits == null || limits.IsOff)
         {
-            var added = await QueueOneByOneAsync(entry, urls).ConfigureAwait(false);
+            var added = await QueueOneByOneAsync(entry, urls, describe).ConfigureAwait(false);
             return new QueuedVideos(added, urls.Length, null);
         }
 
@@ -83,7 +84,8 @@ public sealed class FoundVideoQueuer
         await _onUi(() =>
         {
             entry.BatchId = batch.Id;
-            entry.Description = batch.Stop?.Message ?? $"Queued {batch.Queued} of {urls.Length} videos (stops after {limits.Describe()})";
+            if (describe)
+                entry.Description = batch.Stop?.Message ?? $"Queued {batch.Queued} of {urls.Length} videos (stops after {limits.Describe()})";
         }).ConfigureAwait(false);
         if (batch.Stop is { } already)
             await OnStoppedAsync(entry, videos, already, once).ConfigureAwait(false);
@@ -118,7 +120,7 @@ public sealed class FoundVideoQueuer
             entry.Title, stop.Message, left.Count);
     }
 
-    private async Task<int> QueueOneByOneAsync(OperationHistoryEntry entry, string[] urls)
+    private async Task<int> QueueOneByOneAsync(OperationHistoryEntry entry, string[] urls, bool describe)
     {
         // One at a time, because the queue's database work must not overlap
         var added = 0;
@@ -138,7 +140,8 @@ public sealed class FoundVideoQueuer
             }
         }
 
-        await _onUi(() => entry.Description = $"Queued {added} of {urls.Length} videos").ConfigureAwait(false);
+        if (describe)
+            await _onUi(() => entry.Description = $"Queued {added} of {urls.Length} videos").ConfigureAwait(false);
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.BatchDownload,
             new { AddedCount = added, TotalCount = urls.Length, Operation = entry.OperationType, entry.Title, entry.VpnRoute });
         return added;

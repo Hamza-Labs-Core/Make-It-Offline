@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
@@ -14,13 +15,16 @@ public class AutoDownloadService
     private readonly ISubscriptionService _subscriptionService;
     private readonly IDownloadQueueManager _downloadQueue;
     private readonly IPlaylistRepository _playlistRepository;
+    private readonly IDownloadRuleService? _rules;
     private readonly ILoggerService _logger;
 
     public AutoDownloadService(
         ISubscriptionService subscriptionService,
         IDownloadQueueManager downloadQueue,
-        IPlaylistRepository playlistRepository)
+        IPlaylistRepository playlistRepository,
+        IDownloadRuleService? rules = null)
     {
+        _rules = rules;
         _logger = LoggerService.ForContext<AutoDownloadService>();
         _subscriptionService = subscriptionService;
         _downloadQueue = downloadQueue;
@@ -59,9 +63,28 @@ public class AutoDownloadService
 
         try
         {
-            // Queue videos for download from subscriptions with auto-download enabled
+            // Rules decide first: Skip matches are never queued, Download matches are queued even without auto-download
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var video in videos)
+            var list = videos.ToList();
+            if (_rules != null && list.Count > 0)
+            {
+                var applied = await _rules.ApplyToFoundVideosAsync(list, null, null);
+                foreach (var note in applied.Notes)
+                    _logger.LogInformation("Auto-download: {Note}", note);
+                foreach (var skipped in applied.Skipped)
+                    seen.Add(skipped.Video.Url);
+                foreach (var match in applied.ToDownload)
+                {
+                    if (!seen.Add(match.Video.Url))
+                        continue;
+                    var (_, route) = await GetDownloadRouteAsync(match.Video);
+                    await _rules.ExecuteRuleActionsAsync(match.Rule, match.Video, route ?? await GetChannelRouteAsync(match.Video));
+                    queuedCount++;
+                }
+            }
+
+            // Queue videos for download from subscriptions with auto-download enabled
+            foreach (var video in list)
             {
                 if (seen.Contains(video.Url))
                     continue;
@@ -102,6 +125,11 @@ public class AutoDownloadService
         var playlist = await _playlistRepository.GetAutoDownloadPlaylistForVideoAsync(video.Id);
         return (playlist != null, playlist?.VpnRoute);
     }
+
+    /// <summary>The route of the video's channel, whether or not it downloads automatically.</summary>
+    private async Task<string?> GetChannelRouteAsync(Video video) => video.ChannelId is int channelId
+        ? (await _subscriptionService.GetChannelByIdAsync(channelId))?.VpnRoute
+        : null;
 
     /// <summary>
     /// Get statistics about auto-downloaded videos

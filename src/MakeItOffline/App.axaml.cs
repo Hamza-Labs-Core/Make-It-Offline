@@ -244,7 +244,8 @@ public partial class App : Application
         services.AddSingleton<BackgroundPollingService>();
         services.AddSingleton<AutoDownloadService>();
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
-        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>()));
+        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>(),
+            sp.GetService<IDownloadRuleService>(), sp.GetService<IDownloadQueueManager>(), sp.GetService<Models.AppSettings>()));
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<BackgroundJobService>();
 

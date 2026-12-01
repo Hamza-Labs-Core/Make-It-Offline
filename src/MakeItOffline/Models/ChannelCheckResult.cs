@@ -29,6 +29,16 @@ public class ChannelCheckResult
     public int ExistingVideosSkipped { get; set; }
 
     /// <summary>
+    /// How many found videos a rule skipped; they are not in <see cref="NewVideos"/>
+    /// </summary>
+    public int SkippedByRules { get; set; }
+
+    /// <summary>
+    /// How many found videos a rule queued; they are not in <see cref="NewVideos"/>
+    /// </summary>
+    public int QueuedByRules { get; set; }
+
+    /// <summary>
     /// Whether the check stopped reading early because of "stop after N known videos in a row"
     /// </summary>
     public bool StoppedEarly { get; set; }
