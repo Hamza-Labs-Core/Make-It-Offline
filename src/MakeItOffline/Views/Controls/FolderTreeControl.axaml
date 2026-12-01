@@ -3,56 +3,41 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
-             mc:Ignorable="d" d:DesignWidth="250" d:DesignHeight="600"
+             mc:Ignorable="d" d:DesignWidth="250" d:DesignHeight="400"
              x:Class="MakeItOffline.Avalonia.Views.Controls.FolderTreeControl"
              x:DataType="vm:FolderTreeViewModel">
 
-  <Design.DataContext>
-    <vm:FolderTreeViewModel/>
-  </Design.DataContext>
-
-  <Grid RowDefinitions="Auto,*,Auto">
-    <!-- Search Box -->
-    <TextBox Grid.Row="0"
-             Text="{Binding SearchQuery}"
-             Watermark="Search folders..."
-             Margin="0,0,0,8"
-             VerticalAlignment="Center">
-      <TextBox.InnerLeftContent>
-        <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z"
-                  Width="16" Height="16"
-                  Margin="8,0,0,0"
-                  Foreground="{DynamicResource TextTertiaryBrush}" />
-      </TextBox.InnerLeftContent>
-    </TextBox>
-
+  <!-- Library folders group videos inside the app. They are not folders on disk, and nothing here moves files. -->
+  <Grid RowDefinitions="Auto,Auto">
     <!-- Tree View -->
-    <Border Grid.Row="1"
+    <Border Grid.Row="0"
             Background="{DynamicResource SecondaryBackgroundBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="1"
-            CornerRadius="8">
+            CornerRadius="8"
+            MinHeight="56"
+            MaxHeight="260">
       <Grid>
         <!-- Empty State -->
         <StackPanel VerticalAlignment="Center"
                     HorizontalAlignment="Center"
-                    Spacing="8"
+                    Margin="8"
+                    Spacing="4"
                     IsVisible="{Binding IsEmpty}">
-          <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
-                    Width="32" Height="32"
-                    Foreground="{DynamicResource TextTertiaryBrush}" />
-          <TextBlock Text="No folders yet"
+          <TextBlock Text="No library folders yet"
                      FontSize="13"
                      Foreground="{DynamicResource TextSecondaryBrush}"
                      HorizontalAlignment="Center" />
-          <TextBlock Text="Click 'New' to create one"
+          <TextBlock Text="Group videos here. Files on disk are not moved."
                      FontSize="12"
+                     TextWrapping="Wrap"
+                     TextAlignment="Center"
                      Foreground="{DynamicResource TextTertiaryBrush}"
                      HorizontalAlignment="Center" />
         </StackPanel>
 
         <!-- Folder Tree -->
-        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto"
                       IsVisible="{Binding HasFolders}">
           <TreeView x:Name="FolderTree"
@@ -60,25 +45,25 @@
                     SelectedItem="{Binding SelectedFolder}"
                     Background="Transparent"
                     BorderThickness="0"
-                    Padding="4">
+                    Padding="2">
 
           <TreeView.DataTemplates>
             <TreeDataTemplate DataType="vm:FolderViewModel" ItemsSource="{Binding Children}">
               <Border Background="Transparent"
                       CornerRadius="4"
-                      Padding="4,6">
+                      Padding="2,4">
                 <Grid ColumnDefinitions="Auto,*,Auto">
                   <!-- Folder Icon with Color -->
                   <Border Grid.Column="0"
-                          Width="20"
-                          Height="20"
+                          Width="18"
+                          Height="18"
                           Background="{Binding Color, FallbackValue=#6366F1}"
                           CornerRadius="3"
-                          Margin="0,0,8,0"
+                          Margin="0,0,6,0"
                           VerticalAlignment="Center">
                     <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
-                              Width="12"
-                              Height="12"
+                              Width="11"
+                              Height="11"
                               Foreground="{DynamicResource TextPrimaryBrush}" />
                   </Border>
 
@@ -88,18 +73,18 @@
                              VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" />
 
-                  <!-- Video Count Badge -->
+                  <!-- Video Count Badge (subfolders included) -->
                   <Border Grid.Column="2"
                           Background="{DynamicResource SurfaceBrush}"
                           BorderBrush="{DynamicResource BorderBrush}"
                           BorderThickness="1"
                           CornerRadius="10"
-                          Padding="6,2"
+                          Padding="6,1"
                           Margin="4,0,0,0"
                           VerticalAlignment="Center"
-                          IsVisible="{Binding VideoCount, Converter={x:Static ObjectConverters.IsNotNull}}">
+                          ToolTip.Tip="Videos in this library folder and its subfolders">
                     <TextBlock Text="{Binding VideoCount}"
-                               FontSize="12"
+                               FontSize="11"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
                   </Border>
                 </Grid>
@@ -107,14 +92,14 @@
                 <!-- Context Menu -->
                 <Border.ContextMenu>
                   <ContextMenu>
-                    <MenuItem Header="New Subfolder"
+                    <MenuItem Header="New subfolder…"
                               Command="{Binding $parent[TreeView].((vm:FolderTreeViewModel)DataContext).CreateFolderCommand}"
                               CommandParameter="{Binding Id}">
                       <MenuItem.Icon>
                         <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
                       </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem Header="Rename"
+                    <MenuItem Header="Rename…"
                               Command="{Binding $parent[TreeView].((vm:FolderTreeViewModel)DataContext).RenameFolderCommand}"
                               CommandParameter="{Binding}">
                       <MenuItem.Icon>
@@ -122,8 +107,8 @@
                       </MenuItem.Icon>
                     </MenuItem>
                     <Separator />
-                    <MenuItem Header="Delete"
-                              Command="{Binding $parent[TreeView].((vm:FolderTreeViewModel)DataContext).DeleteFolderCommand}"
+                    <MenuItem Header="Delete…"
+                              Command="{Binding $parent[TreeView].((vm:FolderTreeViewModel)DataContext).RequestDeleteFolderCommand}"
                               CommandParameter="{Binding}">
                       <MenuItem.Icon>
                         <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
@@ -136,9 +121,10 @@
             </TreeDataTemplate>
           </TreeView.DataTemplates>
 
-          <!-- TreeView item container style -->
+          <!-- TreeView item container style: open folders are remembered -->
           <TreeView.Styles>
-            <Style Selector="TreeViewItem">
+            <Style Selector="TreeViewItem" x:DataType="vm:FolderViewModel">
+              <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
               <Setter Property="Padding" Value="0" />
               <Setter Property="Margin" Value="0,1" />
             </Style>
@@ -149,23 +135,23 @@
     </Border>
 
     <!-- Actions -->
-    <StackPanel Grid.Row="2"
-                Orientation="Horizontal"
-                Spacing="6"
-                Margin="0,8,0,0">
+    <WrapPanel Grid.Row="1"
+               Orientation="Horizontal"
+               Margin="0,6,0,0">
       <Button Command="{Binding CreateFolderCommand}"
-              ToolTip.Tip="Create new folder"
-              MinWidth="100">
+              ToolTip.Tip="Make a library folder. It groups videos inside Make-It-Offline; files on disk are not moved."
+              Margin="0,0,6,4">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
                     Width="14" Height="14" />
-          <TextBlock Text="New" />
+          <TextBlock Text="New library folder" />
         </StackPanel>
       </Button>
       <Button Content="Collapse All"
               Command="{Binding CollapseAllCommand}"
-              ToolTip.Tip="Collapse all folders"
-              MinWidth="100" />
-    </StackPanel>
+              ToolTip.Tip="Collapse all library folders"
+              Margin="0,0,0,4"
+              IsVisible="{Binding HasFolders}" />
+    </WrapPanel>
   </Grid>
 </UserControl>

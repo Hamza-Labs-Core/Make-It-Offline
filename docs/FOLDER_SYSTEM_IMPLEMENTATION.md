@@ -1,5 +1,20 @@
 # Folder/Category System Implementation Summary
 
+## Status: in the Library as "Library folders"
+
+Folders are shown in the app as **library folders**, a section of the Library sidebar under Channels
+(issue plan `docs/issue-plans/03-library-organization-search.md`, stories 3.1-3.3). They are virtual: they group
+videos inside the app through `Video.FolderId` and never move files or change `Channel.DownloadFolder` /
+`Playlist.DownloadFolder` (the real folders on disk). The UI always says "library folder" to keep them apart.
+
+- Sidebar: `Views/Controls/FolderTreeControl.axaml` with counts (subfolders included) and an "Include subfolders" check box.
+- Name dialog and delete question: overlays in `Views/LibraryView.axaml`, bound to `FolderTreeViewModel.FolderEditor`
+  (`FolderManagerViewModel`) and `FolderTreeViewModel.FolderPendingDelete`.
+- Adding videos: the video menu and the selection toolbar open a library folder picker (`BatchOperationService.MoveToFolderAsync`).
+- Filtering: `LibraryFilter.LibraryFolderId` in `VideoRepository.QueryAsync`.
+
+The sections below describe the original backend work.
+
 ## Overview
 
 Successfully implemented a comprehensive hierarchical folder/category system for organizing downloaded videos in Make-It-Offline. The system supports unlimited nesting depth, efficient querying, and full CRUD operations.
@@ -205,18 +220,16 @@ October 15, 2025
 The folder system integrates with:
 
 1. **Video Entity**: Videos can be assigned to folders via FolderId foreign key
-2. **LibraryViewModel**: Will filter videos by selected folder
+2. **LibraryViewModel**: Filters videos by the chosen library folder
 3. **SearchViewModel**: Can search within specific folders
 4. **Download System**: Videos can be auto-assigned to folders on download
 
-### Future UI Components (Not Implemented Yet)
+### UI Components
 
-The following UI components are designed but not yet implemented:
-
-1. **FolderTreeView.axaml**: TreeView control for displaying folder hierarchy
-2. **FolderManagerDialog.axaml**: Dialog for folder CRUD operations
-3. **FolderSelectorControl.axaml**: Reusable folder picker for downloads
-4. **MainWindow Integration**: Folder tree in sidebar
+1. **FolderTreeControl.axaml**: the tree in the Library sidebar (done)
+2. **Name dialog and delete question**: overlays in the Library (done)
+3. **Library folder picker**: overlay in the Library, for the video menu and the selection toolbar (done)
+4. **Folder picker for downloads**: not done
 
 ## Code Quality
 
@@ -326,10 +339,9 @@ To complete the folder system UI, the following components should be implemented
 
 ## Known Limitations
 
-1. **UI Not Implemented**: Backend is complete but UI views need to be created
-2. **No Drag-and-Drop Yet**: Framework in place but UI interaction needed
-3. **No Folder Icons Library**: Icon property exists but icon set not provided
-4. **Performance**: Tree loading tested only with small datasets (<100 folders)
+1. **No Drag-and-Drop Yet**: Framework in place but UI interaction needed
+2. **No Folder Icons Library**: Icon property exists but icon set not provided
+3. **Performance**: Tree loading tested only with small datasets (<100 folders)
 
 ## Challenges Faced
 

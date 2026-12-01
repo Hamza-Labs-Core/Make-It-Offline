@@ -75,12 +75,62 @@ public partial class FolderTreeViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Raised when the user chooses a library folder, or none.
+    /// </summary>
+    public event EventHandler<FolderViewModel?>? SelectedFolderChanged;
+
+    /// <summary>The name dialog of a library folder being made or renamed, while it is open.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFolderEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(FolderEditorTitle))]
+    private FolderManagerViewModel? _folderEditor;
+
+    public bool IsFolderEditorOpen => FolderEditor != null;
+
+    public string FolderEditorTitle => FolderEditor?.IsEditMode == true ? "Rename library folder" : "New library folder";
+
+    /// <summary>The library folder the user asked to delete, while the question is open.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDeleteFolderConfirmOpen))]
+    [NotifyPropertyChangedFor(nameof(CanMoveVideosToParent))]
+    [NotifyPropertyChangedFor(nameof(MoveVideosToParentLabel))]
+    private FolderViewModel? _folderPendingDelete;
+
+    public bool IsDeleteFolderConfirmOpen => FolderPendingDelete != null;
+
+    /// <summary>Whether the folder being deleted has a parent its videos can go to.</summary>
+    public bool CanMoveVideosToParent => FolderPendingDelete?.Parent != null;
+
+    public string MoveVideosToParentLabel => FolderPendingDelete?.Parent is { } parent
+        ? $"Put its videos in \"{parent.Name}\""
+        : string.Empty;
+
+    /// <summary>When deleting a subfolder: put its videos in the parent folder, else leave them in no library folder.</summary>
+    [ObservableProperty]
+    private bool _moveVideosToParent = true;
+
+    /// <summary>Why the last delete failed, shown in the delete question.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDeleteError))]
+    private string? _deleteError;
+
+    public bool HasDeleteError => !string.IsNullOrEmpty(DeleteError);
+
+    private bool _isReloading;
+
+    /// <summary>Loads one at a time, so that two loads never fill the tree twice.</summary>
+    private readonly System.Threading.SemaphoreSlim _loadLock = new(1, 1);
+
+    /// <summary>
     /// Load the folder tree from database
     /// </summary>
     [RelayCommand]
     private async Task LoadFoldersAsync()
     {
+        await _loadLock.WaitAsync();
         IsLoading = true;
+        var selectedId = SelectedFolder?.Id;
+        _isReloading = true;
 
         try
         {
@@ -94,7 +144,15 @@ public partial class FolderTreeViewModel : ViewModelBase
                 RootFolders.Add(folderVm);
             }
 
-            _logger.LogInformation("Loaded {Count} root folders", RootFolders.Count);
+            foreach (var folder in GetAllFolders())
+            {
+                folder.IsExpandedChanged += OnFolderExpandedChanged;
+            }
+
+            await RefreshCountsAsync();
+
+            SelectedFolder = selectedId is { } id ? FindFolder(id) : null;
+            _logger.LogInformation("Loaded {Count} root library folders ({Total} in all)", RootFolders.Count, GetAllFolders().Count);
         }
         catch (Exception ex)
         {
@@ -102,56 +160,73 @@ public partial class FolderTreeViewModel : ViewModelBase
         }
         finally
         {
+            _isReloading = false;
             IsLoading = false;
+            _loadLock.Release();
+        }
+
+        // The chosen folder is a new object now (renamed, say), or was deleted meanwhile
+        if (selectedId != null)
+        {
+            SelectedFolderChanged?.Invoke(this, SelectedFolder);
         }
     }
 
     /// <summary>
-    /// Create a new folder
+    /// Counts the videos of every library folder, its subfolders included.
+    /// </summary>
+    public async Task RefreshCountsAsync()
+    {
+        try
+        {
+            var direct = await _folderRepository.GetDirectVideoCountsAsync();
+
+            int Count(FolderViewModel folder)
+            {
+                var total = direct.GetValueOrDefault(folder.Id) + folder.Children.Sum(Count);
+                folder.VideoCount = total;
+                return total;
+            }
+
+            var all = RootFolders.Sum(Count);
+            _logger.LogDebug("Counted {Count} videos in library folders", all);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error counting the videos of library folders");
+        }
+    }
+
+    private async void OnFolderExpandedChanged(object? sender, EventArgs e)
+    {
+        if (_isReloading || sender is not FolderViewModel folder)
+            return;
+
+        try
+        {
+            await _folderRepository.SetExpandedAsync(folder.Id, folder.IsExpanded);
+            _logger.LogDebug("Library folder {FolderId} {State}", folder.Id, folder.IsExpanded ? "opened" : "closed");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving whether library folder {FolderId} is open", folder.Id);
+        }
+    }
+
+    /// <summary>
+    /// Open the name dialog for a new library folder, inside <paramref name="parentFolderId"/> when given.
     /// </summary>
     [RelayCommand]
     private async Task CreateFolderAsync(int? parentFolderId = null)
     {
-        try
-        {
-            var newFolder = new Folder
-            {
-                Name = "New Folder",
-                ParentFolderId = parentFolderId,
-                Color = "#3B82F6",
-                Icon = "Folder"
-            };
-
-            newFolder = await _folderRepository.AddAsync(newFolder);
-
-            var newFolderVm = new FolderViewModel(newFolder);
-
-            if (parentFolderId.HasValue)
-            {
-                var parentVm = FindFolder(parentFolderId.Value);
-                if (parentVm != null)
-                {
-                    parentVm.AddChild(newFolderVm);
-                    parentVm.IsExpanded = true;
-                }
-            }
-            else
-            {
-                RootFolders.Add(newFolderVm);
-            }
-
-            SelectedFolder = newFolderVm;
-
-            _logger.LogInformation("Created new folder: {Name}", newFolder.Name);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error creating folder");
-        }
+        _logger.LogInformation("Opening the new library folder dialog (parent {ParentId})", parentFolderId?.ToString() ?? "none");
+        var editor = new FolderManagerViewModel(_folderRepository);
+        await editor.InitializeForCreateAsync(parentFolderId);
+        FolderEditor = editor;
     }
 
     /// <summary>
-    /// Rename a folder
+    /// Open the name dialog with the folder's current name.
     /// </summary>
     [RelayCommand]
     private async Task RenameFolderAsync(FolderViewModel? folder = null)
@@ -160,45 +235,87 @@ public partial class FolderTreeViewModel : ViewModelBase
         if (folder == null)
             return;
 
-        try
-        {
-            var folderModel = folder.ToModel();
-            await _folderRepository.UpdateAsync(folderModel);
-
-            _logger.LogInformation("Renamed folder to: {Name}", folder.Name);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error renaming folder: {FolderId}", folder.Id);
-        }
+        _logger.LogInformation("Opening the rename dialog of library folder {FolderId} {Name}", folder.Id, folder.Name);
+        var editor = new FolderManagerViewModel(_folderRepository);
+        await editor.InitializeForEditAsync(folder.Id);
+        FolderEditor = editor;
     }
 
     /// <summary>
-    /// Delete a folder
+    /// Save the name dialog. It stays open, with the reason, when the name is refused.
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveFolderEditorAsync()
+    {
+        var editor = FolderEditor;
+        if (editor == null)
+            return;
+
+        if (!await editor.SaveAsync())
+        {
+            _logger.LogInformation("Library folder name refused: {Reason}", editor.ValidationMessage);
+            return;
+        }
+
+        FolderEditor = null;
+        await LoadFoldersAsync();
+
+        if (editor.SavedFolderId is { } id && FindFolder(id) is { } saved)
+        {
+            saved.Parent?.ExpandToRoot();
+            SelectedFolder = saved;
+        }
+    }
+
+    [RelayCommand]
+    private Task CancelFolderEditorAsync()
+    {
+        FolderEditor = null;
+        _logger.LogInformation("Library folder dialog cancelled");
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Ask before deleting a library folder. Videos and files are never deleted.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanDeleteFolder))]
-    private async Task DeleteFolderAsync(FolderViewModel? folder = null)
+    private Task RequestDeleteFolderAsync(FolderViewModel? folder = null)
     {
         folder ??= SelectedFolder;
         if (folder == null)
+            return Task.CompletedTask;
+
+        DeleteError = null;
+        MoveVideosToParent = true;
+        FolderPendingDelete = folder;
+        _logger.LogInformation("Asking to delete library folder {FolderId} {Name}", folder.Id, folder.Name);
+        return Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    private void CancelDeleteFolder()
+    {
+        FolderPendingDelete = null;
+        DeleteError = null;
+    }
+
+    /// <summary>
+    /// Delete the library folder. Its subfolders move up; its videos go to the parent or to no library folder.
+    /// </summary>
+    [RelayCommand]
+    private async Task ConfirmDeleteFolderAsync()
+    {
+        var folder = FolderPendingDelete;
+        if (folder == null)
             return;
 
+        var moveTo = MoveVideosToParent ? folder.Parent?.Id : null;
         try
         {
-            await _folderRepository.DeleteAsync(folder.Id, null, false);
-
-            if (folder.Parent != null)
-            {
-                folder.Parent.RemoveChild(folder);
-            }
-            else
-            {
-                RootFolders.Remove(folder);
-            }
-
-            SelectedFolder = null;
-
-            _logger.LogInformation("Deleted folder: {Name}", folder.Name);
+            await _folderRepository.DeleteAsync(folder.Id, moveTo, false);
+            _logger.LogInformation("Deleted library folder {FolderId} {Name}; its videos went to {Target}",
+                folder.Id, folder.Name, moveTo?.ToString() ?? "no library folder");
+            FolderPendingDelete = null;
 
             // Its subfolders are kept, and move up
             await LoadFoldersAsync();
@@ -206,6 +323,7 @@ public partial class FolderTreeViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting folder: {FolderId}", folder.Id);
+            DeleteError = $"Could not delete the library folder \"{folder.Name}\": {ex.Message}";
         }
     }
 
@@ -367,9 +485,7 @@ public partial class FolderTreeViewModel : ViewModelBase
 
             foreach (var folderVm in allFolders)
             {
-                var folder = folderVm.ToModel();
-                folder.IsExpanded = folderVm.IsExpanded;
-                await _folderRepository.UpdateAsync(folder);
+                await _folderRepository.SetExpandedAsync(folderVm.Id, folderVm.IsExpanded);
             }
 
             _logger.LogInformation("Saved expansion states for {Count} folders", allFolders.Count);
@@ -413,12 +529,13 @@ public partial class FolderTreeViewModel : ViewModelBase
 
     partial void OnSelectedFolderChanged(FolderViewModel? value)
     {
-        DeleteFolderCommand.NotifyCanExecuteChanged();
+        RequestDeleteFolderCommand.NotifyCanExecuteChanged();
 
-        if (value != null)
-        {
-            _ = UpdateFolderStatisticsAsync(value);
-        }
+        if (_isReloading)
+            return;
+
+        _logger.LogInformation("Library folder chosen: {FolderId} {Name}", value?.Id.ToString() ?? "none", value?.Name ?? "(none)");
+        SelectedFolderChanged?.Invoke(this, value);
     }
 
     partial void OnSearchQueryChanged(string value)

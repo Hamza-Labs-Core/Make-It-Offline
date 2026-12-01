@@ -204,6 +204,7 @@ public partial class App : Application
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();
         services.AddSingleton<ICollectionRepository, CollectionRepository>();
         services.AddScoped<IWatchHistoryRepository, WatchHistoryRepository>();
+        services.AddSingleton<IVideoStateService, VideoStateService>();
 
         // Register Import Services
         services.AddTransient<TartubeDataMapper>();

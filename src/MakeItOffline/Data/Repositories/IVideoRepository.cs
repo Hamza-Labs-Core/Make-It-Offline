@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
+using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
 using MakeItOffline.Avalonia.Models.Data;
 
 namespace MakeItOffline.Avalonia.Data.Repositories;
@@ -80,6 +82,16 @@ public interface IVideoRepository
         VideoSortBy sortBy = VideoSortBy.DateDownloaded,
         bool descending = true,
         DownloadStatus? statusFilter = null);
+
+    /// <summary>
+    /// One page of the videos that match <paramref name="filter"/>, with their channel, tags and watch state.
+    /// A playlist keeps its own order, and "continue watching" shows the most recently played first; otherwise
+    /// <paramref name="sortBy"/> orders them.
+    /// </summary>
+    Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take);
+
+    /// <summary>How many videos match <paramref name="filter"/>.</summary>
+    Task<int> CountAsync(LibraryFilter filter);
 
     Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null);
     Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null);

@@ -43,8 +43,11 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:All Videos");
 
+        await LibraryFoldersAsync();
+
         await DoAsync("click", "toggle:Select");
         await LookAsync();
+        await FileAndMarkAsync();
         await DoAsync("click", "toggle:Cancel");
 
         await DoAsync("click", "Toggle between list and gallery view");
@@ -81,6 +84,83 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("open", "notification");
         await LookAsync();
         await DoAsync("click", "button:Do it");
+    }
+
+    /// <summary>
+    /// The Library folders section: its name dialog (with a refused name), the tree's menu and the delete question.
+    /// </summary>
+    private async Task LibraryFoldersAsync()
+    {
+        await DoAsync("click", "expander:Library folders");
+        await LookAsync();
+        await DoAsync("click", "expander:Library folders");
+
+        await DoAsync("click", "button:New library folder");
+        await DoAsync("click", "#LibraryFolderDialog >> button:Save");
+        await LookAsync();
+        await DoAsync("type", "Library folder name", "Tour folder");
+        await DoAsync("click", "#LibraryFolderDialog >> button:Save");
+        await DoAsync("wait", "treeitem:Tour folder");
+
+        await DoAsync("contextmenu", "treeitem:Tour folder");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "treeitem:Tour folder", "New subfolder…");
+        await DoAsync("type", "Library folder name", "Tour subfolder");
+        await DoAsync("click", "#LibraryFolderDialog >> button:Save");
+        await DoAsync("wait", "treeitem:Tour subfolder");
+        await DoAsync("menu", "treeitem:Tour subfolder", "Delete…");
+        await LookAsync();
+        await DoAsync("click", "#DeleteLibraryFolderDialog >> button:Cancel");
+        await DoAsync("click", "button:Collapse All");
+
+        await DoAsync("menu", "treeitem:Tour folder", "Rename…");
+        await LookAsync();
+        await DoAsync("click", "#LibraryFolderDialog >> button:Cancel");
+
+        await DoAsync("click", "treeitem:Tour folder");
+        await DoAsync("set", "Include subfolders", "off");
+        await LookAsync();
+        await DoAsync("set", "Include subfolders", "on");
+        await DoAsync("click", "button:All Videos");
+    }
+
+    /// <summary>
+    /// With a video selected: the library folder picker, the result of an action, and watched marks.
+    /// </summary>
+    private async Task FileAndMarkAsync()
+    {
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Add to library folder…");
+        await LookAsync();
+        await DoAsync("click", "#LibraryFolderPicker >> button:New library folder…");
+        await LookAsync();
+        await DoAsync("click", "#LibraryFolderDialog >> button:Cancel");
+        await DoAsync("click", "#LibraryFolderPicker >> treeitem:Tour folder");
+        await DoAsync("click", "#LibraryFolderPicker >> button:Add");
+        await DoAsync("wait", "button:Dismiss");
+        await LookAsync();
+        await DoAsync("click", "button:Dismiss");
+
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Mark as watched");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("contextmenu", "#VideoListBox >> row:1");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Mark as unwatched");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Remove from library folder");
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Mark as unwatched");
+        await DoAsync("click", "button:Dismiss");
+
+        // Deleting the folders leaves the videos as they were
+        await DoAsync("menu", "treeitem:Tour folder", "Delete…");
+        await DoAsync("click", "button:Delete library folder");
+        await DoAsync("wait", "treeitem:Tour subfolder");
+        await DoAsync("menu", "treeitem:Tour subfolder", "Delete…");
+        await DoAsync("click", "button:Delete library folder");
+        await DoAsync("wait", "treeitem:Tour subfolder", "--gone");
     }
 
     private async Task QueueAsync()
@@ -352,16 +432,6 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "run", "Search.SaveSearch", "Tour");
         await LookAsync();
         await DoAsync("click", "button:Delete");
-        await DoAsync("close");
-
-        await DoAsync("open", "folders");
-        await DoAsync("click", "button:New");
-        await DoAsync("wait", "treeitem:New Folder");
-        await LookAsync();
-        await DoAsync("contextmenu", "treeitem:New Folder");
-        await LookAsync();
-        await DoAsync("press", "Escape");
-        await DoAsync("menu", "treeitem:New Folder", "Delete");
         await DoAsync("close");
 
         await DoAsync("open", "tags");

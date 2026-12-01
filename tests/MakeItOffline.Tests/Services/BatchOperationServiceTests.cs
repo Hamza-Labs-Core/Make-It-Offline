@@ -532,4 +532,72 @@ public class BatchOperationServiceTests : IDisposable
     }
 
     #endregion
+
+    #region Library folders never touch disk
+
+    /// <summary>
+    /// Library folders are virtual: adding videos to one never moves, renames or deletes a file, and never
+    /// changes a path the app keeps, nor the channel's download folder.
+    /// </summary>
+    [Fact]
+    public async Task MoveToFolder_ShouldNotChangePathsOrFiles()
+    {
+        var disk = Path.Combine(Path.GetTempPath(), $"library-folder-guard-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(disk);
+        try
+        {
+            var files = new[] { "video.mp4", "video.webp", "video.info.json", "video.en.vtt" }
+                .Select(name => Path.Combine(disk, name))
+                .ToArray();
+            foreach (var file in files)
+            {
+                await File.WriteAllTextAsync(file, $"content of {Path.GetFileName(file)}");
+            }
+
+            var channel = new Channel { Url = "https://example.com/c", Name = "Channel", DownloadFolder = disk, CreatedAt = DateTime.UtcNow };
+            _context.Channels.Add(channel);
+            await _context.SaveChangesAsync();
+            var video = new Video
+            {
+                Url = "https://example.com/v",
+                Title = "Guarded",
+                ChannelId = channel.Id,
+                FilePath = files[0],
+                ThumbnailFilePath = files[1],
+                InfoJsonPath = files[2],
+                CreatedAt = DateTime.UtcNow
+            };
+            video.SubtitleFiles.Add(new SubtitleFile { LanguageCode = "en", FilePath = files[3], Format = "vtt" });
+            _context.Videos.Add(video);
+            await _context.SaveChangesAsync();
+            var folder = await _folderRepository.AddAsync(new Folder { Name = "Library folder" });
+            var before = Snapshot(disk);
+
+            (await _service.MoveToFolderAsync([video.Id], folder.Id)).Should().Be(1);
+            (await _service.MoveToFolderAsync([video.Id], null)).Should().Be(1);
+            (await _service.MoveToFolderAsync([video.Id], folder.Id)).Should().Be(1);
+
+            Snapshot(disk).Should().Equal(before, "no file is moved, renamed, changed or deleted");
+            await using var check = _contextFactory.CreateDbContext();
+            var stored = await check.Videos.AsNoTracking().Include(v => v.SubtitleFiles).SingleAsync(v => v.Id == video.Id);
+            stored.FolderId.Should().Be(folder.Id);
+            stored.FilePath.Should().Be(files[0]);
+            stored.ThumbnailFilePath.Should().Be(files[1]);
+            stored.InfoJsonPath.Should().Be(files[2]);
+            stored.SubtitleFiles.Should().ContainSingle(s => s.FilePath == files[3]);
+            (await check.Channels.AsNoTracking().SingleAsync(c => c.Id == channel.Id)).DownloadFolder.Should().Be(disk);
+        }
+        finally
+        {
+            Directory.Delete(disk, recursive: true);
+        }
+    }
+
+    private static string[] Snapshot(string folder) => Directory
+        .GetFiles(folder, "*", SearchOption.AllDirectories)
+        .Order(StringComparer.Ordinal)
+        .Select(f => $"{f}|{File.ReadAllText(f)}|{File.GetLastWriteTimeUtc(f):O}")
+        .ToArray();
+
+    #endregion
 }

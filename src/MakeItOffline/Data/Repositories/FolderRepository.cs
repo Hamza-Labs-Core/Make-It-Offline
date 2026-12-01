@@ -347,6 +347,24 @@ public class FolderRepository : IFolderRepository
         await context.SaveChangesAsync();
     }
 
+    public async Task<Dictionary<int, int>> GetDirectVideoCountsAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .Where(v => v.FolderId != null)
+            .GroupBy(v => v.FolderId!.Value)
+            .Select(g => new { FolderId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.FolderId, g => g.Count);
+    }
+
+    public async Task SetExpandedAsync(int folderId, bool isExpanded)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await context.Folders
+            .Where(f => f.Id == folderId)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.IsExpanded, isExpanded));
+    }
+
     private async Task LoadChildrenRecursivelyAsync(Folder folder)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();

@@ -33,7 +33,7 @@
             MaxWidth="400"
             Margin="12,12,0,12"
             IsVisible="{Binding IsSidebarVisible}">
-      <Grid Margin="10" RowDefinitions="Auto,Auto,*">
+      <Grid Margin="10" RowDefinitions="Auto,Auto,*,Auto">
         <!-- Header -->
         <TextBlock Grid.Row="0"
                    Text="Channels"
@@ -52,10 +52,10 @@
             <PathIcon Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"
                       Width="14" Height="14" />
             <TextBlock Text="All Videos" FontWeight="Medium" />
-            <TextBlock Text="{Binding PlaylistFilter.Name}"
+            <TextBlock Text="{Binding SourceName}"
                        Classes="Meta"
                        TextTrimming="CharacterEllipsis"
-                       IsVisible="{Binding PlaylistFilter, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                       IsVisible="{Binding SourceName, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </StackPanel>
         </Button>
 
@@ -122,6 +122,23 @@
             </Style>
           </ListBox.Styles>
         </ListBox>
+
+        <!-- Library folders: groups of videos inside the app, not folders on disk -->
+        <Expander Grid.Row="3"
+                  x:Name="LibraryFoldersSection"
+                  Header="Library folders"
+                  IsExpanded="{Binding IsLibraryFoldersSectionOpen}"
+                  ToolTip.Tip="Groups videos inside Make-It-Offline. Files on disk are not moved."
+                  HorizontalAlignment="Stretch"
+                  Margin="0,8,0,0"
+                  Padding="6">
+          <StackPanel Spacing="6">
+            <CheckBox Content="Include subfolders"
+                      IsChecked="{Binding IncludeSubfolders}"
+                      ToolTip.Tip="When a library folder is chosen, also show the videos of its subfolders" />
+            <controls:FolderTreeControl DataContext="{Binding FolderTreeViewModel}" />
+          </StackPanel>
+        </Expander>
       </Grid>
     </Border>
 
@@ -141,7 +158,7 @@
     </Thumb>
 
     <!-- Main Content Area -->
-    <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto">
+    <Grid Grid.Column="2" RowDefinitions="Auto,Auto,Auto,*,Auto">
     <!-- Header with Search and Filters -->
     <Border Grid.Row="0" Classes="Panel" Padding="10" Margin="12,12,12,8">
     <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
@@ -239,6 +256,9 @@
         <ComboBoxItem Content="Downloading" Tag="Downloading" />
         <ComboBoxItem Content="Failed" Tag="Failed" />
         <ComboBoxItem Content="Queued" Tag="Queued" />
+        <ComboBoxItem Content="Unwatched" Tag="Unwatched" />
+        <ComboBoxItem Content="Watched" Tag="Watched" />
+        <ComboBoxItem Content="Continue watching" Tag="ContinueWatching" />
       </ComboBox>
 
       <!-- Scan Files Button -->
@@ -263,8 +283,32 @@
     </Grid>
     </Border>
 
-    <!-- Batch Action Toolbar (visible when items selected) -->
+    <!-- What the last action on videos did, with the log -->
     <Border Grid.Row="1"
+            x:Name="LibraryActionResult"
+            Classes="Panel"
+            Padding="12,8"
+            Margin="12,0,12,8"
+            IsVisible="{Binding HasActionResult}">
+      <Grid ColumnDefinitions="*,Auto,Auto">
+        <SelectableTextBlock Grid.Column="0"
+                             Text="{Binding ActionResult}"
+                             TextWrapping="Wrap"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource TextPrimaryBrush}" />
+        <controls:LogActions Grid.Column="1"
+                             Text="{Binding ActionResult}"
+                             CopyLabel="Copy result"
+                             Margin="8,0" />
+        <Button Grid.Column="2"
+                Content="Dismiss"
+                Command="{Binding DismissActionResultCommand}"
+                ToolTip.Tip="Hide this message" />
+      </Grid>
+    </Border>
+
+    <!-- Batch Action Toolbar (visible when items selected) -->
+    <Border Grid.Row="2"
             Background="{DynamicResource AccentBrush}"
             Padding="14,8"
             CornerRadius="10"
@@ -316,12 +360,28 @@
                   Command="{Binding ReDownloadSelectedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
+
+          <Button Content="Add to library folder…"
+                  Command="{Binding RequestAddToLibraryFolderCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  ToolTip.Tip="Group the selected videos in a library folder. Files on disk are not moved."
+                  Classes="OnAccentButton" />
+
+          <Button Content="Mark as watched"
+                  Command="{Binding MarkWatchedCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  Classes="OnAccentButton" />
+
+          <Button Content="Mark as unwatched"
+                  Command="{Binding MarkUnwatchedCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  Classes="OnAccentButton" />
         </StackPanel>
       </Grid>
     </Border>
 
     <!-- Video Library - List and Gallery Views -->
-    <Border Grid.Row="2" Margin="12,0,0,0">
+    <Border Grid.Row="3" Margin="12,0,0,0">
       <Grid>
         <!-- List View -->
         <ScrollViewer x:Name="VideoScrollViewer"
@@ -369,6 +429,23 @@
                     <MenuItem Header="Open in default player" Click="OpenInDefaultPlayer"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <Separator />
+                    <MenuItem Header="Add to library folder…"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestAddToLibraryFolderCommand}"
+                              CommandParameter="{Binding}" />
+                    <MenuItem Header="Remove from library folder"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveFromLibraryFolderCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding FolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <Separator />
+                    <MenuItem Header="Mark as watched"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkWatchedCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding !IsWatched}" />
+                    <MenuItem Header="Mark as unwatched"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkUnwatchedCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsWatched}" />
                   </ContextMenu>
                 </Border.ContextMenu>
                 <Grid ColumnDefinitions="Auto,128,*,Auto">
@@ -425,6 +502,15 @@
                                    Foreground="White" />
                       </Border>
 
+                      <!-- How much was played, for videos started but not finished -->
+                      <ProgressBar Value="{Binding WatchPercent}"
+                                   Maximum="100"
+                                   MinHeight="3"
+                                   Height="3"
+                                   VerticalAlignment="Bottom"
+                                   ToolTip.Tip="Partly watched"
+                                   IsVisible="{Binding IsPartlyWatched}" />
+
                       <!-- Hover overlay with play button -->
                       <Border Background="{DynamicResource OverlayBackgroundBrush}"
                               IsVisible="{Binding #ListThumbnailPanel.IsPointerOver}">
@@ -460,6 +546,17 @@
 
                     <!-- Metadata row -->
                     <StackPanel Orientation="Horizontal" Spacing="16">
+                      <Border
+                              Background="{DynamicResource AccentBrush}"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding IsWatched}">
+                        <TextBlock Text="Watched"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource OnAccentBrush}" />
+                      </Border>
+
                       <TextBlock FontSize="13"
                                  Foreground="{DynamicResource TextSecondaryBrush}"
                                  Text="{Binding Uploader}"
@@ -585,6 +682,23 @@
                       <MenuItem Header="Open in default player" Click="OpenInDefaultPlayer"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <Separator />
+                      <MenuItem Header="Add to library folder…"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RequestAddToLibraryFolderCommand}"
+                                CommandParameter="{Binding}" />
+                      <MenuItem Header="Remove from library folder"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RemoveFromLibraryFolderCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding FolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <Separator />
+                      <MenuItem Header="Mark as watched"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkWatchedCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding !IsWatched}" />
+                      <MenuItem Header="Mark as unwatched"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkUnwatchedCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsWatched}" />
                     </ContextMenu>
                   </Border.ContextMenu>
                   <Grid RowDefinitions="126,*">
@@ -615,6 +729,28 @@
                                  Stretch="UniformToFill"
                                  RenderOptions.BitmapInterpolationMode="LowQuality"
                                  IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
+
+                          <!-- How much was played, for videos started but not finished -->
+                          <ProgressBar Value="{Binding WatchPercent}"
+                                       Maximum="100"
+                                       MinHeight="3"
+                                       Height="3"
+                                       VerticalAlignment="Bottom"
+                                       ToolTip.Tip="Partly watched"
+                                       IsVisible="{Binding IsPartlyWatched}" />
+
+                          <!-- Watched mark -->
+                          <Border Background="{DynamicResource AccentBrush}"
+                                  VerticalAlignment="Top"
+                                  HorizontalAlignment="Left"
+                                  Margin="4"
+                                  Padding="4,1"
+                                  CornerRadius="3"
+                                  IsVisible="{Binding IsWatched}">
+                            <TextBlock Text="Watched"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource OnAccentBrush}" />
+                          </Border>
 
                           <!-- Duration badge -->
                           <Border Background="{DynamicResource OverlayBackgroundBrush}"
@@ -785,7 +921,7 @@
     </Border>
 
     <!-- Footer with Pagination -->
-    <Border Grid.Row="3" Classes="Panel" Padding="12,8" Margin="12,4,12,12">
+    <Border Grid.Row="4" Classes="Panel" Padding="12,8" Margin="12,4,12,12">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <!-- Left: Video count -->
         <TextBlock Grid.Column="0"
@@ -870,7 +1006,7 @@
     </Border>
 
     <!-- Remove Confirmation Dialog -->
-    <Border Grid.Row="0" Grid.RowSpan="4"
+    <Border Grid.Row="0" Grid.RowSpan="5"
             x:Name="DeleteConfirmDialog"
             Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsDeleteConfirmOpen}">
@@ -905,7 +1041,7 @@
     </Border>
 
     <!-- Remove Channel Confirmation Dialog -->
-    <Border Grid.Row="0" Grid.RowSpan="4"
+    <Border Grid.Row="0" Grid.RowSpan="5"
             Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsRemoveChannelConfirmOpen}">
       <Border Classes="Dialog"
@@ -939,7 +1075,7 @@
     </Border>
 
     <!-- Loading Overlay -->
-    <Border Grid.Row="0" Grid.RowSpan="4"
+    <Border Grid.Row="0" Grid.RowSpan="5"
             Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsLoading}">
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -950,5 +1086,158 @@
       </StackPanel>
     </Border>
   </Grid>  <!-- End of Main Content Area Grid -->
+
+    <!-- Choose a library folder for videos -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            x:Name="LibraryFolderPicker"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsLibraryFolderPickerOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Add to library folder"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding LibraryFolderPickerTitle}"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="Library folders group videos inside Make-It-Offline. Files on disk are not moved, and a video is in one library folder at a time."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <Border BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  MinHeight="80"
+                  MaxHeight="300">
+            <Grid>
+              <TextBlock Text="No library folders yet"
+                         Margin="12"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         IsVisible="{Binding !FolderTreeViewModel.HasFolders}" />
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <TreeView ItemsSource="{Binding FolderTreeViewModel.RootFolders}"
+                          SelectedItem="{Binding PickedLibraryFolder}"
+                          Background="Transparent"
+                          Padding="4">
+                  <TreeView.DataTemplates>
+                    <TreeDataTemplate DataType="vm:FolderViewModel" ItemsSource="{Binding Children}">
+                      <TextBlock Text="{Binding Name}" Padding="2,4" />
+                    </TreeDataTemplate>
+                  </TreeView.DataTemplates>
+                  <TreeView.Styles>
+                    <Style Selector="TreeViewItem" x:DataType="vm:FolderViewModel">
+                      <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                    </Style>
+                  </TreeView.Styles>
+                </TreeView>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <Button Grid.Column="0"
+                    Content="New library folder…"
+                    Command="{Binding FolderTreeViewModel.CreateFolderCommand}" />
+            <Button Grid.Column="2"
+                    Content="Cancel"
+                    Margin="0,0,8,0"
+                    Command="{Binding CancelAddToLibraryFolderCommand}" />
+            <Button Grid.Column="3"
+                    Content="Add"
+                    Classes="PrimaryButton"
+                    IsDefault="True"
+                    Command="{Binding ConfirmAddToLibraryFolderCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Name of a new or renamed library folder -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            x:Name="LibraryFolderDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding FolderTreeViewModel.IsFolderEditorOpen}">
+      <Border Classes="Dialog"
+              Width="420"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding FolderTreeViewModel.FolderEditorTitle}"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="Groups videos inside Make-It-Offline. Files on disk are not moved."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBox x:Name="LibraryFolderNameBox"
+                   AutomationProperties.Name="Library folder name"
+                   Watermark="Library folder name"
+                   Text="{Binding FolderTreeViewModel.FolderEditor.FolderName}" />
+          <TextBlock Text="{Binding FolderTreeViewModel.FolderEditor.ValidationMessage}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource ErrorBrush}"
+                     IsVisible="{Binding FolderTreeViewModel.FolderEditor.HasValidationError}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+            <Button Content="Cancel"
+                    Command="{Binding FolderTreeViewModel.CancelFolderEditorCommand}" />
+            <Button Content="Save"
+                    Classes="PrimaryButton"
+                    IsDefault="True"
+                    Command="{Binding FolderTreeViewModel.SaveFolderEditorCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Delete a library folder: never videos or files -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            x:Name="DeleteLibraryFolderDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding FolderTreeViewModel.IsDeleteFolderConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Delete library folder?"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding FolderTreeViewModel.FolderPendingDelete.Name}"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="Only the library folder is deleted. Its videos stay in the library, their files stay on disk, and its subfolders move up."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <CheckBox AutomationProperties.Name="Put its videos in the parent folder"
+                    IsChecked="{Binding FolderTreeViewModel.MoveVideosToParent}"
+                    IsVisible="{Binding FolderTreeViewModel.CanMoveVideosToParent}">
+            <TextBlock Text="{Binding FolderTreeViewModel.MoveVideosToParentLabel}" TextWrapping="Wrap" />
+          </CheckBox>
+          <StackPanel Spacing="6" IsVisible="{Binding FolderTreeViewModel.HasDeleteError}">
+            <SelectableTextBlock Text="{Binding FolderTreeViewModel.DeleteError}"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource ErrorBrush}" />
+            <controls:LogActions Text="{Binding FolderTreeViewModel.DeleteError}" CopyLabel="Copy error" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+            <Button Content="Cancel"
+                    Command="{Binding FolderTreeViewModel.CancelDeleteFolderCommand}" />
+            <Button Content="Delete library folder"
+                    Classes="DangerButton"
+                    Command="{Binding FolderTreeViewModel.ConfirmDeleteFolderCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>  <!-- End of Main Layout Grid -->
 </UserControl>

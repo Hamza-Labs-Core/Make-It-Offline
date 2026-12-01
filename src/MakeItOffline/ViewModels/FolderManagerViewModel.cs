@@ -163,59 +163,80 @@ public partial class FolderManagerViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Save the folder (create or update)
+    /// The id of the folder that was made or renamed by the last successful save.
+    /// </summary>
+    [ObservableProperty]
+    private int? _savedFolderId;
+
+    /// <summary>
+    /// Save the folder (create or update). Returns false, with <see cref="ValidationMessage"/> set, when it is refused.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanSave))]
-    private async Task<bool> SaveAsync()
+    public async Task<bool> SaveAsync()
     {
         if (!Validate())
             return false;
+
+        var name = FolderName.Trim();
+        var parentId = ParentFolder?.Id == 0 ? null : ParentFolder?.Id;
 
         try
         {
             if (IsEditMode && EditingFolderId.HasValue)
             {
-                var folder = await _folderRepository.GetByIdAsync(EditingFolderId.Value);
+                var folderId = EditingFolderId.Value;
+                var folder = await _folderRepository.GetByIdAsync(folderId);
                 if (folder == null)
                 {
-                    ValidationMessage = "Folder not found";
-                    HasValidationError = true;
-                    return false;
+                    return Refuse("Folder not found");
                 }
 
-                folder.Name = FolderName;
+                if (parentId.HasValue)
+                {
+                    var descendants = await _folderRepository.GetAllDescendantsAsync(folderId);
+                    if (parentId.Value == folderId || descendants.Any(d => d.Id == parentId.Value))
+                    {
+                        _logger.LogWarning("Refused to put library folder {FolderId} inside itself or its subfolder {ParentId}", folderId, parentId);
+                        return Refuse("A library folder cannot go inside itself or one of its subfolders");
+                    }
+                }
+
+                if (await _folderRepository.NameExistsAsync(name, parentId, excludeFolderId: folderId))
+                {
+                    return Refuse("A folder with this name already exists in the selected parent");
+                }
+
+                var oldName = folder.Name;
+                folder.Name = name;
                 folder.Description = Description;
                 folder.Color = Color;
                 folder.Icon = Icon;
-                folder.ParentFolderId = ParentFolder?.Id == 0 ? null : ParentFolder?.Id;
+                folder.ParentFolderId = parentId;
+                folder.ParentFolder = null;
 
                 await _folderRepository.UpdateAsync(folder);
-                _logger.LogInformation("Updated folder: {Name}", folder.Name);
+                SavedFolderId = folderId;
+                _logger.LogInformation("Updated library folder {FolderId}: {OldName} -> {Name}", folderId, oldName, name);
             }
             else
             {
-                var nameExists = await _folderRepository.NameExistsAsync(
-                    FolderName,
-                    ParentFolder?.Id == 0 ? null : ParentFolder?.Id);
-
-                if (nameExists)
+                if (await _folderRepository.NameExistsAsync(name, parentId))
                 {
-                    ValidationMessage = "A folder with this name already exists in the selected parent";
-                    HasValidationError = true;
-                    return false;
+                    return Refuse("A folder with this name already exists in the selected parent");
                 }
 
                 var newFolder = new Folder
                 {
-                    Name = FolderName,
+                    Name = name,
                     Description = Description,
                     Color = Color,
                     Icon = Icon,
-                    ParentFolderId = ParentFolder?.Id == 0 ? null : ParentFolder?.Id
+                    ParentFolderId = parentId
                 };
 
                 await _folderRepository.AddAsync(newFolder);
-                _logger.LogInformation("Created new folder: {Name}", newFolder.Name);
+                SavedFolderId = newFolder.Id;
+                _logger.LogInformation("Created library folder {FolderId}: {Name} (parent {ParentId})", newFolder.Id, name, parentId?.ToString() ?? "none");
             }
 
             return true;
@@ -223,10 +244,15 @@ public partial class FolderManagerViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error saving folder");
-            ValidationMessage = $"Error saving folder: {ex.Message}";
-            HasValidationError = true;
-            return false;
+            return Refuse($"Error saving folder: {ex.Message}");
         }
+    }
+
+    private bool Refuse(string message)
+    {
+        ValidationMessage = message;
+        HasValidationError = true;
+        return false;
     }
 
     /// <summary>
@@ -273,7 +299,7 @@ public partial class FolderManagerViewModel : ViewModelBase
             return false;
         }
 
-        if (FolderName.Length > 200)
+        if (FolderName.Trim().Length > 200)
         {
             ValidationMessage = "Folder name must be 200 characters or less";
             HasValidationError = true;
@@ -293,6 +319,15 @@ public partial class FolderManagerViewModel : ViewModelBase
     partial void OnFolderNameChanged(string value)
     {
         SaveCommand.NotifyCanExecuteChanged();
+
+        // An empty name is only an error once the user saves
+        if (string.IsNullOrEmpty(value))
+        {
+            ValidationMessage = string.Empty;
+            HasValidationError = false;
+            return;
+        }
+
         Validate();
     }
 }
