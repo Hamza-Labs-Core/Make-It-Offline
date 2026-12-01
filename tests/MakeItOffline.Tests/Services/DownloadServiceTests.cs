@@ -1067,6 +1067,12 @@ public class DownloadServiceTests : IDisposable
     [InlineData("Requested format is not available", YtDlpErrorType.FormatUnavailable, false)]
     [InlineData("Unsupported URL: bad://link", YtDlpErrorType.ExtractorError, false)]
     [InlineData("Something completely unexpected", YtDlpErrorType.Unknown, true)]
+    [InlineData("ERROR: [youtube] abc: This video is unavailable", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("ERROR: [youtube] abc: This video isn't available anymore", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("ERROR: [youtube] abc: This video isn’t available anymore", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("ERROR: [youtube] abc: Video unavailable. This content isn't available.", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("ERROR: [youtube] abc: This video is not available", YtDlpErrorType.VideoUnavailable, false)]
+    [InlineData("ERROR: [youtube] abc: The uploader has not made this video available in your country", YtDlpErrorType.GeoBlocked, false)]
     [InlineData("ERROR: Conversion failed!", YtDlpErrorType.ConversionFailed, false)]
     [InlineData("ERROR: Postprocessing: Error opening output files", YtDlpErrorType.ConversionFailed, false)]
     public void ParseYtDlpError_AndIsRetryableError_ShouldClassifyAccurately(

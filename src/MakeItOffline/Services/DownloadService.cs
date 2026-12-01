@@ -1835,7 +1835,14 @@ public class DownloadService
         }
 
         // A media server's HTTP 404 does not establish that the video was deleted.
+        // YouTube words it several ways: "Video unavailable", "This video is unavailable", "This video isn't
+        // available anymore", "This content isn't available", "This video is not available"
         if (combined.Contains("video unavailable") ||
+            combined.Contains("video is unavailable") ||
+            combined.Contains("video isn't available") || combined.Contains("video isn’t available") ||
+            combined.Contains("video is not available") ||
+            combined.Contains("content isn't available") || combined.Contains("content isn’t available") ||
+            combined.Contains("content is not available") ||
             combined.Contains("video has been removed") ||
             combined.Contains("video is no longer available") ||
             combined.Contains("video has been deleted"))
