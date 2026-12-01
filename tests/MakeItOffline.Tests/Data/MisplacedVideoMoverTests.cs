@@ -190,6 +190,27 @@ public sealed class MisplacedVideoMoverTests : IDisposable
         summary.Should().Contain(@"• Speaker → Y:\Speaker (1)");
     }
 
+    [Fact]
+    public void LibraryFolder_ShouldBeWhereTheChannelFoldersAre_ElseTartubes_ElseTheAppsFolder()
+    {
+        string? none = null;
+        MakeItOffline.Avalonia.ViewModels.SubscriptionsViewModel
+            .LibraryFolder([Path.Combine(_library, "A"), Path.Combine(_library, "B"), Path.Combine(_appFolder, "C"), none], _appFolder, "T")
+            .Should().Be(_library);
+        MakeItOffline.Avalonia.ViewModels.SubscriptionsViewModel
+            .LibraryFolder([Path.Combine(_appFolder, "C")], _appFolder, "T").Should().Be("T");
+        MakeItOffline.Avalonia.ViewModels.SubscriptionsViewModel
+            .LibraryFolder([], _appFolder, null).Should().Be(_appFolder);
+    }
+
+    [Fact]
+    public void ExistingFolder_ShouldBeTheNearestFolderThatExists()
+    {
+        MakeItOffline.Avalonia.ViewModels.SubscriptionsViewModel.ExistingFolder(_library).Should().Be(_library);
+        MakeItOffline.Avalonia.ViewModels.SubscriptionsViewModel.ExistingFolder(Path.Combine(_library, "Not yet", "Deeper"))
+            .Should().Be(_library);
+    }
+
     private MisplacedVideoMover Mover() => new(_factory, new Mock<ILoggerService>().Object);
 
     /// <summary>Creates a file at the combined path, with its folders.</summary>

@@ -244,6 +244,28 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Folders_ShouldOpenForTheLibraryAndEachChannel()
+    {
+        var (_, folder) = await app.SeedMisplacedVideoAsync("Foldered channel");
+        try
+        {
+            await app.RunAsync("vm", "run", "Subscriptions.Refresh");
+            await app.RunAsync("wait", "row:Foldered channel", "--value", "Folder: " + folder);
+
+            await app.RunAsync("click", "row:Foldered channel >> Open folder of Foldered channel");
+            (await app.RunAsync("opened")).Should().Be(folder);
+
+            // The library folder is the one the channel folders are in
+            await app.RunAsync("click", "Open library folder");
+            (await app.RunAsync("opened")).Should().Be(Path.GetDirectoryName(folder));
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Foldered channel");
+        }
+    }
+
+    [Fact]
     public async Task MisplacedVideos_ShouldMoveIntoTheChannelsFolderAfterAsking()
     {
         var (file, folder) = await app.SeedMisplacedVideoAsync("Misplaced speaker");

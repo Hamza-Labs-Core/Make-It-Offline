@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **The downloads list shows which channel and playlist each video belongs to**, e.g. "Channel: Speaker · Playlist: Lectures", above its URL. It is filled in when a video is queued, when the queue is loaded at startup, and again when a download finishes, in case the download gave the video its channel. Videos the library knows no channel or playlist for show none.
+- **Open folders from Subscriptions.** Each channel and playlist has an **Open folder** button (its folder is also shown on the row and in the button's tooltip), and the folder button at the top opens the library folder that holds every channel's folder (Tartube's data folder for an imported library). A channel without a saved folder gets the one its next download would use. When the folder does not exist yet, the nearest folder above it opens and the app says so; when its drive is not connected, the app says that instead.
 
 ## [0.3.15-beta] - 2026-12-01
 

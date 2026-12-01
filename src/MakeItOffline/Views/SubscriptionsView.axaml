@@ -58,6 +58,11 @@
                                   IsVisible="{Binding IsGridView}" />
                     </Panel>
                 </ToggleButton>
+                <Button Command="{Binding OpenLibraryFolderCommand}" Padding="8,4"
+                        ToolTip.Tip="Open the library folder, where every channel's folder is"
+                        AutomationProperties.Name="Open library folder">
+                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
+                </Button>
                 <Button Content="Move misplaced videos" Command="{Binding FindMisplacedVideosCommand}"
                         ToolTip.Tip="Move videos downloaded into the app's own folder into their channels' folders" />
                 <Button Content="Check All" Command="{Binding CheckAllNowCommand}"
@@ -174,6 +179,9 @@
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
+                                                <TextBlock Text="{Binding DownloadFolder, StringFormat='Folder: {0}'}" Classes="Meta"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DownloadFolder}"
+                                                           IsVisible="{Binding DownloadFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
@@ -208,6 +216,12 @@
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenChannelFolderCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
+                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemoveChannelCommand}"
                                                         CommandParameter="{Binding}"
@@ -296,6 +310,12 @@
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
                                                 </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenChannelFolderCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
+                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
+                                                </Button>
                                                 <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemoveChannelCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Remove from library (files stay on disk)"
@@ -383,6 +403,9 @@
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
+                                                <TextBlock Text="{Binding DownloadFolder, StringFormat='Folder: {0}'}" Classes="Meta"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DownloadFolder}"
+                                                           IsVisible="{Binding DownloadFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
@@ -407,6 +430,12 @@
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenPlaylistFolderCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
+                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemovePlaylistCommand}"
                                                         CommandParameter="{Binding}"
@@ -477,6 +506,12 @@
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenPlaylistFolderCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
+                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemovePlaylistCommand}"
                                                         CommandParameter="{Binding}"
