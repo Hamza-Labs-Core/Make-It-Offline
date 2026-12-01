@@ -264,6 +264,35 @@
             <CheckBox Content="Save dubbed audio tracks as separate files"
                      IsChecked="{Binding Settings.Download.DownloadDubs}"
                      FontSize="12"/>
+
+            <!-- SponsorBlock: sponsor reads and the like, marked as chapters or cut out -->
+            <StackPanel Spacing="4" Margin="0,6,0,0">
+                <TextBlock Text="SponsorBlock" FontSize="12" FontWeight="SemiBold"/>
+                <ComboBox AutomationProperties.Name="SponsorBlock" Width="260"
+                          ItemsSource="{Binding SponsorBlock.Modes}" SelectedItem="{Binding SponsorBlock.SelectedMode}"/>
+                <TextBlock Classes="SectionDesc" TextWrapping="Wrap"
+                           Text="Uses the SponsorBlock community database. Marking adds chapters you can skip. Removing cuts the segments out and re-encodes around the cuts, which can take long for big files and shortens the video. Both need FFmpeg; without it videos download without SponsorBlock."/>
+                <ItemsControl ItemsSource="{Binding SponsorBlock.Categories}" IsEnabled="{Binding SponsorBlock.IsEnabled}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="settingsvm:SponsorBlockCategoryChoice">
+                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,0,12,0" FontSize="12"
+                                      AutomationProperties.Name="{Binding Label}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Expander Header="Advanced: SponsorBlock server">
+                    <StackPanel Spacing="4" Margin="0,6,0,0">
+                        <TextBlock Text="Another SponsorBlock server. Leave empty for the default one." Classes="SectionDesc" TextWrapping="Wrap"/>
+                        <TextBox AutomationProperties.Name="SponsorBlock API URL" Text="{Binding Settings.Download.SponsorBlockApiUrl}"
+                                 Watermark="https://sponsor.ajay.app" Height="26" FontSize="12"/>
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
             <Grid ColumnDefinitions="*,80" Margin="0,4,0,0">
                 <TextBlock Text="Per-domain limit" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 <NumericUpDown Grid.Column="1"

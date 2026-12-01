@@ -13,6 +13,11 @@ public interface IPlaylistRepository
     Task<Playlist?> GetByIdAsync(int id);
     Task<Playlist?> GetByUrlAsync(string url);
     Task<Playlist?> GetByPlaylistIdAsync(string playlistId);
+
+    /// <summary>
+    /// Adds the new playlists and saves the changed ones in one database transaction.
+    /// </summary>
+    Task SaveManyAsync(IReadOnlyCollection<Playlist> added, IReadOnlyCollection<Playlist> changed);
     Task<IEnumerable<Playlist>> GetAllAsync();
     Task<IEnumerable<Playlist>> GetSubscribedAsync();
     Task<IEnumerable<Playlist>> GetDueForCheckAsync(int maxIntervalMinutes);

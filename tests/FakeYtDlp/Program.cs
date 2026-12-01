@@ -4,7 +4,8 @@ namespace FakeYtDlp;
 
 /// <summary>
 /// Stands in for yt-dlp in tests, so that they are fast and need no network.
-/// What it does depends on the URL: "fail" fails, "slow" takes its time, "list=" and "/@" are playlists and channels.
+/// What it does depends on the URL: "fail" fails, "slow" takes its time, "list=", "/@" and "/channel/UC…" are
+/// playlists and channels.
 /// </summary>
 internal static class Program
 {
@@ -73,14 +74,16 @@ internal static class Program
 
     private static string Describe(string url)
     {
-        if (!url.Contains("/@", StringComparison.Ordinal) && !url.Contains("list=", StringComparison.Ordinal))
+        var channelId = ChannelId(url);
+        if (!url.Contains("/@", StringComparison.Ordinal) && !url.Contains("list=", StringComparison.Ordinal) && channelId == null)
         {
             return JsonSerializer.Serialize(Video(GetId(url)));
         }
 
-        // Names of fake channels and playlists start their video IDs
-        var name = url.Split("/@").Last().Split("list=").Last().Split('/')[0].Split('&')[0];
-        var entries = Enumerable.Range(1, EntriesPerChannel).Select(i => Video($"{name}{i}".PadLeft(11, '0')[..11]));
+        // Names of fake channels and playlists start their video IDs; a /channel/UC… channel uses the end of its ID
+        var name = channelId ?? url.Split("/@").Last().Split("list=").Last().Split('/')[0].Split('&')[0];
+        var prefix = channelId == null ? name : channelId[^9..];
+        var entries = Enumerable.Range(1, EntriesPerChannel).Select(i => Video($"{prefix}{i}".PadLeft(11, '0')[..11]));
         return JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["_type"] = "playlist",
@@ -91,6 +94,20 @@ internal static class Program
             ["webpage_url"] = url,
             ["entries"] = entries.ToArray()
         });
+    }
+
+    /// <summary>The UC… ID of a /channel/ address, or null.</summary>
+    private static string? ChannelId(string url)
+    {
+        const string marker = "/channel/";
+        var index = url.IndexOf(marker, StringComparison.Ordinal);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var id = url[(index + marker.Length)..].Split('/', '?', '&')[0];
+        return id.StartsWith("UC", StringComparison.Ordinal) && id.Length == 24 ? id : null;
     }
 
     private static Dictionary<string, object?> Video(string id)
@@ -174,6 +191,14 @@ internal static class Program
                 await Console.Error.WriteLineAsync("ERROR: Conversion failed!");
                 return 1;
             }
+        }
+
+        // Like yt-dlp with SponsorBlock: the segments are looked up, then marked as chapters or cut out
+        var sponsorBlock = GetOption(args, "--sponsorblock-remove") != null ? "Removing" : GetOption(args, "--sponsorblock-mark") != null ? "Marking" : null;
+        if (sponsorBlock != null)
+        {
+            Console.WriteLine($"[SponsorBlock] Found 2 segments in the SponsorBlock database");
+            Console.WriteLine($"[ModifyChapters] {sponsorBlock} 2 SponsorBlock segments");
         }
 
         await File.WriteAllBytesAsync(path, new byte[1024]);

@@ -95,6 +95,19 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public void SponsorBlock_AfterSettingsAreCopiedIn_ShouldWriteIntoTheCurrentDownloadSettings()
+    {
+        var viewModel = CreateViewModel();
+        _ = viewModel.SponsorBlock;
+
+        // Saving copies the saved values into the same settings object, download settings included
+        viewModel.Settings.CopyFrom(new AppSettings());
+        viewModel.SponsorBlock.SelectedMode = MakeItOffline.Avalonia.ViewModels.Settings.SponsorBlockOptions.RemoveLabel;
+
+        viewModel.Settings.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Remove);
+    }
+
+    [Fact]
     public async Task UpdateYtDlp_ShouldUpdateAndShowTheNewVersion()
     {
         var viewModel = CreateViewModel();

@@ -48,6 +48,35 @@ public class ChannelRepository : IChannelRepository
             .FirstOrDefaultAsync(c => c.ChannelId == channelId);
     }
 
+    public async Task<Channel?> FindExistingAsync(string? channelId, string url)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        if (!string.IsNullOrWhiteSpace(channelId))
+        {
+            var byId = await context.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.ChannelId == channelId);
+            if (byId != null)
+                return byId;
+        }
+
+        // Addresses are compared in their plain form, which SQL cannot do; only the addresses are read
+        var key = Services.SubscriptionUrls.Key(url);
+        var addresses = await context.Channels.AsNoTracking()
+            .Select(c => new { c.Id, c.Url, c.ExtraUrls })
+            .ToListAsync();
+        var match = addresses.FirstOrDefault(c =>
+            Channel.ParseUrls(c.Url + "\n" + c.ExtraUrls).Any(u => Services.SubscriptionUrls.Key(u) == key));
+        return match == null ? null : await context.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == match.Id);
+    }
+
+    public async Task SaveManyAsync(IReadOnlyCollection<Channel> added, IReadOnlyCollection<Channel> changed)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Channels.AddRange(added);
+        foreach (var channel in changed)
+            context.Entry(channel).State = EntityState.Modified;
+        await context.SaveChangesAsync();
+    }
+
     public async Task<IEnumerable<Channel>> GetAllAsync()
     {
         await using var context = await _contextFactory.CreateDbContextAsync();

@@ -13,6 +13,18 @@ public interface IChannelRepository
     Task<Channel?> GetByIdAsync(int id);
     Task<Channel?> GetByUrlAsync(string url);
     Task<Channel?> GetByChannelIdAsync(string channelId);
+
+    /// <summary>
+    /// The channel that is already in the library for this channel ID or address: first one with the same
+    /// <see cref="Channel.ChannelId"/>, else one whose main or extra address is the same, ignoring case,
+    /// http/https, www. and a trailing slash. Null when there is none.
+    /// </summary>
+    Task<Channel?> FindExistingAsync(string? channelId, string url);
+
+    /// <summary>
+    /// Adds the new channels and saves the changed ones in one database transaction.
+    /// </summary>
+    Task SaveManyAsync(IReadOnlyCollection<Channel> added, IReadOnlyCollection<Channel> changed);
     Task<IEnumerable<Channel>> GetAllAsync();
     Task<IEnumerable<Channel>> GetSubscribedAsync();
     Task<IEnumerable<Channel>> GetDueForCheckAsync(int maxIntervalMinutes);

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using MakeItOffline.Avalonia.Models.Data;
 using Microsoft.EntityFrameworkCore;
+using MakeItOffline.Avalonia.Models;
 
 namespace MakeItOffline.Cli.Tests;
 
@@ -349,4 +350,43 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         Endpoint = 192.0.2.1:51820
         AllowedIPs = 0.0.0.0/0
         """;
+
+    [Fact]
+    public async Task SponsorBlock_ShouldRemoveTheChosenSegmentsOnDownload()
+    {
+        // Other tests may have pointed FFmpeg somewhere else; SponsorBlock needs it to be there
+        var ffmpeg = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp");
+        await app.RunAsync("type", "FFmpeg Path", ffmpeg);
+        try
+        {
+            await app.RunAsync("set", "SponsorBlock", "Remove segments");
+            await app.RunAsync("check", "Intro");
+            await app.RunAsync("uncheck", "Intro");
+            await SaveAsync();
+
+            var settings = app.ReadSettings();
+            settings.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Remove);
+            settings.Download.SponsorBlockCategories.Should().Equal("sponsor", "selfpromo", "interaction");
+            await app.RunAsync("click", "button:Close");
+
+            const string id = "sponsorbl01";
+            await app.RunAsync("open", "queue");
+            await app.RunAsync("click", "#AddUrlButton");
+            await app.RunAsync("type", "textbox:URL", $"https://www.youtube.com/watch?v={id}");
+            await app.RunAsync("click", "button:Add");
+            await app.RunAsync("click", "Start queue");
+
+            await AppFixture.EventuallyAsync(
+                async () => (await app.ReadYtDlpLogAsync()).Any(l => l.Contains(id) && l.Contains("--sponsorblock-remove sponsor,selfpromo,interaction")),
+                "yt-dlp is asked to remove the sponsor, self-promotion and interaction segments");
+        }
+        finally
+        {
+            await app.RunAsync("home");
+            await app.RunAsync("open", "settings");
+            await app.RunAsync("set", "SponsorBlock", "Off");
+            await SaveAsync();
+            app.ReadSettings().Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Off);
+        }
+    }
 }

@@ -1,0 +1,7 @@
+# Channels from a forum post
+https://www.youtube.com/@firsthandle
+
+https://www.youtube.com/playlist?list=PLmixed0001
+https://www.youtube.com/watch?v=abcdefghijk&list=PLmixed0002
+this is not a url
+http://www.youtube.com/channel/UCgggggggggggggggggggggg

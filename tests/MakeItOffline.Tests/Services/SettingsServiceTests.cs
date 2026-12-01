@@ -233,4 +233,26 @@ public class SettingsServiceTests : IDisposable
         System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_testSettingsPath))!.Backup.Mode
             .Should().Be(BackupMode.Daily, "the test harness reads the file without options");
     }
+
+    [Fact]
+    public async Task SponsorBlock_ShouldRoundTripAndDefaultToOff()
+    {
+        var service = new SettingsService(_testSettingsPath);
+        var defaults = await service.LoadSettingsAsync();
+        defaults.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Off);
+        defaults.Download.SponsorBlockCategories.Should().Equal("sponsor", "selfpromo", "interaction");
+
+        var settings = new AppSettings();
+        settings.Download.SponsorBlockMode = SponsorBlockMode.Remove;
+        settings.Download.SponsorBlockCategories = ["sponsor", "intro"];
+        settings.Download.SponsorBlockApiUrl = "https://sponsor.example.org";
+        await service.SaveSettingsAsync(settings);
+
+        File.ReadAllText(service.GetSettingsPath()).Should().Contain("\"Remove\"", "the mode is saved by name");
+        var loaded = await new SettingsService(_testSettingsPath).LoadSettingsAsync();
+        loaded.Download.SponsorBlockMode.Should().Be(SponsorBlockMode.Remove);
+        loaded.Download.SponsorBlockCategories.Should().Equal("sponsor", "intro");
+        loaded.Download.SponsorBlockApiUrl.Should().Be("https://sponsor.example.org");
+        loaded.Download.Clone().SponsorBlockCategories.Should().Equal("sponsor", "intro");
+    }
 }

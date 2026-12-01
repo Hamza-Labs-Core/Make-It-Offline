@@ -4,10 +4,12 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Models.Import;
 using YoutubeDLSharp;
 using YoutubeDLSharp.Metadata;
 using YoutubeDLSharp.Options;
@@ -392,6 +394,288 @@ public class SubscriptionService : ISubscriptionService
 
     #endregion
 
+    #region Adding Many
+
+    /// <summary>How many rows of a list are saved in one database transaction.</summary>
+    internal const int AddManyBatchSize = 50;
+
+    /// <summary>
+    /// Where the job that fetches the details of added channels writes what it does. The Queue's operations list
+    /// by default; tests replace it.
+    /// </summary>
+    internal Func<string, IOperationLog> OperationLogFactory { get; init; } = QueueOperationLog.Start;
+
+    private async Task<SubscriptionMatcher> CreateMatcherAsync() =>
+        new(await _channelRepository.GetAllAsync(), await _playlistRepository.GetAllAsync());
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SubscriptionMatch>> MatchManyAsync(IReadOnlyList<SubscriptionCandidate> candidates)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var matcher = await CreateMatcherAsync();
+        var matches = candidates.Select(matcher.Match).ToList();
+        _logger.LogInformation(
+            "Subscriptions matched: Candidates={Count}, New={New}, Merge={Merge}, Resubscribe={Resubscribe}, Already={Already}, Invalid={Invalid}, Duration={Duration}ms",
+            matches.Count, matches.Count(m => m.State == MatchState.New), matches.Count(m => m.State == MatchState.Merge),
+            matches.Count(m => m.State == MatchState.Resubscribe), matches.Count(m => m.State == MatchState.AlreadySubscribed),
+            matches.Count(m => m.State == MatchState.Invalid), stopwatch.ElapsedMilliseconds);
+        return matches;
+    }
+
+    /// <inheritdoc />
+    public async Task<AddManyResult> AddManyAsync(
+        IReadOnlyList<SubscriptionCandidate> candidates,
+        bool autoDownload,
+        string? vpnRoute,
+        IProgress<int>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        _logger.LogInformation("AddManyAsync started: Candidates={Count}, AutoDownload={AutoDownload}, VpnRoute={VpnRoute}",
+            candidates.Count, autoDownload, vpnRoute ?? "(default)");
+
+        var matcher = await CreateMatcherAsync();
+        var outcomes = new List<(SubscriptionCandidate Candidate, AddOutcome Outcome, string Message, Channel? Channel, Playlist? Playlist)>();
+        var newChannels = new List<Channel>();
+        var newPlaylists = new List<Playlist>();
+        var batch = new Batch();
+        var route = VpnRoutes.Selection(vpnRoute);
+        var cancelled = false;
+
+        for (var index = 0; index < candidates.Count; index++)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                cancelled = true;
+                break;
+            }
+
+            var candidate = candidates[index];
+            try
+            {
+                outcomes.Add(candidate.Kind == SubscriptionKind.Playlist
+                    ? AddOnePlaylist(candidate, matcher, batch, newPlaylists, autoDownload, route)
+                    : AddOneChannel(candidate, matcher, batch, newChannels, autoDownload, route));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Could not add subscription: URL={Url}", candidate.Url);
+                outcomes.Add((candidate, AddOutcome.Failed, $"Could not add {candidate.Url}: {ex.Message}", null, null));
+            }
+
+            var last = outcomes[^1];
+            _logger.LogInformation("Subscription {Outcome}: URL={Url}, Title={Title}, Line={Line}",
+                last.Outcome, candidate.Url, candidate.Title ?? "", candidate.LineNumber);
+            if (index + 1 - batch.Since >= AddManyBatchSize)
+                await SaveBatchAsync(batch, index + 1);
+            progress?.Report(index + 1);
+        }
+
+        await SaveBatchAsync(batch, outcomes.Count);
+
+        var lines = outcomes
+            .Select(o => new AddManyLine(o.Candidate, o.Outcome, o.Message, o.Channel?.Id, o.Playlist?.Id))
+            .ToList();
+        var fetch = newChannels.Count + newPlaylists.Count > 0
+            ? Task.Run(() => FetchDetailsOfNewAsync(newChannels, newPlaylists))
+            : Task.CompletedTask;
+        var result = new AddManyResult(lines, cancelled, fetch);
+        _logger.LogInformation("AddManyAsync finished: {Summary}, Cancelled={Cancelled}, Duration={Duration}ms",
+            result.Summary, cancelled, stopwatch.ElapsedMilliseconds);
+        return result;
+    }
+
+    /// <summary>The rows of a list not saved yet.</summary>
+    private sealed class Batch
+    {
+        public List<Channel> AddedChannels { get; } = new();
+        public List<Channel> ChangedChannels { get; } = new();
+        public List<Playlist> AddedPlaylists { get; } = new();
+        public List<Playlist> ChangedPlaylists { get; } = new();
+
+        /// <summary>How many rows of the list were handled when the batch was last saved.</summary>
+        public int Since { get; set; }
+
+        public void Changed(Channel channel)
+        {
+            // A new channel is saved with its changes; a saved one is saved again
+            if (channel.Id != 0 && !ChangedChannels.Contains(channel))
+                ChangedChannels.Add(channel);
+        }
+
+        public void Changed(Playlist playlist)
+        {
+            if (playlist.Id != 0 && !ChangedPlaylists.Contains(playlist))
+                ChangedPlaylists.Add(playlist);
+        }
+    }
+
+    private async Task SaveBatchAsync(Batch batch, int handled)
+    {
+        var count = batch.AddedChannels.Count + batch.ChangedChannels.Count + batch.AddedPlaylists.Count + batch.ChangedPlaylists.Count;
+        if (count > 0)
+        {
+            if (batch.AddedChannels.Count + batch.ChangedChannels.Count > 0)
+                await _channelRepository.SaveManyAsync(batch.AddedChannels, batch.ChangedChannels);
+            if (batch.AddedPlaylists.Count + batch.ChangedPlaylists.Count > 0)
+                await _playlistRepository.SaveManyAsync(batch.AddedPlaylists, batch.ChangedPlaylists);
+            _logger.LogInformation(
+                "Subscription batch saved: Handled={Handled}, NewChannels={NewChannels}, ChangedChannels={ChangedChannels}, NewPlaylists={NewPlaylists}, ChangedPlaylists={ChangedPlaylists}",
+                handled, batch.AddedChannels.Count, batch.ChangedChannels.Count, batch.AddedPlaylists.Count, batch.ChangedPlaylists.Count);
+        }
+
+        batch.AddedChannels.Clear();
+        batch.ChangedChannels.Clear();
+        batch.AddedPlaylists.Clear();
+        batch.ChangedPlaylists.Clear();
+        batch.Since = handled;
+    }
+
+    private static (SubscriptionCandidate, AddOutcome, string, Channel?, Playlist?) AddOneChannel(
+        SubscriptionCandidate candidate, SubscriptionMatcher matcher, Batch batch, List<Channel> newChannels, bool autoDownload, string? route)
+    {
+        var match = matcher.Match(candidate);
+        var (existing, _) = matcher.FindChannel(candidate);
+        switch (match.State)
+        {
+            case MatchState.Invalid:
+                return (candidate, AddOutcome.Invalid, $"Not a valid URL: {candidate.Url}", null, null);
+
+            case MatchState.Merge:
+                AddUrl(existing!, candidate.Url);
+                batch.Changed(existing!);
+                matcher.Register(existing!);
+                return (candidate, AddOutcome.Merged, $"Merged {candidate.Url} into {existing!.Name} as another URL", existing, null);
+
+            case MatchState.Resubscribe:
+                existing!.IsSubscribed = true;
+                existing.AutoDownload = autoDownload;
+                var addedUrl = !existing.AllUrls.Any(u => SubscriptionUrls.Key(u) == SubscriptionUrls.Key(candidate.Url));
+                if (addedUrl)
+                    AddUrl(existing, candidate.Url);
+                batch.Changed(existing);
+                matcher.Register(existing);
+                return (candidate, AddOutcome.Resubscribed,
+                    $"Subscribed again to {existing.Name}{(addedUrl ? $", with {candidate.Url} as another URL" : "")}", existing, null);
+
+            case MatchState.AlreadySubscribed:
+                return (candidate, AddOutcome.AlreadySubscribed, $"Already subscribed: {existing!.Name}", existing, null);
+
+            default:
+                var channel = new Channel
+                {
+                    Url = candidate.Url.Trim(),
+                    Name = string.IsNullOrWhiteSpace(candidate.Title) ? "Loading..." : candidate.Title.Trim(),
+                    ChannelId = candidate.ChannelId ?? SubscriptionUrls.ChannelIdOf(candidate.Url),
+                    IsSubscribed = true,
+                    AutoDownload = autoDownload,
+                    VpnRoute = route,
+                    // No folder yet: it gets one at its first download, like a channel added with + Add
+                    DownloadFolder = null,
+                    CreatedAt = DateTime.UtcNow
+                };
+                batch.AddedChannels.Add(channel);
+                newChannels.Add(channel);
+                matcher.Register(channel);
+                var duplicate = match.PossibleDuplicateOf == null
+                    ? ""
+                    : $" (possible duplicate of {match.PossibleDuplicateOf}: same name, not merged)";
+                return (candidate, AddOutcome.Added, $"Added channel {channel.Name} ({channel.Url}){duplicate}", channel, null);
+        }
+    }
+
+    private static (SubscriptionCandidate, AddOutcome, string, Channel?, Playlist?) AddOnePlaylist(
+        SubscriptionCandidate candidate, SubscriptionMatcher matcher, Batch batch, List<Playlist> newPlaylists, bool autoDownload, string? route)
+    {
+        var match = matcher.Match(candidate);
+        var existing = matcher.FindPlaylist(candidate);
+        switch (match.State)
+        {
+            case MatchState.Invalid:
+                return (candidate, AddOutcome.Invalid, $"Not a valid URL: {candidate.Url}", null, null);
+
+            case MatchState.Resubscribe:
+                existing!.IsSubscribed = true;
+                existing.AutoDownload = autoDownload;
+                batch.Changed(existing);
+                return (candidate, AddOutcome.Resubscribed, $"Subscribed again to playlist {existing.Name}", null, existing);
+
+            case MatchState.AlreadySubscribed:
+                return (candidate, AddOutcome.AlreadySubscribed, $"Already subscribed: playlist {existing!.Name}", null, existing);
+
+            default:
+                var playlist = new Playlist
+                {
+                    Url = candidate.Url.Trim(),
+                    Name = string.IsNullOrWhiteSpace(candidate.Title) ? "Loading..." : candidate.Title.Trim(),
+                    PlaylistId = SubscriptionUrls.PlaylistIdOf(candidate.Url),
+                    IsSubscribed = true,
+                    AutoDownload = autoDownload,
+                    VpnRoute = route,
+                    DownloadFolder = null,
+                    CreatedAt = DateTime.UtcNow
+                };
+                batch.AddedPlaylists.Add(playlist);
+                newPlaylists.Add(playlist);
+                matcher.Register(playlist);
+                return (candidate, AddOutcome.Added, $"Added playlist {playlist.Name} ({playlist.Url})", null, playlist);
+        }
+    }
+
+    /// <summary>Adds an address to a channel's extra addresses, without blanks or repeats, like editing its URLs does.</summary>
+    private static void AddUrl(Channel channel, string url)
+    {
+        var list = Channel.ParseUrls(string.Join("\n", channel.AllUrls.Append(url.Trim())));
+        channel.ExtraUrls = list.Count > 1 ? string.Join("\n", list.Skip(1)) : null;
+    }
+
+    /// <summary>
+    /// Fetches the names, pictures and descriptions of the channels and playlists just added, a few at a time,
+    /// as one operation in the Queue.
+    /// </summary>
+    private async Task FetchDetailsOfNewAsync(IReadOnlyList<Channel> channels, IReadOnlyList<Playlist> playlists)
+    {
+        var items = channels.Cast<object>().Concat(playlists).ToList();
+        var total = items.Count;
+        var stopwatch = Stopwatch.StartNew();
+        IOperationLog? log = null;
+        try
+        {
+            log = OperationLogFactory($"Fetch details of {total} channel(s) and playlist(s)");
+            _logger.LogInformation("Fetching details of new subscriptions: Count={Count}, AtATime={Parallel}", total, MetadataFetchQueue.MaxParallel);
+            var done = 0;
+            var fetched = await MetadataFetchQueue.RunAsync(items,
+                async (item, _) =>
+                {
+                    var ok = item is Channel channel
+                        ? await TryFetchChannelMetadataAsync(channel)
+                        : await TryFetchPlaylistMetadataAsync((Playlist)item);
+                    if (!ok)
+                        throw new InvalidOperationException("yt-dlp could not read it; the next check tries again");
+                },
+                (item, error) =>
+                {
+                    var (name, url) = item is Channel c ? (c.Name, c.Url) : (((Playlist)item).Name, ((Playlist)item).Url);
+                    var count = Interlocked.Increment(ref done);
+                    log.Line(error == null ? $"{name}: details fetched" : $"{name} ({url}): {error.Message}");
+                    log.Progress(count, total);
+                    if (count % 10 == 0 || count == total)
+                        DetailsLoaded?.Invoke(this, EventArgs.Empty);
+                });
+
+            var summary = $"Fetched the details of {fetched} of {total} channel(s) and playlist(s)";
+            log.Finish(true, summary);
+            _logger.LogInformation("{Summary} in {Duration}ms", summary, stopwatch.ElapsedMilliseconds);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Fetching details of new subscriptions failed");
+            log?.Finish(false, $"Fetching details stopped: {ex.Message}");
+        }
+    }
+
+    #endregion
+
     #region Playlist Operations
 
     public Task<Playlist> SubscribeToPlaylistAsync(string url, bool autoDownload = false)
@@ -497,6 +781,13 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<Channel> FetchChannelMetadataAsync(Channel channel)
     {
+        await TryFetchChannelMetadataAsync(channel);
+        return channel;
+    }
+
+    /// <summary>Fills in the channel's name, picture and other details from yt-dlp. False when it could not.</summary>
+    private async Task<bool> TryFetchChannelMetadataAsync(Channel channel)
+    {
         try
         {
             // Fetch channel/playlist metadata (yt-dlp treats channels as playlists)
@@ -524,7 +815,11 @@ public class SubscriptionService : ISubscriptionService
                 }
 
                 await _channelRepository.UpdateAsync(channel);
+                return true;
             }
+
+            _logger.LogWarning("Channel details not fetched: URL={Url}, Error={Error}", channel.Url,
+                string.Join(" ", YtDlpOutput.GetErrors(result.ErrorOutput)));
         }
         catch (Exception ex)
         {
@@ -532,10 +827,17 @@ public class SubscriptionService : ISubscriptionService
             _logger.LogError(ex, "Failed to fetch channel metadata for URL: {Url}", channel.Url);
         }
 
-        return channel;
+        return false;
     }
 
     public async Task<Playlist> FetchPlaylistMetadataAsync(Playlist playlist)
+    {
+        await TryFetchPlaylistMetadataAsync(playlist);
+        return playlist;
+    }
+
+    /// <summary>Fills in the playlist's name, picture and channel from yt-dlp. False when it could not.</summary>
+    private async Task<bool> TryFetchPlaylistMetadataAsync(Playlist playlist)
     {
         try
         {
@@ -562,7 +864,11 @@ public class SubscriptionService : ISubscriptionService
                 }
 
                 await _playlistRepository.UpdateAsync(playlist);
+                return true;
             }
+
+            _logger.LogWarning("Playlist details not fetched: URL={Url}, Error={Error}", playlist.Url,
+                string.Join(" ", YtDlpOutput.GetErrors(result.ErrorOutput)));
         }
         catch (Exception ex)
         {
@@ -570,7 +876,7 @@ public class SubscriptionService : ISubscriptionService
             _logger.LogError(ex, "Failed to fetch playlist metadata for URL: {Url}", playlist.Url);
         }
 
-        return playlist;
+        return false;
     }
 
     #endregion

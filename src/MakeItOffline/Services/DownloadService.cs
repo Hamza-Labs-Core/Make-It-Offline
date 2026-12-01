@@ -45,7 +45,9 @@ public enum YtDlpErrorType
     YouTubeError,
     VpnRouteUnavailable,
     /// <summary>FFmpeg could not merge or convert the downloaded files ("Conversion failed!")</summary>
-    ConversionFailed
+    ConversionFailed,
+    /// <summary>yt-dlp does not know an option the app asks for ("no such option"): it needs an update</summary>
+    OutdatedYtDlp
 }
 
 /// <summary>
@@ -892,6 +894,7 @@ public class DownloadService
                 // Parse and classify the error type
                 errorMessage = VpnRoutes.DescribeError(activeRoute, errorMessage);
                 var errorType = ParseYtDlpError(errorMessage.Split('\n'), item.Url);
+                errorMessage = ErrorMessageProvider.DescribeYtDlpFailure(errorType, errorMessage);
                 var isRetryable = IsRetryableError(errorType);
 
                 _logger.LogWarning("Download error classified: DownloadId={DownloadId}, ErrorType={ErrorType}, IsRetryable={IsRetryable}",
@@ -1084,6 +1087,7 @@ public class DownloadService
             subtitleArgs = [.. AllCreatorSubtitles];
         }
         ApplySubtitleArgs(options, subtitleArgs);
+        ApplySponsorBlock(options, profile);
 
         if (profile == null)
         {
@@ -1112,6 +1116,110 @@ public class DownloadService
         }
 
         return options;
+    }
+
+    /// <summary>Whether the "SponsorBlock skipped" notice was shown in this session.</summary>
+    private static int _sponsorBlockNoticeShown;
+
+    /// <summary>Shows a notice to the user; the app's notifications by default.</summary>
+    internal static Action<string, string> ShowNotice { get; set; } = (title, message) =>
+        (App.ServiceProvider?.GetService(typeof(INotificationService)) as INotificationService)?.ShowWarning(title, message, 10);
+
+    /// <summary>
+    /// Marks or removes SponsorBlock segments as chosen in Settings. A profile's own --sponsorblock-* arguments
+    /// win over the setting. Skipped, with a warning, when FFmpeg cannot be found, since both need it.
+    /// </summary>
+    private void ApplySponsorBlock(OptionSet options, DownloadProfile? profile)
+    {
+        var fromProfile = SponsorBlockArguments(profile?.CustomArguments);
+        if (fromProfile.Count > 0)
+        {
+            foreach (var (option, value) in fromProfile)
+            {
+                if (value == null)
+                    options.AddCustomOption(option, true);
+                else
+                    options.AddCustomOption(option, value);
+            }
+            _logger.LogInformation("SponsorBlock from profile {Profile}: {Arguments}", profile!.Name,
+                string.Join(" ", fromProfile.Select(a => $"{a.Option} {a.Value}".Trim())));
+            return;
+        }
+
+        var download = _settings.Download;
+        if (download == null || download.SponsorBlockMode == SponsorBlockMode.Off)
+            return;
+
+        var categories = SponsorBlockCategory.All
+            .Where(c => download.SponsorBlockCategories?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true)
+            .Select(c => c.Id)
+            .ToList();
+        if (categories.Count == 0)
+        {
+            _logger.LogWarning("SponsorBlock is {Mode} but no category is ticked; nothing to do", download.SponsorBlockMode);
+            return;
+        }
+
+        if (!IsToolAvailable(_settings.FFmpegPath))
+        {
+            _logger.LogWarning("SponsorBlock skipped: FFmpeg not found at {FFmpegPath}. Downloading without it", _settings.FFmpegPath ?? "");
+            if (Interlocked.Exchange(ref _sponsorBlockNoticeShown, 1) == 0)
+                ShowNotice("SponsorBlock skipped: FFmpeg not found",
+                    "Videos download without SponsorBlock until FFmpeg is found. Set its path in Settings → External Tools.");
+            return;
+        }
+
+        var modeOption = download.SponsorBlockMode == SponsorBlockMode.Remove ? "--sponsorblock-remove" : "--sponsorblock-mark";
+        options.AddCustomOption(modeOption, string.Join(",", categories));
+        if (!string.IsNullOrWhiteSpace(download.SponsorBlockApiUrl))
+            options.AddCustomOption("--sponsorblock-api", download.SponsorBlockApiUrl.Trim());
+        _logger.LogDebug("SponsorBlock: {Option} {Categories}", modeOption, string.Join(",", categories));
+    }
+
+    /// <summary>The --sponsorblock-* options in a profile's custom arguments, each with its value when it has one.</summary>
+    internal static IReadOnlyList<(string Option, string? Value)> SponsorBlockArguments(string? customArguments)
+    {
+        var parts = (customArguments ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var found = new List<(string, string?)>();
+        for (var index = 0; index < parts.Length; index++)
+        {
+            if (!parts[index].StartsWith("--sponsorblock-", StringComparison.OrdinalIgnoreCase)
+                && !parts[index].Equals("--no-sponsorblock", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var hasValue = index + 1 < parts.Length && !parts[index + 1].StartsWith('-');
+            found.Add((parts[index], hasValue ? parts[++index] : null));
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Whether a tool such as FFmpeg is there: a file or the folder it is in, or a bare name found on the PATH.
+    /// </summary>
+    internal static bool IsToolAvailable(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        var tool = path.Trim().Trim('"');
+        if (Path.IsPathRooted(tool) || tool.Contains(Path.DirectorySeparatorChar) || tool.Contains(Path.AltDirectorySeparatorChar))
+            return File.Exists(tool) || Directory.Exists(tool);
+
+        var extensions = OperatingSystem.IsWindows() && !Path.HasExtension(tool)
+            ? (Environment.GetEnvironmentVariable("PATHEXT") ?? ".EXE").Split(';', StringSplitOptions.RemoveEmptyEntries)
+            : [string.Empty];
+        return (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(folder => extensions.Any(extension =>
+            {
+                try
+                {
+                    return File.Exists(Path.Combine(folder.Trim('"'), tool + extension));
+                }
+                catch (ArgumentException)
+                {
+                    return false;
+                }
+            }));
     }
 
     /// <summary>
@@ -1902,6 +2010,10 @@ public class DownloadService
         if (Array.Exists(errorOutput, line => line.StartsWith("VPN route unavailable:", StringComparison.OrdinalIgnoreCase)))
             return YtDlpErrorType.VpnRouteUnavailable;
 
+        // An option this yt-dlp does not know yet, e.g. SponsorBlock's on a very old one
+        if (combined.Contains("no such option"))
+            return YtDlpErrorType.OutdatedYtDlp;
+
         // Bot detection / sign-in required
         if ((combined.Contains("sign in") && combined.Contains("bot")) ||
             combined.Contains("confirm you're not a bot") ||
@@ -2047,6 +2159,7 @@ public class DownloadService
             YtDlpErrorType.FormatUnavailable => false, // Format issue won't change
             YtDlpErrorType.ExtractorError => false,  // URL not supported
             YtDlpErrorType.ConversionFailed => false, // The same files fail the same way
+            YtDlpErrorType.OutdatedYtDlp => false,   // Needs an update first
             _ => false
         };
     }

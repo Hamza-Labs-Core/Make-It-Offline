@@ -109,6 +109,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         Schedules = schedules;
 
         _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
+        Import = new SubscriptionImportViewModel(_subscriptionService, settings, checkChannels: CheckImportedChannelsAsync, refresh: RefreshAsync);
 
         // Load initial data
         _ = LoadSubscriptionsAsync();
@@ -128,6 +129,61 @@ public partial class SubscriptionsViewModel : ViewModelBase
         _subscriptionService = new SubscriptionService(channelRepo, playlistRepo, videoRepo, settings);
         _pollingService = new BackgroundPollingService(_subscriptionService, settings);
         _checkRunner = new ChannelCheckRunner(_subscriptionService);
+        Import = new SubscriptionImportViewModel(_subscriptionService, settings);
+    }
+
+    /// <summary>The Import… dialog: YouTube subscriptions from a Takeout or OPML file.</summary>
+    public SubscriptionImportViewModel Import { get; }
+
+    /// <summary>
+    /// Checks the channels an import just added, one after another like Check All, each as its own operation
+    /// with its own Download All.
+    /// </summary>
+    private async Task CheckImportedChannelsAsync(IReadOnlyList<int> channelIds)
+    {
+        if (IsCheckingSubscriptions || IsCheckingInProgress)
+        {
+            _logger.LogWarning("Imported channels not checked now: a check is running. Count={Count}", channelIds.Count);
+            _ = ShowCheckStatusAsync("A check is running; the imported channels are checked with the next one", 5000);
+            return;
+        }
+
+        IsCheckingSubscriptions = true;
+        IsCheckingInProgress = true;
+        CheckProgressTotal = channelIds.Count;
+        CheckProgressCurrent = 0;
+        var found = 0;
+        try
+        {
+            _logger.LogInformation("Checking imported channels: Count={Count}", channelIds.Count);
+            foreach (var id in channelIds)
+            {
+                var channel = await _subscriptionService.GetChannelByIdAsync(id);
+                if (channel != null)
+                {
+                    CheckProgressMessage = $"Checking {channel.Name}...";
+                    CheckingChannelId = channel.Id;
+                    found += await RunChannelCheckAsync(channel);
+                }
+
+                CheckProgressCurrent++;
+            }
+
+            _logger.LogInformation("Checked imported channels: Count={Count}, Found={Found}", channelIds.Count, found);
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Checking imported channels failed");
+        }
+        finally
+        {
+            CheckingChannelId = null;
+            IsCheckingSubscriptions = false;
+            IsCheckingInProgress = false;
+            CheckProgressMessage = string.Empty;
+        }
     }
 
     private async Task LoadSubscriptionsAsync()
@@ -204,30 +260,75 @@ public partial class SubscriptionsViewModel : ViewModelBase
         SelectedVpnRoute = VpnRoutes.Default;
         NewSubscriptionUrl = string.Empty;
         NewSubscriptionAutoDownload = false;
+        AddResultSummary = string.Empty;
+        AddResultDetails = string.Empty;
         IsAddSubscriptionDialogOpen = true;
     }
 
     [RelayCommand]
     private void CloseAddSubscriptionDialog()
     {
+        if (IsAddingMany)
+            return;
         IsAddSubscriptionDialogOpen = false;
+        AddResultSummary = string.Empty;
+        AddResultDetails = string.Empty;
     }
+
+    // ===== Several addresses at once =====
+
+    /// <summary>The addresses pasted into + Add are being added; the dialog shows how far it got.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAddSubscription))]
+    private bool _isAddingMany;
+
+    [ObservableProperty]
+    private int _addManyDone;
+
+    [ObservableProperty]
+    private int _addManyTotal;
+
+    /// <summary>What adding several addresses did, e.g. "12 added, 2 merged into existing channels".</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAddResult), nameof(CanAddSubscription), nameof(AddResultText))]
+    private string _addResultSummary = string.Empty;
+
+    /// <summary>One line per address.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AddResultText))]
+    private string _addResultDetails = string.Empty;
+
+    public bool HasAddResult => !string.IsNullOrEmpty(AddResultSummary);
+
+    /// <summary>The add buttons show until the addresses are added; then the result and Close.</summary>
+    public bool CanAddSubscription => !IsAddingMany && !HasAddResult;
+
+    /// <summary>What "Copy result" copies: the summary and every line.</summary>
+    public string AddResultText => string.IsNullOrEmpty(AddResultDetails)
+        ? AddResultSummary
+        : AddResultSummary + Environment.NewLine + AddResultDetails;
 
     [RelayCommand]
     private async Task AddSubscriptionAsync()
     {
-        if (string.IsNullOrWhiteSpace(NewSubscriptionUrl))
+        var urls = Channel.ParseUrls(NewSubscriptionUrl);
+        if (urls.Count == 0 || !CanAddSubscription)
             return;
+        if (urls.Count > 1)
+        {
+            await AddManySubscriptionsAsync(urls);
+            return;
+        }
 
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "AddSubscription", AutoDownload = NewSubscriptionAutoDownload });
 
         try
         {
-            var url = NewSubscriptionUrl.Trim();
+            var url = urls[0];
 
             // Determine if it's a channel or playlist
-            if (url.Contains("/playlist?list=") || url.Contains("/watch?v=") && url.Contains("&list="))
+            if (SubscriptionUrls.IsPlaylistUrl(url))
             {
                 // It's a playlist
                 var playlist = _settings == null
@@ -256,6 +357,46 @@ public partial class SubscriptionsViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                 new { Url = NewSubscriptionUrl, Success = false, Error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Adds every pasted address at once: new ones are added, ones already in the library are merged or left
+    /// alone, and the dialog shows what happened to each.
+    /// </summary>
+    private async Task AddManySubscriptionsAsync(IReadOnlyList<string> urls)
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "AddSubscriptions", Count = urls.Count, AutoDownload = NewSubscriptionAutoDownload });
+        IsAddingMany = true;
+        AddManyDone = 0;
+        AddManyTotal = urls.Count;
+        try
+        {
+            var candidates = Services.Import.SubscriptionListParser.FromUrls(urls);
+            var result = await _subscriptionService.AddManyAsync(candidates, NewSubscriptionAutoDownload,
+                _settings == null ? null : SelectedVpnRoute, new Progress<int>(done => AddManyDone = done));
+            AddResultDetails = result.Details;
+            AddResultSummary = result.Summary;
+            _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
+                new
+                {
+                    Type = "Many", Count = urls.Count, result.Added, result.Merged, result.Resubscribed,
+                    result.AlreadySubscribed, result.Failed, Summary = result.Summary
+                });
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
+                new { Type = "Many", Count = urls.Count, Success = false, Error = ex.Message });
+            AddResultDetails = string.Empty;
+            AddResultSummary = $"Adding stopped: {ex.Message}. What was added before stays.";
+        }
+        finally
+        {
+            IsAddingMany = false;
         }
     }
 
