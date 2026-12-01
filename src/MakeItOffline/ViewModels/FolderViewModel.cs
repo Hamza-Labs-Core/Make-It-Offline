@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -43,6 +44,11 @@ public partial class FolderViewModel : ViewModelBase
 
     [ObservableProperty]
     private FolderViewModel? _parent;
+
+    /// <summary>Raised when the folder is opened or closed in the tree, so that it can be remembered.</summary>
+    public event EventHandler? IsExpandedChanged;
+
+    partial void OnIsExpandedChanged(bool value) => IsExpandedChanged?.Invoke(this, EventArgs.Empty);
 
     public int Id => _folder.Id;
     public int? ParentFolderId => _folder.ParentFolderId;

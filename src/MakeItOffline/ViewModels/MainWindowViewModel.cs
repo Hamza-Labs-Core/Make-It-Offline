@@ -16,6 +16,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Views;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -429,7 +430,9 @@ public partial class MainWindowViewModel : ViewModelBase
             backupService ?? new BackupService(Settings, _logger), () => Settings, downloadQueueManager);
 
         // Initialize library view model
-        _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
+        _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
+            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
+            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>());
 
         // Initialize subscriptions view model
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
@@ -492,7 +495,9 @@ public partial class MainWindowViewModel : ViewModelBase
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
 
         // Initialize library view model
-        _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory);
+        _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
+            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
+            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>());
 
         // Initialize subscriptions view model
         var channelRepo = new Data.Repositories.ChannelRepository(_contextFactory);

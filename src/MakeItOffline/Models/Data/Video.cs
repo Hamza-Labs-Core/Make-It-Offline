@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace MakeItOffline.Avalonia.Models.Data;
 
@@ -64,6 +65,21 @@ public class Video
     public ICollection<Tag> Tags { get; set; } = new List<Tag>();
     public ICollection<SubtitleFile> SubtitleFiles { get; set; } = new List<SubtitleFile>();
     public ICollection<Collection> Collections { get; set; } = new List<Collection>();
+
+    /// <summary>
+    /// Whether the video is marked watched. Shown in the Library; kept in <see cref="WatchHistory"/>, not in this table.
+    /// </summary>
+    [NotMapped]
+    public bool IsWatched { get; set; }
+
+    /// <summary>
+    /// How much of the video was played (0-100). Shown in the Library; kept in <see cref="WatchHistory"/>.
+    /// </summary>
+    [NotMapped]
+    public double WatchPercent { get; set; }
+
+    /// <summary>Started but not finished: shown as a progress bar.</summary>
+    public bool IsPartlyWatched => !IsWatched && WatchPercent > 0 && WatchPercent < 90;
 }
 
 /// <summary>

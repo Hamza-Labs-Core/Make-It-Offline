@@ -11,6 +11,8 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
     {
         await app.RunAsync("home");
         await app.RunAsync("open", "library");
+        await app.RunAsync("vm", "run", "Library.ClearChannelFilter");
+        await app.RunAsync("vm", "set", "Library.IncludeSubfolders", "true");
         await app.RunAsync("set", "Show", "All Videos");
         await app.RunAsync("set", "Sort by", "Title");
         await app.RunAsync("set", "Toggle sort direction (Ascending/Descending)", "off");
@@ -331,5 +333,238 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "Scan Files");
         (await app.RunAsync("windows")).Should().Contain("Scan for Video Files");
         await app.RunAsync("click", "button:Close");
+    }
+
+    [Fact]
+    public async Task ChannelAndShow_ShouldCombine()
+    {
+        await app.RunAsync("set", "Show", "Failed");
+        await app.RunAsync("click", "item:Seeded channel");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 40"),
+            "only the failed video of the channel is shown");
+        (await app.RunAsync("get", "Show")).Should().Be("Failed", "choosing a channel keeps what is shown");
+
+        await app.RunAsync("click", "button:All Videos");
+        (await app.RunAsync("get", "Show")).Should().Be("Failed");
+    }
+
+    private async Task<int?> FolderIdAsync(string name)
+    {
+        await using var context = app.OpenDatabase();
+        return context.Folders.Where(f => f.Name == name).Select(f => (int?)f.Id).FirstOrDefault();
+    }
+
+    private async Task DeleteFoldersAsync(params string[] names)
+    {
+        await using var context = app.OpenDatabase();
+        foreach (var video in context.Videos.Where(v => v.FolderId != null && names.Contains(v.Folder!.Name)))
+        {
+            video.FolderId = null;
+        }
+
+        context.Folders.RemoveRange(context.Folders.Where(f => names.Contains(f.Name)));
+        await context.SaveChangesAsync();
+        await app.RunAsync("vm", "run", "FolderTree.LoadFolders");
+    }
+
+    [Fact]
+    public async Task LibraryFolders_ShouldBeCreatedRenamedAndDeleted()
+    {
+        (await app.RunAsync("get", "expander:Library folders", "tooltip")).Should().Contain("Files on disk are not moved");
+
+        await app.RunAsync("click", "button:New library folder");
+        (await app.RunAsync("text", "#LibraryFolderDialog")).Should().Contain("New library folder").And.Contain("Files on disk are not moved");
+        await app.RunAsync("click", "#LibraryFolderDialog >> button:Save");
+        (await app.RunAsync("text", "#LibraryFolderDialog")).Should().Contain("Folder name is required");
+        await app.RunAsync("type", "Library folder name", "Lectures");
+        await app.RunAsync("click", "#LibraryFolderDialog >> button:Save");
+        await app.RunAsync("wait", "treeitem:Lectures");
+        var lectures = await FolderIdAsync("Lectures");
+        lectures.Should().NotBeNull();
+
+        // A subfolder, then the same name next to it is refused
+        await app.RunAsync("menu", "treeitem:Lectures", "New subfolder…");
+        await app.RunAsync("type", "Library folder name", "Physics");
+        await app.RunAsync("click", "#LibraryFolderDialog >> button:Save");
+        await AppFixture.EventuallyAsync(async () => (await FolderIdAsync("Physics")) != null, "the subfolder is made");
+        await app.RunAsync("menu", "treeitem:Lectures", "New subfolder…");
+        await app.RunAsync("type", "Library folder name", "physics");
+        await app.RunAsync("click", "#LibraryFolderDialog >> button:Save");
+        (await app.RunAsync("text", "#LibraryFolderDialog")).Should().Contain("already exists");
+        await app.RunAsync("click", "#LibraryFolderDialog >> button:Cancel");
+
+        // Rename: the name really changes
+        await app.RunAsync("menu", "treeitem:Lectures", "Rename…");
+        (await app.RunAsync("get", "Library folder name")).Should().Be("Lectures");
+        await app.RunAsync("type", "Library folder name", "Talks");
+        await app.RunAsync("click", "#LibraryFolderDialog >> button:Save");
+        await app.RunAsync("wait", "treeitem:Talks");
+        await using (var context = app.OpenDatabase())
+        {
+            context.Folders.Single(f => f.Id == lectures).Name.Should().Be("Talks");
+        }
+
+        // Deleting the subfolder puts its video in the parent; the video and its file stay
+        var video = await app.SeedLibraryFolderVideoAsync("A seeded video 08", "Physics");
+        await app.RunAsync("menu", "treeitem:Physics", "Delete…");
+        (await app.RunAsync("text", "#DeleteLibraryFolderDialog")).Should().Contain("files stay on disk").And.Contain("Put its videos in \"Talks\"");
+        await app.RunAsync("click", "#DeleteLibraryFolderDialog >> button:Cancel");
+        await app.RunAsync("wait", "treeitem:Physics");
+        await app.RunAsync("menu", "treeitem:Physics", "Delete…");
+        await app.RunAsync("check", "Put its videos in the parent folder");
+        await app.RunAsync("click", "button:Delete library folder");
+        await app.RunAsync("wait", "treeitem:Physics", "--gone");
+        await using (var context = app.OpenDatabase())
+        {
+            context.Videos.Single(v => v.Id == video).FolderId.Should().Be(lectures);
+        }
+
+        await app.RunAsync("menu", "treeitem:Talks", "Delete…");
+        await app.RunAsync("click", "button:Delete library folder");
+        await app.RunAsync("wait", "treeitem:Talks", "--gone");
+        await using (var context = app.OpenDatabase())
+        {
+            context.Folders.Should().NotContain(f => f.Name == "Talks" || f.Name == "Physics");
+            context.Videos.Single(v => v.Id == video).FolderId.Should().BeNull("a top folder's videos go to no library folder");
+        }
+
+        File.Exists(Path.Combine(app.Downloads, "A seeded video 08.mp4")).Should().BeTrue("library folders never touch files");
+    }
+
+    [Fact]
+    public async Task LibraryFolder_ShouldShowOnlyItsVideos()
+    {
+        await app.SeedLibraryFolderVideoAsync("A seeded video 05", "Shown folder");
+        await app.SeedLibraryFolderVideoAsync("A seeded video 12", "Shown subfolder", parent: "Shown folder");
+        await app.RunAsync("vm", "run", "FolderTree.LoadFolders");
+        try
+        {
+            await app.RunAsync("click", "treeitem:Shown folder");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RowsAsync(List)) is [var first, var second]
+                            && first.Contains("A seeded video 05") && second.Contains("A seeded video 12"),
+                "the folder shows its videos and those of its subfolder");
+            (await app.RunAsync("text")).Should().Contain("2 videos");
+
+            await app.RunAsync("uncheck", "Include subfolders");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 05"),
+                "only its own video is shown");
+
+            await app.RunAsync("check", "Include subfolders");
+            await app.RunAsync("set", "Show", "Not Downloaded");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 12"),
+                "the folder combines with Show");
+
+            await app.RunAsync("click", "button:All Videos");
+            await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length > 2, "all videos are shown again");
+        }
+        finally
+        {
+            await DeleteFoldersAsync("Shown subfolder", "Shown folder");
+        }
+    }
+
+    [Fact]
+    public async Task AddToLibraryFolder_ShouldMoveSelectedVideos()
+    {
+        await app.SeedLibraryFolderVideoAsync(null, "Picked folder");
+        await app.RunAsync("vm", "run", "FolderTree.LoadFolders");
+        try
+        {
+            await app.RunAsync("type", "Search videos...", "A seeded video 2");
+            await WaitForFirstAsync("A seeded video 20");
+            await app.RunAsync("click", "toggle:Select");
+            await app.RunAsync("click", $"{List} >> row:1 >> checkbox:*");
+            await app.RunAsync("click", $"{List} >> row:2 >> checkbox:*");
+            await app.RunAsync("click", "button:Add to library folder…");
+            (await app.RunAsync("text", "#LibraryFolderPicker")).Should().Contain("Add 2 videos to").And.Contain("Files on disk are not moved");
+            (await app.RunAsync("get", "#LibraryFolderPicker >> button:Add", "enabled")).Should().Be("no");
+            await app.RunAsync("click", "#LibraryFolderPicker >> treeitem:Picked folder");
+            await app.RunAsync("click", "#LibraryFolderPicker >> button:Add");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RunAsync("text", "#LibraryActionResult")).Contains("Added 2 videos"),
+                "the result is shown");
+            (await app.RunAsync("text", "#LibraryActionResult")).Should().Contain("Files on disk were not moved");
+            await app.RunAsync("click", "toggle:Cancel");
+
+            // One more video, from its menu
+            await app.RunAsync("menu", $"{List} >> row:A seeded video 23", "Add to library folder…");
+            await app.RunAsync("click", "#LibraryFolderPicker >> treeitem:Picked folder");
+            await app.RunAsync("click", "#LibraryFolderPicker >> button:Add");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RunAsync("text", "#LibraryActionResult")).Contains("Added 1 video"),
+                "the result is shown");
+            await app.RunAsync("click", "button:Dismiss");
+
+            await app.RunAsync("clear", "Search videos...");
+            await app.RunAsync("click", "treeitem:Picked folder");
+            await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length == 3, "the folder shows the three videos");
+            (await app.RunAsync("text", "treeitem:Picked folder")).Should().Contain("3");
+
+            await app.RunAsync("menu", $"{List} >> row:A seeded video 23", "Remove from library folder");
+            await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length == 2, "the video left the folder");
+
+            await using var context = app.OpenDatabase();
+            context.Videos.Count(v => v.Folder!.Name == "Picked folder").Should().Be(2);
+            context.Videos.Single(v => v.Title == "A seeded video 23").FolderId.Should().BeNull();
+        }
+        finally
+        {
+            await DeleteFoldersAsync("Picked folder");
+        }
+    }
+
+    [Fact]
+    public async Task MarkWatched_ShouldShowMarkAndFilter()
+    {
+        await app.RunAsync("menu", $"{List} >> row:A seeded video 03", "Mark as watched");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(List)).Any(r => r.Contains("A seeded video 03") && r.Contains("Watched")),
+            "the row shows it is watched");
+        try
+        {
+            await app.RunAsync("set", "Show", "Watched");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 03"),
+                "only the watched video is shown");
+
+            await app.RunAsync("set", "Show", "Unwatched");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RowsAsync(List)).Length > 0 && (await app.RowsAsync(List)).All(r => !r.Contains("A seeded video 03")),
+                "the watched video is not shown");
+
+            // Several at once from the selection, and back
+            await app.RunAsync("set", "Show", "All Videos");
+            await app.RunAsync("type", "Search videos...", "A seeded video 0");
+            await WaitForFirstAsync("A seeded video 01");
+            await app.RunAsync("click", "toggle:Select");
+            await app.RunAsync("click", "button:Select All");
+            await app.RunAsync("click", "button:Mark as watched");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RunAsync("text", "#LibraryActionResult")).Contains("as watched"),
+                "the result is shown");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RowsAsync(List)) is { Length: > 0 } rows && rows.All(r => r.Contains("Watched")),
+                "every row shown says it is watched",
+                explain: async () => string.Join(" / ", await app.RowsAsync(List)));
+            await app.RunAsync("click", "button:Select All");
+            await app.RunAsync("click", "button:Mark as unwatched");
+            await AppFixture.EventuallyAsync(
+                async () => (await app.RunAsync("text", "#LibraryActionResult")).Contains("as unwatched"),
+                "the result is shown");
+            await app.RunAsync("click", "toggle:Cancel");
+
+            await using var context = app.OpenDatabase();
+            context.WatchHistories.Count(w => w.IsWatched).Should().Be(0);
+        }
+        finally
+        {
+            await using var context = app.OpenDatabase();
+            context.WatchHistories.RemoveRange(context.WatchHistories);
+            await context.SaveChangesAsync();
+        }
     }
 }

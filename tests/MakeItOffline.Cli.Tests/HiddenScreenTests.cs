@@ -45,43 +45,6 @@ public sealed class HiddenScreenTests(AppFixture app)
     }
 
     [Fact]
-    public async Task Folders_ShouldBeCreatedFoundAndDeleted()
-    {
-        await OpenAsync("folders");
-        await app.RunAsync("click", "button:New");
-        await app.RunAsync("wait", "treeitem:New Folder");
-        await app.RunAsync("click", "button:Collapse All");
-        (await app.RunAsync("menu", "treeitem:New Folder")).Should().Contain("Delete");
-        await app.RunAsync("menu", "treeitem:New Folder", "New Subfolder");
-        await AppFixture.EventuallyAsync(
-            () =>
-            {
-                using var context = app.OpenDatabase();
-                return Task.FromResult(context.Folders.Any(f => f.ParentFolderId != null));
-            },
-            "the folder has a subfolder");
-
-        // The subfolder is kept, and moves up
-        await app.RunAsync("menu", "treeitem:New Folder[1]", "Delete");
-        await AppFixture.EventuallyAsync(
-            () =>
-            {
-                using var context = app.OpenDatabase();
-                return Task.FromResult(context.Folders.Count() == 1 && context.Folders.All(f => f.ParentFolderId == null));
-            },
-            "only the subfolder is left");
-        await app.RunAsync("menu", "treeitem:New Folder", "Delete");
-        await AppFixture.EventuallyAsync(
-            () =>
-            {
-                using var context = app.OpenDatabase();
-                return Task.FromResult(!context.Folders.Any());
-            },
-            "the folder is gone");
-        await CloseAsync();
-    }
-
-    [Fact]
     public async Task Tags_ShouldBeCreatedAndRemoved()
     {
         await OpenAsync("tags");

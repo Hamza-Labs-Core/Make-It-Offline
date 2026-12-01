@@ -49,6 +49,9 @@ public class DatabaseService
         // The migration history is incomplete, so a new database lacks parts of the model
         await new SchemaRepair(_context).AddMissingPartsAsync().ConfigureAwait(false);
 
+        // Indexes on tables that existing databases already have
+        await new LibraryIndexSetup(_context).RunAsync().ConfigureAwait(false);
+
         // Apply SQLite performance optimizations
         if (!_isOptimized)
         {

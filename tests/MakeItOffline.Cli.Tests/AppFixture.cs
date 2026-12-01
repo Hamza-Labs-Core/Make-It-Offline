@@ -274,6 +274,45 @@ public sealed class AppFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// Makes the library folder <paramref name="folderName"/> (inside <paramref name="parent"/> when given) if it is
+    /// missing, and puts the video called <paramref name="title"/> in it. Returns the video's id, or 0 without a title.
+    /// </summary>
+    public async Task<int> SeedLibraryFolderVideoAsync(string? title, string folderName, string? parent = null)
+    {
+        await using var context = OpenDatabase();
+        int? parentId = null;
+        if (parent != null)
+        {
+            parentId = context.Folders.FirstOrDefault(f => f.Name == parent)?.Id;
+            if (parentId == null)
+            {
+                var made = new Folder { Name = parent };
+                context.Folders.Add(made);
+                await context.SaveChangesAsync();
+                parentId = made.Id;
+            }
+        }
+
+        var folder = context.Folders.FirstOrDefault(f => f.Name == folderName);
+        if (folder == null)
+        {
+            folder = new Folder { Name = folderName, ParentFolderId = parentId };
+            context.Folders.Add(folder);
+            await context.SaveChangesAsync();
+        }
+
+        if (title == null)
+        {
+            return 0;
+        }
+
+        var video = context.Videos.Single(v => v.Title == title);
+        video.FolderId = folder.Id;
+        await context.SaveChangesAsync();
+        return video.Id;
+    }
+
+    /// <summary>
     /// Removes a channel and its videos from the database, so its folder outside the app's download folder
     /// does not tell later downloads where the library is.
     /// </summary>
