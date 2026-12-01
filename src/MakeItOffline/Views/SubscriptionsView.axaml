@@ -67,6 +67,8 @@
                         ToolTip.Tip="Move videos downloaded into the app's own folder into their channels' folders" />
                 <Button Content="Check All" Command="{Binding CheckAllNowCommand}"
                         IsEnabled="{Binding !IsCheckingSubscriptions}" />
+                <Button Content="Import…" Command="{Binding Import.OpenCommand}"
+                        ToolTip.Tip="Import YouTube subscriptions from Google Takeout's subscriptions.csv, an OPML file or a list of URLs" />
                 <Button Content="+ Add" Command="{Binding ShowAddSubscriptionDialogCommand}"
                         Classes="PrimaryButton" />
             </StackPanel>
@@ -548,26 +550,141 @@
         <!-- Add Subscription Dialog -->
         <Panel Grid.RowSpan="3" IsVisible="{Binding IsAddSubscriptionDialogOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
-            <Border Classes="Dialog" Width="500">
+            <Border Classes="Dialog" Width="560">
                 <StackPanel Spacing="15">
                     <TextBlock Text="Add Subscription" FontSize="20" FontWeight="Bold" />
 
-                    <TextBox AutomationProperties.Name="URL" Text="{Binding NewSubscriptionUrl}" Watermark="Enter channel or playlist URL"
-                             AcceptsReturn="False" />
+                    <TextBox AutomationProperties.Name="URL" Text="{Binding NewSubscriptionUrl}" Watermark="One channel or playlist URL per line"
+                             AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="34" MaxHeight="180"
+                             IsEnabled="{Binding CanAddSubscription}" />
 
-                    <CheckBox Content="Auto-download new videos" IsChecked="{Binding NewSubscriptionAutoDownload}" />
-                    <StackPanel Spacing="4">
+                    <CheckBox Content="Auto-download new videos" IsChecked="{Binding NewSubscriptionAutoDownload}"
+                              IsEnabled="{Binding CanAddSubscription}" />
+                    <StackPanel Spacing="4" IsEnabled="{Binding CanAddSubscription}">
                         <TextBlock Text="VPN route" Classes="SectionHeader"/>
                         <ComboBox AutomationProperties.Name="VPN route"
                                   ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
                         <TextBlock Text="App default automatically cycles imported servers for queued downloads." Classes="Meta" TextWrapping="Wrap"/>
                     </StackPanel>
 
+                    <!-- Several addresses: how far it got, then what happened to each -->
+                    <StackPanel Spacing="4" IsVisible="{Binding IsAddingMany}">
+                        <TextBlock FontSize="12">
+                            <Run Text="Adding… " />
+                            <Run Text="{Binding AddManyDone}" />
+                            <Run Text="/" />
+                            <Run Text="{Binding AddManyTotal}" />
+                        </TextBlock>
+                        <ProgressBar Minimum="0" Maximum="{Binding AddManyTotal}" Value="{Binding AddManyDone}" Height="6" />
+                    </StackPanel>
+                    <StackPanel Spacing="8" IsVisible="{Binding HasAddResult}">
+                        <SelectableTextBlock Text="{Binding AddResultSummary}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                             Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <Expander Header="What happened to each URL">
+                            <ScrollViewer MaxHeight="200">
+                                <SelectableTextBlock Text="{Binding AddResultDetails}" TextWrapping="Wrap"
+                                                     Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </ScrollViewer>
+                        </Expander>
+                        <TextBlock Text="New channels get their folder at their first download. Their names and pictures are fetched in the background; see the Queue's operations."
+                                   Classes="Meta" TextWrapping="Wrap" />
+                        <controls:LogActions Text="{Binding AddResultText}" CopyLabel="Copy result" />
+                    </StackPanel>
+
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
-                        <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" />
-                        <Button Content="Add Subscription" Classes="PrimaryButton" Command="{Binding AddSubscriptionCommand}" />
+                        <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" IsVisible="{Binding CanAddSubscription}" />
+                        <Button Content="Close" Command="{Binding CloseAddSubscriptionDialogCommand}" IsVisible="{Binding HasAddResult}" />
+                        <Button Content="Add Subscription" Classes="PrimaryButton" Command="{Binding AddSubscriptionCommand}"
+                                IsVisible="{Binding CanAddSubscription}" />
                     </StackPanel>
                 </StackPanel>
+            </Border>
+        </Panel>
+
+        <!-- Import Subscriptions Dialog -->
+        <Panel Grid.RowSpan="4" DataContext="{Binding Import}" IsVisible="{Binding IsOpen}"
+               Background="{DynamicResource OverlayBackgroundBrush}">
+            <Border Classes="Dialog" Width="720" MaxHeight="640" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    x:DataType="vm:SubscriptionImportViewModel">
+                <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" RowSpacing="10">
+                    <TextBlock Grid.Row="0" Text="Import subscriptions" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
+                               Text="Choose Google Takeout's subscriptions.csv (YouTube and YouTube Music → subscriptions), an OPML file from another app, or a text file with one URL per line. Channels you already have are not added twice: a new URL of one is added to it." />
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
+                        <Button Content="Choose file…" Command="{Binding ChooseFileCommand}" IsEnabled="{Binding !IsImporting}" />
+                        <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </StackPanel>
+
+                    <!-- The preview: what importing each row will do -->
+                    <Grid Grid.Row="3" RowDefinitions="Auto,*" RowSpacing="6" IsVisible="{Binding HasRows}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Select all" Command="{Binding SelectAllCommand}" Padding="10,4" IsEnabled="{Binding !HasResult}" />
+                            <Button Content="Select none" Command="{Binding SelectNoneCommand}" Padding="10,4" IsEnabled="{Binding !HasResult}" />
+                            <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                        <ListBox Grid.Row="1" x:Name="ImportRowsList" ItemsSource="{Binding Rows}" MinHeight="120" MaxHeight="300"
+                                 IsEnabled="{Binding !HasResult}" AutomationProperties.Name="Subscriptions to import">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SubscriptionImportRow">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}"
+                                                  AutomationProperties.Name="{Binding Title, StringFormat='Import {0}'}" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Url}" Classes="Meta" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding StateText}" VerticalAlignment="Center" FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+
+                    <!-- How to import -->
+                    <StackPanel Grid.Row="4" Spacing="6" IsVisible="{Binding HasRows}" IsEnabled="{Binding CanImport}">
+                        <CheckBox Content="Auto-download new videos of the imported channels" IsChecked="{Binding AutoDownload}" />
+                        <CheckBox Content="Check imported channels now" IsChecked="{Binding CheckAfterImport}"
+                                  ToolTip.Tip="Checks each new channel after the import, one after another. Can take long for many channels." />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="VPN route" VerticalAlignment="Center" />
+                            <ComboBox AutomationProperties.Name="VPN route for imported channels" MinWidth="200"
+                                      ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Progress, then the result -->
+                    <StackPanel Grid.Row="5" Spacing="8">
+                        <StackPanel Spacing="4" IsVisible="{Binding IsImporting}">
+                            <TextBlock FontSize="12">
+                                <Run Text="Importing… " />
+                                <Run Text="{Binding ImportDone}" />
+                                <Run Text="/" />
+                                <Run Text="{Binding ImportTotal}" />
+                            </TextBlock>
+                            <ProgressBar Minimum="0" Maximum="{Binding ImportTotal}" Value="{Binding ImportDone}" Height="6" />
+                        </StackPanel>
+                        <StackPanel Spacing="8" IsVisible="{Binding HasResult}">
+                            <SelectableTextBlock Text="{Binding ResultSummary}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                                 Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <Expander Header="What happened to each subscription">
+                                <ScrollViewer MaxHeight="160">
+                                    <SelectableTextBlock Text="{Binding ResultDetails}" TextWrapping="Wrap"
+                                                         Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </ScrollViewer>
+                            </Expander>
+                            <controls:LogActions Text="{Binding ResultText}" CopyLabel="Copy result" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="6" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                        <Button Content="Close" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsImporting}" />
+                        <Button Content="Import" Classes="PrimaryButton" Command="{Binding ImportCommand}"
+                                IsEnabled="{Binding CanImport}" IsVisible="{Binding !HasResult}" />
+                    </StackPanel>
+                </Grid>
             </Border>
         </Panel>
 

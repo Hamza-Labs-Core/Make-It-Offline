@@ -331,6 +331,24 @@ Subscribe to channels and playlists to automatically check for new content.
 3. Configure settings (same as channel)
 4. Click "Subscribe"
 
+#### Add Several at Once
+Paste several channel or playlist URLs into **+ Add**, one per line, and click **Add Subscription**. The dialog then shows what happened, e.g. "12 added, 2 merged into existing channels, 1 already subscribed, 1 not a valid URL", with a line per URL under **What happened to each URL** and **Copy result** / **Copy log** / **Open log folder**. One URL works as before.
+
+A channel you already have is never added twice: when a URL is another address of a channel in your library (same channel ID, or one of its URLs), it is added to that channel's URLs instead. A channel you had unsubscribed from is subscribed again, with its folder, VPN route and URLs kept. New channels get their folder at their first download, like any channel added with **+ Add**; their names and pictures are fetched in the background, two at a time, as one operation in the Queue.
+
+### Moving from YouTube
+
+To bring your YouTube subscriptions over:
+
+1. Go to [Google Takeout](https://takeout.google.com/), click **Deselect all**, then tick only **YouTube and YouTube Music**.
+2. Under **All YouTube data included**, keep only **subscriptions**, then create the export and download it.
+3. Unzip it. The file is `Takeout/YouTube and YouTube Music/subscriptions/subscriptions.csv` (the folder names are in your account's language).
+4. In Make-It-Offline, open **Subscriptions → Import…**, click **Choose file…** and pick `subscriptions.csv`.
+
+The preview lists every channel with what importing it will do: **New**, **Will merge into ‹name›** (a channel you already have under another URL), **Already subscribed** (cannot be ticked) or **Not readable (line N)**. Untick the ones you don't want, choose **Auto-download new videos** and a **VPN route** if you like, and click **Import**. The import is listed in the Queue's operations. Tick **Check imported channels now** to check each new channel right away, one after another, each with its own **Download All**; for hundreds of channels this takes a while, so it is off by default.
+
+**Import…** also reads OPML files exported by other feed readers or apps (YouTube channel and playlist feeds), and text files with one URL per line (lines starting with `#` are skipped).
+
 ### Managing Subscriptions
 
 #### View Subscriptions
@@ -400,6 +418,7 @@ Organize subscriptions into groups:
 - **Prefer Free Formats**: Use open formats when available
 - **Write Metadata**: Embed video information
 - **Keep Partial Files**: Save incomplete downloads
+- **SponsorBlock**: Off (default), **Mark segments as chapters** (chapters you can skip) or **Remove segments** (cut out of the video), for the ticked categories: Sponsor, Self-promotion, Interaction reminder (ticked by default), Intro, Outro, Preview, Off-topic music, Filler. Removing re-encodes around the cuts, which takes long for big files and shortens the video. Both need FFmpeg; without it, videos download without SponsorBlock and the app says so once. **Advanced: SponsorBlock server** sets another SponsorBlock server. A download profile whose custom arguments have their own `--sponsorblock-…` options uses those instead. If a download fails with "no such option", press **Update yt-dlp** in Settings → Updates.
 
 ### Network Settings
 

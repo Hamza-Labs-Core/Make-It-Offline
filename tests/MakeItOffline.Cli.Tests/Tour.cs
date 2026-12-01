@@ -201,6 +201,44 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close");
         await app.ForgetChannelAsync("Tour misplaced");
+
+        await AddManyAsync();
+        await ImportSubscriptionsAsync();
+    }
+
+    /// <summary>Several URLs pasted into + Add: what happened to each, and the result's buttons.</summary>
+    private async Task AddManyAsync()
+    {
+        await DoAsync("click", "+ Add");
+        await DoAsync("type", "textbox:URL", "https://www.youtube.com/@tourmany\nhttps://www.youtube.com/@seeded");
+        await DoAsync("click", "button:Add Subscription");
+        await DoAsync("wait", "text:1 added, 1 already subscribed", "--timeout", "30");
+        await DoAsync("click", "expander:What happened to each URL");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", "row:Fake tourmany", "--timeout", "30");
+        await app.ForgetChannelsAtAsync("@tourmany");
+    }
+
+    /// <summary>Importing subscriptions from a Takeout file: the empty dialog, the preview, then the result.</summary>
+    private async Task ImportSubscriptionsAsync()
+    {
+        const string id = "UCtourimport000000000003";
+        await DoAsync("click", "button:Import…");
+        await LookAsync();
+        await DoAsync("pick", await Workflows.WriteTakeoutCsvAsync(app, "tour", ("Tour import", id)));
+        await DoAsync("click", "button:Choose file…");
+        await DoAsync("wait", "button:Select all", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", "button:Select none");
+        await DoAsync("click", "button:Select all");
+        await DoAsync("click", "button:Import");
+        await DoAsync("wait", "text:1 added", "--timeout", "30");
+        await DoAsync("click", "expander:What happened to each subscription");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", $"row:Fake {id}", "--timeout", "30");
+        await app.ForgetChannelsAtAsync(id);
     }
 
     private async Task DialogsAsync()
@@ -301,6 +339,7 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
+        await DoAsync("click", "expander:Advanced: SponsorBlock server");
         await LookAsync();
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "true");
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "true");

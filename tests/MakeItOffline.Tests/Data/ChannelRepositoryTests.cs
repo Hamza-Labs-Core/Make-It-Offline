@@ -391,4 +391,62 @@ public class ChannelRepositoryTests : IDisposable
         result!.Videos.Should().HaveCount(1);
         result.Videos.First().Title.Should().Be("Video 1");
     }
+
+    [Fact]
+    public async Task FindExistingAsync_ShouldMatchByChannelIdFirst()
+    {
+        var byId = await _repository.AddAsync(new Channel { Url = "https://www.youtube.com/@one", Name = "One", ChannelId = "UCaaaaaaaaaaaaaaaaaaaaaa" });
+        await _repository.AddAsync(new Channel { Url = "https://www.youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa", Name = "Other" });
+
+        var found = await _repository.FindExistingAsync("UCaaaaaaaaaaaaaaaaaaaaaa", "https://www.youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa");
+
+        found!.Id.Should().Be(byId.Id);
+    }
+
+    [Theory]
+    [InlineData("https://www.youtube.com/@main")]
+    [InlineData("http://youtube.com/@MAIN/")]
+    [InlineData("https://www.youtube.com/@extra")]
+    [InlineData("https://www.youtube.com/@extra/")]
+    public async Task FindExistingAsync_ShouldMatchTheMainOrAnyExtraAddress(string url)
+    {
+        var channel = await _repository.AddAsync(new Channel
+        {
+            Url = "https://www.youtube.com/@main",
+            Name = "Main",
+            ExtraUrls = "https://www.youtube.com/@shorts\nhttps://www.youtube.com/@extra"
+        });
+
+        (await _repository.FindExistingAsync(null, url))!.Id.Should().Be(channel.Id);
+    }
+
+    [Fact]
+    public async Task FindExistingAsync_WithoutAMatch_ShouldGiveNull()
+    {
+        await _repository.AddAsync(new Channel { Url = "https://www.youtube.com/@main", Name = "Main", ChannelId = "UCbbbbbbbbbbbbbbbbbbbbbb" });
+
+        (await _repository.FindExistingAsync("UCaaaaaaaaaaaaaaaaaaaaaa", "https://www.youtube.com/@mainly")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetByUrlAsync_ShouldStillMatchOnlyTheMainAddress()
+    {
+        await _repository.AddAsync(new Channel { Url = "https://www.youtube.com/@main", Name = "Main", ExtraUrls = "https://www.youtube.com/@extra" });
+
+        (await _repository.GetByUrlAsync("https://www.youtube.com/@extra")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveManyAsync_ShouldAddAndChangeInOneSave()
+    {
+        var existing = await _repository.AddAsync(new Channel { Url = "https://www.youtube.com/@main", Name = "Main" });
+        existing.ExtraUrls = "https://www.youtube.com/@extra";
+        var added = new Channel { Url = "https://www.youtube.com/@new", Name = "New" };
+
+        await _repository.SaveManyAsync([added], [existing]);
+
+        added.Id.Should().BeGreaterThan(0);
+        (await _repository.GetByIdAsync(existing.Id))!.ExtraUrls.Should().Be("https://www.youtube.com/@extra");
+        (await _repository.GetTotalCountAsync()).Should().Be(2);
+    }
 }

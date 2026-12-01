@@ -11,6 +11,7 @@ using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.Services.Import;
 using MakeItOffline.Avalonia.Services.Proton;
+using MakeItOffline.Avalonia.ViewModels.Settings;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Views;
@@ -151,7 +152,46 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
     [NotifyPropertyChangedFor(nameof(BandwidthDisplay))]
+    [NotifyPropertyChangedFor(nameof(SponsorBlock))]
     private AppSettings _settings = new();
+
+    private SponsorBlockOptions? _sponsorBlock;
+    private DownloadSettings? _sponsorBlockSource;
+
+    /// <summary>SponsorBlock in Settings → Download Behavior, for the settings shown now.</summary>
+    public SponsorBlockOptions SponsorBlock
+    {
+        get
+        {
+            if (_sponsorBlock == null || !ReferenceEquals(_sponsorBlockSource, Settings.Download))
+            {
+                _sponsorBlockSource = Settings.Download;
+                _sponsorBlock = new SponsorBlockOptions(Settings.Download);
+            }
+
+            return _sponsorBlock;
+        }
+    }
+
+    // Saving copies the saved values into the same settings object, download settings included, so SponsorBlock
+    // must follow when they are replaced, not only when the whole settings object is
+    partial void OnSettingsChanged(AppSettings? oldValue, AppSettings newValue)
+    {
+        if (oldValue != null)
+            oldValue.PropertyChanged -= OnSettingsPropertyChanged;
+        newValue.PropertyChanged += OnSettingsPropertyChanged;
+    }
+
+    private void OnSettingsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(AppSettings.Download) or null)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                OnPropertyChanged(nameof(SponsorBlock));
+            else
+                Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(SponsorBlock)));
+        }
+    }
 
     /// <summary>
     /// Display string for bandwidth limit

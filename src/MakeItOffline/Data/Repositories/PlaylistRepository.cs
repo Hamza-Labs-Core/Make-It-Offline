@@ -32,6 +32,15 @@ public class PlaylistRepository : IPlaylistRepository
             .FirstOrDefaultAsync(p => p.Id == id);
     }
 
+    public async Task SaveManyAsync(IReadOnlyCollection<Playlist> added, IReadOnlyCollection<Playlist> changed)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.Playlists.AddRange(added);
+        foreach (var playlist in changed)
+            context.Entry(playlist).State = EntityState.Modified;
+        await context.SaveChangesAsync();
+    }
+
     public async Task<Playlist?> GetByUrlAsync(string url)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();

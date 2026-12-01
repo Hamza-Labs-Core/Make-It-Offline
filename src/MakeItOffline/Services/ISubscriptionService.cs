@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Models.Import;
 
 namespace MakeItOffline.Avalonia.Services;
 
@@ -38,6 +40,28 @@ public interface ISubscriptionService
     /// Blank lines and repeats are dropped. Throws <see cref="ArgumentException"/> when none is left or one is not a web address.
     /// </summary>
     Task<Channel> UpdateChannelUrlsAsync(int channelId, IEnumerable<string> urls);
+
+    // Many at once (imports and several pasted addresses)
+
+    /// <summary>
+    /// What adding each candidate would do (new, merge into an existing channel, subscribe again, already
+    /// subscribed, not valid), from one read of the library. Changes nothing.
+    /// </summary>
+    Task<IReadOnlyList<SubscriptionMatch>> MatchManyAsync(IReadOnlyList<SubscriptionCandidate> candidates);
+
+    /// <summary>
+    /// Adds many channels and playlists. A channel already in the library (same channel ID, or one of its
+    /// addresses) gets the new address as an extra one instead of a second row; an unsubscribed one is subscribed
+    /// again, keeping its folder, route and addresses. New ones get their folder at their first download, and their
+    /// details are fetched afterwards, a few at a time, as one operation in the Queue. Rows are saved in batches;
+    /// cancelling keeps what was saved. Never throws for a single bad row: it is reported in the result.
+    /// </summary>
+    Task<AddManyResult> AddManyAsync(
+        IReadOnlyList<SubscriptionCandidate> candidates,
+        bool autoDownload,
+        string? vpnRoute,
+        IProgress<int>? progress = null,
+        CancellationToken cancellationToken = default);
 
     // Metadata fetching
     Task<Channel> FetchChannelMetadataAsync(Channel channel);

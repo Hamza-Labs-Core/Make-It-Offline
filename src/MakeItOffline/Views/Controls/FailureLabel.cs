@@ -56,6 +56,7 @@ public sealed class FailureLabel : TextBlock
             YtDlpErrorType.FormatUnavailable => ("Format unavailable", "Provider"),
             YtDlpErrorType.ExtractorError => ("Download tool error", "Provider"),
             YtDlpErrorType.ConversionFailed => ("FFmpeg conversion failed", "Provider"),
+            YtDlpErrorType.OutdatedYtDlp => ("yt-dlp needs an update", "Provider"),
             _ => ("Unclassified error", "Other")
         };
 

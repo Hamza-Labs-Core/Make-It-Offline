@@ -282,6 +282,20 @@ public sealed class AppFixture : IAsyncLifetime
         await context.Channels.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync();
     }
 
+    /// <summary>
+    /// Removes the channels whose address or channel ID contains the text, and their videos.
+    /// </summary>
+    public async Task ForgetChannelsAtAsync(string text)
+    {
+        await using var context = OpenDatabase();
+        var ids = await context.Channels
+            .Where(c => c.Url.Contains(text) || (c.ChannelId != null && c.ChannelId.Contains(text)))
+            .Select(c => c.Id)
+            .ToListAsync();
+        await context.Videos.Where(v => v.ChannelId != null && ids.Contains(v.ChannelId.Value)).ExecuteDeleteAsync();
+        await context.Channels.Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync();
+    }
+
     private async Task SeedAsync()
     {
         var ytDlp = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp");

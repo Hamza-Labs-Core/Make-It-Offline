@@ -129,6 +129,7 @@ public sealed class ScreenCatalog
         {
             subscriptions.CloseAddSubscriptionDialogCommand.Execute(null);
             subscriptions.CloseChannelDetailsCommand.Execute(null);
+            subscriptions.Import.CloseCommand.Execute(null);
         }
 
         if (viewModels.Resolve("Library") is LibraryViewModel library)
