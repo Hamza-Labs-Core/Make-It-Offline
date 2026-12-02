@@ -67,7 +67,7 @@ public static class PointerInput
     /// </summary>
     public static async Task DragToAsync(Visual source, Visual target)
     {
-        var (root, start) = GetCenter(source);
+        var (root, start) = GetCenter(HeaderOf(source));
         var (_, end) = GetCenter(HeaderOf(target));
         Send(root, RawPointerEventType.Move, start);
         Send(root, RawPointerEventType.LeftButtonDown, start, RawInputModifiers.LeftMouseButton);

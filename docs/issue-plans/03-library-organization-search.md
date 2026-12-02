@@ -6,7 +6,7 @@
 
 Each story below is one PR and can be pasted into a GitHub issue as is.
 
-**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). See "Done" notes under each of them for where the code differs from the plan.
+**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). ✅ 3.4, 3.5, 3.6, 3.7 and 3.8 are done (branch `feat/library-organize`, built on v0.3.17-beta). See "Done" notes under each of them for where the code differs from the plan.
 
 ---
 
@@ -65,11 +65,11 @@ Each story below is one PR and can be pasted into a GitHub issue as is.
 | 3.1 ✅ | Combine Library filters, add `LibraryIndexSetup` | S | none | groundwork for #52, #45 |
 | 3.2 ✅ | Library folders in the Library sidebar | M | 3.1 | #52 |
 | 3.3 ✅ | Add videos to a library folder | S | 3.2 | #52 |
-| 3.4 | Drag videos onto a library folder | M | 3.3 | #52, U7 |
-| 3.5 | Tag videos | S | 3.1 | C25 |
-| 3.6 | Filter by tag and manage tags | S | 3.5 | C25 |
-| 3.7 | Collections | M | 3.1 | C25 |
-| 3.8 | Channels and playlists in library folders | M | 3.2 | C11, enables #15/#23 folder import |
+| 3.4 ✅ | Drag videos onto a library folder | M | 3.3 | #52, U7 |
+| 3.5 ✅ | Tag videos | S | 3.1 | C25 |
+| 3.6 ✅ | Filter by tag and manage tags | S | 3.5 | C25 |
+| 3.7 ✅ | Collections | M | 3.1 | C25 |
+| 3.8 ✅ | Channels and playlists in library folders | M | 3.2 | C11, enables #15/#23 folder import |
 | 3.9 | Full-text search index (FTS5) | M | 3.1 | #44 |
 | 3.10 | Library search uses the index, with ranking and syntax | S | 3.9 | #44 |
 | 3.11 | Advanced filters in the Library | M | 3.1, 3.10 | #45 |
@@ -175,7 +175,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.4 Drag videos onto a library folder — M (#52, U7)
+## 3.4 Drag videos onto a library folder — M (#52, U7) ✅ Done
+
+**Done:** the drag uses the Library's own pointer events (`Views/LibraryView.DragDrop.cs`) instead of Avalonia's system `DragDrop`, so it behaves the same on every platform and the CLI `drag <from> <to>` command (`PointerInput.DragToAsync`) drives it with real pointer events. The drop logic lives in `FolderTreeViewModel` and `LibraryViewModel` and is unit tested.
 
 **Problem:** Tartube lets me drag videos into folders; doing it through a menu for each batch is slow.
 
@@ -196,7 +198,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.5 Tag videos — S (C25)
+## 3.5 Tag videos — S (C25) ✅ Done
+
+**Done:** the tag editor is a dialog in the Library (`LibraryOrganizeDialogs.axaml`) opened from the video menu, the selection toolbar and video info; the hidden `tags` screen is gone and its steps moved into the Library tour.
 
 **Problem:** I want to tag videos ("tutorial", "to keep") across channels and see a video's tags.
 
@@ -220,7 +224,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.6 Filter by tag and manage tags — S (C25)
+## 3.6 Filter by tag and manage tags — S (C25) ✅ Done
+
+**Done:** the Tags section (`LibraryTagsSection.axaml`) is collapsed by default; the tag manager is a dialog inside the Library rather than a separate window.
 
 **Problem:** Tagging is only useful if I can show all videos with a tag, and rename or delete tags.
 
@@ -243,7 +249,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.7 Collections — M (C25)
+## 3.7 Collections — M (C25) ✅ Done
+
+**Done:** collections section in `LibraryCollectionsSection.axaml`; the collection editor and picker are dialogs inside the Library.
 
 **Problem:** I want hand-picked lists ("Watch with kids", "Best talks") that mix videos from any channel, separate from folders (a video can be in many collections).
 
@@ -267,7 +275,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.8 Channels and playlists in library folders — M (C11)
+## 3.8 Channels and playlists in library folders — M (C11) ✅ Done
+
+**Done:** `Channels.LibraryFolderId` and `Playlists.LibraryFolderId` are added by `SchemaRepair`, indexed by `LibraryIndexSetup`. No `DownloadFolder` use was added; library folders never move files.
 
 **Problem:** In Tartube I keep channels in folders ("Music", "Science"). Here only single videos can go in library folders, so a folder of channels has to be rebuilt video by video and goes stale when new videos arrive.
 
@@ -552,7 +562,7 @@ What each story reuses or must not break, from `main` v0.3.10–v0.3.15 and `rel
 
 | Story | Change | Route |
 |---|---|---|
-| 3.8 | `Channels.LibraryFolderId`, `Playlists.LibraryFolderId` + indexes | `SchemaRepair` columns, `LibraryIndexSetup` indexes |
+| 3.8 ✅ | `Channels.LibraryFolderId`, `Playlists.LibraryFolderId` + indexes | `SchemaRepair` columns, `LibraryIndexSetup` indexes |
 | 3.9 | `videos_fts` virtual table + 3 triggers, background rebuild | `LibraryIndexSetup` |
 | 3.11 | `Videos.DurationSeconds` + backfill; indexes on `DurationSeconds`, `FileSizeBytes`, `UploadDate` | `SchemaRepair` column, `LibraryIndexSetup` backfill and indexes |
 | 3.14 | `Videos.IsNew`, `NewSince` + index | `SchemaRepair`, `LibraryIndexSetup` |

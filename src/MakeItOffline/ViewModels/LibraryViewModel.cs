@@ -721,6 +721,8 @@ public partial class LibraryViewModel : ViewModelBase
     private async Task RefreshAsync()
     {
         await LoadInitialDataAsync();
+        await LoadTagsAsync();
+        await LoadCollectionsAsync();
     }
 
     [RelayCommand]

@@ -245,12 +245,12 @@ public sealed class LibraryFolderRepair
         try
         {
             candidates = Directory.EnumerateDirectories(parent, name, new EnumerationOptions
-                {
-                    RecurseSubdirectories = true,
-                    MaxRecursionDepth = NestedSearchDepth,
-                    MatchCasing = MatchCasing.CaseInsensitive,
-                    IgnoreInaccessible = true
-                })
+            {
+                RecurseSubdirectories = true,
+                MaxRecursionDepth = NestedSearchDepth,
+                MatchCasing = MatchCasing.CaseInsensitive,
+                IgnoreInaccessible = true
+            })
                 .Where(c => !string.Equals(Path.TrimEndingDirectorySeparator(c), trimmed, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }

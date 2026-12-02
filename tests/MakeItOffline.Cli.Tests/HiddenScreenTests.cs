@@ -45,21 +45,6 @@ public sealed class HiddenScreenTests(AppFixture app)
     }
 
     [Fact]
-    public async Task Tags_ShouldBeCreatedAndRemoved()
-    {
-        await OpenAsync("tags");
-        await app.RunAsync("type", "textbox:Add tag...", "lecture");
-        await app.RunAsync("press", "Enter", "textbox:Add tag...");
-        await app.RunAsync("wait", "Remove tag");
-        await app.RunAsync("click", "Remove tag");
-        await app.RunAsync("wait", "Remove tag", "--gone");
-        await CloseAsync();
-
-        await using var context = app.OpenDatabase();
-        context.Tags.Should().ContainSingle(t => t.Name == "lecture");
-    }
-
-    [Fact]
     public async Task Bandwidth_ShouldBeSaved()
     {
         await OpenAsync("bandwidth-settings");

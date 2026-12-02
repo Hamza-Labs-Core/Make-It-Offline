@@ -99,7 +99,7 @@ None of this changes where files go on disk (F1, F2).
 | 1.5 | Subtitle languages and format in Settings | M | — | #53 | To do |
 | 1.6 | Subtitle languages and format in a profile | S | 1.2, 1.5 | #53, #46 | To do |
 | 1.7 | Import Tartube favourite, bookmark, waiting and archive marks | M | — | #15, #23 | To do |
-| 1.8 | Import Tartube folders | M | 1.7 (shared files) | #15, #23 | To do |
+| 1.8 | Import Tartube folders | M | 1.7 (shared files) | #15, #23 | ✅ Done (`feat/library-organize`) |
 
 **Order:** 1.1 → (1.2, 1.3, 1.4 in parallel) → 1.6. Then 1.5 and 1.7 → 1.8 can run alongside.
 
@@ -470,7 +470,13 @@ F1: the marks never touch `DownloadFolder` or file paths. F2. F8, F9.
 
 ---
 
-## Story 1.8: Import Tartube folders
+## Story 1.8: Import Tartube folders ✅ Done
+
+**Status: ✅ Done** on `feat/library-organize`, on top of plan 03 story 3.8. Notes from the implementation:
+- Channels and playlists use `LibraryFolderId` from 3.8 instead of a new `FolderId`; `SchemaRepair` adds the columns and no EF migration is added (the snapshot is stale).
+- Folder walking is in `Services/Import/TartubeFolderTree.cs` and `TartubeImportService.Folders.cs`; the system folder list is `ImportOptions.SystemFoldersToSkip`.
+- R-I2 held: Tartube nests a channel's directory inside its folder's directory, so criterion 6 was built (`GetContainerFolder` and the `LibraryFolderRepair` nested-folder rule).
+- Tartube's alternative download destination (`master_dbid` / `external_dir`) is still not imported.
 
 **Size:** M. **Issues:** #15, #23. **Depends on:** 1.7 (same files; merge 1.7 first to avoid conflicts). **Labels:** `import`, `tartube`, `folders`
 

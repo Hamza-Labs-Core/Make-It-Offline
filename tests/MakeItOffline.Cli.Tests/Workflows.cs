@@ -8,9 +8,10 @@ namespace MakeItOffline.Cli.Tests;
 internal static class Workflows
 {
     /// <summary>
-    /// An export of Tartube with one channel and one video.
+    /// An export of Tartube with one channel and one video; with <paramref name="folder"/>, the channel sits in a
+    /// Tartube folder of that name, next to the system folder "All Videos".
     /// </summary>
-    public static async Task<string> WriteTartubeExportAsync(AppFixture app, string name)
+    public static async Task<string> WriteTartubeExportAsync(AppFixture app, string name, string? folder = null)
     {
         var video = new
         {
@@ -29,12 +30,19 @@ internal static class Workflows
             source = $"https://www.youtube.com/@{name}",
             db_dict = new Dictionary<string, object> { ["2"] = video }
         };
+        var top = folder == null
+            ? new Dictionary<string, object> { ["1"] = channel }
+            : new Dictionary<string, object>
+            {
+                ["3"] = new { type = "folder", dbid = 3, name = "All Videos", fixed_flag = true, db_dict = new Dictionary<string, object>() },
+                ["4"] = new { type = "folder", dbid = 4, name = folder, db_dict = new Dictionary<string, object> { ["1"] = channel } }
+            };
         var export = new
         {
             script_name = "tartube",
             script_version = "2.5.0",
             file_type = "db_export",
-            db_dict = new Dictionary<string, object> { ["1"] = channel }
+            db_dict = top
         };
 
         var path = Path.Combine(app.Root, $"{name}.json");
