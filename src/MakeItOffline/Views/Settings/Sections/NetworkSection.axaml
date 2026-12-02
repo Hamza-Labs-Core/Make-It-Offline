@@ -6,7 +6,7 @@
              x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.NetworkSection"
              x:DataType="vm:MainWindowViewModel">
 
-    <!-- Network: how the app reaches sites. Site logins go here as an "Accounts" group (see docs/settings.md). -->
+    <!-- Network: how the app reaches sites: signing in, site logins, speed, proxy and VPN. -->
     <StackPanel>
         <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="Signing in"/>
         <settings:SettingRow Title="Use cookies from a browser"
@@ -23,6 +23,9 @@
             <TextBox AutomationProperties.Name="Browser profile" Width="200" Watermark="Default profile"
                      Text="{Binding Settings.Download.BrowserProfile}"/>
         </settings:SettingRow>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="Accounts"/>
+        <settings:SiteLoginsPanel DataContext="{Binding SiteLogins}"/>
 
         <TextBlock Classes="SettingsGroupTitle" Text="Speed limit"/>
         <settings:SettingRow Title="Limit download speed"

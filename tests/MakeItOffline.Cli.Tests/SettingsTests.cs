@@ -535,7 +535,8 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
             () => Task.FromResult(File.Exists(file) && new FileInfo(file).Length > 100), "the library is exported");
         await AppFixture.EventuallyAsync(
             async () => (await File.ReadAllTextAsync(file)).Contains("Seeded channel"), "the export has the channel");
-        await app.RunAsync("wait", "text:Exported to");
+        await app.RunAsync("wait", "button:Copy export result");
+        (await app.RunAsync("text")).Should().Contain("Exported");
     }
 
     [Fact]

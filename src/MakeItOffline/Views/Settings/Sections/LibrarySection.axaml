@@ -7,18 +7,30 @@
              x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.LibrarySection"
              x:DataType="vm:MainWindowViewModel">
 
-    <!-- Library & storage: the library's data. Disk-space limits, deleting old videos, and library export and
-         restore go here (see docs/settings.md). -->
+    <!-- Library & storage: the library's data: export and import, the data folder, the search index and backups.
+         Disk-space limits and deleting old videos go here as a "Storage" group (see docs/settings.md). -->
     <StackPanel>
         <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="Your library"/>
-        <settings:SettingRow Title="Export the library"
-                             Description="Saves your channels, playlists and videos to a .json file."
-                             Keywords="export save json data">
-            <Button Content="Export Data" Classes="SecondaryButton" Click="ExportData_Click"
-                    ToolTip.Tip="Choose where to save the export"/>
-        </settings:SettingRow>
-        <TextBlock Classes="SettingsNote" Margin="0,4,0,0" Text="{Binding SettingsScreen.ExportStatus}"
-                   IsVisible="{Binding SettingsScreen.ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+        <StackPanel DataContext="{Binding DataTransfer}" x:DataType="settingsvm:DataTransferViewModel">
+            <settings:SettingRow Title="Export the library"
+                                 Description="One file with your channels (with their folders and addresses), playlists, videos and their marks, tags, collections, library folders, rules and schedules. Never site logins."
+                                 Keywords="export save json data backup move computer">
+                <Button Content="Export Data" Classes="SecondaryButton"
+                        Command="{Binding ExportDataCommand}"
+                        ToolTip.Tip="Choose where to save the export"/>
+            </settings:SettingRow>
+            <settings:SettingRow Title="Import a library"
+                                 Description="Brings back an export, here or on another computer. The library is backed up first."
+                                 Keywords="import restore json data move computer">
+                <Button Content="Import Data…" Classes="SecondaryButton"
+                        Command="{Binding ImportDataCommand}"
+                        ToolTip.Tip="Bring back a library from an export file"/>
+            </settings:SettingRow>
+            <StackPanel Spacing="6" IsVisible="{Binding HasStatus}">
+                <TextBlock Classes="SettingsNote" Text="{Binding StatusText}"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy export result"/>
+            </StackPanel>
+        </StackPanel>
         <settings:SettingRow Title="Data folder"
                              Description="Where the library database, logs and backups are kept. Videos are in the download folder."
                              Keywords="database data folder logs open">

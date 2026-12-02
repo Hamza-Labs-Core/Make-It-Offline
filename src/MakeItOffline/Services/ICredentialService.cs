@@ -67,16 +67,16 @@ public interface ICredentialService
     Task<IEnumerable<SiteCredential>> GetEnabledCredentialsAsync();
 
     /// <summary>
-    /// Encrypt a plain text password using Data Protection API
+    /// Protect a password with the secret store
     /// </summary>
     /// <param name="plainPassword">Plain text password</param>
-    /// <returns>Encrypted password as Base64 string</returns>
+    /// <returns>What is stored: the scheme, a colon, and the protected value or a reference</returns>
     string EncryptPassword(string plainPassword);
 
     /// <summary>
-    /// Decrypt an encrypted password using Data Protection API
+    /// Read back a password protected by the secret store (or saved the old way)
     /// </summary>
-    /// <param name="encryptedPassword">Encrypted password (Base64)</param>
+    /// <param name="encryptedPassword">The stored value</param>
     /// <returns>Decrypted plain text password</returns>
     string DecryptPassword(string encryptedPassword);
 
@@ -86,6 +86,22 @@ public interface ICredentialService
     /// <param name="domain">Domain to validate credentials for</param>
     /// <returns>True if credentials are valid and authentication succeeds</returns>
     Task<bool> ValidateCredentialsAsync(string domain);
+
+    /// <summary>
+    /// Set when passwords are protected by the key file instead of the operating system's secret store.
+    /// </summary>
+    string? ProtectionWarning { get; }
+
+    /// <summary>
+    /// Whether the saved password can be read on this computer (it cannot after a restore on another computer or
+    /// user); such a login must have its password entered again.
+    /// </summary>
+    bool CanReadPassword(SiteCredential credential);
+
+    /// <summary>
+    /// Moves passwords saved before the secret store (no scheme prefix) into it. Returns how many were moved.
+    /// </summary>
+    Task<int> MigrateLegacyPasswordsAsync();
 
     /// <summary>
     /// Extract domain from a URL

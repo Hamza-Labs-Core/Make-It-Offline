@@ -57,6 +57,13 @@ internal static class Program
         {
             error = "ERROR: [youtube] Unable to download video data: HTTP Error 403: Forbidden";
         }
+        // Videos whose ID starts with "login" need a site login, given in a config file (--config-locations)
+        if (error == null && GetId(url).StartsWith("login", StringComparison.Ordinal) && !HasLogin(args))
+        {
+            error = "ERROR: [vimeo] This video is only available for registered users. " +
+                    "Use --cookies, --username and --password, or --netrc to provide account credentials";
+        }
+
         if (error != null)
         {
             await Console.Error.WriteLineAsync(error);
@@ -246,6 +253,20 @@ internal static class Program
     {
         var index = Array.IndexOf(args, name);
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    /// <summary>A config file named by --config-locations holds a username and a password.</summary>
+    private static bool HasLogin(string[] args)
+    {
+        var config = GetOption(args, "--config-locations");
+        if (string.IsNullOrEmpty(config) || !File.Exists(config))
+        {
+            return false;
+        }
+
+        var lines = File.ReadAllLines(config);
+        return lines.Any(l => l.StartsWith("--username ", StringComparison.Ordinal))
+            && lines.Any(l => l.StartsWith("--password ", StringComparison.Ordinal));
     }
 
     private static void Log(string[] args)

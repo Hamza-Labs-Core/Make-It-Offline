@@ -328,6 +328,31 @@ public class SettingsDefaultsTests
     }
 
     [Fact]
+    public void ResetGeneral_ShouldResetTrayAndNotificationsInPlaceButKeepTheTrayNoticeRecord()
+    {
+        var settings = new AppSettings();
+        var window = settings.Window;
+        var notifications = settings.Notifications;
+        window.ShowTrayIcon = false;
+        window.CloseToTray = true;
+        window.TrayNoticeShown = true;
+        notifications.Enabled = false;
+        notifications.DownloadFinished = false;
+        notifications.OnlyWhenInBackground = false;
+
+        SettingsDefaults.Reset(settings, SettingsSection.General);
+
+        settings.Window.Should().BeSameAs(window, "the tray service holds on to it");
+        settings.Notifications.Should().BeSameAs(notifications);
+        window.ShowTrayIcon.Should().Be(new WindowSettings().ShowTrayIcon);
+        window.CloseToTray.Should().Be(new WindowSettings().CloseToTray);
+        window.TrayNoticeShown.Should().BeTrue("it records what happened");
+        notifications.Enabled.Should().BeTrue();
+        notifications.DownloadFinished.Should().BeTrue();
+        notifications.OnlyWhenInBackground.Should().BeTrue();
+    }
+
+    [Fact]
     public void ResetSubtitles_ShouldSaveEveryLanguageAndKeepTheOldSwitchInStep()
     {
         var settings = new AppSettings();

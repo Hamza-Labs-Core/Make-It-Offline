@@ -12,6 +12,9 @@ namespace MakeItOffline.Avalonia.Services;
 public interface IDownloadQueueManager
 {
     ObservableCollection<DownloadItem> QueueItems { get; }
+
+    /// <summary>A download finished or failed for good (not paused, cancelled or about to be retried).</summary>
+    event EventHandler<DownloadItem>? DownloadEnded;
     int MaxConcurrentDownloads { get; set; }
     int ActiveDownloadCount { get; }
 

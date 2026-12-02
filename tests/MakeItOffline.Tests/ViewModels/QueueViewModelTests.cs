@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
 using Moq;
 using Xunit;
+using MatchType = MakeItOffline.Avalonia.Models.MatchType;
 
 namespace MakeItOffline.Tests.ViewModels;
 
@@ -383,5 +384,100 @@ public class QueueViewModelTests
         items.Clear();
         vm.HasQueueItems.Should().BeFalse();
         vm.HasCompletedDownloads.Should().BeFalse();
+    }
+
+    private QueueViewModel WithDuplicates(DuplicateCheckResult result)
+    {
+        var duplicates = new Mock<IDuplicateDetectionService>();
+        duplicates.Setup(d => d.CheckForDuplicatesAsync(It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(result);
+        return new QueueViewModel(_mockQueueManager.Object, _mockLogger.Object, _mockBatchImportService.Object, duplicateDetectionService: duplicates.Object);
+    }
+
+    private static DuplicateCheckResult Duplicate(string folderFile) => new()
+    {
+        CheckedUrl = "https://youtu.be/known000001",
+        Matches = [new DuplicateMatch { VideoTitle = "Known", VideoUrl = "u", MatchType = MatchType.VideoId, Confidence = 95, FilePath = folderFile }]
+    };
+
+    [Fact]
+    public async Task AddUrl_ADuplicate_ShouldWarnAndQueueNothing()
+    {
+        var viewModel = WithDuplicates(Duplicate(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Known.mp4")));
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        viewModel.NewUrl = "https://youtu.be/known000001";
+
+        await viewModel.AddUrlCommand.ExecuteAsync(null);
+
+        viewModel.HasDuplicateWarning.Should().BeTrue();
+        viewModel.ShowAddButton.Should().BeFalse();
+        viewModel.DuplicateWarningMessage.Should().Contain("'Known' is already in your library");
+        _mockQueueManager.Verify(q => q.AddToQueueAsync(It.IsAny<string>(), It.IsAny<DownloadPriority>(), It.IsAny<string?>(), It.IsAny<int?>()), Times.Never);
+        _mockQueueManager.Verify(q => q.AddToQueueAsync(It.IsAny<string>(), It.IsAny<DownloadPriority>(), It.IsAny<string?>()), Times.Never);
+        _mockQueueManager.Verify(q => q.AddToQueueAsync(It.IsAny<string>(), It.IsAny<DownloadPriority>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DownloadAnyway_ShouldQueueIt()
+    {
+        var viewModel = WithDuplicates(Duplicate("C:/x/Known.mp4"));
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        viewModel.NewUrl = "https://youtu.be/known000001";
+        await viewModel.AddUrlCommand.ExecuteAsync(null);
+
+        await viewModel.DownloadAnywayCommand.ExecuteAsync(null);
+
+        _mockQueueManager.Invocations.Should().Contain(i => i.Method.Name == "AddToQueueAsync" && (string)i.Arguments[0] == "https://youtu.be/known000001");
+        viewModel.HasDuplicateWarning.Should().BeFalse();
+        viewModel.IsAddUrlDialogOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Skip_ShouldClearTheWarningAndCloseTheDialog()
+    {
+        var viewModel = WithDuplicates(Duplicate("C:/x/Known.mp4"));
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        viewModel.NewUrl = "https://youtu.be/known000001";
+        await viewModel.AddUrlCommand.ExecuteAsync(null);
+
+        viewModel.SkipDuplicateCommand.Execute(null);
+
+        viewModel.HasDuplicateWarning.Should().BeFalse();
+        viewModel.IsAddUrlDialogOpen.Should().BeFalse();
+        _mockQueueManager.Invocations.Should().NotContain(i => i.Method.Name == "AddToQueueAsync");
+    }
+
+    [Fact]
+    public async Task OpenFolder_ShouldOpenTheFolderOfTheMatch()
+    {
+        var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Known.mp4");
+        var viewModel = WithDuplicates(Duplicate(file));
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        viewModel.NewUrl = "https://youtu.be/known000001";
+        await viewModel.AddUrlCommand.ExecuteAsync(null);
+        var suppressed = SystemShell.IsSuppressed;
+        SystemShell.IsSuppressed = true;
+        try
+        {
+            viewModel.OpenDuplicateFolderCommand.Execute(null);
+
+            SystemShell.LastOpened.Should().Be(System.IO.Path.GetDirectoryName(file));
+        }
+        finally
+        {
+            SystemShell.IsSuppressed = suppressed;
+        }
+    }
+
+    [Fact]
+    public async Task ChangingTheUrl_ShouldClearTheWarning()
+    {
+        var viewModel = WithDuplicates(Duplicate("C:/x/Known.mp4"));
+        viewModel.ShowAddUrlDialogCommand.Execute(null);
+        viewModel.NewUrl = "https://youtu.be/known000001";
+        await viewModel.AddUrlCommand.ExecuteAsync(null);
+
+        viewModel.NewUrl = "https://youtu.be/other000001";
+
+        viewModel.HasDuplicateWarning.Should().BeFalse();
     }
 }

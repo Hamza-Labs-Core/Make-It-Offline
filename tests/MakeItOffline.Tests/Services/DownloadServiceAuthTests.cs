@@ -7,8 +7,11 @@ using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Helpers;
 using Moq;
 using Xunit;
+using YoutubeDLSharp;
+using YoutubeDLSharp.Options;
 
 namespace MakeItOffline.Tests.Services;
 
@@ -296,5 +299,175 @@ public class DownloadServiceAuthTests : IDisposable
 
         // Assert
         options.Cookies.Should().Be("/path/to/cookies.txt");
+    }
+
+    private const string Secret = "S3cret-pass'word";
+
+    /// <summary>A login service with one password login for example.com, kept in a fake store.</summary>
+    private Mock<ICredentialService> LoginFor(string domain = "example.com", bool cookies = false, string? cookiesFile = null)
+    {
+        var service = new Mock<ICredentialService>();
+        service.Setup(s => s.ExtractDomain(It.IsAny<string>())).Returns<string>(url => new Uri(url).Host.Replace("www.", ""));
+        service.Setup(s => s.GetCredentialForDomainAsync(domain)).ReturnsAsync(new SiteCredential
+        {
+            Id = 1,
+            SiteDomain = domain,
+            Username = "me@example.com",
+            EncryptedPassword = "aesgcm:stored",
+            UseCookies = cookies,
+            CookiesFilePath = cookiesFile
+        });
+        service.Setup(s => s.DecryptPassword("aesgcm:stored")).Returns(Secret);
+        return service;
+    }
+
+    private DownloadService CreateService(FakeYtDlpRunner runner, ICredentialService credentials)
+    {
+        _testSettings.Download.DownloadDubs = false;
+        var videos = new Mock<IVideoRepository>();
+        videos.Setup(r => r.AddAsync(It.IsAny<Video>())).ReturnsAsync((Video video) => { video.Id = 1; return video; });
+        videos.Setup(r => r.UpdateAsync(It.IsAny<Video>())).ReturnsAsync((Video video) => video);
+        return new DownloadService(_testSettings, videos.Object, _mockLogger.Object, credentials, runner, null);
+    }
+
+    private static string? ConfigOf(OptionSet? options)
+    {
+        var text = options?.ToString() ?? "";
+        var index = text.IndexOf("--config-locations", StringComparison.Ordinal);
+        if (index < 0)
+            return null;
+        var rest = text[(index + "--config-locations".Length)..].Trim();
+        return rest.StartsWith('"') ? rest[1..rest.IndexOf('"', 1)] : rest.Split(' ')[0];
+    }
+
+    [Fact]
+    public async Task Download_WithAPasswordLogin_ShouldPassAConfigFileAndNeverThePassword()
+    {
+        string? configDuringRun = null;
+        string? configContent = null;
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, output, _, options) =>
+            {
+                configDuringRun = ConfigOf(options);
+                configContent = File.ReadAllText(configDuringRun!);
+                output?.Report($"[debug] echo of {Secret}");
+                var path = Path.Combine(_testDownloadFolder, "Video.mp4");
+                File.WriteAllBytes(path, new byte[16]);
+                return Task.FromResult(new RunResult<string>(true, [], path));
+            }
+        };
+        var item = new DownloadItem { Url = "https://www.example.com/video/1", VpnRoute = VpnRoutes.Direct };
+
+        (await CreateService(runner, LoginFor().Object).DownloadVideoAsync(item)).Should().BeTrue();
+
+        var arguments = runner.DownloadCalls.Single().Options!.ToString();
+        arguments.Should().NotContain(Secret).And.NotContain("--password").And.Contain("--config-locations");
+        configDuringRun.Should().StartWith(LoginConfigFiles.Folder);
+        configContent.Should().Contain("--username 'me@example.com'").And.Contain("--password 'S3cret-pass'\"'\"'word'");
+        File.Exists(configDuringRun).Should().BeFalse("it is deleted when the download ends");
+        runner.FetchCalls.Should().OnlyContain(c => ConfigOf(c.Options) == configDuringRun, "the metadata fetch logs in too");
+        TerminalService.Instance.Terminals.Concat(TerminalService.Instance.Sessions).Select(t => t.Output ?? "").Should().NotContain(o => o.Contains(Secret));
+        _mockLogger.Invocations.SelectMany(i => i.Arguments).OfType<object[]>().SelectMany(a => a)
+            .Should().NotContain(a => a != null && a.ToString()!.Contains(Secret));
+    }
+
+    [Fact]
+    public async Task Download_WhenItFails_ShouldDeleteTheConfigFileAndMaskThePassword()
+    {
+        string? config = null;
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, options) =>
+            {
+                config = ConfigOf(options);
+                return Task.FromResult(new RunResult<string>(false, [$"ERROR: login failed for {Secret}"], null!));
+            }
+        };
+        var item = new DownloadItem { Url = "https://example.com/video/2", VpnRoute = VpnRoutes.Direct };
+
+        (await CreateService(runner, LoginFor().Object).DownloadVideoAsync(item)).Should().BeFalse();
+
+        config.Should().NotBeNull();
+        File.Exists(config).Should().BeFalse();
+        item.ErrorMessage.Should().NotContain(Secret);
+    }
+
+    [Fact]
+    public async Task Download_WhenCancelled_ShouldDeleteTheConfigFile()
+    {
+        string? config = null;
+        using var cancel = new CancellationTokenSource();
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, options) =>
+            {
+                config = ConfigOf(options);
+                cancel.Cancel();
+                throw new OperationCanceledException();
+            }
+        };
+        var item = new DownloadItem { Url = "https://example.com/video/3", VpnRoute = VpnRoutes.Direct };
+
+        await CreateService(runner, LoginFor().Object).DownloadVideoAsync(item, null, cancellationToken: cancel.Token);
+
+        config.Should().NotBeNull();
+        File.Exists(config).Should().BeFalse();
+    }
+
+    [Fact]
+    public void RemoveLeftovers_ShouldDeleteFilesOfDownloadsThatNeverEnded()
+    {
+        var file = LoginConfigFiles.Create("me", "pw");
+
+        LoginConfigFiles.RemoveLeftovers().Should().BeGreaterThan(0);
+
+        File.Exists(file).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Download_WithACookiesLogin_ShouldUseItsFileInsteadOfBrowserCookies()
+    {
+        var cookies = Path.Combine(_testDownloadFolder, "cookies.txt");
+        File.WriteAllText(cookies, "# Netscape HTTP Cookie File");
+        _testSettings.Download.CookiesFromBrowser = "firefox";
+        var runner = new FakeYtDlpRunner();
+        var item = new DownloadItem { Url = "https://example.com/video/4", VpnRoute = VpnRoutes.Direct };
+
+        await CreateService(runner, LoginFor(cookies: true, cookiesFile: cookies).Object).DownloadVideoAsync(item);
+
+        var arguments = runner.DownloadCalls.Single().Options!.ToString();
+        arguments.Should().Contain("--cookies").And.Contain("cookies.txt").And.NotContain("--cookies-from-browser")
+            .And.NotContain("--config-locations");
+    }
+
+    [Fact]
+    public async Task Download_WithAnUnreadablePassword_ShouldDownloadWithoutTheLogin()
+    {
+        var login = LoginFor();
+        login.Setup(s => s.DecryptPassword(It.IsAny<string>())).Throws(new MakeItOffline.Avalonia.Services.Secrets.SecretUnavailableException("other computer"));
+        var notices = new System.Collections.Generic.List<string>();
+        var previous = DownloadService.ShowNotice;
+        DownloadService.ShowNotice = (title, _) => notices.Add(title);
+        try
+        {
+            var runner = new FakeYtDlpRunner();
+            var item = new DownloadItem { Url = "https://unreadable.example.com/video/5", VpnRoute = VpnRoutes.Direct };
+            login.Setup(s => s.GetCredentialForDomainAsync("unreadable.example.com")).ReturnsAsync(new SiteCredential
+            {
+                SiteDomain = "unreadable.example.com",
+                Username = "me",
+                EncryptedPassword = "dpapi:x"
+            });
+
+            await CreateService(runner, login.Object).DownloadVideoAsync(item);
+
+            runner.DownloadCalls.Single().Options!.ToString().Should().NotContain("--config-locations");
+            notices.Should().ContainSingle().Which.Should().Contain("Re-enter the password for unreadable.example.com");
+        }
+        finally
+        {
+            DownloadService.ShowNotice = previous;
+        }
     }
 }

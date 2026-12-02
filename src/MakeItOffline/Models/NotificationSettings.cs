@@ -1,0 +1,30 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace MakeItOffline.Avalonia.Models;
+
+/// <summary>
+/// Operating-system notifications (outside the app's window), per event.
+/// </summary>
+public partial class NotificationSettings : ObservableObject
+{
+    /// <summary>Operating-system notifications at all.</summary>
+    [ObservableProperty]
+    private bool _enabled = true;
+
+    [ObservableProperty]
+    private bool _downloadFinished = true;
+
+    [ObservableProperty]
+    private bool _downloadFailed = true;
+
+    /// <summary>A channel or playlist check found new videos (one summary per check).</summary>
+    [ObservableProperty]
+    private bool _newVideos = true;
+
+    [ObservableProperty]
+    private bool _backupFailed = true;
+
+    /// <summary>Only while the window is hidden, minimised or not focused; otherwise the in-app toast is enough.</summary>
+    [ObservableProperty]
+    private bool _onlyWhenInBackground = true;
+}

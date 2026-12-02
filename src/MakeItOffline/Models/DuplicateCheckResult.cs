@@ -70,6 +70,12 @@ public class DuplicateMatch
     /// Additional details about the match
     /// </summary>
     public string? Details { get; set; }
+
+    /// <summary>The channel and playlists of the match, as the downloads list shows them ("Channel: X · Playlist: Y").</summary>
+    public string? Source { get; set; }
+
+    /// <summary>Where the match's file is, when it has been downloaded.</summary>
+    public string? FilePath { get; set; }
 }
 
 /// <summary>
@@ -95,5 +101,11 @@ public enum MatchType
     /// <summary>
     /// Fuzzy title match using Levenshtein distance
     /// </summary>
-    TitleFuzzy
+    TitleFuzzy,
+
+    /// <summary>The same video is already in the download queue</summary>
+    Queued,
+
+    /// <summary>The address is one of a subscribed channel's addresses</summary>
+    Channel
 }

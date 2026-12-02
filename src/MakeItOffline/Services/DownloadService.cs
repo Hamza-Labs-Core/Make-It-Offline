@@ -479,6 +479,7 @@ public class DownloadService
             downloadId, _throttle.CurrentCount);
 
         Video? videoEntity = null;
+        AppliedLogin? login = null;
         var output = new DownloadOutput(terminal);
         var outputCapture = new OutputCaptureProgress(output);
         long? fileSizeBytes = null;
@@ -647,6 +648,8 @@ public class DownloadService
             SyncRunnerSettings();
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
             var options = BuildOptionsFromProfile(profile, item.Url);
+            login = await ApplyAuthenticationOptions(item.Url, options);
+            output.Secret = login?.Secret;
             var vpnGateways = _settings.VpnGateways;
             VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
@@ -712,6 +715,7 @@ public class DownloadService
             var fetchOptions = BuildFetchOptions();
             VpnRoutes.Apply(fetchOptions, vpnGateways, activeRoute);
             fetchOptions.Format = options.Format;
+            login?.ApplyTo(fetchOptions);
             var metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
 
@@ -791,7 +795,7 @@ public class DownloadService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, ReusedParts={ReusedParts}, Error={Error}",
-                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" | ", reusedParts), string.Join(" ", result.ErrorOutput ?? []));
+                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" | ", reusedParts), LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret));
                 if (reusedParts.Count > 0)
                 {
                     terminal.AppendLine("FFmpeg could not merge the video and audio. Parts left by an earlier, unfinished download were reused and may be damaged; downloading them again:");
@@ -843,7 +847,7 @@ public class DownloadService
 
                 DiscoverSidecarFiles(videoEntity, outputPath);
                 if (_settings.Download?.DownloadDubs ?? true)
-                    await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken);
+                    await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken, login);
 
                 // Use metadata if available
                 if (videoData != null)
@@ -913,7 +917,7 @@ public class DownloadService
                 // Update video entity with failure
                 var errorLines = YtDlpOutput.GetErrors(result.ErrorOutput);
                 var errorMessage = errorLines.Length > 0
-                    ? string.Join("\n", errorLines)
+                    ? LoginConfigFiles.Redact(string.Join("\n", errorLines), login?.Secret)
                     : "Download failed";
 
                 // Parse and classify the error type
@@ -944,7 +948,7 @@ public class DownloadService
                 await _videoRepository.UpdateAsync(videoEntity);
 
                 _logger.LogError("Download failed: DownloadId={DownloadId}, URL={Url}, Duration={Duration}s, Error={ErrorMessage}",
-                    downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, string.Join("\n", result.ErrorOutput ?? []));
+                    downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, LoginConfigFiles.Redact(string.Join("\n", result.ErrorOutput ?? []), login?.Secret));
 
                 item.Status = Models.DownloadStatus.Failed;
                 item.ErrorMessage = errorMessage;
@@ -1048,6 +1052,8 @@ public class DownloadService
         }
         finally
         {
+            // Also after a failure or a cancel; a crash leaves it for RemoveLeftovers at the next start
+            LoginConfigFiles.Delete(login?.ConfigFile);
             _throttle.Release();
             _logger.LogDebug("Throttle released: DownloadId={DownloadId}, AvailableSlots={Available}",
                 downloadId, _throttle.CurrentCount);
@@ -1131,12 +1137,7 @@ public class DownloadService
         options.AddCustomOption("--progress-delta", "1");
         options.AddCustomOption("--part", true);
 
-        // Apply authentication credentials if available
-        if (!string.IsNullOrEmpty(url) && _credentialService != null)
-        {
-            ApplyAuthenticationOptions(url, options).GetAwaiter().GetResult();
-        }
-
+        // A site login is added by the download itself (ApplyAuthenticationOptions), which also removes its file
         return options;
     }
 
@@ -1617,76 +1618,92 @@ public class DownloadService
         int.TryParse(quality?.Trim().TrimEnd('k', 'K'), out kbps) && kbps > 0;
 
     /// <summary>
-    /// Apply authentication options to OptionSet based on URL domain
+    /// A site login applied to a download: the config file holding it (deleted when the download ends), the
+    /// password to mask in what yt-dlp prints, or a cookies file.
     /// </summary>
-    private async Task ApplyAuthenticationOptions(string url, OptionSet options)
+    internal sealed record AppliedLogin(string Domain, string? ConfigFile, string? Secret, string? CookiesFile)
     {
-        if (_credentialService == null)
+        /// <summary>Adds the login to other yt-dlp runs of the same download (metadata, dubbed audio).</summary>
+        public void ApplyTo(OptionSet options)
         {
-            return;
+            if (ConfigFile != null)
+                options.AddCustomOption("--config-locations", ConfigFile);
+            if (CookiesFile != null)
+            {
+                options.Cookies = CookiesFile;
+                options.CookiesFromBrowser = null;
+            }
+        }
+    }
+
+    /// <summary>Domains whose saved password could not be read; the user is told once per session.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _unreadableLogins = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Adds the site login saved for the URL's domain, if any. A password goes into a config file of its own,
+    /// never on the command line; a cookies file wins over the browser-cookies setting for this site only.
+    /// </summary>
+    internal async Task<AppliedLogin?> ApplyAuthenticationOptions(string url, OptionSet options)
+    {
+        if (_credentialService == null || string.IsNullOrEmpty(url))
+        {
+            return null;
         }
 
+        string? domain = null;
         try
         {
-            // Extract domain from URL
-            var domain = _credentialService.ExtractDomain(url);
+            domain = _credentialService.ExtractDomain(url);
             if (string.IsNullOrEmpty(domain))
             {
-                _logger.LogDebug("Could not extract domain from URL: {URL}", url);
-                return;
+                return null;
             }
 
-            // Get credentials for domain
             var credential = await _credentialService.GetCredentialForDomainAsync(domain);
             if (credential == null)
             {
-                _logger.LogDebug("No credentials found for domain: {Domain}", domain);
-                return;
+                _logger.LogDebug("No login saved for {Domain}", domain);
+                return null;
             }
 
-            _logger.LogInformation("Applying authentication for domain: {Domain}, UseCookies={UseCookies}",
-                domain, credential.UseCookies);
-
-            if (credential.UseCookies && !string.IsNullOrEmpty(credential.CookiesFilePath))
+            if (credential.UseCookies)
             {
-                // Use cookies file for authentication
-                if (File.Exists(credential.CookiesFilePath))
+                if (string.IsNullOrEmpty(credential.CookiesFilePath) || !File.Exists(credential.CookiesFilePath))
                 {
-                    _logger.LogInformation("Using cookies file for authentication: {CookiesFilePath}",
-                        credential.CookiesFilePath);
-
-                    // YoutubeDLSharp OptionSet has a Cookies property for cookie file path
-                    options.Cookies = credential.CookiesFilePath;
-
-                    _logger.LogDebug("Cookie file authentication configured: Path={CookiesFilePath}",
-                        credential.CookiesFilePath);
+                    _logger.LogWarning("Cookies file of the login for {Domain} not found: {CookiesFilePath}. Downloading without it",
+                        domain, credential.CookiesFilePath ?? "");
+                    return null;
                 }
-                else
-                {
-                    _logger.LogWarning("Cookies file not found: {CookiesFilePath}. Skipping cookie authentication.",
-                        credential.CookiesFilePath);
-                }
+
+                var cookies = new AppliedLogin(domain, null, null, credential.CookiesFilePath);
+                cookies.ApplyTo(options);
+                _logger.LogInformation("Using login for {Domain}: cookies file {CookiesFilePath}", domain, credential.CookiesFilePath);
+                return cookies;
             }
-            else
+
+            string password;
+            try
             {
-                // Use username/password authentication
-                var plainPassword = _credentialService.DecryptPassword(credential.EncryptedPassword);
-
-                _logger.LogInformation("Using username/password authentication for domain: {Domain}, Username={Username}",
-                    domain, credential.Username);
-
-                // YoutubeDLSharp OptionSet has Username and Password properties
-                options.Username = credential.Username;
-                options.Password = plainPassword;
-
-                _logger.LogDebug("Username/password authentication configured: Username={Username}",
-                    credential.Username);
+                password = _credentialService.DecryptPassword(credential.EncryptedPassword);
             }
+            catch (Secrets.SecretUnavailableException)
+            {
+                _logger.LogWarning("The saved password for {Domain} cannot be read on this computer; downloading without the login", domain);
+                if (_unreadableLogins.TryAdd(domain, 0))
+                    ShowNotice($"Re-enter the password for {domain}",
+                        "The saved password cannot be read on this computer or by this user. Enter it again in Settings → Site logins.");
+                return null;
+            }
+
+            var login = new AppliedLogin(domain, LoginConfigFiles.Create(credential.Username, password), password, null);
+            login.ApplyTo(options);
+            _logger.LogInformation("Using login for {Domain} (user {Username})", domain, credential.Username);
+            return login;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Failed to apply authentication options for URL: {URL}, Error={ErrorType}",
-                url, ex.GetType().Name);
+            _logger.LogError("Could not apply the login for {Domain}: {ErrorType}", domain ?? url, ex.GetType().Name);
+            return null;
         }
     }
 
@@ -1723,7 +1740,8 @@ public class DownloadService
         OptionSet mainOptions,
         string? videoPath,
         TerminalInstance terminal,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AppliedLogin? login = null)
     {
         var languages = FindDubLanguages(videoData?.Formats);
         if (languages.Count == 0 || string.IsNullOrWhiteSpace(videoPath))
@@ -1739,6 +1757,7 @@ public class DownloadService
             cancellationToken.ThrowIfCancellationRequested();
             var options = BuildDubOptions(mainOptions, language, Path.Combine(folder, $"{stem}.{language}.%(ext)s"));
             ApplyJavaScriptRuntime(options);
+            login?.ApplyTo(options);
             var result = await _ytdl.RunVideoDownloadAsync(url, ct: cancellationToken, overrideOptions: options);
             if (result.Success)
             {
@@ -1747,7 +1766,7 @@ public class DownloadService
             }
             else
             {
-                var error = string.Join(" ", result.ErrorOutput ?? []);
+                var error = LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret);
                 _logger.LogWarning("Could not save dubbed audio: Language={Language}, URL={Url}, Error={Error}", language, url, error);
                 terminal.AppendLine($"Could not save {language} audio: {error}");
             }

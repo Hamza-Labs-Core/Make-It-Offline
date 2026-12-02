@@ -111,10 +111,6 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isNarrow;
 
-    /// <summary>What happened to the last library export.</summary>
-    [ObservableProperty]
-    private string _exportStatus = string.Empty;
-
     /// <summary>Show a page by its section, as the "open settings Network" command does.</summary>
     public void ShowSection(SettingsSection section) =>
         SelectedCategory = Categories.First(c => c.Section == section);

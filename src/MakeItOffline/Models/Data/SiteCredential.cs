@@ -22,7 +22,9 @@ public class SiteCredential
     public required string Username { get; set; }
 
     /// <summary>
-    /// Encrypted password using Data Protection API
+    /// The password as the secret store keeps it: "dpapi:…" (Windows), "keychain:&lt;reference&gt;" (macOS),
+    /// "secretservice:&lt;reference&gt;" (Linux) or "aesgcm:…" (key file). A value without a prefix is from before
+    /// v0.3.18 and is moved to the secret store at the next start. Empty for a cookies-file login.
     /// NEVER store passwords in plain text
     /// </summary>
     public required string EncryptedPassword { get; set; }

@@ -5,8 +5,7 @@
              x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.GeneralSection"
              x:DataType="vm:MainWindowViewModel">
 
-    <!-- General: how the app looks and behaves. Tray, close-to-tray and system notifications go here as a
-         "Notifications" group (see docs/settings.md). -->
+    <!-- General: how the app looks and behaves: theme, tray and system notifications, clipboard. -->
     <StackPanel>
         <settings:SettingRow Title="Theme"
                              Description="The colors of the whole app. Changes right away."
@@ -21,6 +20,70 @@
                 </ComboBox.ItemTemplate>
             </ComboBox>
         </settings:SettingRow>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="Notifications"/>
+        <settings:SettingRow Title="Show tray icon"
+                             Description="An icon in the system tray (the menu bar on macOS) with a menu. Quit from its menu."
+                             Keywords="tray icon system tray menu bar notification area background">
+            <ToggleSwitch AutomationProperties.Name="Show tray icon" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Window.ShowTrayIcon}"/>
+        </settings:SettingRow>
+        <StackPanel IsVisible="{Binding Settings.Window.ShowTrayIcon}">
+            <settings:SettingRow Classes="Nested" Title="Minimise to tray"
+                                 Description="Minimising the window hides it; click the tray icon to show it again."
+                                 Keywords="minimize minimise hide tray window">
+                <ToggleSwitch AutomationProperties.Name="Minimise to tray" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Window.MinimizeToTray}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Close to tray"
+                                 Description="Closing the window keeps the app downloading in the tray instead of quitting."
+                                 Keywords="close quit exit background tray window">
+                <ToggleSwitch AutomationProperties.Name="Close to tray" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Window.CloseToTray}"/>
+            </settings:SettingRow>
+            <TextBlock Classes="SettingsNote" Margin="0,4,0,0"
+                       Text="No system tray was found on this desktop, so the window is never hidden. On GNOME, install the AppIndicator extension."
+                       IsVisible="{Binding IsTrayMissing}"
+                       Foreground="{DynamicResource WarningBrush}"/>
+        </StackPanel>
+        <settings:SettingRow Title="Show system notifications"
+                             Description="Notifications outside the app's window, for when it is hidden or another app is in front."
+                             Keywords="notifications os system toast alert popup">
+            <ToggleSwitch AutomationProperties.Name="Show system notifications" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Notifications.Enabled}"/>
+        </settings:SettingRow>
+        <StackPanel IsVisible="{Binding Settings.Notifications.Enabled}">
+            <settings:SettingRow Classes="Nested" Title="Download finished"
+                                 Description="When a video is downloaded."
+                                 Keywords="notification complete done finished download">
+                <ToggleSwitch AutomationProperties.Name="Download finished" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Notifications.DownloadFinished}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Download failed"
+                                 Description="When a download stops with an error."
+                                 Keywords="notification error failed download">
+                <ToggleSwitch AutomationProperties.Name="Download failed" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Notifications.DownloadFailed}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="New videos found by a check"
+                                 Description="When checking channels and playlists finds new videos."
+                                 Keywords="notification new videos subscriptions check">
+                <ToggleSwitch AutomationProperties.Name="New videos found by a check" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Notifications.NewVideos}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Backup failed"
+                                 Description="When the library database could not be backed up."
+                                 Keywords="notification backup failed error">
+                <ToggleSwitch AutomationProperties.Name="Backup failed" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Notifications.BackupFailed}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Only when the window is hidden or not focused"
+                                 Description="While you are looking at the app, its own notices are enough."
+                                 Keywords="notification background focus hidden quiet">
+                <ToggleSwitch AutomationProperties.Name="Only when the window is hidden or not focused" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Notifications.OnlyWhenInBackground}"/>
+            </settings:SettingRow>
+        </StackPanel>
 
         <TextBlock Classes="SettingsGroupTitle" Text="Clipboard"/>
         <settings:SettingRow Title="Watch the clipboard for video links"

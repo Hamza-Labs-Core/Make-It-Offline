@@ -9,7 +9,7 @@ namespace MakeItOffline.Avalonia.Services;
 /// records of what happened and stay as they are.
 /// </summary>
 /// <remarks>
-/// Objects that services hold on to (clipboard, bandwidth, backups, updates) are changed in place, so the services
+/// Objects that services hold on to (clipboard, window, notifications, bandwidth, backups, updates) are changed in place, so the services
 /// see the new values. Plain objects without change notifications (download, subtitle, proxy and Splunk settings)
 /// are replaced by an updated copy, so that the Settings page shows the new values.
 /// </remarks>
@@ -24,6 +24,8 @@ public static class SettingsDefaults
                 settings.Theme = defaults.Theme;
                 settings.DarkMode = defaults.DarkMode;
                 ResetClipboard(settings.ClipboardMonitor, defaults.ClipboardMonitor);
+                ResetWindow(settings.Window, defaults.Window);
+                ResetNotifications(settings.Notifications, defaults.Notifications);
                 break;
 
             case SettingsSection.Downloads:
@@ -124,6 +126,24 @@ public static class SettingsDefaults
         target.ShowPreviewInfo = defaults.ShowPreviewInfo;
         target.AutoSubscribeToChannels = defaults.AutoSubscribeToChannels;
         target.IgnoreDuplicates = defaults.IgnoreDuplicates;
+    }
+
+    /// <summary>The tray choices; whether the "still running in the tray" notice was shown is a record and stays.</summary>
+    private static void ResetWindow(WindowSettings target, WindowSettings defaults)
+    {
+        target.ShowTrayIcon = defaults.ShowTrayIcon;
+        target.MinimizeToTray = defaults.MinimizeToTray;
+        target.CloseToTray = defaults.CloseToTray;
+    }
+
+    private static void ResetNotifications(NotificationSettings target, NotificationSettings defaults)
+    {
+        target.Enabled = defaults.Enabled;
+        target.DownloadFinished = defaults.DownloadFinished;
+        target.DownloadFailed = defaults.DownloadFailed;
+        target.NewVideos = defaults.NewVideos;
+        target.BackupFailed = defaults.BackupFailed;
+        target.OnlyWhenInBackground = defaults.OnlyWhenInBackground;
     }
 
     private static void ResetBandwidth(BandwidthSettings target, BandwidthSettings defaults)

@@ -36,6 +36,9 @@ public class DownloadQueueManager : IDownloadQueueManager
     private bool _isProcessing;
 
     public ObservableCollection<DownloadItem> QueueItems { get; } = new();
+
+    /// <inheritdoc />
+    public event EventHandler<DownloadItem>? DownloadEnded;
     public int MaxConcurrentDownloads { get; set; }
     public int ActiveDownloadCount => _activeDownloads.Count;
 
@@ -1063,11 +1066,27 @@ public class DownloadQueueManager : IDownloadQueueManager
                 _activeDownloads.TryRemove(item.QueueId, out _);
                 _logger.LogDebug("Removed from active downloads: QueueId={QueueId}, RemainingActive={Count}",
                     item.QueueId, _activeDownloads.Count);
+                RaiseDownloadEnded(item);
             }
         }
 
         // Process next item
         _ = ProcessNextDownloadAsync();
+    }
+
+    private void RaiseDownloadEnded(DownloadItem item)
+    {
+        if (item.Status is not (Models.DownloadStatus.Complete or Models.DownloadStatus.Failed) || _isShuttingDown)
+            return;
+        try
+        {
+            DownloadEnded?.Invoke(this, item);
+        }
+        catch (Exception ex)
+        {
+            // Telling the user must never stop the queue
+            _logger.LogError(ex, "A download-ended handler failed: QueueId={QueueId}", item.QueueId);
+        }
     }
 
     private async Task<DownloadQueueItem> PersistQueueItemAsync(DownloadItem item)

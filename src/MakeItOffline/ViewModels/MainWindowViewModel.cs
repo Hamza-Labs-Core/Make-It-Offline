@@ -393,8 +393,51 @@ public partial class MainWindowViewModel : ViewModelBase
             SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == Settings.Theme) ?? SelectedTheme;
         }
     }
+
     /// <summary>Rebuild search index, in the Data Management part of Settings.</summary>
     public ViewModels.Settings.SearchIndexSettingsViewModel SearchIndex { get; }
+
+    /// <summary>Show tray icon is on, but this desktop has no tray to put it in (Linux without a StatusNotifierItem host).</summary>
+    public bool IsTrayMissing => Settings.Window.ShowTrayIcon && !TrayViewModel.IsTrayAvailable && !SystemShell.IsSuppressed
+                                 && App.ServiceProvider != null;
+
+    /// <summary>The Site logins part of Settings.</summary>
+    public ViewModels.Settings.SiteLoginsViewModel SiteLogins { get; private set; } = null!;
+
+    /// <summary>Export Data and Import Data in Settings → Data Management.</summary>
+    public ViewModels.Settings.DataTransferViewModel DataTransfer { get; private set; } = null!;
+
+    private void InitializeDataTransfer(IDbContextFactory<MakeItOfflineDbContext> contextFactory, IBackupService backups)
+    {
+        var export = App.ServiceProvider?.GetService<ILibraryExportService>()
+                     ?? new LibraryExportService(_videoRepository, new ChannelRepository(contextFactory), new PlaylistRepository(contextFactory),
+                         new TagRepository(contextFactory), new CollectionRepository(contextFactory), new ProfileRepository(contextFactory),
+                         Settings, _logger, contextFactory);
+        DataTransfer = new ViewModels.Settings.DataTransferViewModel(export, backups);
+        DataTransfer.LibraryImported += () => Dispatcher.UIThread.Post(() =>
+        {
+            _logger.LogInformation("Library imported: reading it again");
+            _subscriptionsViewModel.RefreshCommand.Execute(null);
+            _libraryViewModel.RefreshCommand.Execute(null);
+        });
+    }
+
+    /// <summary>
+    /// The Site logins part of Settings, and the "Add login" of a download that needs one, which opens its form
+    /// with the site filled in.
+    /// </summary>
+    private void InitializeSiteLogins(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
+    {
+        var credentials = App.ServiceProvider?.GetService<ICredentialService>()
+                          ?? new CredentialService(new SiteCredentialRepository(contextFactory), _logger);
+        SiteLogins = new ViewModels.Settings.SiteLoginsViewModel(credentials);
+        QueueViewModel.LoginRequested += url => Dispatcher.UIThread.Post(() =>
+        {
+            NavigateToSettings();
+            SettingsScreen.ShowSection(Models.SettingsSection.Network);
+            SiteLogins.StartAdd(credentials.ExtractDomain(url));
+        });
+    }
 
     partial void OnSettingsChanged(AppSettings value) => Backups?.Refresh();
 
@@ -474,10 +517,11 @@ public partial class MainWindowViewModel : ViewModelBase
         _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
 
         // Backups part of Settings
-        Backups = new ViewModels.Settings.BackupSettingsViewModel(
-            backupService ?? new BackupService(Settings, _logger), () => Settings, downloadQueueManager);
+        var backups = backupService ?? new BackupService(Settings, _logger);
+        Backups = new ViewModels.Settings.BackupSettingsViewModel(backups, () => Settings, downloadQueueManager);
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
+        InitializeSiteLogins(contextFactory);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -500,9 +544,11 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize queue view model
         var batchImportService = new Services.BatchImportService(_logger);
         var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger, Settings);
-        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService, settings: Settings,
+        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService,
+            duplicateDetectionService: App.ServiceProvider?.GetService<IDuplicateDetectionService>(), settings: Settings,
             profilesService: _profilesService);
         _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
+        InitializeDataTransfer(contextFactory, backups);
 
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();
@@ -549,6 +595,7 @@ public partial class MainWindowViewModel : ViewModelBase
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
+        InitializeSiteLogins(_contextFactory);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -567,6 +614,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Wire up navigation events from subscriptions to library
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
         _subscriptionsViewModel.NavigateToPlaylistVideos += OnNavigateToPlaylistVideos;
+        InitializeDataTransfer(_contextFactory, new BackupService(Settings, _logger));
 
         // Initialize queue view model (requires DownloadQueueManager)
         try
@@ -833,6 +881,14 @@ public partial class MainWindowViewModel : ViewModelBase
             IsAddDownloadDialogOpen = false;
             NewDownloadUrl = string.Empty;
 
+            // Already in the library or queue: the queue's dialog asks Download anyway / Skip / Open folder
+            if (_queueViewModel != null && await _queueViewModel.WarnIfDuplicateAsync(url, SelectedVpnRoute, profile.Id))
+            {
+                _logger.LogInformation("Add download: {Url} is a duplicate; asking in the queue", url);
+                NavigateToQueue();
+                return;
+            }
+
             try
             {
                 if (profile.Id == null)
@@ -919,6 +975,28 @@ public partial class MainWindowViewModel : ViewModelBase
             _queueViewModel.TerminalState.SelectedTerminal = terminal;
     }
 
+    /// <summary>Shows a screen by name, for the tray and a click on an OS notification ("Queue", "Subscriptions").</summary>
+    public void ShowScreen(string screen)
+    {
+        _logger.LogInformation("Showing screen {Screen}", screen);
+        IsSettingsOverlayVisible = false;
+        switch (screen)
+        {
+            case "Queue":
+                NavigateToQueue();
+                break;
+            case "Subscriptions":
+                NavigateToSubscriptions();
+                break;
+            default:
+                NavigateToLibrary();
+                break;
+        }
+    }
+
+    /// <summary>Check all subscriptions, each as its own operation, as the Subscriptions screen does (for the tray).</summary>
+    public Task CheckAllSubscriptionsAsync() => _subscriptionsViewModel.CheckAllNowCommand.ExecuteAsync(null);
+
     [RelayCommand]
     private void NavigateToLibrary()
     {
@@ -988,6 +1066,8 @@ public partial class MainWindowViewModel : ViewModelBase
         SyncStagedAppUpdateState();
         Backups.Refresh();
         SettingsScreen.Open();
+        _ = SiteLogins.LoadAsync();
+        OnPropertyChanged(nameof(IsTrayMissing));
         IsSettingsOverlayVisible = true;
         _ = RefreshProtonServerSummaryAsync();
         _ = _downloadProfiles.LoadAsync();

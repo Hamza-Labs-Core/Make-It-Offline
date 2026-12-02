@@ -454,10 +454,46 @@ Organize subscriptions into groups:
 
 ### Import/Export Settings
 
-- **Export**: Save all settings to file
-- **Import**: Load settings from file
+- **Export Data** (Settings → Data Management): writes the library to one JSON file: videos, channels with
+  their download folders and extra addresses, playlists with their folders, library folders, tags, collections,
+  download rules and schedules. Site logins are never exported.
+- **Import Data…**: opens an export file (also one made by older versions), shows what is in it, and asks what to
+  do with what is already in the library: *Skip existing*, *Update existing* or *Replace*. The library is backed up
+  first. Channels are matched by any of their addresses, and a channel's folder is never blanked.
 - **Reset**: Restore default settings
-- **Backup**: Automatic settings backup
+- **Backup**: Automatic database backups (Settings → Backups)
+
+### Site Logins
+
+Settings → **Site logins** keeps a username and password, or a cookies file, for sites that need a login. Paste a
+video's address or type the site; the domain is saved. Passwords are kept in the system's secret store (Windows
+DPAPI, macOS Keychain, the Secret Service on Linux) and are never shown again; if no secret store is available, a
+key file is used and the section says so. Downloads pass the login to yt-dlp through a temporary config file that
+is deleted when the download ends, so the password is never on a command line or in the log.
+
+When a download fails because the site needs a login, its row and the error message offer **Add login**, which
+opens the form with the site filled in. Retry the download after saving it.
+
+### Window, Tray and Notifications
+
+- **Show tray icon** (on by default): an icon with a menu: Show/Hide window, Add download…, Pause all, Resume all,
+  Check all subscriptions, Open downloads folder, Quit.
+- **Minimise to tray** and **Close to tray** (off by default) keep the app running with the window hidden. Quit
+  from the tray icon's menu. On Linux without a tray (GNOME needs the AppIndicator extension) the window is never
+  hidden.
+- **Notifications**: system notifications for a finished download, a failed download, new videos found by a check
+  (one summary per check) and a failed backup, each with its own switch. By default they appear only while the
+  window is hidden or not focused. Clicking one shows the window on the matching screen.
+
+Error and warning messages carry **Copy**, **Copy log** and **Open log folder** buttons.
+
+### Duplicates
+
+- Adding a video that is already in the library or the queue (any form of its address) shows a warning naming it,
+  its channel and its file, with **Download anyway**, **Skip** and **Open folder**.
+- Library → **Find duplicates** lists videos that are in the library more than once (same video ID, or optionally
+  the same file contents). **Remove from library** removes one; tick **Also delete files** to also delete its file,
+  thumbnail, subtitles and info file, after a confirmation.
 
 ---
 

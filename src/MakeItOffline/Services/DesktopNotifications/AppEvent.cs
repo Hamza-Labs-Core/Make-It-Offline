@@ -1,0 +1,20 @@
+namespace MakeItOffline.Avalonia.Services.DesktopNotifications;
+
+/// <summary>
+/// Something the app tells the user about, which can also show as an operating-system notification. Each has its
+/// own switch in Settings → Notifications. New events (e.g. a livestream starting) are added here and in
+/// <see cref="DesktopNotificationGate.IsEnabled"/>.
+/// </summary>
+public enum AppEvent
+{
+    DownloadFinished,
+    DownloadFailed,
+
+    /// <summary>A channel or playlist check found new videos (one summary per check).</summary>
+    NewVideos,
+
+    BackupFailed
+}
+
+/// <summary>An operating-system notification: its text, and the screen a click on it shows.</summary>
+public sealed record DesktopNotification(AppEvent Event, string Title, string Body, string? Screen = null);
