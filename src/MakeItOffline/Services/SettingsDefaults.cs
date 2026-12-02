@@ -48,7 +48,6 @@ public static class SettingsDefaults
                 {
                     download.SponsorBlockMode = defaults.Download.SponsorBlockMode;
                     download.SponsorBlockCategories = [.. defaults.Download.SponsorBlockCategories];
-                    download.SponsorBlockApiUrl = defaults.Download.SponsorBlockApiUrl;
                 });
                 break;
 
@@ -90,6 +89,7 @@ public static class SettingsDefaults
             case SettingsSection.Advanced:
                 settings.LogLevel = defaults.LogLevel;
                 settings.Splunk = defaults.Splunk;
+                settings.Download = Change(settings.Download, download => download.SponsorBlockApiUrl = defaults.Download.SponsorBlockApiUrl);
                 break;
 
             default:

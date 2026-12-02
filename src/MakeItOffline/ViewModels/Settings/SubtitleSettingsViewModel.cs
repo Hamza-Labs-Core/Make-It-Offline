@@ -258,7 +258,7 @@ public partial class SubtitleSettingsViewModel : ViewModelBase
         }
 
         write(value);
-        _logger.LogInformation("Subtitle setting changed: {Setting}={Value}", name, value);
+        _logger.LogInformation("Subtitle setting changed: {Setting}={Value}", name ?? "?", value?.ToString() ?? "(none)");
         OnPropertyChanged(name);
         OnPropertyChanged(nameof(Summary));
     }

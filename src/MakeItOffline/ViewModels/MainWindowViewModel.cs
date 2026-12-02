@@ -165,12 +165,6 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [ObservableProperty]
-    private bool _isSettingsSaveMessageVisible = false;
-
-    [ObservableProperty]
-    private string _settingsSaveMessage = string.Empty;
-
-    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
     [NotifyPropertyChangedFor(nameof(BandwidthDisplay))]
     [NotifyPropertyChangedFor(nameof(SponsorBlock))]
@@ -348,6 +342,32 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Backups part of Settings.</summary>
     public ViewModels.Settings.BackupSettingsViewModel Backups { get; }
 
+    /// <summary>The Settings panel: its pages, search, saving by itself and resetting.</summary>
+    public ViewModels.Settings.SettingsViewModel SettingsScreen { get; }
+
+    private ViewModels.Settings.SettingsViewModel CreateSettingsScreen()
+    {
+        var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync);
+        screen.WasReset += OnSettingsWereReset;
+        return screen;
+    }
+
+    /// <summary>Write the settings and give downloads the new values.</summary>
+    private async Task SaveAndApplySettingsAsync(AppSettings settings)
+    {
+        await _settingsService.SaveSettingsAsync(settings);
+        RecreateDownloadService();
+    }
+
+    /// <summary>A reset can change the theme; show and apply the one the settings now have.</summary>
+    private void OnSettingsWereReset(Models.SettingsSection? section)
+    {
+        if (section is null or Models.SettingsSection.General)
+        {
+            SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == Settings.Theme) ?? SelectedTheme;
+        }
+    }
+
     partial void OnSettingsChanged(AppSettings value) => Backups?.Refresh();
 
     /// <summary>
@@ -428,6 +448,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(
             backupService ?? new BackupService(Settings, _logger), () => Settings, downloadQueueManager);
+        SettingsScreen = CreateSettingsScreen();
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -493,6 +514,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
+        SettingsScreen = CreateSettingsScreen();
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -578,6 +600,24 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Subscribe to clipboard URL detection events
         clipboardService.UrlDetected += OnUrlDetected;
+
+        // Turning clipboard watching on or off in Settings takes effect right away
+        Settings.ClipboardMonitor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ClipboardMonitorSettings.Enabled))
+            {
+                return;
+            }
+
+            if (Settings.ClipboardMonitor.Enabled)
+            {
+                _ = clipboardService.StartMonitoringAsync();
+            }
+            else
+            {
+                clipboardService.StopMonitoring();
+            }
+        };
 
         // Subscribe to notification close event
         if (ClipboardNotificationViewModel != null)
@@ -836,7 +876,7 @@ public partial class MainWindowViewModel : ViewModelBase
         if (_queueViewModel == null)
             return;
 
-        IsSettingsOverlayVisible = false;
+        _ = CloseSettingsOverlayCommand.ExecuteAsync(null);
         NavigateToQueue();
         _queueViewModel.SelectedTabIndex = 2;
         if (_queueViewModel.TerminalState.Sessions.Contains(terminal))
@@ -910,15 +950,22 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         SyncStagedAppUpdateState();
         Backups.Refresh();
+        SettingsScreen.Open();
         IsSettingsOverlayVisible = true;
         _ = RefreshProtonServerSummaryAsync();
         _ = _downloadProfiles.LoadAsync();
     }
 
     [RelayCommand]
-    private void CloseSettingsOverlay()
+    private async Task CloseSettingsOverlay()
     {
+        if (!IsSettingsOverlayVisible)
+        {
+            return;
+        }
+
         IsSettingsOverlayVisible = false;
+        await SettingsScreen.CloseAsync();
     }
 
     /// <summary>Runs setup trying browsers in automatic order (Brave first).</summary>
@@ -1061,63 +1108,15 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Save Settings now instead of a moment later. Settings saves by itself; this is for code and commands that
+    /// need the file written before they go on.
+    /// </summary>
     [RelayCommand]
     private async Task SaveSettings()
     {
-        try
-        {
-            await _settingsService.SaveSettingsAsync(Settings);
-
-            // Recreate download service with new settings
-            RecreateDownloadService();
-
-            _logger.LogInformation("Settings saved successfully. yt-dlp: {YtDlpPath}, FFmpeg: {FFmpegPath}, Download folder: {DownloadFolder}, Max concurrent: {MaxConcurrent}",
-                Settings.YtDlpPath, Settings.FFmpegPath, Settings.DownloadFolder, Settings.MaxConcurrentDownloads);
-
-            // Show success confirmation
-            SettingsSaveMessage = "Settings saved successfully!";
-            IsSettingsSaveMessageVisible = true;
-
-            // Auto-hide after 3 seconds
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(3000);
-                IsSettingsSaveMessageVisible = false;
-            });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to save settings");
-
-            // Show error message
-            SettingsSaveMessage = "Failed to save settings. The log has the details: More options → View Logs.";
-            IsSettingsSaveMessageVisible = true;
-
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(5000);
-                IsSettingsSaveMessageVisible = false;
-            });
-        }
-    }
-
-    [RelayCommand]
-    private async Task ResetSettings()
-    {
-        try
-        {
-            await _settingsService.ResetToDefaultsAsync();
-            Settings = _settingsService.Settings;
-
-            // Recreate download service with default settings
-            RecreateDownloadService();
-
-            _logger.LogInformation("Settings reset to defaults");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to reset settings");
-        }
+        var result = await SettingsScreen.SaveNowAsync();
+        _logger.LogInformation("Settings saved on request: {State}", result.State);
     }
 
     [RelayCommand]

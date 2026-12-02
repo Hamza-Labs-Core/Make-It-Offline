@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.SubscriptionsSection"
+             x:DataType="vm:MainWindowViewModel">
+
+    <!-- Subscriptions: how subscribed channels and playlists are checked. Download rules and schedules go here
+         as their own groups (see docs/settings.md). -->
+    <StackPanel>
+        <settings:SettingRow Title="Check for new videos every"
+                             Description="How often subscribed channels and playlists are looked at while the app runs. Checking often can get you blocked."
+                             Keywords="subscription interval polling minutes channels playlists">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <NumericUpDown AutomationProperties.Name="Subscription Check" Width="120"
+                               Minimum="5" Maximum="1440" Increment="5" FormatString="0"
+                               Value="{Binding Settings.SubscriptionPollingIntervalMinutes}"/>
+                <TextBlock Text="minutes" Classes="Meta"/>
+            </StackPanel>
+        </settings:SettingRow>
+    </StackPanel>
+</UserControl>

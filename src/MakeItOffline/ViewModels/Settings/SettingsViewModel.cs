@@ -111,6 +111,14 @@ public partial class SettingsViewModel : ViewModelBase
 
     public string SelectedTitle => SelectedCategory?.Title ?? string.Empty;
 
+    /// <summary>True when the window is too narrow for the page list; a drop-down picks the page instead.</summary>
+    [ObservableProperty]
+    private bool _isNarrow;
+
+    /// <summary>What happened to the last library export.</summary>
+    [ObservableProperty]
+    private string _exportStatus = string.Empty;
+
     /// <summary>Show a page by its section, as the "open settings Network" command does.</summary>
     public void ShowSection(SettingsSection section) =>
         SelectedCategory = Categories.First(c => c.Section == section);
@@ -189,7 +197,9 @@ public partial class SettingsViewModel : ViewModelBase
         Problems.Update(_saver.Accept());
         ShowState(_saver.State, null);
         _timer ??= _startTimer(() => _ = CheckForChangesAsync());
-        _logger.LogInformation("Settings opened on {Section}", SelectedCategory?.Section);
+        WatchBandwidth(Settings.Bandwidth);
+        IsConfirmingResetAll = false;
+        _logger.LogInformation("Settings opened on {Section}", SelectedCategory?.Title ?? "no page");
     }
 
     /// <summary>Save what is left and stop watching: Settings was closed.</summary>
@@ -198,6 +208,8 @@ public partial class SettingsViewModel : ViewModelBase
         _timer?.Dispose();
         _timer = null;
         SearchText = string.Empty;
+        WatchBandwidth(null);
+        IsConfirmingResetAll = false;
         await SaveNowAsync();
     }
 
@@ -273,10 +285,21 @@ public partial class SettingsViewModel : ViewModelBase
         AfterReset(section);
     }
 
+    /// <summary>True while "Reset all settings" waits to be confirmed.</summary>
+    [ObservableProperty]
+    private bool _isConfirmingResetAll;
+
+    [RelayCommand]
+    private void AskToResetAll() => IsConfirmingResetAll = true;
+
+    [RelayCommand]
+    private void CancelResetAll() => IsConfirmingResetAll = false;
+
     /// <summary>Put every page back to its defaults.</summary>
     [RelayCommand]
     private void ResetAll()
     {
+        IsConfirmingResetAll = false;
         _logger.LogInformation("All settings reset to defaults");
         SettingsDefaults.ResetAll(Settings);
         AfterReset(null);
@@ -288,6 +311,7 @@ public partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(DelayBetweenDownloadsSeconds));
         OnPropertyChanged(nameof(SelectedCookieBrowser));
         OnPropertyChanged(nameof(SelectedProxyType));
+        OnPropertyChanged(nameof(ProxyEnabled));
         OnPropertyChanged(nameof(SelectedLogLevel));
         OnPropertyChanged(nameof(BandwidthLimitText));
         WasReset?.Invoke(section);
@@ -353,6 +377,31 @@ public partial class SettingsViewModel : ViewModelBase
         new(ProxyType.Socks5, "SOCKS5")
     ];
 
+    /// <summary>
+    /// Whether downloads go through the proxy. Turning it on picks HTTP when no kind was chosen yet.
+    /// </summary>
+    public bool ProxyEnabled
+    {
+        get => Settings.Proxy.IsEnabled;
+        set
+        {
+            if (value == Settings.Proxy.IsEnabled)
+            {
+                return;
+            }
+
+            Settings.Proxy.IsEnabled = value;
+            if (value && Settings.Proxy.ProxyType == ProxyType.None)
+            {
+                Settings.Proxy.ProxyType = ProxyType.Http;
+                OnPropertyChanged(nameof(SelectedProxyType));
+            }
+
+            _logger.LogInformation("Proxy turned {State}", value ? "on" : "off");
+            OnPropertyChanged();
+        }
+    }
+
     public ProxyTypeOption? SelectedProxyType
     {
         get => ProxyTypes.FirstOrDefault(t => t.Type == Settings.Proxy.ProxyType);
@@ -402,6 +451,30 @@ public partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(BandwidthLimitText));
     }
 
-    /// <summary>The view tells this when the speed limit was typed, to update the text next to it.</summary>
-    public void BandwidthLimitChanged() => OnPropertyChanged(nameof(BandwidthLimitText));
+    private BandwidthSettings? _watchedBandwidth;
+
+    /// <summary>Keep the text next to the speed limit up to date while it is typed.</summary>
+    private void WatchBandwidth(BandwidthSettings? bandwidth)
+    {
+        if (_watchedBandwidth != null)
+        {
+            _watchedBandwidth.PropertyChanged -= Bandwidth_PropertyChanged;
+        }
+
+        _watchedBandwidth = bandwidth;
+        if (bandwidth != null)
+        {
+            bandwidth.PropertyChanged += Bandwidth_PropertyChanged;
+        }
+
+        OnPropertyChanged(nameof(BandwidthLimitText));
+    }
+
+    private void Bandwidth_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(BandwidthSettings.LimitKbps) or null)
+        {
+            OnPropertyChanged(nameof(BandwidthLimitText));
+        }
+    }
 }

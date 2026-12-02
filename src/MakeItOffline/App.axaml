@@ -51,5 +51,6 @@
         <FluentTheme />
 
         <StyleInclude Source="avares://MakeItOffline.Avalonia/Styles/AppStyles.axaml"/>
+        <StyleInclude Source="avares://MakeItOffline.Avalonia/Styles/SettingsStyles.axaml"/>
     </Application.Styles>
 </Application>

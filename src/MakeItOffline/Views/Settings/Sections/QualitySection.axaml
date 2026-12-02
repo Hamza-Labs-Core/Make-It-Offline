@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             xmlns:settingsvm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.QualitySection"
+             x:DataType="vm:MainWindowViewModel">
+
+    <!-- Quality & formats: what the downloaded file is. A profile per channel belongs here too. -->
+    <StackPanel>
+        <settings:SettingRow Title="Video quality"
+                             Description="The highest quality to download when no profile is chosen. Lower saves space."
+                             Keywords="resolution 4k 1080p 720p format default">
+            <ComboBox AutomationProperties.Name="Video Quality" Width="200"
+                      SelectedValue="{Binding Settings.PreferredQuality}"
+                      SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}">
+                <ComboBoxItem Content="Best available" Tag="best"/>
+                <ComboBoxItem Content="2160p (4K)" Tag="2160p"/>
+                <ComboBoxItem Content="1440p" Tag="1440p"/>
+                <ComboBoxItem Content="1080p" Tag="1080p"/>
+                <ComboBoxItem Content="720p" Tag="720p"/>
+                <ComboBoxItem Content="480p" Tag="480p"/>
+                <ComboBoxItem Content="360p" Tag="360p"/>
+            </ComboBox>
+        </settings:SettingRow>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="SponsorBlock"/>
+        <settings:SettingRow Title="Sponsor segments"
+                             Description="Uses the SponsorBlock community database. Marking adds chapters you can skip; removing cuts them out, which re-encodes and takes longer. Needs FFmpeg."
+                             Keywords="sponsorblock sponsor ads skip intro outro chapters cut">
+            <ComboBox AutomationProperties.Name="SponsorBlock" Width="240"
+                      ItemsSource="{Binding SponsorBlock.Modes}" SelectedItem="{Binding SponsorBlock.SelectedMode}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Classes="Stacked Nested" Title="Segments to mark or remove"
+                             Keywords="sponsorblock categories intro outro self promotion interaction reminder"
+                             IsVisible="{Binding SponsorBlock.IsEnabled}">
+            <ItemsControl ItemsSource="{Binding SponsorBlock.Categories}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="settingsvm:SponsorBlockCategoryChoice">
+                        <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,0,12,0"
+                                  AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </settings:SettingRow>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="Download profiles"/>
+        <settings:SettingRow Classes="Stacked"
+                             Keywords="profile profiles preset format container mkv mp4 mp3 audio only quality arguments">
+            <settings:DownloadProfilesPanel DataContext="{Binding DownloadProfiles}"/>
+        </settings:SettingRow>
+    </StackPanel>
+</UserControl>

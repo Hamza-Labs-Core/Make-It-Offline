@@ -4,6 +4,7 @@
         xmlns:views="using:MakeItOffline.Avalonia.Views"
         xmlns:models="using:MakeItOffline.Avalonia.Models"
         xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+        xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="720"
@@ -206,7 +207,11 @@
         <Border Grid.RowSpan="2"
                 Background="{DynamicResource OverlayBackgroundBrush}"
                 IsVisible="{Binding IsSettingsOverlayVisible}">
-            <Grid ColumnDefinitions="*,600">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="32"/>
+                    <ColumnDefinition Width="9*" MaxWidth="980"/>
+                </Grid.ColumnDefinitions>
                 <!-- Click outside to close -->
                 <Button Grid.Column="0"
                         Background="Transparent"
@@ -232,7 +237,7 @@
                 <!-- Settings Panel -->
                 <Border Grid.Column="1"
                         Classes="OverlayPanel">
-                    <Grid RowDefinitions="Auto,*">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <!-- Header -->
                         <Border Grid.Row="0" Classes="OverlayHeader">
                             <Grid ColumnDefinitions="Auto,*,Auto">
@@ -250,21 +255,33 @@
                                            Foreground="{DynamicResource TextPrimaryBrush}"
                                            VerticalAlignment="Center"
                                            Margin="12,0,0,0"/>
-                                <Button Grid.Column="2"
-                                        Content="Save"
-                                        Classes="PrimaryButton"
-                                        Command="{Binding SaveSettingsCommand}"
-                                        Padding="12,4"
-                                        Height="28"/>
+<!-- Settings save by themselves; this says whether the last change is saved -->
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" Width="14" Height="14"
+                                              Foreground="{DynamicResource SuccessBrush}"
+                                              IsVisible="{Binding SettingsScreen.IsSaved}"/>
+                                    <TextBlock Name="SettingsSaveStatus" Text="{Binding SettingsScreen.SaveStatusText}" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <Button Content="Try again" Classes="SecondaryButton" Padding="10,2" Height="28"
+                                            ToolTip.Tip="Save the settings again"
+                                            IsVisible="{Binding SettingsScreen.HasSaveError}"
+                                            Command="{Binding SaveSettingsCommand}"/>
+                                </StackPanel>
                             </Grid>
                         </Border>
 
-                        <!-- Settings Content (Scrollable) -->
-                        <ScrollViewer Grid.Row="1"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto">
-                            <views:SettingsView DataContext="{Binding}"/>
-                        </ScrollViewer>
+                        <!-- Why saving failed, to copy or look up in the log -->
+                        <Border Grid.Row="1" Padding="16,8" IsVisible="{Binding SettingsScreen.HasSaveError}"
+                                BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding SettingsScreen.SaveError}" TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{DynamicResource ErrorBrush}"/>
+                                <controls:LogActions Text="{Binding SettingsScreen.SaveError}" CopyLabel="Copy error"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Settings pages -->
+                        <views:SettingsView Grid.Row="2" DataContext="{Binding}"/>
                     </Grid>
                 </Border>
             </Grid>

@@ -1,167 +1,196 @@
 using System;
-using System.Diagnostics;
-using System.IO;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
-using MakeItOffline.Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
-using Serilog;
+using MakeItOffline.Avalonia.ViewModels.Settings;
+using MakeItOffline.Avalonia.Views.Settings;
 
 namespace MakeItOffline.Avalonia.Views;
 
+/// <summary>
+/// Settings: shows the chosen page, or while searching every page with matching settings, and only those
+/// settings. Below <see cref="NarrowWidth"/> the page list becomes a drop-down and controls go under their text.
+/// </summary>
 public partial class SettingsView : UserControl
 {
+    /// <summary>Narrower than this, the page list is a drop-down.</summary>
+    public const double NarrowWidth = 640;
+
+    private SettingsViewModel? _screen;
+    private readonly Dictionary<Expander, bool> _expandedBeforeSearch = new();
+
     public SettingsView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => UpdateNarrow(e.NewSize.Width);
     }
 
-    private async void BrowseDownloadFolder_Click(object? sender, RoutedEventArgs e)
+    private IEnumerable<SettingsPage> AllPages => Pages.Children.OfType<SettingsPage>();
+
+    protected override void OnDataContextChanged(EventArgs e)
     {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null) return;
+        base.OnDataContextChanged(e);
 
-        var folderPickerOptions = new FolderPickerOpenOptions
+        if (_screen != null)
         {
-            Title = "Select Download Folder",
-            AllowMultiple = false
-        };
+            _screen.PropertyChanged -= Screen_PropertyChanged;
+            _screen.WasReset -= Screen_WasReset;
+        }
 
-        var folder = await FilePickers.PickFolderAsync(topLevel, folderPickerOptions);
-
-        if (folder != null && DataContext is MainWindowViewModel viewModel)
+        _screen = (DataContext as MainWindowViewModel)?.SettingsScreen;
+        if (_screen != null)
         {
-            viewModel.Settings.DownloadFolder = folder;
+            _screen.PropertyChanged += Screen_PropertyChanged;
+            _screen.WasReset += Screen_WasReset;
+        }
 
-            // Auto-save settings after browsing
-            await viewModel.SaveSettingsCommand.ExecuteAsync(null);
+        ShowPages();
+    }
+
+    private void Screen_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SettingsViewModel.SelectedCategory) or nameof(SettingsViewModel.SearchText))
+        {
+            ShowPages();
+        }
+        else if (e.PropertyName == nameof(SettingsViewModel.IsNarrow))
+        {
+            Root.Classes.Set("SettingsNarrow", _screen?.IsNarrow == true);
         }
     }
+
+    // A reset can show or hide rows, so the search counts again
+    private void Screen_WasReset(SettingsSection? section) => Dispatcher.UIThread.Post(ShowPages);
 
     /// <summary>
-    /// Fills the "Open in" menu with the browsers installed right now; picking one runs Proton setup in it.
+    /// Show the chosen page, or the pages and settings that match the search.
     /// </summary>
-    private void OpenInMenu_Opening(object? sender, EventArgs e)
+    private void ShowPages()
     {
-        if (sender is not MenuFlyout menu || DataContext is not MainWindowViewModel viewModel)
-            return;
-
-        viewModel.RefreshProtonBrowserOptions();
-        menu.Items.Clear();
-        foreach (var browser in viewModel.ProtonBrowserOptions)
+        if (_screen == null)
         {
-            menu.Items.Add(browser.IsSupported
-                ? new MenuItem
-                {
-                    Header = browser.Name,
-                    Command = viewModel.RunProtonSetupInCommand,
-                    CommandParameter = browser
-                }
-                : new MenuItem
-                {
-                    Header = browser.ToString(),
-                    IsEnabled = false
-                });
+            return;
         }
 
-        if (!viewModel.ProtonBrowserOptions.Any(browser => browser.IsSupported))
+        var searching = _screen.IsSearching;
+        Root.Classes.Set("SettingsSearching", searching);
+        RememberOrRestoreExpanders(searching);
+
+        var matches = new Dictionary<SettingsSection, int>();
+        foreach (var page in AllPages)
         {
-            menu.Items.Add(new MenuItem
+            var count = 0;
+            foreach (var row in page.GetLogicalDescendants().OfType<SettingRow>())
             {
-                Header = "No supported browser installed (Brave, Edge, Chrome, Opera, Vivaldi)",
-                IsEnabled = false
-            });
-        }
-    }
-
-    private async void ImportVpnFolder_Click(object? sender, RoutedEventArgs e)
-    {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null || DataContext is not MainWindowViewModel viewModel)
-            return;
-
-        var folder = await FilePickers.PickFolderAsync(topLevel, new FolderPickerOpenOptions
-        {
-            Title = "Import all Proton WireGuard configs in a folder",
-            AllowMultiple = false
-        });
-        if (folder != null)
-            await viewModel.ImportVpnConfigsFromFolderAsync(folder);
-    }
-
-    private async void ExportData_Click(object? sender, RoutedEventArgs e)
-    {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null) return;
-
-        try
-        {
-            var saveOptions = new FilePickerSaveOptions
-            {
-                Title = "Export Library Data",
-                SuggestedFileName = ExportService.GetDefaultExportFileName(),
-                DefaultExtension = "json",
-                FileTypeChoices = new[]
+                var match = !searching || (SettingsSearch.Matches(_screen.SearchText, row.SearchTexts) && IsAvailable(row, page));
+                row.IsFilteredOut = !match;
+                if (searching && match)
                 {
-                    new FilePickerFileType("JSON Files") { Patterns = new[] { "*.json" } },
-                    new FilePickerFileType("All Files") { Patterns = new[] { "*.*" } }
-                }
-            };
-
-            var filePath = await FilePickers.PickSaveFileAsync(topLevel, saveOptions);
-            if (filePath != null)
-            {
-                if (!string.IsNullOrEmpty(filePath))
-                {
-                    var exportService = new ExportService();
-                    var result = await exportService.ExportAllDataAsync(filePath);
-
-                    if (result.Success)
-                    {
-                        Log.Information("Export completed: {Message}", result.Message);
-                    }
-                    else
-                    {
-                        Log.Error("Export failed: {Message}", result.Message);
-                    }
+                    count++;
+                    ExpandAround(row, page);
                 }
             }
+
+            matches[page.Section] = count;
+            page.IsVisible = searching ? count > 0 : page.Section == _screen.SelectedCategory?.Section;
         }
-        catch (Exception ex)
+
+        if (searching)
         {
-            Log.Error(ex, "Error during export");
+            _screen.ReportMatches(matches);
+        }
+
+        ContentScroll.ScrollToHome();
+    }
+
+    /// <summary>A row counts when the settings it depends on are on; a hidden row is not offered by search.</summary>
+    private static bool IsAvailable(Control row, SettingsPage page)
+    {
+        for (ILogical? current = row; current != null && current != page; current = current.LogicalParent)
+        {
+            if (current is Control { IsVisible: false })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void ExpandAround(Control row, SettingsPage page)
+    {
+        foreach (var expander in row.GetLogicalAncestors().TakeWhile(a => a != page).OfType<Expander>())
+        {
+            expander.IsExpanded = true;
         }
     }
 
-    private void OpenDataFolder_Click(object? sender, RoutedEventArgs e)
+    /// <summary>Search opens the advanced parts that have matches; leaving the search closes them again.</summary>
+    private void RememberOrRestoreExpanders(bool searching)
     {
-        try
+        if (searching && _expandedBeforeSearch.Count == 0)
         {
-            var dataFolder = Path.GetDirectoryName(MakeItOfflineDbContext.DatabasePath);
-            if (!string.IsNullOrEmpty(dataFolder) && Directory.Exists(dataFolder))
+            foreach (var expander in AllPages.SelectMany(p => p.GetLogicalDescendants().OfType<Expander>()))
             {
-                if (OperatingSystem.IsWindows())
-                {
-                    SystemShell.Start("explorer.exe", dataFolder);
-                }
-                else if (OperatingSystem.IsMacOS())
-                {
-                    SystemShell.Start("open", dataFolder);
-                }
-                else if (OperatingSystem.IsLinux())
-                {
-                    SystemShell.Start("xdg-open", dataFolder);
-                }
-
-                Log.Information("Opened data folder: {Path}", dataFolder);
+                _expandedBeforeSearch[expander] = expander.IsExpanded;
             }
         }
-        catch (Exception ex)
+        else if (!searching && _expandedBeforeSearch.Count > 0)
         {
-            Log.Error(ex, "Error opening data folder");
+            foreach (var (expander, expanded) in _expandedBeforeSearch)
+            {
+                expander.IsExpanded = expanded;
+            }
+
+            _expandedBeforeSearch.Clear();
         }
+    }
+
+    /// <summary>Enter goes to the first matching setting; Escape clears the search.</summary>
+    private void SearchBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_screen == null)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Escape && _screen.IsSearching)
+        {
+            _screen.ClearSearchCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            var first = AllPages.Where(p => p.IsVisible)
+                .SelectMany(p => p.GetLogicalDescendants().OfType<SettingRow>())
+                .FirstOrDefault(r => !r.IsFilteredOut && r.IsEffectivelyVisible);
+            if (first != null)
+            {
+                first.BringIntoView();
+                (first.GetVisualDescendants().OfType<InputElement>().FirstOrDefault(c => c.Focusable && c.IsEffectivelyEnabled)
+                 ?? first).Focus();
+            }
+
+            e.Handled = true;
+        }
+    }
+
+    private void UpdateNarrow(double width)
+    {
+        if (_screen == null || width <= 0)
+        {
+            return;
+        }
+
+        _screen.IsNarrow = width < NarrowWidth;
     }
 }
