@@ -10,7 +10,7 @@
         <!-- What schedules do, and adding one -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,14,8">
             <TextBlock Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center" Classes="Meta"
-                       Text="A schedule checks a channel at the times you choose and downloads the new videos it finds, each check its own operation in Queue → Operations. A URL schedule downloads the URL. Times are your computer's local time. A schedule missed while the app was closed runs once when it starts." />
+                       Text="A schedule checks channels and playlists at the times you choose, each check its own operation in Queue → Operations, and downloads the new videos it finds or leaves them for Download All. A URL schedule downloads the URL. Times are your computer's local time. A schedule missed while the app was closed runs once when it starts." />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Top">
                 <Button Content="Refresh" Command="{Binding LoadCommand}" Padding="10,4"
                         AutomationProperties.Name="Refresh schedules" ToolTip.Tip="Show the schedules' latest runs" />
@@ -42,35 +42,76 @@
                 </StackPanel>
 
                 <StackPanel Spacing="4">
-                    <TextBlock Text="Channel to check" Classes="SectionHeader" />
-                    <Grid ColumnDefinitions="*,Auto">
-                        <ComboBox Grid.Column="0" AutomationProperties.Name="Channel to check" HorizontalAlignment="Stretch"
-                                  ItemsSource="{Binding AvailableChannels}" SelectedItem="{Binding NewScheduleChannel}"
-                                  PlaceholderText="Choose a channel">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="data:Channel">
-                                    <TextBlock Text="{Binding Name}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <Button Grid.Column="1" Content="Clear" Command="{Binding ClearChannelCommand}" Margin="6,0,0,0" Padding="10,4"
-                                AutomationProperties.Name="Clear channel" ToolTip.Tip="Download a URL instead of checking a channel" />
-                    </Grid>
-                    <TextBox AutomationProperties.Name="Or a URL to download" Text="{Binding NewScheduleUrl}"
-                             Watermark="Or a URL to download, e.g. https://www.youtube.com/watch?v=..." />
+                    <TextBlock Text="What it checks" Classes="SectionHeader" />
+                    <ComboBox AutomationProperties.Name="What it checks" MinWidth="280"
+                              ItemsSource="{x:Static vm:ScheduledDownloadViewModel.TargetKinds}"
+                              SelectedItem="{Binding SelectedTargetKind}" />
+
+                    <!-- The channels and playlists to check, ticked -->
+                    <StackPanel Spacing="4" IsVisible="{Binding IsChosenTarget}">
+                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6" MaxHeight="180">
+                            <ScrollViewer>
+                                <ItemsControl ItemsSource="{Binding TargetChoices}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ScheduleTargetChoice">
+                                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChosen}"
+                                                      AutomationProperties.Name="{Binding Label}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                        <Button Content="Clear" Command="{Binding ClearTargetsCommand}" Padding="10,4" HorizontalAlignment="Left"
+                                AutomationProperties.Name="Clear targets" ToolTip.Tip="Untick every channel and playlist" />
+                    </StackPanel>
+
+                    <TextBox AutomationProperties.Name="URL to download" Text="{Binding NewScheduleUrl}" IsVisible="{Binding IsUrlTarget}"
+                             Watermark="e.g. https://www.youtube.com/watch?v=..." />
+                    <TextBlock Classes="Meta" TextWrapping="Wrap" IsVisible="{Binding !IsChosenTarget}"
+                               Text="All checks every subscribed channel and playlist as they are when it runs, one after another." />
+                </StackPanel>
+
+                <StackPanel Spacing="4" IsVisible="{Binding IsModeShown}">
+                    <TextBlock Text="What it does" Classes="SectionHeader" />
+                    <ComboBox AutomationProperties.Name="What it does" MinWidth="200"
+                              ItemsSource="{x:Static vm:ScheduledDownloadViewModel.Modes}"
+                              SelectedItem="{Binding SelectedMode}" />
+                    <TextBlock Classes="Meta" TextWrapping="Wrap"
+                               Text="Check only leaves the new videos on each check's operation in Queue → Operations, for its Download All button." />
                 </StackPanel>
 
                 <StackPanel Spacing="4" IsEnabled="{Binding !UseCronExpression}">
                     <TextBlock Text="When" Classes="SectionHeader" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <ComboBox AutomationProperties.Name="Repeat" MinWidth="120"
-                                  ItemsSource="{x:Static vm:ScheduledDownloadViewModel.RepeatTypes}"
-                                  SelectedItem="{Binding NewScheduleType}" />
-                        <DatePicker AutomationProperties.Name="Date" SelectedDate="{Binding NewScheduleDate}" />
-                        <TimePicker AutomationProperties.Name="Time" SelectedTime="{Binding NewScheduleTime}" ClockIdentifier="24HourClock" />
-                    </StackPanel>
+                    <WrapPanel Orientation="Horizontal">
+                        <ComboBox AutomationProperties.Name="Repeat" MinWidth="120" Margin="0,0,8,4"
+                                  ItemsSource="{x:Static vm:ScheduledDownloadViewModel.RepeatChoices}"
+                                  SelectedItem="{Binding SelectedRepeat}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,8,4" IsVisible="{Binding IsInterval}">
+                            <NumericUpDown AutomationProperties.Name="Every" Value="{Binding IntervalValue}" Minimum="1" Maximum="100000"
+                                           Increment="1" FormatString="0" Width="110" />
+                            <ComboBox AutomationProperties.Name="Every unit" ItemsSource="{x:Static vm:ScheduledDownloadViewModel.IntervalUnits}"
+                                      SelectedItem="{Binding IntervalUnit}" MinWidth="100" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4" IsVisible="{Binding HasTime}">
+                            <DatePicker AutomationProperties.Name="Date" SelectedDate="{Binding NewScheduleDate}" />
+                            <TimePicker AutomationProperties.Name="Time" SelectedTime="{Binding NewScheduleTime}" ClockIdentifier="24HourClock" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <ItemsControl ItemsSource="{Binding WeekdayChoices}" IsVisible="{Binding IsWeekly}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:WeekdayChoice">
+                                <CheckBox Content="{Binding Short}" IsChecked="{Binding IsChecked}" Margin="0,0,10,0"
+                                          AutomationProperties.Name="{Binding Long}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <TextBlock Classes="Meta" TextWrapping="Wrap"
-                               Text="Daily, Weekly and Monthly repeat from this date at this time. A time that has passed starts at its next repeat." />
+                               Text="Daily, Weekly and Monthly repeat from this date at this time; Weekly runs on the ticked days, or the date's day. Every… starts at this date and time. At startup runs each time the app starts. A time that has passed starts at its next repeat." />
                 </StackPanel>
 
                 <Expander Header="Advanced" HorizontalAlignment="Stretch">
@@ -78,6 +119,29 @@
                         <CheckBox Content="Use a cron expression instead" IsChecked="{Binding UseCronExpression}" />
                         <TextBox AutomationProperties.Name="Cron expression" Text="{Binding NewScheduleCronExpression}"
                                  Watermark="minute hour day month weekday, e.g. 0 2 * * 1-5" IsEnabled="{Binding UseCronExpression}" />
+                        <Expander Header="Limits" HorizontalAlignment="Stretch" Margin="0,4,0,0">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="Meta" TextWrapping="Wrap"
+                                           Text="Each channel or playlist this schedule downloads from is a batch. Stop each batch after these limits; empty uses Settings → Download Behavior, 0 is no limit." />
+                                <WrapPanel Orientation="Horizontal">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                                        <NumericUpDown AutomationProperties.Name="Schedule video limit" Value="{Binding LimitVideos}"
+                                                       Minimum="0" Maximum="100000" Increment="1" FormatString="0" Width="110" />
+                                        <TextBlock Text="videos" VerticalAlignment="Center" Classes="Meta" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                                        <NumericUpDown AutomationProperties.Name="Schedule size limit" Value="{Binding LimitMegabytes}"
+                                                       Minimum="0" Maximum="10000000" Increment="100" FormatString="0" Width="120" />
+                                        <TextBlock Text="MB" VerticalAlignment="Center" Classes="Meta" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,4">
+                                        <NumericUpDown AutomationProperties.Name="Schedule time limit" Value="{Binding LimitMinutes}"
+                                                       Minimum="0" Maximum="100000" Increment="10" FormatString="0" Width="110" />
+                                        <TextBlock Text="minutes" VerticalAlignment="Center" Classes="Meta" />
+                                    </StackPanel>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </Expander>
 
@@ -97,7 +161,7 @@
             <StackPanel Spacing="10">
                 <TextBlock Text="Delete this schedule?" FontSize="16" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding PendingDelete.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="Its channel and downloads stay. Only the schedule is deleted." Classes="Meta" TextWrapping="Wrap" />
+                <TextBlock Text="Its channels, playlists and downloads stay. Only the schedule is deleted." Classes="Meta" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
                     <Button Content="Cancel" Command="{Binding CancelDeleteCommand}" AutomationProperties.Name="Keep schedule" />
                     <Button Content="Delete" Classes="DangerButton" Command="{Binding ConfirmDeleteCommand}"
@@ -108,7 +172,7 @@
 
         <!-- The schedules -->
         <Grid Grid.Row="4">
-            <TextBlock Text="No schedules yet. Click '+ Add schedule' to check a channel every night."
+            <TextBlock Text="No schedules yet. Click '+ Add schedule' to check your channels every night."
                        IsVisible="{Binding !Schedules.Count}" HorizontalAlignment="Center" VerticalAlignment="Center"
                        FontSize="13" Foreground="{DynamicResource TextTertiaryBrush}" />
             <ScrollViewer>

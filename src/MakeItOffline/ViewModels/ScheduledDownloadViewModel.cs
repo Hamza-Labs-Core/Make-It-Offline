@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -7,10 +8,48 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Logging;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.ViewModels;
+
+/// <summary>A channel or playlist that can be ticked as one of a schedule's targets.</summary>
+public partial class ScheduleTargetChoice : ObservableObject
+{
+    public int? ChannelId { get; init; }
+
+    public int? PlaylistId { get; init; }
+
+    public required string Name { get; init; }
+
+    /// <summary>"Channel: Seeded channel" or "Playlist: Lectures".</summary>
+    public string Label => $"{(ChannelId.HasValue ? "Channel" : "Playlist")}: {Name}";
+
+    [ObservableProperty]
+    private bool _isChosen;
+}
+
+/// <summary>A day a weekly schedule can run on.</summary>
+public partial class WeekdayChoice : ObservableObject
+{
+    public required DayOfWeek Day { get; init; }
+
+    /// <summary>"Mon".</summary>
+    public string Short => System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.AbbreviatedDayNames[(int)Day];
+
+    /// <summary>"Monday".</summary>
+    public string Long => System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.DayNames[(int)Day];
+
+    [ObservableProperty]
+    private bool _isChecked;
+}
+
+/// <summary>A choice in one of the form's lists: its value and what the list shows.</summary>
+public sealed record FormChoice<T>(T Value, string Label)
+{
+    public override string ToString() => Label;
+}
 
 /// <summary>
 /// The Schedules tab of Subscriptions: lists the schedules, and adds, edits, deletes and runs them.
@@ -20,6 +59,7 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
 {
     private readonly IScheduledDownloadRepository _repository;
     private readonly IChannelRepository _channelRepository;
+    private readonly IPlaylistRepository? _playlistRepository;
     private readonly SchedulerService _schedulerService;
     private readonly ILoggerService _logger;
     private Task? _firstLoad;
@@ -29,6 +69,10 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
 
     [ObservableProperty]
     private ObservableCollection<Channel> _availableChannels = new();
+
+    /// <summary>The channels and playlists to tick as targets.</summary>
+    [ObservableProperty]
+    private ObservableCollection<ScheduleTargetChoice> _targetChoices = new();
 
     [ObservableProperty]
     private bool _isLoading;
@@ -49,14 +93,75 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
     [ObservableProperty]
     private string _newScheduleName = string.Empty;
 
+    /// <summary>What the schedule checks: chosen channels and playlists, all of them, or a URL.</summary>
     [ObservableProperty]
-    private Channel? _newScheduleChannel;
+    [NotifyPropertyChangedFor(nameof(IsChosenTarget), nameof(IsUrlTarget), nameof(IsModeShown))]
+    private FormChoice<ScheduleTargetKind> _selectedTargetKind = TargetKinds[0];
+
+    public bool IsChosenTarget => SelectedTargetKind.Value == ScheduleTargetKind.Chosen;
+
+    public bool IsUrlTarget => SelectedTargetKind.Value == ScheduleTargetKind.Url;
+
+    /// <summary>Check and download, or check only; a URL is always downloaded.</summary>
+    public bool IsModeShown => !IsUrlTarget;
+
+    [ObservableProperty]
+    private FormChoice<ScheduleMode> _selectedMode = Modes[0];
 
     [ObservableProperty]
     private string _newScheduleUrl = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWeekly), nameof(IsInterval), nameof(HasTime))]
     private ScheduleType _newScheduleType = ScheduleType.Daily;
+
+    /// <summary>The repeat shown in the form; it sets <see cref="NewScheduleType"/>.</summary>
+    public FormChoice<ScheduleType> SelectedRepeat
+    {
+        get => RepeatChoices.FirstOrDefault(r => r.Value == NewScheduleType) ?? RepeatChoices[1];
+        set
+        {
+            if (value != null && value.Value != NewScheduleType)
+            {
+                NewScheduleType = value.Value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    partial void OnNewScheduleTypeChanged(ScheduleType value) => OnPropertyChanged(nameof(SelectedRepeat));
+
+    public bool IsWeekly => NewScheduleType == ScheduleType.Weekly;
+
+    public bool IsInterval => NewScheduleType == ScheduleType.Interval;
+
+    /// <summary>Every repeat but At startup has a date and time: for Every N, when it starts.</summary>
+    public bool HasTime => NewScheduleType != ScheduleType.AtStartup;
+
+    /// <summary>For Every N: how many.</summary>
+    [ObservableProperty]
+    private decimal? _intervalValue = 6;
+
+    /// <summary>For Every N: minutes, hours or days.</summary>
+    [ObservableProperty]
+    private string _intervalUnit = "hours";
+
+    /// <summary>For Weekly: the days it runs on; none ticked runs on the day of its date.</summary>
+    public ObservableCollection<WeekdayChoice> WeekdayChoices { get; } = new(
+        new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday }
+            .Select(d => new WeekdayChoice { Day = d }));
+
+    /// <summary>Advanced > Limits: stop each of its batches after this many videos; empty uses Settings.</summary>
+    [ObservableProperty]
+    private decimal? _limitVideos;
+
+    /// <summary>Advanced > Limits: stop each of its batches after this many MB; empty uses Settings.</summary>
+    [ObservableProperty]
+    private decimal? _limitMegabytes;
+
+    /// <summary>Advanced > Limits: stop each of its batches after this many minutes; empty uses Settings.</summary>
+    [ObservableProperty]
+    private decimal? _limitMinutes;
 
     [ObservableProperty]
     private DateTimeOffset? _newScheduleDate;
@@ -82,7 +187,30 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
     public string SaveLabel => EditingSchedule == null ? "Add schedule" : "Save schedule";
 
     /// <summary>The repeats offered in the form; cron is under Advanced.</summary>
-    public static ScheduleType[] RepeatTypes { get; } = [ScheduleType.Once, ScheduleType.Daily, ScheduleType.Weekly, ScheduleType.Monthly];
+    public static IReadOnlyList<FormChoice<ScheduleType>> RepeatChoices { get; } =
+    [
+        new(ScheduleType.Once, "Once"),
+        new(ScheduleType.Daily, "Daily"),
+        new(ScheduleType.Weekly, "Weekly"),
+        new(ScheduleType.Monthly, "Monthly"),
+        new(ScheduleType.AtStartup, "At startup"),
+        new(ScheduleType.Interval, "Every…")
+    ];
+
+    public static IReadOnlyList<FormChoice<ScheduleTargetKind>> TargetKinds { get; } =
+    [
+        new(ScheduleTargetKind.Chosen, "Chosen channels and playlists"),
+        new(ScheduleTargetKind.All, "All channels and playlists"),
+        new(ScheduleTargetKind.Url, "A URL to download")
+    ];
+
+    public static IReadOnlyList<FormChoice<ScheduleMode>> Modes { get; } =
+    [
+        new(ScheduleMode.CheckAndDownload, "Check and download"),
+        new(ScheduleMode.CheckOnly, "Check only")
+    ];
+
+    public static IReadOnlyList<string> IntervalUnits { get; } = ["minutes", "hours", "days"];
 
     // ===== Delete, run now =====
 
@@ -105,11 +233,13 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
     public ScheduledDownloadViewModel(
         IScheduledDownloadRepository repository,
         IChannelRepository channelRepository,
-        SchedulerService schedulerService)
+        SchedulerService schedulerService,
+        IPlaylistRepository? playlistRepository = null)
     {
         _logger = LoggerService.ForContext<ScheduledDownloadViewModel>();
         _repository = repository;
         _channelRepository = channelRepository;
+        _playlistRepository = playlistRepository;
         _schedulerService = schedulerService;
     }
 
@@ -124,10 +254,9 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         {
             IsLoading = true;
             await LoadSchedulesAsync();
-            var channels = await _channelRepository.GetAllAsync();
-            AvailableChannels = new ObservableCollection<Channel>(channels.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase));
+            await LoadTargetChoicesAsync();
             IsLoaded = true;
-            _logger.LogDebug("Schedules tab loaded: {Schedules} schedule(s), {Channels} channel(s)", Schedules.Count, AvailableChannels.Count);
+            _logger.LogDebug("Schedules tab loaded: {Schedules} schedule(s), {Targets} channel(s) and playlist(s)", Schedules.Count, TargetChoices.Count);
         }
         catch (Exception ex)
         {
@@ -138,6 +267,19 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         {
             IsLoading = false;
         }
+    }
+
+    /// <summary>The channels and playlists to choose from, as they are now; ticks stay.</summary>
+    private async Task LoadTargetChoicesAsync()
+    {
+        var channels = await _channelRepository.GetAllAsync();
+        AvailableChannels = new ObservableCollection<Channel>(channels.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase));
+        var playlists = _playlistRepository == null ? [] : await _playlistRepository.GetAllAsync();
+        var chosen = TargetChoices.Where(c => c.IsChosen).Select(c => (c.ChannelId, c.PlaylistId)).ToHashSet();
+        TargetChoices = new ObservableCollection<ScheduleTargetChoice>(
+            AvailableChannels.Select(c => new ScheduleTargetChoice { ChannelId = c.Id, Name = c.Name, IsChosen = chosen.Contains((c.Id, null)) })
+                .Concat(playlists.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .Select(p => new ScheduleTargetChoice { PlaylistId = p.Id, Name = p.Name, IsChosen = chosen.Contains((null, p.Id)) })));
     }
 
     private async Task LoadSchedulesAsync()
@@ -153,6 +295,16 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
     {
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "AddSchedule" });
         await EnsureLoadedAsync();
+        try
+        {
+            // Channels and playlists added since the tab was first shown can be chosen too
+            await LoadTargetChoicesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not load the channels and playlists for the schedule form");
+        }
+
         OpenForm(null);
     }
 
@@ -163,13 +315,15 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
             new { Action = "ScheduleChannel", ChannelId = channel.Id, ChannelName = channel.Name });
         await EnsureLoadedAsync();
         OpenForm(null);
-        NewScheduleChannel = AvailableChannels.FirstOrDefault(c => c.Id == channel.Id);
-        if (NewScheduleChannel == null)
+        var choice = TargetChoices.FirstOrDefault(c => c.ChannelId == channel.Id);
+        if (choice == null)
         {
             AvailableChannels.Add(channel);
-            NewScheduleChannel = channel;
+            choice = new ScheduleTargetChoice { ChannelId = channel.Id, Name = channel.Name };
+            TargetChoices.Insert(0, choice);
         }
 
+        choice.IsChosen = true;
         NewScheduleName = $"Check {channel.Name}";
     }
 
@@ -184,13 +338,36 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         OpenForm(schedule);
         NewScheduleName = schedule.Name;
         NewScheduleUrl = schedule.Url ?? string.Empty;
-        NewScheduleChannel = schedule.ChannelId is int channelId ? AvailableChannels.FirstOrDefault(c => c.Id == channelId) : null;
+        SelectedTargetKind = TargetKinds.First(k => k.Value == schedule.EffectiveTargetKind);
+        foreach (var (channelId, playlistId) in schedule.ChosenTargets)
+        {
+            var choice = TargetChoices.FirstOrDefault(c => c.ChannelId == channelId && c.PlaylistId == playlistId);
+            if (choice != null)
+                choice.IsChosen = true;
+        }
+
+        SelectedMode = Modes.First(m => m.Value == schedule.Mode);
         UseCronExpression = schedule.ScheduleType == ScheduleType.Custom;
         NewScheduleType = UseCronExpression ? ScheduleType.Daily : schedule.ScheduleType;
         NewScheduleCronExpression = schedule.CronExpression ?? string.Empty;
-        var local = schedule.LocalNextRunTime;
-        NewScheduleDate = new DateTimeOffset(local.Date);
-        NewScheduleTime = local.TimeOfDay;
+        if (schedule.ScheduleType == ScheduleType.Interval)
+        {
+            (IntervalValue, IntervalUnit) = schedule.IntervalMinutes % 1440 == 0 ? (schedule.IntervalMinutes / 1440m, "days")
+                : schedule.IntervalMinutes % 60 == 0 ? (schedule.IntervalMinutes / 60m, "hours")
+                : (schedule.IntervalMinutes, "minutes");
+        }
+
+        foreach (var day in WeekdayChoices)
+            day.IsChecked = schedule.Weekdays.HasFlag(ScheduledDownload.ToFlag(day.Day));
+        LimitVideos = schedule.LimitVideos;
+        LimitMegabytes = schedule.LimitMegabytes;
+        LimitMinutes = schedule.LimitMinutes;
+        if (schedule.ScheduleType != ScheduleType.AtStartup)
+        {
+            var local = schedule.LocalNextRunTime;
+            NewScheduleDate = new DateTimeOffset(local.Date);
+            NewScheduleTime = local.TimeOfDay;
+        }
     }
 
     private void OpenForm(ScheduledDownload? editing)
@@ -198,9 +375,19 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         EditingSchedule = editing;
         var inAnHour = DateTime.Now.AddHours(1);
         NewScheduleName = string.Empty;
-        NewScheduleChannel = null;
+        foreach (var choice in TargetChoices)
+            choice.IsChosen = false;
+        SelectedTargetKind = TargetKinds[0];
+        SelectedMode = Modes[0];
         NewScheduleUrl = string.Empty;
         NewScheduleType = ScheduleType.Daily;
+        IntervalValue = 6;
+        IntervalUnit = "hours";
+        foreach (var day in WeekdayChoices)
+            day.IsChecked = false;
+        LimitVideos = null;
+        LimitMegabytes = null;
+        LimitMinutes = null;
         NewScheduleDate = new DateTimeOffset(inAnHour.Date);
         NewScheduleTime = new TimeSpan(inAnHour.Hour, 0, 0);
         UseCronExpression = false;
@@ -209,8 +396,28 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         IsFormOpen = true;
     }
 
+    /// <summary>Unticks every channel and playlist.</summary>
     [RelayCommand]
-    private void ClearChannel() => NewScheduleChannel = null;
+    private void ClearTargets()
+    {
+        foreach (var choice in TargetChoices)
+            choice.IsChosen = false;
+    }
+
+    /// <summary>The ticked channels and playlists.</summary>
+    public IReadOnlyList<ScheduleTargetChoice> ChosenTargets => TargetChoices.Where(c => c.IsChosen).ToList();
+
+    /// <summary>For Every N: the minutes between runs, or 0 when not given.</summary>
+    internal int IntervalInMinutes => IntervalValue is not { } value || value <= 0 ? 0 : IntervalUnit switch
+    {
+        "days" => (int)Math.Round(value * 1440),
+        "hours" => (int)Math.Round(value * 60),
+        _ => (int)Math.Round(value)
+    };
+
+    /// <summary>The ticked weekdays.</summary>
+    internal ScheduleWeekdays ChosenWeekdays => WeekdayChoices.Where(d => d.IsChecked)
+        .Aggregate(ScheduleWeekdays.None, (days, d) => days | ScheduledDownload.ToFlag(d.Day));
 
     [RelayCommand]
     private void CloseForm()
@@ -230,12 +437,24 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
             return "Give the schedule a name";
 
         var url = NewScheduleUrl.Trim();
-        if (NewScheduleChannel == null && url.Length == 0)
-            return "Choose a channel or enter a URL";
-        if (NewScheduleChannel != null && url.Length > 0)
-            return "Choose a channel or enter a URL, not both";
-        if (url.Length > 0 && !(Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)))
-            return $"Not a web address: {url}";
+        switch (SelectedTargetKind.Value)
+        {
+            case ScheduleTargetKind.Chosen when ChosenTargets.Count == 0:
+                return "Choose at least one channel or playlist";
+            case ScheduleTargetKind.Url when url.Length == 0:
+                return "Enter a URL to download";
+            case ScheduleTargetKind.Url when !(Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)):
+                return $"Not a web address: {url}";
+        }
+
+        if (!UseCronExpression && NewScheduleType == ScheduleType.AtStartup)
+        {
+            nextRunUtc = ScheduledDownload.NotByTheClock;
+            return null;
+        }
+
+        if (!UseCronExpression && NewScheduleType == ScheduleType.Interval && IntervalInMinutes <= 0)
+            return "Enter how often it runs, e.g. every 6 hours";
 
         if (UseCronExpression)
         {
@@ -250,9 +469,16 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
             return "Choose a date and a time";
 
         var chosenUtc = DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local).ToUniversalTime();
-        if (chosenUtc > nowUtc)
+        if (chosenUtc > nowUtc && !(NewScheduleType == ScheduleType.Weekly && ChosenWeekdays != ScheduleWeekdays.None))
         {
             nextRunUtc = chosenUtc;
+            return null;
+        }
+
+        if (NewScheduleType == ScheduleType.Weekly && ChosenWeekdays != ScheduleWeekdays.None)
+        {
+            // The first ticked day from the chosen date on, at the chosen time
+            nextRunUtc = SchedulerService.NextWeekdayAfter(chosenUtc, ChosenWeekdays, chosenUtc > nowUtc ? chosenUtc.AddMinutes(-1) : nowUtc);
             return null;
         }
 
@@ -260,7 +486,14 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
             return "That time has passed: choose a time in the future";
 
         // A repeating schedule starts at its next time from now
-        nextRunUtc = SchedulerService.NextOccurrenceAfter(NewScheduleType, chosenUtc, nowUtc);
+        nextRunUtc = SchedulerService.NextRunAfter(new ScheduledDownload
+        {
+            Name = NewScheduleName,
+            ScheduleType = NewScheduleType,
+            NextRunTime = chosenUtc,
+            IntervalMinutes = IntervalInMinutes,
+            Weekdays = NewScheduleType == ScheduleType.Weekly ? ChosenWeekdays : ScheduleWeekdays.None
+        }, nowUtc);
         return null;
     }
 
@@ -281,9 +514,11 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
             Action = editing == null ? "SaveNewSchedule" : "SaveSchedule",
             ScheduleId = editing?.Id,
             Name = NewScheduleName,
-            ChannelId = NewScheduleChannel?.Id,
+            Target = SelectedTargetKind.Value,
+            Targets = ChosenTargets.Select(c => c.Label).ToArray(),
             Url = NewScheduleUrl,
-            Type = UseCronExpression ? ScheduleType.Custom : NewScheduleType
+            Type = UseCronExpression ? ScheduleType.Custom : NewScheduleType,
+            Mode = SelectedMode.Value
         });
 
         var problem = Validate(DateTime.UtcNow, out var nextRun);
@@ -295,11 +530,23 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         }
 
         var schedule = editing ?? new ScheduledDownload { Name = NewScheduleName.Trim(), CreatedAt = DateTime.UtcNow };
+        var kind = SelectedTargetKind.Value;
         schedule.Name = NewScheduleName.Trim();
-        schedule.Url = NewScheduleChannel == null ? NewScheduleUrl.Trim() : null;
-        schedule.ChannelId = NewScheduleChannel?.Id;
+        schedule.TargetKind = kind;
+        schedule.Url = kind == ScheduleTargetKind.Url ? NewScheduleUrl.Trim() : null;
+        schedule.ChannelId = null;
+        schedule.Channel = null;
+        schedule.Targets = kind == ScheduleTargetKind.Chosen
+            ? ChosenTargets.Select(c => new ScheduledDownloadTarget { ChannelId = c.ChannelId, PlaylistId = c.PlaylistId }).ToList()
+            : new List<ScheduledDownloadTarget>();
+        schedule.Mode = kind == ScheduleTargetKind.Url ? ScheduleMode.CheckAndDownload : SelectedMode.Value;
         schedule.ScheduleType = UseCronExpression ? ScheduleType.Custom : NewScheduleType;
         schedule.CronExpression = UseCronExpression ? NewScheduleCronExpression.Trim() : null;
+        schedule.IntervalMinutes = schedule.ScheduleType == ScheduleType.Interval ? IntervalInMinutes : 0;
+        schedule.Weekdays = schedule.ScheduleType == ScheduleType.Weekly ? ChosenWeekdays : ScheduleWeekdays.None;
+        schedule.LimitVideos = ToLimit(LimitVideos);
+        schedule.LimitMegabytes = ToLimit(LimitMegabytes);
+        schedule.LimitMinutes = ToLimit(LimitMinutes);
         schedule.NextRunTime = nextRun;
         // The queue has no download profiles, so schedules do not offer one
         schedule.DownloadProfileId = null;
@@ -310,7 +557,6 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
         {
             if (editing == null)
             {
-                schedule.Channel = null;
                 await _schedulerService.CreateScheduleAsync(schedule);
             }
             else
@@ -329,6 +575,8 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
             ValidationMessage = $"Could not save: {ex.Message}";
         }
     }
+
+    private static int? ToLimit(decimal? value) => value is { } v ? Math.Max(0, (int)Math.Round(v)) : null;
 
     // ===== Row actions =====
 
@@ -383,7 +631,7 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
 
                 schedule.NextRunTime = schedule.ScheduleType == ScheduleType.Custom && schedule.CronExpression is { } cron
                     ? DateTime.SpecifyKind(SchedulerService.ParseCronExpression(cron, DateTime.Now), DateTimeKind.Local).ToUniversalTime()
-                    : SchedulerService.NextOccurrenceAfter(schedule.ScheduleType, schedule.NextRunTime, DateTime.UtcNow);
+                    : SchedulerService.NextRunAfter(schedule, DateTime.UtcNow);
             }
 
             await _schedulerService.UpdateScheduleAsync(schedule);

@@ -22,9 +22,18 @@ public interface IDownloadRuleService
     Task<bool> EvaluateRuleAsync(DownloadRule rule, Video video);
 
     /// <summary>
-    /// Execute actions for a matching rule (queue download with specified settings)
+    /// Execute actions for a matching rule: queue the video on the route (null follows the app default)
     /// </summary>
-    Task ExecuteRuleActionsAsync(DownloadRule rule, Video video);
+    Task ExecuteRuleActionsAsync(DownloadRule rule, Video video, string? vpnRoute = null);
+
+    /// <summary>
+    /// Judges the enabled rules, highest priority first, against videos a check found; the first rule that matches
+    /// a video decides. Skip matches are not offered, Download matches are to be queued; what a rule could not judge
+    /// is said in <see cref="FoundVideoRules.Notes"/>. Nothing is queued here.
+    /// </summary>
+    /// <param name="channelId">The channel the check read; null uses each video's channel.</param>
+    /// <param name="playlistId">The playlist the check read, if any.</param>
+    Task<FoundVideoRules> ApplyToFoundVideosAsync(IReadOnlyList<Video> videos, int? channelId, int? playlistId);
 
     /// <summary>
     /// Create a new download rule
@@ -60,6 +69,30 @@ public interface IDownloadRuleService
     /// Get rule statistics
     /// </summary>
     Task<RuleStatistics> GetStatisticsAsync();
+}
+
+/// <summary>A video and the rule that decided it.</summary>
+public sealed record RuleMatch(Video Video, DownloadRule Rule);
+
+/// <summary>What the rules decided for the videos of one check.</summary>
+public sealed class FoundVideoRules
+{
+    /// <summary>Not offered for download.</summary>
+    public List<RuleMatch> Skipped { get; } = new();
+
+    /// <summary>To be queued, even when the channel's auto-download is off.</summary>
+    public List<RuleMatch> ToDownload { get; } = new();
+
+    /// <summary>No rule matched: offered on the check's Download All as before.</summary>
+    public List<Video> Unmatched { get; } = new();
+
+    /// <summary>Lines for the check's output, e.g. "Skipped by rule 'No shorts': title".</summary>
+    public List<string> Notes { get; } = new();
+
+    /// <summary>"2 skipped, 1 queued by rules", or empty when no rule matched.</summary>
+    public string Summary => Skipped.Count + ToDownload.Count == 0
+        ? string.Empty
+        : $"{Skipped.Count} skipped, {ToDownload.Count} queued by rules";
 }
 
 /// <summary>

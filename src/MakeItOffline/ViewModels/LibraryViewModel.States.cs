@@ -112,6 +112,7 @@ public partial class LibraryViewModel
         var filter = LibraryShowFilter.Apply(new LibraryFilter(), show, DateTime.UtcNow);
         IsFavoritesFilter = filter.FavoritesOnly;
         IsLivestreamsFilter = filter.LivestreamsOnly;
+        IsArchivedFilter = filter.ArchivedOnly;
         IsDownloadedFilter = filter.Downloaded == true;
         IsNotDownloadedFilter = filter.Downloaded == false;
         StatusFilter = filter.Status;

@@ -28,6 +28,10 @@ public partial class NotificationSettings : ObservableObject
     [ObservableProperty]
     private bool _livestreams = true;
 
+    /// <summary>Downloads paused for low disk space, and what auto-delete removed by itself.</summary>
+    [ObservableProperty]
+    private bool _storage = true;
+
     /// <summary>Only while the window is hidden, minimised or not focused; otherwise the in-app toast is enough.</summary>
     [ObservableProperty]
     private bool _onlyWhenInBackground = true;

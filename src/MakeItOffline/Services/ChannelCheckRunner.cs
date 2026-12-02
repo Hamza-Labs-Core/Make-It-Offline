@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
@@ -17,9 +18,20 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
     private readonly Func<string, ICheckTerminal> _openTerminal;
     private readonly Func<Action, Task> _onUi;
     private readonly ILoggerService _logger;
+    private readonly IDownloadRuleService? _rules;
+    private readonly FoundVideoQueuer? _queuer;
+    private readonly AppSettings? _settings;
 
     public ChannelCheckRunner(ISubscriptionService subscriptions)
         : this(subscriptions, null)
+    {
+    }
+
+    /// <param name="rules">Rules judged on what each check finds: Skip and Download. Without them every video is offered.</param>
+    /// <param name="queue">Where Download matches are queued.</param>
+    /// <param name="settings">The batch limits of Download matches.</param>
+    public ChannelCheckRunner(ISubscriptionService subscriptions, IDownloadRuleService? rules, IDownloadQueueManager? queue, AppSettings? settings)
+        : this(subscriptions, null, rules: rules, queue: queue, settings: settings)
     {
     }
 
@@ -30,13 +42,19 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
         ISubscriptionService subscriptions,
         IOperationsHistoryService? history,
         Func<string, ICheckTerminal>? openTerminal = null,
-        Func<Action, Task>? onUi = null)
+        Func<Action, Task>? onUi = null,
+        IDownloadRuleService? rules = null,
+        IDownloadQueueManager? queue = null,
+        AppSettings? settings = null)
     {
         _subscriptions = subscriptions;
         _history = history ?? OperationsHistoryService.Instance;
         _logger = LoggerService.ForContext<ChannelCheckRunner>();
         _openTerminal = openTerminal ?? OpenPooledTerminal;
         _onUi = onUi ?? UiThread.RunAsync;
+        _rules = rules;
+        _settings = settings;
+        _queuer = rules != null && queue != null ? new FoundVideoQueuer(queue, _onUi) : null;
     }
 
     /// <summary>The operation's title: "Check Seeded channel", "Check Seeded channel (scheduled)".</summary>
@@ -51,7 +69,7 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
     {
         var channel = await _subscriptions.GetChannelByIdAsync(channelId).ConfigureAwait(false);
         var name = channel?.Name ?? $"channel {channelId}";
-        return await RunAsync(name, trigger, channel != null, channel?.VpnRoute,
+        return await RunAsync(name, trigger, channel != null, channel?.VpnRoute, (channelId, null),
             output => _subscriptions.CheckChannelForNewVideosStreamingAsync(channelId, output),
             (result, error) => LogChecked(LogEvents.ChannelChecked, result, error, new
             {
@@ -71,7 +89,7 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
     {
         var playlist = await _subscriptions.GetPlaylistByIdAsync(playlistId).ConfigureAwait(false);
         var name = playlist?.Name ?? $"playlist {playlistId}";
-        return await RunAsync(name, trigger, playlist != null, playlist?.VpnRoute,
+        return await RunAsync(name, trigger, playlist != null, playlist?.VpnRoute, (null, playlistId),
             output => _subscriptions.CheckPlaylistForNewVideosStreamingAsync(playlistId, output),
             (result, error) => LogChecked(LogEvents.PlaylistChecked, result, error, new
             {
@@ -92,6 +110,7 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
         CheckTrigger trigger,
         bool exists,
         string? vpnRoute,
+        (int? ChannelId, int? PlaylistId) source,
         Func<Action<string>, Task<ChannelCheckResult>> check,
         Action<ChannelCheckResult, Exception?> logChecked,
         Func<int, object> foundData)
@@ -115,38 +134,56 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
         var terminal = _openTerminal($"Check: {name}");
         try
         {
-            var result = await Task.Run(() => check(line =>
+            void Write(string line)
             {
                 terminal.Write(line);
                 operation.AppendOutput(line);
-            })).ConfigureAwait(false);
+            }
 
+            var result = await Task.Run(() => check(Write)).ConfigureAwait(false);
+
+            // Rules decide first: skipped videos are not offered, Download matches are queued below
+            var applied = result.Success ? await ApplyRulesAsync(result, source, Write).ConfigureAwait(false) : null;
             var newVideoCount = result.NewVideos.Count;
             logChecked(result, null);
 
+            var rulesNote = applied is { Summary.Length: > 0 } ? $" ({applied.Summary})" : string.Empty;
             var message = result.Success
                 ? (newVideoCount > 0
-                    ? $"Found {newVideoCount} new video(s) - click Download All to queue"
-                    : $"No new videos found ({result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total)")
+                    ? $"Found {newVideoCount} new video(s) - click Download All to queue{rulesNote}"
+                    : $"No new videos found ({result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total){rulesNote}")
                 : $"Failed: {result.ErrorMessage}";
 
             await _onUi(() =>
             {
                 // Found videos stay on the operation so the user can download them on the channel's route
-                if (newVideoCount > 0)
-                {
+                if (newVideoCount > 0 || applied?.ToDownload.Count > 0)
                     operation.VpnRoute = vpnRoute;
+                if (newVideoCount > 0)
                     operation.AddFoundVideos(result.NewVideos);
-                }
 
                 operation.Description = message;
             }).ConfigureAwait(false);
 
-            if (newVideoCount > 0)
+            if (applied?.ToDownload.Count > 0 && _queuer != null)
             {
-                _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.NewVideosFound, foundData(newVideoCount));
-                RaiseNewVideosFound(name, newVideoCount);
+                var limits = _settings == null ? null : BatchLimits.FromSettings(_settings);
+                // Upcoming and live streams cannot be downloaded yet; the livestream watcher takes care of them
+                var toQueue = applied.ToDownload.Select(m => m.Video).Where(v => !v.IsWaitingLivestream).ToList();
+                var queued = await _queuer.QueueVideosAsync(operation, toQueue, limits, describe: false,
+                    waitingStreams: applied.ToDownload.Count - toQueue.Count).ConfigureAwait(false);
+                Write($"[{DateTime.Now:HH:mm:ss}] Queued {queued.Added} of {queued.Total} videos chosen by rules");
+                _logger.LogInformation("Rules queued {Queued} of {Count} videos from {Name} on route {Route}",
+                    queued.Added, queued.Total, name, vpnRoute ?? "(app default)");
             }
+
+            if (newVideoCount > 0)
+                _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.NewVideosFound, foundData(newVideoCount));
+
+            // The OS notification counts the videos rules queued too: they are new as well
+            var foundCount = newVideoCount + (applied?.ToDownload.Count ?? 0);
+            if (foundCount > 0)
+                RaiseNewVideosFound(name, foundCount);
 
             _history.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
                 result.Success ? null : result.ErrorMessage);
@@ -183,6 +220,34 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
         catch (Exception ex)
         {
             LoggerService.ForContext<ChannelCheckRunner>().LogError(ex, "A new-videos handler failed for {Name}", name);
+        }
+    }
+
+    /// <summary>
+    /// Judges the rules on the videos a check found and writes what they decided. Afterwards the result's new
+    /// videos are only those no rule decided; the counts are kept on the result.
+    /// </summary>
+    private async Task<FoundVideoRules?> ApplyRulesAsync(ChannelCheckResult result, (int? ChannelId, int? PlaylistId) source, Action<string> write)
+    {
+        if (_rules == null || result.NewVideos.Count == 0)
+            return null;
+
+        try
+        {
+            var applied = await _rules.ApplyToFoundVideosAsync(result.NewVideos, source.ChannelId, source.PlaylistId).ConfigureAwait(false);
+            foreach (var note in applied.Notes)
+                write($"  {note}");
+            result.NewVideos = applied.Unmatched.ToList();
+            result.SkippedByRules = applied.Skipped.Count;
+            result.QueuedByRules = applied.ToDownload.Count;
+            return applied;
+        }
+        catch (Exception ex)
+        {
+            // A broken rule must not lose the videos: they are offered as without rules
+            _logger.LogError(ex, "Rules could not be judged; every found video is offered");
+            write($"[WARN] Rules could not be used: {ex.Message}");
+            return null;
         }
     }
 

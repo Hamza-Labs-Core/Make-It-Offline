@@ -9,6 +9,7 @@ public enum LibraryShow
 {
     All,
     Favorites,
+    Archived,
     Downloaded,
     NotDownloaded,
     Livestreams,
@@ -44,6 +45,7 @@ public static class LibraryShowFilter
         {
             FavoritesOnly = false,
             LivestreamsOnly = false,
+            ArchivedOnly = false,
             Downloaded = null,
             Status = null,
             WatchState = WatchStateFilter.Any,
@@ -57,6 +59,7 @@ public static class LibraryShowFilter
         return show switch
         {
             LibraryShow.Favorites => cleared with { FavoritesOnly = true },
+            LibraryShow.Archived => cleared with { ArchivedOnly = true },
             LibraryShow.Downloaded => cleared with { Downloaded = true },
             LibraryShow.NotDownloaded => cleared with { Downloaded = false },
             LibraryShow.Livestreams => cleared with { LivestreamsOnly = true },

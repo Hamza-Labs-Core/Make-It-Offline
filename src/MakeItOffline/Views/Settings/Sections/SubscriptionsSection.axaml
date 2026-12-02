@@ -2,11 +2,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             xmlns:models="using:MakeItOffline.Avalonia.Models"
              x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.SubscriptionsSection"
              x:DataType="vm:MainWindowViewModel">
 
-    <!-- Subscriptions: how subscribed channels and playlists are checked. Download rules and schedules go here
-         as their own groups (see docs/settings.md). -->
+    <!-- Subscriptions: how subscribed channels and playlists are checked, the limits of a batch of downloads, and
+         livestreams. Rules and schedules are edited on the Subscriptions screen. -->
     <StackPanel>
         <settings:SettingRow Title="Check for new videos every"
                              Description="How often subscribed channels and playlists are looked at while the app runs. Checking often can get you blocked."
@@ -17,6 +18,43 @@
                                Value="{Binding Settings.SubscriptionPollingIntervalMinutes}"/>
                 <TextBlock Text="minutes" Classes="Meta"/>
             </StackPanel>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Stop checking a channel after known videos"
+                             Description="After this many videos in a row that are already in the library (0 = check all). New videos come first, so checks of big channels get faster. Playlists are always checked in full."
+                             Keywords="check stop known videos fast channel limit">
+            <NumericUpDown AutomationProperties.Name="Stop after known videos" Width="120"
+                           Minimum="0" Maximum="1000" Increment="1" FormatString="0"
+                           Value="{Binding Settings.StopCheckAfterKnownVideos}"/>
+        </settings:SettingRow>
+
+        <!-- Batch limits: Download All, a schedule run or a rule's downloads stop as a whole -->
+        <TextBlock Classes="SettingsGroupTitle" Text="Stop each batch"/>
+        <TextBlock Classes="SettingsNote" Margin="0,0,0,4"
+                   Text="A batch is the videos queued together by Download All, a schedule or a rule. When a limit is reached, running downloads finish and the rest are taken off the queue; they stay on the check's operation for Download All. 0 = no limit."/>
+        <settings:SettingRow Title="After this many videos"
+                             Keywords="batch limit videos count stop download all schedule rule">
+            <NumericUpDown AutomationProperties.Name="Batch video limit" Width="120"
+                           Minimum="0" Maximum="100000" Increment="1" FormatString="0"
+                           Value="{Binding Settings.BatchStopAfterVideos}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="After this much was downloaded"
+                             Description="Counts finished files and the progress downloads report."
+                             Keywords="batch limit size megabytes gigabytes stop">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <NumericUpDown AutomationProperties.Name="Batch size limit" Width="120"
+                               Minimum="0" Maximum="10000000" Increment="100" FormatString="0"
+                               Value="{Binding Settings.BatchStopAfterSize}"/>
+                <ComboBox AutomationProperties.Name="Batch size unit" Width="80"
+                          ItemsSource="{x:Static models:BatchLimits.SizeUnits}"
+                          SelectedItem="{Binding Settings.BatchStopSizeUnit}"/>
+            </StackPanel>
+        </settings:SettingRow>
+        <settings:SettingRow Title="After this many minutes"
+                             Description="Counted from when the batch was queued."
+                             Keywords="batch limit time minutes stop">
+            <NumericUpDown AutomationProperties.Name="Batch time limit" Width="120"
+                           Minimum="0" Maximum="100000" Increment="10" FormatString="0"
+                           Value="{Binding Settings.BatchStopAfterMinutes}"/>
         </settings:SettingRow>
 
         <!-- Livestreams: watching upcoming and live streams that checks find, telling you, and recording them -->

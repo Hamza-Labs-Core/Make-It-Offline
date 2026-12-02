@@ -467,6 +467,11 @@ public partial class MainWindowViewModel : ViewModelBase
         });
     }
 
+    /// <summary>Settings > Storage: drives, Analyze, the free-space limit and auto-delete.</summary>
+    public ViewModels.Settings.StorageSettingsViewModel Storage { get; }
+
+    private readonly System.Threading.Timer? _diskSpaceTimer;
+
     partial void OnSettingsChanged(AppSettings value) => Backups?.Refresh();
 
     /// <summary>
@@ -550,6 +555,23 @@ public partial class MainWindowViewModel : ViewModelBase
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
         InitializeSiteLogins(contextFactory);
+        Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
+            App.ServiceProvider?.GetService<IAutoDeleteService>() ?? new AutoDeleteService(_contextFactory, () => Settings),
+            OperationsHistoryService.Instance);
+
+        // A drive below the free-space limit pauses the queue; say so once (Resume all starts it again), also as an
+        // OS notification when those are on
+        downloadQueueManager.PausedForDiskSpace += (_, message) => Dispatcher.UIThread.Post(() =>
+        {
+            _logger.LogWarning("Downloads paused for disk space: {Message}", message);
+            _notificationService?.ShowEvent(Services.DesktopNotifications.AppEvent.LowDiskSpace, new AppNotification
+            {
+                Type = NotificationType.Warning,
+                Title = "Downloads paused: low disk space",
+                Message = message,
+                AutoDismissSeconds = 20
+            }, screen: "Queue");
+        });
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -560,9 +582,12 @@ public partial class MainWindowViewModel : ViewModelBase
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _scheduledDownloadViewModel = schedules;
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules,
+        // Checks from the Subscriptions screen judge the download rules too
+        var checkRunner = new ChannelCheckRunner(subscriptionService, App.ServiceProvider?.GetService<IDownloadRuleService>(), downloadQueueManager, Settings);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules,
             profilesService: _profilesService,
-            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>());
+            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
+            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>());
         _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
 
         // Wire up navigation events
@@ -590,6 +615,16 @@ public partial class MainWindowViewModel : ViewModelBase
         _backgroundJobService.TrackDownloads(downloadQueueManager, action => Dispatcher.UIThread.Post(action));
         _libraryViewModel.WatchDownloads(downloadQueueManager);
         _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
+
+        // The status bar shows the download drive's free space when it gets low (read off the UI thread every minute)
+        _diskSpaceTimer = new System.Threading.Timer(_ =>
+        {
+            var limit = Settings.PauseDownloadsBelowFreeGb;
+            var space = limit > 0 && SystemDriveInfoProvider.Instance.RootOf(Settings.DownloadFolder) is { } root
+                ? SystemDriveInfoProvider.Instance.Get(root)
+                : null;
+            Dispatcher.UIThread.Post(() => _statusBarViewModel.ShowDiskSpace(space, limit));
+        }, null, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1));
 
         // Clipboard monitoring will be initialized later
         _clipboardMonitorService = null;
@@ -624,6 +659,8 @@ public partial class MainWindowViewModel : ViewModelBase
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
         InitializeSiteLogins(_contextFactory);
+        Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
+            new AutoDeleteService(_contextFactory, () => Settings));
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,

@@ -205,7 +205,7 @@ Based on Tartube's issue tracker and user feedback patterns, the following featu
 - [x] Import/export functionality (LibraryExportService - JSON/CSV backup/restore)
 - [x] Advanced search with filters (Completed in Phase 1 - FTS5)
 - [x] Custom naming schemes (NamingService with template placeholders)
-- [x] Archive management (ArchiveService with subtitle/thumbnail support)
+- [x] Archive management (archive flag: kept videos are never auto-deleted; files do not move)
 
 #### Milestone 3.3: Backend Optimization ✅
 - [x] Parallel download support (DownloadQueueManager with domain-based throttling)

@@ -159,10 +159,13 @@ public sealed class LibraryViewModelStatesTests : IDisposable
         library.CurrentFilter.LivestreamsOnly.Should().BeTrue();
         Shown(library).Should().Equal("plain");
 
-        library.ChooseShow(LibraryShow.Favorites);
+        library.ChooseShow(LibraryShow.Archived);
         await WaitAsync(library);
         library.IsLivestreamsFilter.Should().BeFalse("one Show choice at a time");
+        library.IsArchivedFilter.Should().BeTrue();
         library.CurrentFilter.LivestreamsOnly.Should().BeFalse();
+        library.CurrentFilter.ArchivedOnly.Should().BeTrue();
+        Shown(library).Should().BeEmpty("nothing is archived");
     }
 
     [Fact]

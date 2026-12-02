@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MakeItOffline.Avalonia.Models;
@@ -127,6 +128,7 @@ public partial class LibraryViewModel : ViewModelBase
         CollectionId = SelectedCollection?.Id,
         FavoritesOnly = IsFavoritesFilter,
         LivestreamsOnly = IsLivestreamsFilter,
+        ArchivedOnly = IsArchivedFilter,
         Downloaded = IsDownloadedFilter ? true : IsNotDownloadedFilter ? false : null,
         Status = StatusFilter,
         SearchText = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery,
@@ -515,6 +517,7 @@ public partial class LibraryViewModel : ViewModelBase
         });
         WatchFilter = WatchStateFilter.Any;
         IsFavoritesFilter = false;
+        IsArchivedFilter = false;
         IsDownloadedFilter = false;
         IsNotDownloadedFilter = false;
         IsLivestreamsFilter = false;
@@ -1451,6 +1454,48 @@ public partial class LibraryViewModel : ViewModelBase
 
         if (FolderTreeViewModel != null)
             await FolderTreeViewModel.RefreshCountsAsync();
+        await LoadPageAsync(CurrentPage);
+    }
+
+    /// <summary>"Show: Archived": only archived (kept) videos.</summary>
+    [ObservableProperty]
+    private bool _isArchivedFilter;
+
+    /// <summary>Archives (keeps) one video (from its menu) or the selected videos (from the toolbar). Files do not move.</summary>
+    [RelayCommand]
+    private Task ArchiveAsync(Video? video) => SetArchivedAsync(video, true);
+
+    /// <summary>Unarchives one video (from its menu) or the selected videos (from the toolbar).</summary>
+    [RelayCommand]
+    private Task UnarchiveAsync(Video? video) => SetArchivedAsync(video, false);
+
+    private async Task SetArchivedAsync(Video? video, bool archived)
+    {
+        var ids = video != null ? [video.Id] : SelectedVideos.Select(v => v.Id).ToList();
+        if (ids.Count == 0)
+            return;
+
+        var state = archived ? "archived" : "unarchived";
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = archived ? "Archive" : "Unarchive", Count = ids.Count, FromMenu = video != null });
+        try
+        {
+            var changed = await _videoRepository.SetArchivedAsync(ids, archived);
+            if (video == null)
+                SelectedVideos.Clear();
+            ShowResult(ids.Count == 1 && video != null
+                ? archived
+                    ? $"Archived \"{video.Title}\": it is kept and never auto-deleted. Its file did not move."
+                    : $"Unarchived \"{video.Title}\"."
+                : $"{(archived ? "Archived" : "Unarchived")} {ids.Count} videos ({changed} changed). Files did not move.");
+            _logger.LogInformation("{State} {Changed} of {Count} videos", state, changed, ids.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting {Count} videos {State}", ids.Count, state);
+            ShowResult($"Could not change the archive state: {ex.Message}", isError: true);
+        }
+
         await LoadPageAsync(CurrentPage);
     }
 

@@ -157,6 +157,12 @@ public interface IVideoRepository
     /// </summary>
     /// <returns>The updated video, or null when it is no longer in the library.</returns>
     Task<Video?> UpdateMetadataAsync(int videoId, VideoMetadataUpdate update);
+
+    /// <summary>
+    /// Archives (keeps) or unarchives videos: sets or clears <see cref="Video.IsArchived"/> and its date. Archived
+    /// videos are never auto-deleted or moved. Files do not move. Returns how many changed.
+    /// </summary>
+    Task<int> SetArchivedAsync(IReadOnlyCollection<int> videoIds, bool archived);
 }
 
 /// <summary>

@@ -284,6 +284,8 @@ public partial class App : Application
         services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();
         services.AddSingleton<IBatchImportService, BatchImportService>();
         services.AddSingleton<IStorageService, StorageService>();
+        services.AddSingleton<IAutoDeleteService>(sp => new AutoDeleteService(
+            sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), () => sp.GetRequiredService<Models.AppSettings>()));
 
         // Register queue manager and subscription service with interfaces
         services.AddSingleton<DownloadQueueManager>();
@@ -306,7 +308,8 @@ public partial class App : Application
         services.AddSingleton<ILivestreamMonitorService, LivestreamMonitorService>();
         services.AddSingleton<IMetadataRefreshService, MetadataRefreshService>();
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
-        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>()));
+        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>(),
+            sp.GetService<IDownloadRuleService>(), sp.GetService<IDownloadQueueManager>(), sp.GetService<Models.AppSettings>()));
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<BackgroundJobService>();
 
@@ -332,6 +335,7 @@ public partial class App : Application
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();
         services.AddTransient<ScheduledDownloadViewModel>();
+        services.AddTransient<DownloadRulesViewModel>();
         services.AddTransient<ImportWizardViewModel>();
         services.AddTransient<ClipboardNotificationViewModel>();
 

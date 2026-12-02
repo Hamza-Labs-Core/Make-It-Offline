@@ -16,6 +16,7 @@ internal sealed class Tour(AppFixture app)
         await QueueAsync();
         await SubscriptionsAsync();
         await SchedulesAsync();
+        await RulesAsync();
         await DialogsAsync();
         await SettingsAsync();
         await LivestreamsAndRefreshAsync();
@@ -621,8 +622,17 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "+ Add schedule");
         await DoAsync("set", "expander:Advanced", "on");
+        await DoAsync("set", "expander:Limits", "on");
         await LookAsync();
-        await DoAsync("click", "button:Clear channel");
+        await DoAsync("click", "button:Clear targets");
+        await DoAsync("set", "combobox:Repeat", "Weekly");
+        await LookAsync();
+        await DoAsync("set", "combobox:Repeat", "Every…");
+        await DoAsync("set", "What it checks", "A URL to download");
+        await LookAsync();
+        await DoAsync("set", "combobox:Repeat", "At startup");
+        await DoAsync("set", "What it checks", "All channels and playlists");
+        await LookAsync();
         await DoAsync("click", "button:Cancel schedule");
         await DoAsync("click", $"row:{AppFixture.SeededSchedule} >> Edit schedule");
         await LookAsync();
@@ -634,6 +644,55 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close result");
         await DoAsync("click", "button:Refresh schedules");
+        await DoAsync("click", "tab:Channels");
+    }
+
+    /// <summary>The Rules tab: the list, the editor with every condition type and Advanced, a test, and the row actions.</summary>
+    private async Task RulesAsync()
+    {
+        await DoAsync("open", "subscriptions");
+        await DoAsync("click", "tab:Rules");
+        await DoAsync("wait", $"row:{AppFixture.SeededRule}");
+        await LookAsync();
+        await DoAsync("click", "+ Add rule");
+        await DoAsync("type", "Rule name", "Tour rule");
+        await LookAsync();
+        foreach (var type in new[] { "Duration", "Upload date between", "Uploaded in the last N days", "Views", "Has subtitles" })
+        {
+            await DoAsync("set", "combobox:Condition", type);
+            await LookAsync();
+        }
+
+        await DoAsync("set", "expander:Advanced", "on");
+        await DoAsync("check", "Offer regular expression and resolution conditions");
+        await DoAsync("set", "combobox:Condition", "Title matches a regular expression");
+        await DoAsync("type", "Condition text", "([");
+        await LookAsync();
+        await DoAsync("type", "Condition text", "seeded");
+        await DoAsync("click", "+ Add condition");
+        await DoAsync("click", "Remove condition[2]");
+        await DoAsync("set", "Test against", "The whole library");
+        await DoAsync("click", "button:Test this rule");
+        await DoAsync("wait", "button:Copy test result");
+        await LookAsync();
+        await DoAsync("click", "button:Close test result");
+        await DoAsync("click", "button:Cancel rule");
+
+        var row = $"row:{AppFixture.SeededRule}";
+        await DoAsync("click", $"{row} >> Test rule");
+        await DoAsync("wait", "button:Close test result");
+        await DoAsync("click", "button:Close test result");
+        await DoAsync("click", $"{row} >> Move rule up (higher priority)");
+        await DoAsync("click", $"{row} >> Move rule down (lower priority)");
+        await DoAsync("click", $"{row} >> Rule on");
+        await DoAsync("click", $"{row} >> Rule on");
+        await DoAsync("click", $"{row} >> Edit rule");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel rule");
+        await DoAsync("click", $"{row} >> Delete rule");
+        await LookAsync();
+        await DoAsync("click", "button:Keep rule");
+        await DoAsync("click", "button:Refresh rules");
         await DoAsync("click", "tab:Channels");
     }
 
@@ -791,6 +850,7 @@ internal sealed class Tour(AppFixture app)
 
         await DoAsync("click", "item:Library & storage");
         await BackupsAsync();
+        await StorageAsync();
         await ImportDataAsync();
         await DoAsync("click", "button:Rebuild search index");
         await DoAsync("wait", "text:Search index rebuilt");
@@ -898,6 +958,28 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "set", "DownloadProfiles.ErrorMessage", "");
         await DoAsync("click", $"{profiles} >> row:Tour profile >> Delete");
         await DoAsync("wait", $"{profiles} >> row:Tour profile", "--gone");
+    }
+
+    /// <summary>
+    /// Settings > Storage: drives, Analyze, and auto-delete's Preview and Delete now up to its question, which is
+    /// cancelled. Nothing is ever deleted here.
+    /// </summary>
+    private async Task StorageAsync()
+    {
+        await DoAsync("click", "button:Refresh drives");
+        await DoAsync("click", "button:Analyze");
+        await DoAsync("set", "Auto-delete after days", "1");
+        await DoAsync("click", "button:Preview auto-delete");
+        await DoAsync("click", "button:Delete now");
+        await DoAsync("wait", "button:Confirm delete");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel delete");
+        await DoAsync("set", "Auto-delete after days", "30");
+        await DoAsync("vm", "set", "StorageSettings.StatusText", "Example");
+        await DoAsync("vm", "set", "StatusBar.LowDiskSpaceText", "1.0 GB free");
+        await LookAsync();
+        await DoAsync("vm", "set", "StatusBar.LowDiskSpaceText", "");
+        await DoAsync("vm", "set", "StorageSettings.StatusText", "");
     }
 
     /// <summary>The Backups part of Settings and the restore dialog, which is closed without restoring.</summary>

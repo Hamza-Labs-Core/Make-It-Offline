@@ -65,6 +65,11 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     public bool HasSchedules => Schedules != null;
 
+    /// <summary>The Rules tab; null where the app's services are not available (designer).</summary>
+    public DownloadRulesViewModel? Rules { get; }
+
+    public bool HasRules => Rules != null;
+
     [ObservableProperty]
     private SubscriptionStats? _stats;
 
@@ -102,7 +107,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         IChannelCheckRunner? checkRunner = null,
         ScheduledDownloadViewModel? schedules = null,
         ProfilesService? profilesService = null,
-        IFolderRepository? folderRepository = null)
+        IFolderRepository? folderRepository = null,
+        DownloadRulesViewModel? rules = null)
     {
         _profilesService = profilesService;
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
@@ -113,6 +119,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         Schedules = schedules;
         _folderRepository = folderRepository;
         LibraryFolders = folderRepository == null ? null : new LibraryFolderPickerViewModel(folderRepository);
+        Rules = rules;
 
         _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
         Import = new SubscriptionImportViewModel(_subscriptionService, settings, checkChannels: CheckImportedChannelsAsync, refresh: RefreshAsync);

@@ -1,0 +1,762 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Logging;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+
+namespace MakeItOffline.Avalonia.ViewModels;
+
+/// <summary>One rule in the list of the Rules tab.</summary>
+public sealed class RuleRow
+{
+    public RuleRow(DownloadRule rule, IReadOnlyDictionary<int, string> channelNames, IReadOnlyDictionary<int, string> playlistNames)
+    {
+        Rule = rule;
+        var conditions = rule.GetConditions();
+        var scope = conditions.Where(c => c.Type == RuleConditionType.ChannelIs)
+            .Select(c => DownloadRulesViewModel.ReadScope(c.Value))
+            .Where(s => s != null)
+            .ToList();
+        var names = scope.SelectMany(s => s!.ChannelIds.Select(id => channelNames.TryGetValue(id, out var n) ? n : "a removed channel")
+                .Concat(s.PlaylistIds.Select(id => playlistNames.TryGetValue(id, out var n) ? n : "a removed playlist")))
+            .ToList();
+        ScopeText = names.Count == 0 ? "All channels and playlists" : $"Only {string.Join(", ", names)}";
+        var rest = conditions.Where(c => c.Type != RuleConditionType.ChannelIs).Select(ConditionEditor.Describe).ToList();
+        ConditionsText = rest.Count == 0
+            ? "Every video"
+            : string.Join(rule.LogicOperator == RuleLogicOperator.All ? " and " : " or ", rest);
+    }
+
+    public DownloadRule Rule { get; }
+
+    public string Name => Rule.Name;
+
+    public bool IsEnabled => Rule.IsEnabled;
+
+    /// <summary>"Skip" or "Download".</summary>
+    public string EffectText => Rule.GetActions().Effect == RuleEffect.Skip ? "Skip" : "Download";
+
+    /// <summary>"All channels and playlists" or "Only Seeded channel, Lectures".</summary>
+    public string ScopeText { get; }
+
+    /// <summary>"Title contains 'tutorial' and Shorter than 2 minutes".</summary>
+    public string ConditionsText { get; }
+
+    /// <summary>"3 matches, last 01/12/2026 02:00", or "No matches yet".</summary>
+    public string MatchText => Rule.MatchCount == 0
+        ? "No matches yet"
+        : $"{Rule.MatchCount} {(Rule.MatchCount == 1 ? "match" : "matches")}, last {(Rule.LastMatchedAt is { } last ? DateTime.SpecifyKind(last, DateTimeKind.Utc).ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : "never")}";
+}
+
+/// <summary>One condition being edited: its type and the value editor of that type.</summary>
+public partial class ConditionEditor : ObservableObject
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsText), nameof(IsRegex), nameof(IsDuration), nameof(IsDateRange), nameof(IsDays), nameof(IsViews), nameof(IsSubtitles), nameof(TextWatermark))]
+    private FormChoice<RuleConditionType> _type = DownloadRulesViewModel.BasicConditionTypes[0];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RegexError), nameof(HasRegexError))]
+    private string _text = string.Empty;
+
+    [ObservableProperty]
+    private decimal? _minMinutes;
+
+    [ObservableProperty]
+    private decimal? _maxMinutes;
+
+    [ObservableProperty]
+    private DateTimeOffset? _startDate;
+
+    [ObservableProperty]
+    private DateTimeOffset? _endDate;
+
+    [ObservableProperty]
+    private decimal? _days = 7;
+
+    [ObservableProperty]
+    private decimal? _minViews;
+
+    [ObservableProperty]
+    private decimal? _maxViews;
+
+    [ObservableProperty]
+    private bool _hasSubtitles = true;
+
+    public bool IsText => Type.Value is RuleConditionType.TitleContains or RuleConditionType.UploaderMatches or RuleConditionType.ResolutionMatches or RuleConditionType.TitleMatchesRegex;
+
+    public bool IsRegex => Type.Value == RuleConditionType.TitleMatchesRegex;
+
+    public bool IsDuration => Type.Value == RuleConditionType.DurationRange;
+
+    public bool IsDateRange => Type.Value == RuleConditionType.UploadDateRange;
+
+    public bool IsDays => Type.Value == RuleConditionType.UploadedWithinDays;
+
+    public bool IsViews => Type.Value == RuleConditionType.ViewCountRange;
+
+    public bool IsSubtitles => Type.Value == RuleConditionType.HasSubtitles;
+
+    public string TextWatermark => Type.Value switch
+    {
+        RuleConditionType.TitleMatchesRegex => @"e.g. ^\[LIVE\]",
+        RuleConditionType.UploaderMatches => "The uploader's name",
+        RuleConditionType.ResolutionMatches => "e.g. 1080p",
+        _ => "e.g. #shorts"
+    };
+
+    /// <summary>Why the regular expression cannot be used, checked as it is typed; empty when it can.</summary>
+    public string RegexError => IsRegex && Text.Length > 0 && !RuleEvaluator.IsValidPattern(Text) ? $"Not a valid regular expression: {Text}" : string.Empty;
+
+    public bool HasRegexError => RegexError.Length > 0;
+
+    partial void OnTypeChanged(FormChoice<RuleConditionType> value) => OnPropertyChanged(nameof(RegexError));
+
+    /// <summary>The condition, or why it cannot be saved.</summary>
+    public (RuleCondition? Condition, string? Problem) ToCondition()
+    {
+        var label = Type.Label;
+        string? value = null;
+        switch (Type.Value)
+        {
+            case RuleConditionType.TitleContains or RuleConditionType.UploaderMatches or RuleConditionType.ResolutionMatches:
+                if (string.IsNullOrWhiteSpace(Text))
+                    return (null, $"Enter the text for '{label}'");
+                value = Text.Trim();
+                break;
+            case RuleConditionType.TitleMatchesRegex:
+                if (string.IsNullOrWhiteSpace(Text))
+                    return (null, $"Enter the pattern for '{label}'");
+                if (HasRegexError)
+                    return (null, RegexError);
+                value = Text;
+                break;
+            case RuleConditionType.DurationRange:
+                if (MinMinutes == null && MaxMinutes == null)
+                    return (null, "Enter a shortest or longest duration");
+                value = JsonSerializer.Serialize(new DurationRange
+                {
+                    MinSeconds = MinMinutes is { } min ? (int)(min * 60) : null,
+                    MaxSeconds = MaxMinutes is { } max ? (int)(max * 60) : null
+                });
+                break;
+            case RuleConditionType.UploadDateRange:
+                if (StartDate == null && EndDate == null)
+                    return (null, "Choose a first or last upload date");
+                value = JsonSerializer.Serialize(new DateRange { StartDate = StartDate?.Date, EndDate = EndDate?.Date.AddDays(1).AddTicks(-1) });
+                break;
+            case RuleConditionType.UploadedWithinDays:
+                if (Days is not { } days || days < 1)
+                    return (null, "Enter how many days, 1 or more");
+                value = ((int)days).ToString(CultureInfo.InvariantCulture);
+                break;
+            case RuleConditionType.ViewCountRange:
+                if (MinViews == null && MaxViews == null)
+                    return (null, "Enter fewest or most views");
+                value = JsonSerializer.Serialize(new ViewCountRange { MinViews = (long?)MinViews, MaxViews = (long?)MaxViews });
+                break;
+            case RuleConditionType.HasSubtitles:
+                value = HasSubtitles ? "true" : "false";
+                break;
+        }
+
+        var condition = new RuleCondition { Type = Type.Value, Value = value ?? string.Empty };
+        return condition.IsValid() ? (condition, null) : (null, $"'{label}' is not complete");
+    }
+
+    /// <summary>An editor showing a saved condition.</summary>
+    public static ConditionEditor From(RuleCondition condition)
+    {
+        var editor = new ConditionEditor { Type = DownloadRulesViewModel.AllConditionTypes.First(t => t.Value == condition.Type) };
+        try
+        {
+            switch (condition.Type)
+            {
+                case RuleConditionType.DurationRange:
+                    var duration = JsonSerializer.Deserialize<DurationRange>(condition.Value);
+                    editor.MinMinutes = duration?.MinSeconds / 60m;
+                    editor.MaxMinutes = duration?.MaxSeconds / 60m;
+                    break;
+                case RuleConditionType.UploadDateRange:
+                    var dates = JsonSerializer.Deserialize<DateRange>(condition.Value);
+                    editor.StartDate = dates?.StartDate is { } start ? new DateTimeOffset(start.Date) : null;
+                    editor.EndDate = dates?.EndDate is { } end ? new DateTimeOffset(end.Date) : null;
+                    break;
+                case RuleConditionType.UploadedWithinDays:
+                    editor.Days = int.TryParse(condition.Value, out var days) ? days : null;
+                    break;
+                case RuleConditionType.ViewCountRange:
+                    var views = JsonSerializer.Deserialize<ViewCountRange>(condition.Value);
+                    editor.MinViews = views?.MinViews;
+                    editor.MaxViews = views?.MaxViews;
+                    break;
+                case RuleConditionType.HasSubtitles:
+                    editor.HasSubtitles = condition.Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                    break;
+                default:
+                    editor.Text = condition.Value;
+                    break;
+            }
+        }
+        catch (JsonException)
+        {
+            // A damaged value opens empty; saving replaces it
+        }
+
+        return editor;
+    }
+
+    /// <summary>A condition in words, for the list.</summary>
+    public static string Describe(RuleCondition condition)
+    {
+        try
+        {
+            return condition.Type switch
+            {
+                RuleConditionType.TitleContains => $"title contains '{condition.Value}'",
+                RuleConditionType.TitleMatchesRegex => $"title matches /{condition.Value}/",
+                RuleConditionType.UploaderMatches => $"uploader is '{condition.Value}'",
+                RuleConditionType.ResolutionMatches => $"resolution {condition.Value}",
+                RuleConditionType.UploadedWithinDays => $"uploaded in the last {condition.Value} days",
+                RuleConditionType.HasSubtitles => condition.Value == "true" ? "has subtitles" : "has no subtitles",
+                RuleConditionType.DurationRange when JsonSerializer.Deserialize<DurationRange>(condition.Value) is { } d =>
+                    $"duration {(d.MinSeconds is int min ? $"from {min / 60} min" : "")}{(d.MinSeconds != null && d.MaxSeconds != null ? " " : "")}{(d.MaxSeconds is int max ? $"up to {max / 60} min" : "")}",
+                RuleConditionType.UploadDateRange when JsonSerializer.Deserialize<DateRange>(condition.Value) is { } r =>
+                    $"uploaded {(r.StartDate is { } s ? $"from {s:d}" : "")}{(r.StartDate != null && r.EndDate != null ? " " : "")}{(r.EndDate is { } e ? $"to {e:d}" : "")}",
+                RuleConditionType.ViewCountRange when JsonSerializer.Deserialize<ViewCountRange>(condition.Value) is { } v =>
+                    $"views {(v.MinViews is long min ? $"from {min:N0}" : "")}{(v.MinViews != null && v.MaxViews != null ? " " : "")}{(v.MaxViews is long max ? $"up to {max:N0}" : "")}",
+                _ => condition.Type.ToString()
+            };
+        }
+        catch (JsonException)
+        {
+            return condition.Type.ToString();
+        }
+    }
+}
+
+/// <summary>
+/// The Rules tab of Subscriptions: rules that skip or download the videos a check finds. Lists, adds, edits,
+/// switches, orders, tests and deletes them. Nothing is loaded until the tab is first shown.
+/// </summary>
+public partial class DownloadRulesViewModel : ViewModelBase
+{
+    private const int TestSampleSize = 200;
+    private readonly IDownloadRuleService _ruleService;
+    private readonly IVideoRepository _videos;
+    private readonly IChannelRepository _channels;
+    private readonly IPlaylistRepository? _playlists;
+    private readonly ILoggerService _logger;
+    private Task? _firstLoad;
+    private Dictionary<int, string> _channelNames = new();
+    private Dictionary<int, string> _playlistNames = new();
+
+    public DownloadRulesViewModel(IDownloadRuleService rules, IVideoRepository videos, IChannelRepository channels, IPlaylistRepository? playlists = null)
+    {
+        _ruleService = rules;
+        _videos = videos;
+        _channels = channels;
+        _playlists = playlists;
+        _logger = LoggerService.ForContext<DownloadRulesViewModel>();
+    }
+
+    public static IReadOnlyList<FormChoice<RuleConditionType>> BasicConditionTypes { get; } =
+    [
+        new(RuleConditionType.TitleContains, "Title contains"),
+        new(RuleConditionType.UploaderMatches, "Uploader is"),
+        new(RuleConditionType.DurationRange, "Duration"),
+        new(RuleConditionType.UploadedWithinDays, "Uploaded in the last N days"),
+        new(RuleConditionType.UploadDateRange, "Upload date between"),
+        new(RuleConditionType.ViewCountRange, "Views"),
+        new(RuleConditionType.HasSubtitles, "Has subtitles")
+    ];
+
+    /// <summary>The condition types under Advanced.</summary>
+    public static IReadOnlyList<FormChoice<RuleConditionType>> AdvancedConditionTypes { get; } =
+    [
+        new(RuleConditionType.TitleMatchesRegex, "Title matches a regular expression"),
+        new(RuleConditionType.ResolutionMatches, "Resolution is")
+    ];
+
+    public static IReadOnlyList<FormChoice<RuleConditionType>> AllConditionTypes { get; } = BasicConditionTypes.Concat(AdvancedConditionTypes).ToList();
+
+    public static IReadOnlyList<FormChoice<RuleEffect>> Effects { get; } =
+    [
+        new(RuleEffect.Skip, "Skip: do not offer it for download"),
+        new(RuleEffect.Download, "Download: queue it, even without auto-download")
+    ];
+
+    public static IReadOnlyList<FormChoice<RuleLogicOperator>> LogicOperators { get; } =
+    [
+        new(RuleLogicOperator.All, "All conditions"),
+        new(RuleLogicOperator.Any, "Any condition")
+    ];
+
+    /// <summary>The rules, highest priority first.</summary>
+    [ObservableProperty]
+    private ObservableCollection<RuleRow> _rules = new();
+
+    [ObservableProperty]
+    private bool _isLoaded;
+
+    // ===== The editor =====
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditorTitle), nameof(SaveLabel))]
+    private DownloadRule? _editingRule;
+
+    [ObservableProperty]
+    private bool _isEditorOpen;
+
+    [ObservableProperty]
+    private string _ruleName = string.Empty;
+
+    [ObservableProperty]
+    private FormChoice<RuleEffect> _selectedEffect = Effects[0];
+
+    [ObservableProperty]
+    private FormChoice<RuleLogicOperator> _selectedLogic = LogicOperators[0];
+
+    public ObservableCollection<ConditionEditor> Conditions { get; } = new();
+
+    /// <summary>Advanced: also offer the regular expression and resolution conditions.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConditionTypes))]
+    private bool _showAdvancedConditions;
+
+    /// <summary>The condition types offered in the editor's pickers.</summary>
+    public IReadOnlyList<FormChoice<RuleConditionType>> ConditionTypes =>
+        ShowAdvancedConditions || Conditions.Any(c => AdvancedConditionTypes.Contains(c.Type)) ? AllConditionTypes : BasicConditionTypes;
+
+    /// <summary>The channels and playlists a rule can be limited to; none ticked applies it to all.</summary>
+    [ObservableProperty]
+    private ObservableCollection<ScheduleTargetChoice> _scopeChoices = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasValidationMessage))]
+    private string _validationMessage = string.Empty;
+
+    public bool HasValidationMessage => ValidationMessage.Length > 0;
+
+    public string EditorTitle => EditingRule == null ? "Add rule" : "Edit rule";
+
+    public string SaveLabel => EditingRule == null ? "Add rule" : "Save rule";
+
+    // ===== Test =====
+
+    /// <summary>The library videos a test looks at: all, or one channel's.</summary>
+    [ObservableProperty]
+    private ObservableCollection<FormChoice<int?>> _testSources = new() { new FormChoice<int?>(null, "The whole library") };
+
+    [ObservableProperty]
+    private FormChoice<int?>? _selectedTestSource;
+
+    /// <summary>What the last test found; shown with the log actions until closed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTestResult))]
+    private string _testResult = string.Empty;
+
+    public bool HasTestResult => TestResult.Length > 0;
+
+    /// <summary>The titles of the videos the last test matched.</summary>
+    public ObservableCollection<string> TestMatches { get; } = new();
+
+    // ===== Delete =====
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDeleteConfirmOpen))]
+    private RuleRow? _pendingDelete;
+
+    public bool IsDeleteConfirmOpen => PendingDelete != null;
+
+    /// <summary>Loads the rules the first time the tab is shown; later calls wait for that same load.</summary>
+    public Task EnsureLoadedAsync() => _firstLoad ??= LoadAsync();
+
+    /// <summary>Reloads the rules and the channels and playlists to choose from.</summary>
+    [RelayCommand]
+    private async Task LoadAsync()
+    {
+        try
+        {
+            await LoadChoicesAsync();
+            await LoadRulesAsync();
+            IsLoaded = true;
+            _logger.LogDebug("Rules tab loaded: {Rules} rule(s)", Rules.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading download rules");
+            TestResult = $"Could not load the rules: {ex.Message}";
+        }
+    }
+
+    /// <summary>The channels and playlists to limit a rule to or test against, as they are now; ticks stay.</summary>
+    private async Task LoadChoicesAsync()
+    {
+        var channels = (await _channels.GetAllAsync()).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var playlists = _playlists == null ? [] : (await _playlists.GetAllAsync()).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        _channelNames = channels.ToDictionary(c => c.Id, c => c.Name);
+        _playlistNames = playlists.ToDictionary(p => p.Id, p => p.Name);
+        var chosen = ScopeChoices.Where(c => c.IsChosen).Select(c => (c.ChannelId, c.PlaylistId)).ToHashSet();
+        ScopeChoices = new ObservableCollection<ScheduleTargetChoice>(
+            channels.Select(c => new ScheduleTargetChoice { ChannelId = c.Id, Name = c.Name, IsChosen = chosen.Contains((c.Id, null)) })
+                .Concat(playlists.Select(p => new ScheduleTargetChoice { PlaylistId = p.Id, Name = p.Name, IsChosen = chosen.Contains((null, p.Id)) })));
+        var source = SelectedTestSource?.Value;
+        TestSources = new ObservableCollection<FormChoice<int?>>(
+            new[] { new FormChoice<int?>(null, "The whole library") }.Concat(channels.Select(c => new FormChoice<int?>(c.Id, $"Channel: {c.Name}"))));
+        SelectedTestSource = TestSources.FirstOrDefault(s => s.Value == source) ?? TestSources[0];
+    }
+
+    private async Task LoadRulesAsync()
+    {
+        var rules = (await _ruleService.GetAllRulesAsync()).OrderByDescending(r => r.Priority).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase);
+        Rules = new ObservableCollection<RuleRow>(rules.Select(r => new RuleRow(r, _channelNames, _playlistNames)));
+    }
+
+    // ===== Editor =====
+
+    [RelayCommand]
+    private async Task ShowAddRuleAsync()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "AddRule" });
+        await EnsureLoadedAsync();
+        try
+        {
+            // Channels and playlists added since the tab was first shown can be chosen too
+            await LoadChoicesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not load the channels and playlists for the rule editor");
+        }
+
+        OpenEditor(null);
+        Conditions.Add(new ConditionEditor());
+        OnPropertyChanged(nameof(ConditionTypes));
+    }
+
+    [RelayCommand]
+    private void ShowEditRule(RuleRow? row)
+    {
+        if (row == null)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "EditRule", RuleId = row.Rule.Id, row.Name });
+        OpenEditor(row.Rule);
+        RuleName = row.Rule.Name;
+        SelectedEffect = Effects.First(e => e.Value == row.Rule.GetActions().Effect);
+        SelectedLogic = LogicOperators.First(l => l.Value == row.Rule.LogicOperator);
+        foreach (var condition in row.Rule.GetConditions())
+        {
+            if (condition.Type == RuleConditionType.ChannelIs)
+            {
+                var scope = ReadScope(condition.Value);
+                foreach (var choice in ScopeChoices)
+                    choice.IsChosen |= scope != null && ((choice.ChannelId is int c && scope.ChannelIds.Contains(c)) || (choice.PlaylistId is int p && scope.PlaylistIds.Contains(p)));
+            }
+            else
+            {
+                Conditions.Add(ConditionEditor.From(condition));
+            }
+        }
+
+        ShowAdvancedConditions = Conditions.Any(c => AdvancedConditionTypes.Contains(c.Type));
+        OnPropertyChanged(nameof(ConditionTypes));
+    }
+
+    private void OpenEditor(DownloadRule? editing)
+    {
+        EditingRule = editing;
+        RuleName = string.Empty;
+        SelectedEffect = Effects[0];
+        SelectedLogic = LogicOperators[0];
+        Conditions.Clear();
+        ShowAdvancedConditions = false;
+        foreach (var choice in ScopeChoices)
+            choice.IsChosen = false;
+        ValidationMessage = string.Empty;
+        IsEditorOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseEditor()
+    {
+        IsEditorOpen = false;
+        EditingRule = null;
+        ValidationMessage = string.Empty;
+    }
+
+    [RelayCommand]
+    private void AddCondition()
+    {
+        Conditions.Add(new ConditionEditor());
+        OnPropertyChanged(nameof(ConditionTypes));
+    }
+
+    [RelayCommand]
+    private void RemoveCondition(ConditionEditor? condition)
+    {
+        if (condition != null)
+            Conditions.Remove(condition);
+        OnPropertyChanged(nameof(ConditionTypes));
+    }
+
+    /// <summary>The rule the editor describes, or why it cannot be saved.</summary>
+    internal (DownloadRule? Rule, string? Problem) BuildRule()
+    {
+        if (string.IsNullOrWhiteSpace(RuleName))
+            return (null, "Give the rule a name");
+
+        var conditions = new List<RuleCondition>();
+        foreach (var editor in Conditions)
+        {
+            var (condition, problem) = editor.ToCondition();
+            if (problem != null)
+                return (null, problem);
+            conditions.Add(condition!);
+        }
+
+        var scope = new RuleScope
+        {
+            ChannelIds = ScopeChoices.Where(c => c.IsChosen && c.ChannelId.HasValue).Select(c => c.ChannelId!.Value).ToList(),
+            PlaylistIds = ScopeChoices.Where(c => c.IsChosen && c.PlaylistId.HasValue).Select(c => c.PlaylistId!.Value).ToList()
+        };
+        if (scope.ChannelIds.Count + scope.PlaylistIds.Count > 0)
+            conditions.Add(new RuleCondition { Type = RuleConditionType.ChannelIs, Value = JsonSerializer.Serialize(scope) });
+        if (conditions.Count == 0)
+            return (null, "Add a condition, or limit the rule to channels or playlists");
+
+        var rule = new DownloadRule
+        {
+            Name = RuleName.Trim(),
+            LogicOperator = SelectedLogic.Value,
+            ConditionsJson = "[]",
+            ActionsJson = "{}"
+        };
+        rule.SetConditions(conditions);
+        var actions = EditingRule?.GetActions() ?? new RuleAction();
+        actions.Effect = SelectedEffect.Value;
+        rule.SetActions(actions);
+        return (rule, null);
+    }
+
+    [RelayCommand]
+    private async Task SaveRuleAsync()
+    {
+        var editing = EditingRule;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = editing == null ? "SaveNewRule" : "SaveRule", RuleId = editing?.Id, Name = RuleName, Effect = SelectedEffect.Value, Conditions = Conditions.Count });
+        var (built, problem) = BuildRule();
+        if (problem != null)
+        {
+            ValidationMessage = problem;
+            _logger.LogWarning("Rule not saved: {Problem}", problem);
+            return;
+        }
+
+        try
+        {
+            if (editing == null)
+            {
+                built!.Priority = Rules.Count == 0 ? 0 : Rules.Max(r => r.Rule.Priority) + 1;
+                await _ruleService.CreateRuleAsync(built);
+            }
+            else
+            {
+                editing.Name = built!.Name;
+                editing.LogicOperator = built.LogicOperator;
+                editing.ConditionsJson = built.ConditionsJson;
+                editing.ActionsJson = built.ActionsJson;
+                await _ruleService.UpdateRuleAsync(editing);
+            }
+
+            CloseEditor();
+            await LoadRulesAsync();
+            _logger.LogInformation("Rule saved: {RuleName}", built.Name);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving rule {RuleName}", RuleName);
+            ValidationMessage = $"Could not save: {ex.Message}";
+        }
+    }
+
+    // ===== Row actions =====
+
+    [RelayCommand]
+    private async Task ToggleRuleAsync(RuleRow? row)
+    {
+        if (row == null)
+            return;
+
+        row.Rule.IsEnabled = !row.Rule.IsEnabled;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ToggleRule", RuleId = row.Rule.Id, row.Name, row.Rule.IsEnabled });
+        try
+        {
+            await _ruleService.UpdateRuleAsync(row.Rule);
+        }
+        catch (Exception ex)
+        {
+            row.Rule.IsEnabled = !row.Rule.IsEnabled;
+            _logger.LogError(ex, "Error switching rule {RuleName}", row.Name);
+            TestResult = $"Could not switch {row.Name}: {ex.Message}";
+        }
+
+        await LoadRulesAsync();
+    }
+
+    [RelayCommand]
+    private Task MoveRuleUpAsync(RuleRow? row) => MoveAsync(row, -1);
+
+    [RelayCommand]
+    private Task MoveRuleDownAsync(RuleRow? row) => MoveAsync(row, 1);
+
+    /// <summary>Swaps the rule with its neighbour; priorities are numbered again from the list's order and saved.</summary>
+    private async Task MoveAsync(RuleRow? row, int step)
+    {
+        if (row == null)
+            return;
+        var order = Rules.ToList();
+        var index = order.IndexOf(row);
+        var other = index + step;
+        if (index < 0 || other < 0 || other >= order.Count)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = step < 0 ? "MoveRuleUp" : "MoveRuleDown", RuleId = row.Rule.Id, row.Name });
+        (order[index], order[other]) = (order[other], order[index]);
+        try
+        {
+            for (var i = 0; i < order.Count; i++)
+            {
+                var priority = order.Count - i;
+                if (order[i].Rule.Priority == priority)
+                    continue;
+                order[i].Rule.Priority = priority;
+                await _ruleService.UpdateRuleAsync(order[i].Rule);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error moving rule {RuleName}", row.Name);
+            TestResult = $"Could not move {row.Name}: {ex.Message}";
+        }
+
+        await LoadRulesAsync();
+    }
+
+    [RelayCommand]
+    private void RequestDeleteRule(RuleRow? row) => PendingDelete = row;
+
+    [RelayCommand]
+    private void CancelDelete() => PendingDelete = null;
+
+    [RelayCommand]
+    private async Task ConfirmDeleteAsync()
+    {
+        var row = PendingDelete;
+        PendingDelete = null;
+        if (row == null)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "DeleteRule", RuleId = row.Rule.Id, row.Name });
+        try
+        {
+            await _ruleService.DeleteRuleAsync(row.Rule.Id);
+            Rules.Remove(row);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting rule {RuleName}", row.Name);
+            TestResult = $"Could not delete {row.Name}: {ex.Message}";
+        }
+    }
+
+    // ===== Test =====
+
+    /// <summary>Tests the rule in the editor against the library, without saving it or changing anything.</summary>
+    [RelayCommand]
+    private async Task TestEditedRuleAsync()
+    {
+        var (rule, problem) = BuildRule();
+        if (problem != null)
+        {
+            ValidationMessage = problem;
+            return;
+        }
+
+        ValidationMessage = string.Empty;
+        rule!.IsEnabled = true;
+        await TestAsync(rule);
+    }
+
+    /// <summary>Tests a saved rule against the library; nothing is changed, its match count included.</summary>
+    [RelayCommand]
+    private Task TestRuleAsync(RuleRow? row) => row == null ? Task.CompletedTask : TestAsync(new DownloadRule
+    {
+        Name = row.Rule.Name,
+        LogicOperator = row.Rule.LogicOperator,
+        ConditionsJson = row.Rule.ConditionsJson,
+        ActionsJson = row.Rule.ActionsJson,
+        IsEnabled = true
+    });
+
+    /// <summary>
+    /// Judges the rule against the newest <see cref="TestSampleSize"/> videos of the library, or of the chosen
+    /// channel, and lists the matches. Nothing is written.
+    /// </summary>
+    internal async Task TestAsync(DownloadRule rule)
+    {
+        var channelId = SelectedTestSource?.Value;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "TestRule", rule.Name, ChannelId = channelId });
+        try
+        {
+            var sample = await _videos.GetPageAsync(new LibraryFilter { ChannelId = channelId }, VideoSortBy.DateCreated, true, 0, TestSampleSize);
+            var context = new RuleContext(null, null, DateTime.UtcNow, FoundByCheck: false);
+            var results = sample.Select(v => (Video: v, Result: RuleEvaluator.Evaluate(rule, v, context))).ToList();
+            var matches = results.Where(r => r.Result.Matches).Select(r => r.Video.Title).ToList();
+            var unknown = results.Where(r => r.Result.Unknown != null).GroupBy(r => r.Result.Unknown!).Select(g => $"{g.Key} unknown for {g.Count()}").ToList();
+            TestMatches.Clear();
+            foreach (var title in matches)
+                TestMatches.Add(title);
+            var effect = rule.GetActions().Effect == RuleEffect.Skip ? "skip" : "download";
+            TestResult = $"{rule.Name}: {matches.Count} of {sample.Count} videos match and would {effect}" +
+                         (unknown.Count == 0 ? "." : $"; not judged: {string.Join(", ", unknown)}.") +
+                         (matches.Count == 0 ? string.Empty : $"{Environment.NewLine}{string.Join(Environment.NewLine, matches.Take(50))}");
+            _logger.LogInformation("Rule test {RuleName}: {Matches} of {Count} match", rule.Name, matches.Count, sample.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing rule {RuleName}", rule.Name);
+            TestResult = $"Could not test {rule.Name}: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void CloseTestResult()
+    {
+        TestResult = string.Empty;
+        TestMatches.Clear();
+    }
+
+    /// <summary>The channels and playlists of a channel condition, or null when it cannot be read.</summary>
+    internal static RuleScope? ReadScope(string value)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<RuleScope>(value);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}

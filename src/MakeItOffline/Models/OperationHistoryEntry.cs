@@ -13,6 +13,9 @@ public partial class OperationHistoryEntry : ObservableObject
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public string? VpnRoute { get; set; }
 
+    /// <summary>The batch its found videos were queued as, when batch limits applied.</summary>
+    public Guid? BatchId { get; set; }
+
     [ObservableProperty]
     private OperationType _operationType;
 
@@ -127,7 +130,9 @@ public enum OperationType
     Check,
     Import,
     Export,
-    Conversion
+    Conversion,
+    /// <summary>Auto-delete of old downloads</summary>
+    Cleanup
 }
 
 public enum OperationStatus

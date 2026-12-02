@@ -566,6 +566,11 @@ public partial class VideoRepository : IVideoRepository
             query = query.Where(v => v.IsFavorite);
         }
 
+        if (filter.ArchivedOnly)
+        {
+            query = query.Where(v => v.IsArchived);
+        }
+
         if (filter.Downloaded is { } downloaded)
         {
             query = downloaded ? query.Where(v => v.FilePath != null) : query.Where(v => v.FilePath == null);
@@ -956,6 +961,25 @@ public partial class VideoRepository : IVideoRepository
         await context.SaveChangesAsync();
         _cacheService?.InvalidateGroup("videos");
         return video;
+    }
+
+    public async Task<int> SetArchivedAsync(IReadOnlyCollection<int> videoIds, bool archived)
+    {
+        if (videoIds.Count == 0)
+            return 0;
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var ids = videoIds.Distinct().ToList();
+        var videos = await context.Videos.Where(v => ids.Contains(v.Id) && v.IsArchived != archived).ToListAsync();
+        foreach (var video in videos)
+        {
+            video.IsArchived = archived;
+            video.ArchivedAt = archived ? DateTime.UtcNow : null;
+        }
+
+        await context.SaveChangesAsync();
+        _cacheService?.InvalidateGroup("videos");
+        return videos.Count;
     }
 
     internal static IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)

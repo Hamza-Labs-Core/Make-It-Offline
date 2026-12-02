@@ -40,6 +40,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<TranslationHistory> TranslationHistories { get; set; } = null!;
     public DbSet<Collection> Collections { get; set; } = null!;
     public DbSet<ScheduledDownload> ScheduledDownloads { get; set; } = null!;
+    public DbSet<ScheduledDownloadTarget> ScheduledDownloadTargets { get; set; } = null!;
     public DbSet<DownloadRule> DownloadRules { get; set; } = null!;
     public DbSet<SiteCredential> SiteCredentials { get; set; } = null!;
     public DbSet<VpnServer> VpnServers { get; set; } = null!;
@@ -576,6 +577,32 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(s => s.NextRunTime);
             entity.HasIndex(s => s.ChannelId);
             entity.HasIndex(s => new { s.IsEnabled, s.NextRunTime }); // For finding due schedules efficiently
+
+            entity.HasMany(s => s.Targets)
+                .WithOne()
+                .HasForeignKey(t => t.ScheduledDownloadId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // The channels and playlists a schedule checks; a removed channel or playlist leaves its schedules
+        modelBuilder.Entity<ScheduledDownloadTarget>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+            entity.Ignore(t => t.Name);
+
+            entity.HasOne(t => t.Channel)
+                .WithMany()
+                .HasForeignKey(t => t.ChannelId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(t => t.Playlist)
+                .WithMany()
+                .HasForeignKey(t => t.PlaylistId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(t => t.ScheduledDownloadId);
+            entity.HasIndex(t => t.ChannelId);
+            entity.HasIndex(t => t.PlaylistId);
         });
 
         // DownloadRule configuration

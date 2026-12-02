@@ -89,6 +89,48 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty]
     private int _perDomainConcurrentLimit = 2;
 
+    /// <summary>Stop each batch of downloads (Download All, a schedule run) after this many videos; 0 = no limit.</summary>
+    [ObservableProperty]
+    private int _batchStopAfterVideos;
+
+    /// <summary>Stop each batch after this much was downloaded, in <see cref="BatchStopSizeUnit"/>; 0 = no limit.</summary>
+    [ObservableProperty]
+    private int _batchStopAfterSize;
+
+    /// <summary>"MB" or "GB", for <see cref="BatchStopAfterSize"/>.</summary>
+    [ObservableProperty]
+    private string _batchStopSizeUnit = "MB";
+
+    /// <summary>Stop each batch this many minutes after it was queued; 0 = no limit.</summary>
+    [ObservableProperty]
+    private int _batchStopAfterMinutes;
+
+    /// <summary>
+    /// A download waits (the queue pauses) when the drive it goes to has less free space than this, in GB; 0 = off.
+    /// </summary>
+    [ObservableProperty]
+    private double _pauseDownloadsBelowFreeGb = 2;
+
+    /// <summary>Delete downloaded videos older than <see cref="AutoDeleteOlderThanDays"/> (off by default).</summary>
+    [ObservableProperty]
+    private bool _autoDeleteEnabled;
+
+    /// <summary>Age, in days since the download, after which auto-delete removes a video's files.</summary>
+    [ObservableProperty]
+    private int _autoDeleteOlderThanDays = 30;
+
+    /// <summary>Auto-delete only videos marked watched.</summary>
+    [ObservableProperty]
+    private bool _autoDeleteOnlyWatched;
+
+    /// <summary>Auto-delete never removes favourites (on by default). Archived videos are never removed.</summary>
+    [ObservableProperty]
+    private bool _autoDeleteKeepFavorites = true;
+
+    /// <summary>When auto-delete last ran by itself (UTC), so it runs once a day.</summary>
+    [ObservableProperty]
+    private DateTime? _autoDeleteLastRunUtc;
+
     [ObservableProperty]
     private string _preferredQuality = "best";
 
@@ -110,6 +152,13 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private int _subscriptionPollingIntervalMinutes = 30;
+
+    /// <summary>
+    /// Stop checking a channel address after this many videos already in the library in a row (newest come first).
+    /// 0 checks every entry.
+    /// </summary>
+    [ObservableProperty]
+    private int _stopCheckAfterKnownVideos;
 
     /// <summary>
     /// Log level for application logging

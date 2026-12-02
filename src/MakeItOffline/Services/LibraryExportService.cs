@@ -114,6 +114,7 @@ public class LibraryExportService : ILibraryExportService
         // Build URL lookup maps for efficient reference resolution
         var videoUrlMap = videos.ToDictionary(v => v.Id, v => v.Url);
         var channelUrlMap = channels.ToDictionary(c => c.Id, c => c.Url);
+        var playlistUrlMap = playlists.ToDictionary(p => p.Id, p => p.Url);
         var profileNameMap = profiles.ToDictionary(p => p.Id, p => p.Name);
 
         // Create export object
@@ -152,7 +153,20 @@ public class LibraryExportService : ILibraryExportService
                 NextRunTime = s.NextRunTime,
                 IsEnabled = s.IsEnabled,
                 DownloadProfileName = s.DownloadProfileId is int p && profileNameMap.TryGetValue(p, out var name) ? name : null,
-                CreatedAt = s.CreatedAt
+                CreatedAt = s.CreatedAt,
+                TargetKind = s.TargetKind.ToString(),
+                TargetChannelUrls = s.Targets
+                    .Where(t => t.ChannelId is int c && channelUrlMap.ContainsKey(c))
+                    .Select(t => channelUrlMap[t.ChannelId!.Value]).ToList(),
+                TargetPlaylistUrls = s.Targets
+                    .Where(t => t.PlaylistId is int pl && playlistUrlMap.ContainsKey(pl))
+                    .Select(t => playlistUrlMap[t.PlaylistId!.Value]).ToList(),
+                Mode = s.Mode.ToString(),
+                IntervalMinutes = s.IntervalMinutes,
+                Weekdays = s.Weekdays.ToString(),
+                LimitVideos = s.LimitVideos,
+                LimitMegabytes = s.LimitMegabytes,
+                LimitMinutes = s.LimitMinutes
             }).ToList()
         };
 
@@ -1142,7 +1156,7 @@ public class LibraryExportService : ILibraryExportService
                 CreatedAt = r.CreatedAt
             })
             .ToList();
-        var schedules = await context.ScheduledDownloads.AsNoTracking().ToListAsync(cancellationToken);
+        var schedules = await context.ScheduledDownloads.AsNoTracking().Include(s => s.Targets).ToListAsync(cancellationToken);
         var members = await context.Set<PlaylistVideo>().AsNoTracking()
             .OrderBy(pv => pv.Position)
             .Select(pv => new { Playlist = pv.Playlist.Url, Video = pv.Video.Url })
@@ -1375,7 +1389,8 @@ public class LibraryExportService : ILibraryExportService
         foreach (var schedule in export.ScheduledDownloads)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var existing = await context.ScheduledDownloads.FirstOrDefaultAsync(s => s.Name == schedule.Name, cancellationToken);
+            var existing = await context.ScheduledDownloads.Include(s => s.Targets)
+                .FirstOrDefaultAsync(s => s.Name == schedule.Name, cancellationToken);
             if (existing != null && strategy == ImportMergeStrategy.Skip)
             {
                 result.Statistics.SchedulesSkipped++;
@@ -1398,6 +1413,14 @@ public class LibraryExportService : ILibraryExportService
             target.NextRunTime = schedule.NextRunTime == default ? DateTime.UtcNow.AddDays(1) : schedule.NextRunTime;
             target.IsEnabled = schedule.IsEnabled;
             target.DownloadProfileId = schedule.DownloadProfileName != null && profiles.TryGetValue(schedule.DownloadProfileName, out var profileId) ? profileId : null;
+            target.TargetKind = Enum.TryParse<ScheduleTargetKind>(schedule.TargetKind, true, out var kind) ? kind : ScheduleTargetKind.Chosen;
+            target.Mode = Enum.TryParse<ScheduleMode>(schedule.Mode, true, out var mode) ? mode : ScheduleMode.CheckAndDownload;
+            target.IntervalMinutes = schedule.IntervalMinutes;
+            target.Weekdays = Enum.TryParse<ScheduleWeekdays>(schedule.Weekdays, true, out var days) ? days : ScheduleWeekdays.None;
+            target.LimitVideos = schedule.LimitVideos;
+            target.LimitMegabytes = schedule.LimitMegabytes;
+            target.LimitMinutes = schedule.LimitMinutes;
+            await SetScheduleTargetsAsync(context, target, schedule, channels, result, cancellationToken);
             if (existing == null)
             {
                 target.CreatedAt = schedule.CreatedAt == default ? DateTime.UtcNow : schedule.CreatedAt;
@@ -1412,6 +1435,35 @@ public class LibraryExportService : ILibraryExportService
         }
 
         await context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Gives a schedule the channels and playlists of the file, found by address. One that is not in the library is
+    /// left out with a warning.
+    /// </summary>
+    private static async Task SetScheduleTargetsAsync(MakeItOfflineDbContext context, ScheduledDownload target, ExportScheduledDownload schedule,
+        ChannelsByAddress channels, ImportResult result, CancellationToken cancellationToken)
+    {
+        if (schedule.TargetChannelUrls.Count == 0 && schedule.TargetPlaylistUrls.Count == 0)
+            return;
+
+        target.Targets.Clear();
+        foreach (var url in schedule.TargetChannelUrls)
+        {
+            if (channels.Find(url) is { } channel)
+                target.Targets.Add(new ScheduledDownloadTarget { ChannelId = channel.Id });
+            else
+                result.Warnings.Add($"Schedule {schedule.Name}: its channel {url} is not in the library.");
+        }
+
+        foreach (var url in schedule.TargetPlaylistUrls)
+        {
+            var playlist = await context.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Url == url, cancellationToken);
+            if (playlist != null)
+                target.Targets.Add(new ScheduledDownloadTarget { PlaylistId = playlist.Id });
+            else
+                result.Warnings.Add($"Schedule {schedule.Name}: its playlist {url} is not in the library.");
+        }
     }
 
     /// <summary>

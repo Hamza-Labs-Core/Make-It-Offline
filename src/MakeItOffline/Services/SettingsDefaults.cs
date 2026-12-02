@@ -60,6 +60,11 @@ public static class SettingsDefaults
 
             case SettingsSection.Subscriptions:
                 settings.SubscriptionPollingIntervalMinutes = defaults.SubscriptionPollingIntervalMinutes;
+                settings.StopCheckAfterKnownVideos = defaults.StopCheckAfterKnownVideos;
+                settings.BatchStopAfterVideos = defaults.BatchStopAfterVideos;
+                settings.BatchStopAfterSize = defaults.BatchStopAfterSize;
+                settings.BatchStopSizeUnit = defaults.BatchStopSizeUnit;
+                settings.BatchStopAfterMinutes = defaults.BatchStopAfterMinutes;
                 settings.Livestreams = defaults.Livestreams;
                 break;
 
@@ -78,6 +83,11 @@ public static class SettingsDefaults
             case SettingsSection.Library:
                 settings.Backup.Mode = defaults.Backup.Mode;
                 settings.Backup.KeepCount = defaults.Backup.KeepCount;
+                settings.PauseDownloadsBelowFreeGb = defaults.PauseDownloadsBelowFreeGb;
+                settings.AutoDeleteEnabled = defaults.AutoDeleteEnabled;
+                settings.AutoDeleteOlderThanDays = defaults.AutoDeleteOlderThanDays;
+                settings.AutoDeleteOnlyWatched = defaults.AutoDeleteOnlyWatched;
+                settings.AutoDeleteKeepFavorites = defaults.AutoDeleteKeepFavorites;
                 break;
 
             case SettingsSection.Tools:
@@ -145,6 +155,7 @@ public static class SettingsDefaults
         target.NewVideos = defaults.NewVideos;
         target.BackupFailed = defaults.BackupFailed;
         target.Livestreams = defaults.Livestreams;
+        target.Storage = defaults.Storage;
         target.OnlyWhenInBackground = defaults.OnlyWhenInBackground;
     }
 

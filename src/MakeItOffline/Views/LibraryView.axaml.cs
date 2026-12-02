@@ -152,6 +152,7 @@ public partial class LibraryView : UserControl
             { Show: not LibraryShow.All } => viewModel.Show.ToString(),
             { WatchFilter: not WatchStateFilter.Any } => viewModel.WatchFilter.ToString(),
             { IsFavoritesFilter: true } => "Favorites",
+            { IsArchivedFilter: true } => "Archived",
             { IsDownloadedFilter: true } => "Downloaded",
             { IsNotDownloadedFilter: true } => "NotDownloaded",
             { IsLivestreamsFilter: true } => "Livestreams",

@@ -132,6 +132,66 @@ public sealed class LibraryExportFormatTests : IDisposable
     }
 
     [Fact]
+    public async Task RoundTrip_ShouldKeepScheduleTargetsModeRepeatAndLimits()
+    {
+        await SeedSourceAsync();
+        await using (var context = _source.Open())
+        {
+            var channel = await context.Channels.SingleAsync();
+            var playlist = await context.Playlists.SingleAsync();
+            context.ScheduledDownloads.Add(new ScheduledDownload
+            {
+                Name = "Weekdays",
+                ScheduleType = ScheduleType.Weekly,
+                Weekdays = ScheduleWeekdays.Monday | ScheduleWeekdays.Friday,
+                Mode = ScheduleMode.CheckOnly,
+                IntervalMinutes = 90,
+                Targets = [new ScheduledDownloadTarget { ChannelId = channel.Id }, new ScheduledDownloadTarget { PlaylistId = playlist.Id }],
+                LimitVideos = 2,
+                LimitMinutes = 30,
+                NextRunTime = DateTime.UtcNow.AddDays(1)
+            });
+            context.ScheduledDownloads.Add(new ScheduledDownload
+            {
+                Name = "Everything",
+                ScheduleType = ScheduleType.Interval,
+                TargetKind = ScheduleTargetKind.All,
+                IntervalMinutes = 360,
+                LimitMegabytes = 500,
+                NextRunTime = DateTime.UtcNow.AddDays(1)
+            });
+            await context.SaveChangesAsync();
+        }
+
+        var result = await _target.ImportAsync(await ExportSourceAsync());
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        await using var target = _target.Open();
+        var weekdays = await target.ScheduledDownloads.Include(s => s.Targets).SingleAsync(s => s.Name == "Weekdays");
+        weekdays.Should().BeEquivalentTo(new
+        {
+            ScheduleType = ScheduleType.Weekly,
+            Weekdays = ScheduleWeekdays.Monday | ScheduleWeekdays.Friday,
+            Mode = ScheduleMode.CheckOnly,
+            TargetKind = ScheduleTargetKind.Chosen,
+            IntervalMinutes = 90,
+            LimitVideos = (int?)2,
+            LimitMegabytes = (int?)null,
+            LimitMinutes = (int?)30
+        }, o => o.ExcludingMissingMembers());
+        var channelId = (await target.Channels.SingleAsync()).Id;
+        var playlistId = (await target.Playlists.SingleAsync()).Id;
+        weekdays.Targets.Select(t => (t.ChannelId, t.PlaylistId)).Should().BeEquivalentTo(
+            new (int?, int?)[] { (channelId, null), (null, playlistId) }, "the targets are found again by their addresses");
+
+        var everything = await target.ScheduledDownloads.SingleAsync(s => s.Name == "Everything");
+        everything.TargetKind.Should().Be(ScheduleTargetKind.All);
+        everything.ScheduleType.Should().Be(ScheduleType.Interval);
+        everything.IntervalMinutes.Should().Be(360);
+        everything.LimitMegabytes.Should().Be(500);
+    }
+
+    [Fact]
     public async Task RoundTrip_ShouldKeepVideoMarksTagsCollectionsAndTheLibraryFoldersOfChannelsAndPlaylists()
     {
         var since = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);

@@ -441,6 +441,7 @@
                 SelectionChanged="StatusFilterComboBox_SelectionChanged">
         <ComboBoxItem Content="All Videos" Tag="All" />
         <ComboBoxItem Content="Favorites" Tag="Favorites" />
+        <ComboBoxItem Content="Archived" Tag="Archived" />
         <ComboBoxItem Content="Downloaded" Tag="Downloaded" />
         <ComboBoxItem Content="Not Downloaded" Tag="NotDownloaded" />
         <ComboBoxItem Content="Livestreams" Tag="Livestreams" />
@@ -603,7 +604,7 @@
 
           <Button Content="More marks…"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
-                  ToolTip.Tip="New, watch later and bookmarks for the selected videos"
+                  ToolTip.Tip="New, watch later, bookmarks and archive for the selected videos"
                   Classes="OnAccentButton">
             <Button.Flyout>
               <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -614,6 +615,10 @@
                 <Separator />
                 <MenuItem Header="Bookmark" Command="{Binding BookmarkCommand}" />
                 <MenuItem Header="Remove bookmark" Command="{Binding RemoveBookmarkCommand}" />
+                <Separator />
+                <MenuItem Header="Archive (keep)" Command="{Binding ArchiveCommand}"
+                          ToolTip.Tip="Keep the selected videos: archived videos are never auto-deleted. Files do not move." />
+                <MenuItem Header="Unarchive" Command="{Binding UnarchiveCommand}" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -748,6 +753,19 @@
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding IsWaitingLivestream}"
                               ToolTip.Tip="Record a live stream now, or an upcoming one when it starts" />
+                    <Separator />
+                    <MenuItem Header="Archive (keep)"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ArchiveCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding !IsArchived}" />
+                    <MenuItem Header="Unarchive"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsArchived}" />
+                    <MenuItem Header="Download again"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsFileRemoved}" />
                   </ContextMenu>
                 </Border.ContextMenu>
                 <Grid ColumnDefinitions="Auto,128,*,Auto">
@@ -898,6 +916,19 @@
                                   ToolTip.Tip="Archived"
                                   IsVisible="{Binding IsArchived}" />
                       </StackPanel>
+
+                      <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                              BorderBrush="{DynamicResource WarningBrush}"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="Auto-delete removed the files; right-click > Download again brings it back"
+                              IsVisible="{Binding IsFileRemoved}">
+                        <TextBlock Text="Removed (auto-delete)"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                      </Border>
 
                       <TextBlock FontSize="13"
                                  Foreground="{DynamicResource TextSecondaryBrush}"
@@ -1114,6 +1145,19 @@
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding IsWaitingLivestream}"
                                 ToolTip.Tip="Record a live stream now, or an upcoming one when it starts" />
+                      <Separator />
+                      <MenuItem Header="Archive (keep)"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ArchiveCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding !IsArchived}" />
+                      <MenuItem Header="Unarchive"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsArchived}" />
+                      <MenuItem Header="Download again"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsFileRemoved}" />
                     </ContextMenu>
                   </Border.ContextMenu>
                   <Grid RowDefinitions="126,*">
@@ -1210,6 +1254,20 @@
                                         Foreground="White" />
                             </Border>
                           </StackPanel>
+
+                          <!-- Removed by auto-delete -->
+                          <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                                  VerticalAlignment="Top"
+                                  HorizontalAlignment="Left"
+                                  Margin="4"
+                                  Padding="4,1"
+                                  CornerRadius="3"
+                                  ToolTip.Tip="Auto-delete removed the files; right-click > Download again brings it back"
+                                  IsVisible="{Binding IsFileRemoved}">
+                            <TextBlock Text="Removed (auto-delete)"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                          </Border>
 
                           <!-- Duration badge -->
                           <Border Background="{DynamicResource OverlayBackgroundBrush}"

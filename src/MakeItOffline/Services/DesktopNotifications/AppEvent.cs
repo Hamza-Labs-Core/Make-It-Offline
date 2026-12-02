@@ -19,7 +19,13 @@ public enum AppEvent
     LivestreamStarted,
 
     /// <summary>A watched live stream ended.</summary>
-    LivestreamEnded
+    LivestreamEnded,
+
+    /// <summary>Downloads paused because a drive is below the free-space limit.</summary>
+    LowDiskSpace,
+
+    /// <summary>Auto-delete removed old downloads by itself (the daily run).</summary>
+    AutoDeleted
 }
 
 /// <summary>An operating-system notification: its text, and the screen a click on it shows.</summary>

@@ -73,8 +73,11 @@ public sealed class DesktopNotificationTests
     [InlineData(AppEvent.BackupFailed)]
     [InlineData(AppEvent.LivestreamStarted)]
     [InlineData(AppEvent.LivestreamEnded)]
+    [InlineData(AppEvent.LowDiskSpace)]
+    [InlineData(AppEvent.AutoDeleted)]
     public void EachEvent_ShouldHaveItsOwnSwitch(AppEvent appEvent)
     {
+        _settings.Notifications.Storage = appEvent is not (AppEvent.LowDiskSpace or AppEvent.AutoDeleted);
         _settings.Notifications.Livestreams = appEvent is not (AppEvent.LivestreamStarted or AppEvent.LivestreamEnded);
         _settings.Notifications.DownloadFinished = appEvent != AppEvent.DownloadFinished;
         _settings.Notifications.DownloadFailed = appEvent != AppEvent.DownloadFailed;

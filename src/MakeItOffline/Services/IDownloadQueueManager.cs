@@ -27,6 +27,12 @@ public interface IDownloadQueueManager
     /// </summary>
     Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId);
     Task AddBatchToQueueAsync(IEnumerable<string> urls, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
+
+    /// <summary>
+    /// Queues the videos as one batch on the route: when one of the limits is reached, running downloads finish and
+    /// the batch's waiting videos are taken off the queue (<see cref="DownloadBatch.Stopped"/>).
+    /// </summary>
+    Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<string> urls, string? vpnRoute, BatchLimits limits);
     Task RemoveFromQueueAsync(Guid queueId);
     Task RemoveBatchFromQueueAsync(IEnumerable<Guid> queueIds);
     Task ClearCompletedAsync();
@@ -64,6 +70,19 @@ public interface IDownloadQueueManager
 
     /// <summary>Ends a recording and keeps what was recorded as a playable file. Cancel discards it instead.</summary>
     Task StopRecordingAsync(Guid queueId);
+
+    /// <summary>Whether the queue is held because a drive is below the free-space limit (cleared by Resume all).</summary>
+    bool IsPausedForDiskSpace => false;
+
+    /// <summary>
+    /// Raised once when a download finds its drive below the free-space limit and the queue pauses. The text names the
+    /// drive and its free space.
+    /// </summary>
+    event EventHandler<string>? PausedForDiskSpace
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary>

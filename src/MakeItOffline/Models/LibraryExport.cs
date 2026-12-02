@@ -265,6 +265,29 @@ public class ExportScheduledDownload
     public bool IsEnabled { get; set; }
     public string? DownloadProfileName { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>What it checks: "Chosen" (the target addresses), "All" subscriptions, or "Url". Since 2.0.</summary>
+    public string TargetKind { get; set; } = "Chosen";
+
+    /// <summary>The channels it checks, by address. Since 2.0.</summary>
+    public List<string> TargetChannelUrls { get; set; } = new();
+
+    /// <summary>The playlists it checks, by address. Since 2.0.</summary>
+    public List<string> TargetPlaylistUrls { get; set; } = new();
+
+    /// <summary>"CheckAndDownload" or "CheckOnly". Since 2.0.</summary>
+    public string Mode { get; set; } = "CheckAndDownload";
+
+    /// <summary>Minutes between runs of an Interval schedule. Since 2.0.</summary>
+    public int IntervalMinutes { get; set; }
+
+    /// <summary>The days a weekly schedule runs on, e.g. "Monday, Friday"; "None" is the day of its date. Since 2.0.</summary>
+    public string Weekdays { get; set; } = "None";
+
+    /// <summary>Its own batch limits; null uses Settings. Since 2.0.</summary>
+    public int? LimitVideos { get; set; }
+    public int? LimitMegabytes { get; set; }
+    public int? LimitMinutes { get; set; }
 }
 
 /// <summary>

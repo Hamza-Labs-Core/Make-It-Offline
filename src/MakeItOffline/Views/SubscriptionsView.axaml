@@ -611,6 +611,11 @@
             <TabItem Header="Schedules" IsVisible="{Binding HasSchedules}">
                 <views:SchedulesTab DataContext="{Binding Schedules}" />
             </TabItem>
+
+            <!-- Rules Tab: loaded the first time it is shown -->
+            <TabItem Header="Rules" IsVisible="{Binding HasRules}">
+                <views:RulesTab DataContext="{Binding Rules}" />
+            </TabItem>
         </TabControl>
 
         <!-- Status Message Bar -->

@@ -684,6 +684,33 @@ public class InitializationService
             {
                 await schedulerService.StartAsync();
                 Log.Information("SchedulerService started successfully");
+
+                // At-startup schedules run once per launch, in the background, so the window does not wait for them
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var ran = await schedulerService.RunStartupSchedulesAsync();
+                        Log.Information("At-startup schedules done: {Count} ran", ran);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error(ex, "At-startup schedules failed");
+                    }
+                });
+            }
+
+            // Auto-delete of old downloads (Settings > Storage): 5 minutes after startup, then once a day when on
+            var autoDelete = _serviceProvider.GetService<IAutoDeleteService>();
+            var storageSettings = _serviceProvider.GetService<Models.AppSettings>();
+            if (autoDelete != null && storageSettings != null)
+            {
+                var saver = _serviceProvider.GetService<SettingsService>();
+                _ = Task.Run(() => AutoDeleteRunner.RunInBackgroundAsync(
+                    autoDelete, () => storageSettings, OperationsHistoryService.Instance,
+                    s => saver?.SaveSettingsAsync(s) ?? Task.CompletedTask,
+                    TimeSpan.FromMinutes(5), TimeSpan.FromHours(1)));
+                Log.Information("Auto-delete scheduled: first check in 5 minutes, Enabled={Enabled}", storageSettings.AutoDeleteEnabled);
             }
 
             // Start the clipboard monitoring service

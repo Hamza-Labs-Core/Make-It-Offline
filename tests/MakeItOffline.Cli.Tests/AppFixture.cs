@@ -19,6 +19,8 @@ public sealed class AppFixture : IAsyncLifetime
     public const int SeededVideos = 40;
     public const int SeededDownloads = 10;
     public const string SeededSchedule = "Seeded nightly";
+    public const string SeededRule = "Seeded rule";
+    public const int FakeFreeSpaceGb = 500;
 
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(150);
 
@@ -49,6 +51,9 @@ public sealed class AppFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("FAKE_YTDLP_LIVE_STATE_FILE", LiveStateFile);
 
         Environment.SetEnvironmentVariable(SystemShell.SuppressVariable, "1");
+        // Every drive reports 500 GB free, so downloads never depend on the test machine's disk; StorageTests raises
+        // the pause limit above it to see the queue pause
+        Environment.SetEnvironmentVariable(SystemDriveInfoProvider.FakeFreeSpaceVariable, FakeFreeSpaceGb.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         await SeedAsync();
         await StartAsync();
@@ -385,6 +390,11 @@ public sealed class AppFixture : IAsyncLifetime
             NextRunTime = DateTime.UtcNow.AddDays(2),
             CreatedAt = DateTime.UtcNow
         });
+
+        // A rule that is switched off, so it changes no check of the other tests
+        var rule = new DownloadRule { Name = SeededRule, IsEnabled = false, ConditionsJson = "[]", ActionsJson = "{}" };
+        rule.SetConditions([new RuleCondition { Type = RuleConditionType.TitleContains, Value = "only the seeded rule" }]);
+        context.DownloadRules.Add(rule);
 
         for (var i = 1; i <= SeededVideos; i++)
         {

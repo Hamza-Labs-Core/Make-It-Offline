@@ -78,11 +78,14 @@ public sealed class ScheduledDownloadViewModelTests : IDisposable
             CreatedAt = DateTime.UtcNow
         });
 
-    private void FillForm(string name, Channel? channel = null, string url = "", ScheduleType type = ScheduleType.Daily, DateTime? local = null)
+    private void FillForm(string name, Channel? channel = null, string url = "", ScheduleType type = ScheduleType.Daily, DateTime? local = null, bool urlKind = false)
     {
         var when = local ?? DateTime.Now.AddDays(1);
         _viewModel.NewScheduleName = name;
-        _viewModel.NewScheduleChannel = channel;
+        foreach (var choice in _viewModel.TargetChoices)
+            choice.IsChosen = channel != null && choice.ChannelId == channel.Id;
+        _viewModel.SelectedTargetKind = ScheduledDownloadViewModel.TargetKinds.Single(k =>
+            k.Value == (urlKind || url.Length > 0 ? ScheduleTargetKind.Url : ScheduleTargetKind.Chosen));
         _viewModel.NewScheduleUrl = url;
         _viewModel.NewScheduleType = type;
         _viewModel.NewScheduleDate = new DateTimeOffset(when.Date);
@@ -103,6 +106,7 @@ public sealed class ScheduledDownloadViewModelTests : IDisposable
 
         _viewModel.Schedules.Select(s => s.Name).Should().Equal("Nightly");
         _viewModel.AvailableChannels.Should().ContainSingle(c => c.Name == "Seeded channel");
+        _viewModel.TargetChoices.Should().ContainSingle(c => c.Label == "Channel: Seeded channel");
         _watchedRepository.Verify(r => r.GetAllAsync(), Times.Once);
     }
 
@@ -114,19 +118,19 @@ public sealed class ScheduledDownloadViewModelTests : IDisposable
 
         await _viewModel.SaveScheduleCommand.ExecuteAsync(null);
 
-        _viewModel.ValidationMessage.Should().Be("Choose a channel or enter a URL");
+        _viewModel.ValidationMessage.Should().Be("Choose at least one channel or playlist");
         _viewModel.IsFormOpen.Should().BeTrue();
         (await _repository.GetAllAsync()).Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData("", "https://www.youtube.com/watch?v=x", false, "Give the schedule a name")]
-    [InlineData("Both", "https://www.youtube.com/watch?v=x", true, "Choose a channel or enter a URL, not both")]
-    [InlineData("Bad url", "not a url", false, "Not a web address: not a url")]
-    public async Task Add_WithAMistake_ShouldSayWhat(string name, string url, bool withChannel, string message)
+    [InlineData("", "https://www.youtube.com/watch?v=x", "Give the schedule a name")]
+    [InlineData("No URL", "", "Enter a URL to download")]
+    [InlineData("Bad url", "not a url", "Not a web address: not a url")]
+    public async Task Add_WithAMistake_ShouldSayWhat(string name, string url, string message)
     {
         await _viewModel.ShowAddDialogCommand.ExecuteAsync(null);
-        FillForm(name, withChannel ? _viewModel.AvailableChannels[0] : null, url);
+        FillForm(name, url: url, urlKind: true);
 
         await _viewModel.SaveScheduleCommand.ExecuteAsync(null);
 
@@ -172,14 +176,17 @@ public sealed class ScheduledDownloadViewModelTests : IDisposable
         _viewModel.ValidationMessage.Should().BeEmpty();
         _viewModel.IsFormOpen.Should().BeFalse();
         var saved = (await _repository.GetAllAsync()).Single();
-        saved.ChannelId.Should().Be(_channel.Id);
+        saved.Targets.Should().ContainSingle().Which.ChannelId.Should().Be(_channel.Id);
+        saved.ChannelId.Should().BeNull("targets replace the single channel");
+        saved.TargetKind.Should().Be(ScheduleTargetKind.Chosen);
+        saved.Mode.Should().Be(ScheduleMode.CheckAndDownload);
         saved.Url.Should().BeNull();
         saved.ScheduleType.Should().Be(ScheduleType.Daily);
         saved.NextRunTime.Should().Be(local.ToUniversalTime());
         saved.LocalNextRunTime.Should().Be(local);
         saved.IsEnabled.Should().BeTrue();
         _viewModel.Schedules.Should().ContainSingle(s => s.Name == "Nightly" && s.Target == "Seeded channel");
-        _viewModel.Schedules[0].Description.Should().Be($"Daily at {local:t}");
+        _viewModel.Schedules[0].Description.Should().Be($"Daily at {local:t} · Check and download");
     }
 
     [Fact]
@@ -205,7 +212,7 @@ public sealed class ScheduledDownloadViewModelTests : IDisposable
 
         _viewModel.FormTitle.Should().Be("Edit schedule");
         _viewModel.NewScheduleName.Should().Be("Nightly");
-        _viewModel.NewScheduleChannel.Should().BeSameAs(_viewModel.AvailableChannels[0]);
+        _viewModel.ChosenTargets.Should().ContainSingle().Which.ChannelId.Should().Be(_channel.Id);
         _viewModel.NewScheduleType.Should().Be(ScheduleType.Daily);
         (_viewModel.NewScheduleDate!.Value.Date + _viewModel.NewScheduleTime!.Value).Should().Be(_viewModel.Schedules[0].LocalNextRunTime);
 
@@ -300,13 +307,103 @@ public sealed class ScheduledDownloadViewModelTests : IDisposable
 
         _viewModel.IsFormOpen.Should().BeTrue();
         _viewModel.FormTitle.Should().Be("Add schedule");
-        _viewModel.NewScheduleChannel!.Id.Should().Be(_channel.Id);
+        _viewModel.ChosenTargets.Should().ContainSingle().Which.ChannelId.Should().Be(_channel.Id);
         _viewModel.NewScheduleName.Should().Be("Check Seeded channel");
 
-        _viewModel.ClearChannelCommand.Execute(null);
-        _viewModel.NewScheduleChannel.Should().BeNull();
+        _viewModel.ClearTargetsCommand.Execute(null);
+        _viewModel.ChosenTargets.Should().BeEmpty();
         _viewModel.CloseFormCommand.Execute(null);
         _viewModel.IsFormOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Add_AllEverySixHoursCheckOnlyWithLimits_ShouldSaveIt()
+    {
+        await _viewModel.ShowAddDialogCommand.ExecuteAsync(null);
+        FillForm("All", local: DateTime.Now.AddHours(1));
+        _viewModel.SelectedTargetKind = ScheduledDownloadViewModel.TargetKinds.Single(k => k.Value == ScheduleTargetKind.All);
+        _viewModel.SelectedMode = ScheduledDownloadViewModel.Modes.Single(m => m.Value == ScheduleMode.CheckOnly);
+        _viewModel.SelectedRepeat = ScheduledDownloadViewModel.RepeatChoices.Single(r => r.Label == "Every…");
+        _viewModel.IntervalValue = 6;
+        _viewModel.IntervalUnit = "hours";
+        _viewModel.LimitVideos = 2;
+        _viewModel.LimitMinutes = 0;
+
+        await _viewModel.SaveScheduleCommand.ExecuteAsync(null);
+
+        _viewModel.ValidationMessage.Should().BeEmpty();
+        var saved = (await _repository.GetAllAsync()).Single();
+        saved.Should().BeEquivalentTo(new
+        {
+            TargetKind = ScheduleTargetKind.All,
+            Mode = ScheduleMode.CheckOnly,
+            ScheduleType = ScheduleType.Interval,
+            IntervalMinutes = 360,
+            LimitVideos = (int?)2,
+            LimitMegabytes = (int?)null,
+            LimitMinutes = (int?)0
+        });
+        saved.Targets.Should().BeEmpty();
+        _viewModel.Schedules.Single().Description.Should().Be("Every 6 hours · Check only");
+
+        _viewModel.ShowEditDialogCommand.Execute(_viewModel.Schedules[0]);
+        _viewModel.IntervalValue.Should().Be(6);
+        _viewModel.IntervalUnit.Should().Be("hours");
+        _viewModel.LimitVideos.Should().Be(2);
+        _viewModel.SelectedMode.Value.Should().Be(ScheduleMode.CheckOnly);
+    }
+
+    [Fact]
+    public async Task Add_AtStartupForTwoTargets_ShouldNeedNoTime()
+    {
+        var other = new Channel { Name = "Other channel", Url = "https://www.youtube.com/@other", CreatedAt = DateTime.UtcNow };
+        _context.Channels.Add(other);
+        await _context.SaveChangesAsync();
+        _channels.Setup(c => c.GetAllAsync()).ReturnsAsync([_channel, other]);
+        await _viewModel.ShowAddDialogCommand.ExecuteAsync(null);
+        _viewModel.NewScheduleName = "Startup";
+        foreach (var choice in _viewModel.TargetChoices)
+            choice.IsChosen = true;
+        _viewModel.SelectedRepeat = ScheduledDownloadViewModel.RepeatChoices.Single(r => r.Value == ScheduleType.AtStartup);
+        _viewModel.NewScheduleDate = null;
+        _viewModel.HasTime.Should().BeFalse();
+
+        await _viewModel.SaveScheduleCommand.ExecuteAsync(null);
+
+        _viewModel.ValidationMessage.Should().BeEmpty();
+        var saved = (await _repository.GetAllAsync()).Single();
+        saved.ScheduleType.Should().Be(ScheduleType.AtStartup);
+        saved.Targets.Select(t => t.ChannelId).Should().BeEquivalentTo([_channel.Id, other.Id]);
+        _viewModel.Schedules.Single().Target.Should().Be("Other channel, Seeded channel");
+    }
+
+    [Fact]
+    public async Task Add_WeeklyOnTickedDays_ShouldRunOnTheFirstOfThem()
+    {
+        await _viewModel.ShowAddDialogCommand.ExecuteAsync(null);
+        var tomorrow = DateTime.Now.Date.AddDays(1).AddHours(2);
+        FillForm("Weekdays", _viewModel.AvailableChannels[0], type: ScheduleType.Weekly, local: tomorrow);
+        _viewModel.IsWeekly.Should().BeTrue();
+        foreach (var day in _viewModel.WeekdayChoices)
+            day.IsChecked = day.Day == tomorrow.AddDays(2).DayOfWeek;
+
+        await _viewModel.SaveScheduleCommand.ExecuteAsync(null);
+
+        var saved = (await _repository.GetAllAsync()).Single();
+        saved.Weekdays.Should().Be(ScheduledDownload.ToFlag(tomorrow.AddDays(2).DayOfWeek));
+        saved.LocalNextRunTime.Should().Be(tomorrow.AddDays(2));
+    }
+
+    [Fact]
+    public async Task Add_EveryWithoutANumber_ShouldSaySo()
+    {
+        await _viewModel.ShowAddDialogCommand.ExecuteAsync(null);
+        FillForm("Often", _viewModel.AvailableChannels[0], type: ScheduleType.Interval);
+        _viewModel.IntervalValue = null;
+
+        await _viewModel.SaveScheduleCommand.ExecuteAsync(null);
+
+        _viewModel.ValidationMessage.Should().Be("Enter how often it runs, e.g. every 6 hours");
     }
 
     [Theory]
