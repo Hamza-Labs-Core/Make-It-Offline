@@ -25,6 +25,11 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("set", "Toggle sort direction (Ascending/Descending)", "off");
         await app.RunAsync("type", "Search videos...", "A seeded video 0");
         await app.RunAsync("wait", $"{List} >> row:A seeded video 01");
+
+        // The search applies a moment after typing and redraws the rows; wait for that so a hover lands on the final row
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(List)) is { Length: > 0 } rows && rows.All(r => r.Contains("A seeded video 0")),
+            "the list shows only the searched videos");
     }
 
     public async Task DisposeAsync()
