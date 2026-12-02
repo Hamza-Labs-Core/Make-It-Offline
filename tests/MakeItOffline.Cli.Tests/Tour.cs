@@ -444,26 +444,84 @@ internal sealed class Tour(AppFixture app)
     private async Task SettingsAsync()
     {
         await DoAsync("open", "settings");
+
+        // General: the clipboard options that depend on others
         await LookAsync();
+        await DoAsync("set", "Check the clipboard all the time", "on");
+        await LookAsync();
+        await DoAsync("set", "Check the clipboard all the time", "off");
+
+        await DoAsync("click", "item:Downloads");
+        await DoAsync("set", "expander:Advanced: unfinished files", "on");
+        await LookAsync();
+
+        await DoAsync("click", "item:Quality & formats");
         await ProfilesAsync();
-        await BackupsAsync();
+        await DoAsync("set", "SponsorBlock", "Mark segments as chapters");
+        await LookAsync();
+        await DoAsync("set", "SponsorBlock", "Off");
+
+        await DoAsync("click", "item:Subtitles");
+        await DoAsync("set", "Subtitles to save", "Only the languages I choose");
+        await DoAsync("set", "Add a language", "French");
+        await DoAsync("click", "button:Add language");
+        await DoAsync("set", "Subtitle format", "SRT (SubRip, plays almost everywhere)");
+        await LookAsync();
+        await DoAsync("click", "button:Move French up");
+        await DoAsync("click", "button:Move French down");
+        await DoAsync("click", "button:Remove French");
+        await DoAsync("set", "Subtitle format", "Best available (no conversion)");
+        await DoAsync("set", "Subtitles to save", "Every language the creator uploaded");
+
+        await DoAsync("click", "item:Subscriptions");
+        await LookAsync();
+
+        await DoAsync("click", "item:Network");
+        await DoAsync("set", "Browser Cookies", "Brave");
+        await DoAsync("set", "Limit download speed", "on");
+        await DoAsync("set", "Limit only between certain hours", "on");
+        await DoAsync("set", "Use a proxy", "on");
+        await LookAsync();
+        await DoAsync("set", "Use a proxy", "off");
+        await DoAsync("set", "Limit only between certain hours", "off");
+        await DoAsync("set", "Limit download speed", "off");
+        await DoAsync("set", "Browser Cookies", "Don't use cookies");
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
-        await DoAsync("click", "expander:Advanced: SponsorBlock server");
         await LookAsync();
+
+        await DoAsync("click", "item:Library & storage");
+        await BackupsAsync();
+
+        await DoAsync("click", "item:Tools & updates");
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "true");
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "true");
         await LookAsync();
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "false");
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "false");
-        await DoAsync("click", "button:Close");
-        await DoAsync("open", "settings-window");
-        await DoAsync("set", "Enable bandwidth limiting", "on");
+
+        await DoAsync("click", "item:Advanced");
+        await DoAsync("click", "expander:Splunk logging");
         await DoAsync("set", "Enable Splunk logging", "on");
         await LookAsync();
         await DoAsync("set", "Enable Splunk logging", "off");
-        await DoAsync("set", "Enable bandwidth limiting", "off");
-        await DoAsync("close");
+        await DoAsync("click", "button:Reset all settings…");
+        await LookAsync();
+        await DoAsync("click", "button:Keep my settings");
+
+        // Search, and the page drop-down of a narrow window
+        await DoAsync("type", "Search settings", "folder");
+        await LookAsync();
+        await DoAsync("click", "button:Clear search");
+        await DoAsync("vm", "set", "Settings.IsNarrow", "true");
+        await DoAsync("set", "combobox:Settings page", "General");
+        await LookAsync();
+        await DoAsync("vm", "set", "Settings.IsNarrow", "false");
+        await DoAsync("vm", "set", "Settings.SaveState", "Failed");
+        await DoAsync("vm", "set", "Settings.SaveError", "Example");
+        await LookAsync();
+        await DoAsync("vm", "run", "MainWindow.SaveSettings");
+        await DoAsync("click", "button:Close");
     }
 
     /// <summary>
@@ -522,7 +580,7 @@ internal sealed class Tour(AppFixture app)
     {
         foreach (var screen in new[]
                  {
-                     "player", "bandwidth-settings", "subtitle-settings", "clipboard-settings", "translation-settings", "update-settings"
+                     "player", "translation-settings"
                  })
         {
             await DoAsync("open", screen);
@@ -531,14 +589,6 @@ internal sealed class Tour(AppFixture app)
             if (screen == "player")
             {
                 await DoAsync("vm", "set", "VideoPlayer.HasError", "true");
-                await LookAsync();
-            }
-            else if (screen == "update-settings")
-            {
-                await DoAsync("vm", "set", "UpdateSettings.YtDlpUpdateAvailable", "true");
-                await DoAsync("vm", "set", "UpdateSettings.AppUpdateAvailable", "true");
-                await DoAsync("vm", "set", "UpdateSettings.AppUpdateReadyToRestart", "true");
-                await DoAsync("vm", "set", "UpdateSettings.AppReleasePageUrl", "https://github.com/Hamza-Labs-Core/Make-It-Offline/releases");
                 await LookAsync();
             }
 

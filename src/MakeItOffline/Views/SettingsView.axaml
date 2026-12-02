@@ -34,9 +34,10 @@
                  Classes="SettingsNav" Padding="8" Background="Transparent"
                  BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BorderBrush}"
                  AutomationProperties.Name="Settings pages"
-                 IsVisible="{Binding !SettingsScreen.IsNarrow}"
-                 ItemsSource="{Binding SettingsScreen.Categories}"
-                 SelectedItem="{Binding SettingsScreen.SelectedCategory}">
+                 DataContext="{Binding SettingsScreen}" x:DataType="settingsvm:SettingsViewModel"
+                 IsVisible="{Binding !IsNarrow}"
+                 ItemsSource="{Binding Categories}"
+                 SelectedItem="{Binding SelectedCategory}">
             <ListBox.Styles>
                 <Style Selector="ListBoxItem" x:DataType="settingsvm:SettingsCategory">
                     <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
@@ -59,9 +60,10 @@
         </ListBox>
         <ComboBox Grid.Row="1" Grid.Column="1" Margin="16,12,16,0" HorizontalAlignment="Stretch"
                   AutomationProperties.Name="Settings page"
-                  IsVisible="{Binding SettingsScreen.IsNarrow}"
-                  ItemsSource="{Binding SettingsScreen.Categories}"
-                  SelectedItem="{Binding SettingsScreen.SelectedCategory}"/>
+                  DataContext="{Binding SettingsScreen}" x:DataType="settingsvm:SettingsViewModel"
+                  IsVisible="{Binding IsNarrow}"
+                  ItemsSource="{Binding Categories}"
+                  SelectedItem="{Binding SelectedCategory}"/>
 
         <!-- The chosen page, or every page with matches while searching -->
         <ScrollViewer Name="ContentScroll" Grid.Row="2" Grid.Column="1"
