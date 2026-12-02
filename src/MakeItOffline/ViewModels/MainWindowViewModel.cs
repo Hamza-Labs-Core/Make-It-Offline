@@ -348,6 +348,11 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Backups part of Settings.</summary>
     public ViewModels.Settings.BackupSettingsViewModel Backups { get; }
 
+    /// <summary>Settings > Storage: drives, Analyze, the free-space limit and auto-delete.</summary>
+    public ViewModels.Settings.StorageSettingsViewModel Storage { get; }
+
+    private readonly System.Threading.Timer? _diskSpaceTimer;
+
     partial void OnSettingsChanged(AppSettings value) => Backups?.Refresh();
 
     /// <summary>
@@ -428,6 +433,16 @@ public partial class MainWindowViewModel : ViewModelBase
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(
             backupService ?? new BackupService(Settings, _logger), () => Settings, downloadQueueManager);
+        Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
+            App.ServiceProvider?.GetService<IAutoDeleteService>() ?? new AutoDeleteService(_contextFactory, () => Settings),
+            OperationsHistoryService.Instance);
+
+        // A drive below the free-space limit pauses the queue; say so once (Resume all starts it again)
+        downloadQueueManager.PausedForDiskSpace += (_, message) => Dispatcher.UIThread.Post(() =>
+        {
+            _logger.LogWarning("Downloads paused for disk space: {Message}", message);
+            _notificationService?.ShowWarning("Downloads paused: low disk space", message, 20);
+        });
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -466,6 +481,16 @@ public partial class MainWindowViewModel : ViewModelBase
         _backgroundJobService.TrackDownloads(downloadQueueManager, action => Dispatcher.UIThread.Post(action));
         _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
 
+        // The status bar shows the download drive's free space when it gets low (read off the UI thread every minute)
+        _diskSpaceTimer = new System.Threading.Timer(_ =>
+        {
+            var limit = Settings.PauseDownloadsBelowFreeGb;
+            var space = limit > 0 && SystemDriveInfoProvider.Instance.RootOf(Settings.DownloadFolder) is { } root
+                ? SystemDriveInfoProvider.Instance.Get(root)
+                : null;
+            Dispatcher.UIThread.Post(() => _statusBarViewModel.ShowDiskSpace(space, limit));
+        }, null, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1));
+
         // Clipboard monitoring will be initialized later
         _clipboardMonitorService = null;
 
@@ -496,6 +521,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
+        Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
+            new AutoDeleteService(_contextFactory, () => Settings));
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,

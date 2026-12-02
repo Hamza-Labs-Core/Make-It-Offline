@@ -64,9 +64,9 @@ Tests that already exist and must keep passing: `tests/MakeItOffline.Tests/Servi
 | 7 | ✅ **Done** — Per-schedule stop limits | S | 4, 6 |
 | 8 | ✅ **Done** — Rules skip or auto-download videos found by a check | M | 1 |
 | 9 | ✅ **Done** — Rules tab: list, add, edit, test rules | M | 8 |
-| 10 | Disk space: show free space and pause downloads before a drive fills up | M | — |
+| 10 | ✅ **Done** — Disk space: show free space and pause downloads before a drive fills up | M | — |
 | 11 | ✅ **Done** — Archive videos to protect them | S | — |
-| 12 | Auto-delete old downloads | M | 11, 10 |
+| 12 | ✅ **Done** — Auto-delete old downloads | M | 11, 10 |
 
 Stories 5, 10 and 11 can start straight away, in parallel with 1.
 
@@ -311,7 +311,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 10. Disk space: show free space and pause downloads before a drive fills up — M
+### 10. Disk space: show free space and pause downloads before a drive fills up — M ✅ Done
 
 **Problem.** When the drive fills up, downloads fail one after another with unclear errors, and nothing shows how much space is left. Channel folders can be on other drives than the app's download folder (Tartube library, external disks).
 
@@ -355,7 +355,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 12. Auto-delete old downloads — M
+### 12. Auto-delete old downloads — M ✅ Done
 
 **Problem.** Users who follow many channels run out of space. Tartube can delete downloaded videos after N days, optionally only watched ones, while keeping archived ones and remembering them so they are not downloaded again.
 

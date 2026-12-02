@@ -19,6 +19,14 @@ public partial class SettingsView : UserControl
         InitializeComponent();
     }
 
+    /// <summary>The Storage part reads the drives when the page is first shown, never at startup.</summary>
+    protected override void OnAttachedToVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (DataContext is MainWindowViewModel viewModel)
+            viewModel.Storage.EnsureDrivesLoaded();
+    }
+
     private async void BrowseDownloadFolder_Click(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);

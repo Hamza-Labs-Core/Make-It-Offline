@@ -52,6 +52,16 @@ public class Video
     public DateTime? ArchivedAt { get; set; }
     public string? ArchivePath { get; set; }
 
+    /// <summary>
+    /// When auto-delete removed the video's files. The row stays (Status Complete) so a channel check does not find
+    /// the video again; the Library shows it as removed with Download again.
+    /// </summary>
+    public DateTime? FileRemovedAt { get; set; }
+
+    /// <summary>The files were removed by auto-delete.</summary>
+    [NotMapped]
+    public bool IsFileRemoved => FileRemovedAt != null;
+
     // Download profile
     public int? DownloadProfileId { get; set; }
     public DownloadProfile? DownloadProfile { get; set; }

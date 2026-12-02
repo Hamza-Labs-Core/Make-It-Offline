@@ -467,6 +467,10 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding IsArchived}" />
+                    <MenuItem Header="Download again"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsFileRemoved}" />
                   </ContextMenu>
                 </Border.ContextMenu>
                 <Grid ColumnDefinitions="Auto,128,*,Auto">
@@ -587,6 +591,19 @@
                               ToolTip.Tip="Archived: kept, never auto-deleted"
                               IsVisible="{Binding IsArchived}">
                         <TextBlock Text="Archived"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                      </Border>
+
+                      <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                              BorderBrush="{DynamicResource WarningBrush}"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="Auto-delete removed the files; right-click > Download again brings it back"
+                              IsVisible="{Binding IsFileRemoved}">
+                        <TextBlock Text="Removed (auto-delete)"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
                       </Border>
@@ -742,6 +759,10 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding IsArchived}" />
+                      <MenuItem Header="Download again"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsFileRemoved}" />
                     </ContextMenu>
                   </Border.ContextMenu>
                   <Grid RowDefinitions="126,*">
@@ -805,6 +826,20 @@
                                   ToolTip.Tip="Archived: kept, never auto-deleted"
                                   IsVisible="{Binding IsArchived}">
                             <TextBlock Text="Archived"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                          </Border>
+
+                          <!-- Removed by auto-delete -->
+                          <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                                  VerticalAlignment="Top"
+                                  HorizontalAlignment="Left"
+                                  Margin="4"
+                                  Padding="4,1"
+                                  CornerRadius="3"
+                                  ToolTip.Tip="Auto-delete removed the files; right-click > Download again brings it back"
+                                  IsVisible="{Binding IsFileRemoved}">
+                            <TextBlock Text="Removed (auto-delete)"
                                        FontSize="11"
                                        Foreground="{DynamicResource TextPrimaryBrush}" />
                           </Border>

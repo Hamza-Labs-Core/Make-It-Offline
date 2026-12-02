@@ -130,7 +130,9 @@ public enum OperationType
     Check,
     Import,
     Export,
-    Conversion
+    Conversion,
+    /// <summary>Auto-delete of old downloads</summary>
+    Cleanup
 }
 
 public enum OperationStatus

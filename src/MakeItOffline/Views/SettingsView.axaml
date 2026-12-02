@@ -5,6 +5,7 @@
              xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
              xmlns:settingsvm="using:MakeItOffline.Avalonia.ViewModels.Settings"
              xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             xmlns:services="using:MakeItOffline.Avalonia.Services"
              x:Class="MakeItOffline.Avalonia.Views.SettingsView"
              x:DataType="vm:MainWindowViewModel">
 
@@ -570,6 +571,139 @@
                                TextWrapping="Wrap"/>
                     <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"/>
                 </StackPanel>
+            </StackPanel>
+        </StackPanel>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
+        <!-- Storage: drives, Analyze, the free-space limit and auto-delete (issue plan 02, stories 10 and 12) -->
+        <StackPanel Spacing="8"
+                    DataContext="{Binding Storage}"
+                    x:DataType="settingsvm:StorageSettingsViewModel">
+            <TextBlock Text="Storage" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+            <!-- Drives -->
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding DrivesText}" VerticalAlignment="Center" FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <Button Grid.Column="1" Content="Refresh drives"
+                        Command="{Binding RefreshDrivesCommand}"
+                        ToolTip.Tip="Read the free space of every drive again"
+                        Classes="SecondaryButton" Padding="12,4"/>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Drives}" AutomationProperties.Name="Drives">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="services:DriveUsage">
+                        <Grid ColumnDefinitions="90,*" Margin="0,2" ToolTip.Tip="{Binding FoldersText}">
+                            <TextBlock Text="{Binding Root}" FontWeight="SemiBold" FontSize="12"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding SpaceText}" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Classes="SectionDesc" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                           Text="Pause downloads when the drive a video goes to has less free space than this, in GB (0 = off). Resume all checks again."/>
+                <NumericUpDown Grid.Column="1"
+                               Value="{Binding Settings.PauseDownloadsBelowFreeGb}"
+                               Minimum="0" Maximum="100000" Increment="1" FormatString="0.##"
+                               AutomationProperties.Name="Pause below free GB"
+                               Width="130"/>
+            </Grid>
+
+            <!-- Library totals, on demand only -->
+            <Button Content="Analyze"
+                    Command="{Binding AnalyzeCommand}"
+                    ToolTip.Tip="Count the downloaded videos and the space they take"
+                    Classes="SecondaryButton" Padding="12,4"/>
+            <StackPanel Spacing="4" IsVisible="{Binding HasTotals}">
+                <TextBlock Text="{Binding Totals.Summary, FallbackValue={x:Null}}" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.Name="Library totals"/>
+                <TextBlock Text="Largest videos" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <ItemsControl ItemsSource="{Binding Totals.Largest, FallbackValue={x:Null}}" AutomationProperties.Name="Largest videos">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="services:StorageVideo">
+                            <TextBlock Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="Size per channel" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <ItemsControl ItemsSource="{Binding Totals.ByChannel, FallbackValue={x:Null}}" AutomationProperties.Name="Size per channel">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="services:StorageChannel">
+                            <TextBlock Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- Auto-delete -->
+            <TextBlock Text="Auto-delete old downloads" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0"
+                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+            <TextBlock Classes="SectionDesc" TextWrapping="Wrap"
+                       Text="Deletes the video file and its thumbnail, info file and subtitles. The video stays in the library as removed, so checks do not download it again; Download again in the Library brings it back. Archived videos are never deleted. Videos on a drive that is not connected are skipped. When on, it runs 5 minutes after start and then once a day."/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <CheckBox Content="Delete downloaded videos older than"
+                          IsChecked="{Binding Settings.AutoDeleteEnabled}"
+                          AutomationProperties.Name="Auto-delete old downloads"/>
+                <NumericUpDown Value="{Binding Settings.AutoDeleteOlderThanDays}"
+                               Minimum="1" Maximum="36500" Increment="1" FormatString="0"
+                               AutomationProperties.Name="Auto-delete after days"
+                               Width="120"/>
+                <TextBlock Text="days" VerticalAlignment="Center" FontSize="12"/>
+            </StackPanel>
+            <CheckBox Content="Only if watched" IsChecked="{Binding Settings.AutoDeleteOnlyWatched}"
+                      AutomationProperties.Name="Auto-delete only watched"/>
+            <CheckBox Content="Keep favourites" IsChecked="{Binding Settings.AutoDeleteKeepFavorites}"
+                      AutomationProperties.Name="Auto-delete keeps favourites"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Preview auto-delete"
+                        Command="{Binding PreviewDeleteCommand}"
+                        ToolTip.Tip="List what these settings would delete, without deleting anything"
+                        Classes="SecondaryButton" Padding="12,4"/>
+                <Button Content="Delete now"
+                        Command="{Binding DeleteNowCommand}"
+                        ToolTip.Tip="Delete what Preview lists, after you confirm"
+                        Classes="SecondaryButton" Padding="12,4"/>
+            </StackPanel>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4"/>
+            <TextBlock Text="{Binding PreviewText}" FontSize="12" TextWrapping="Wrap"
+                       IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.Name="Auto-delete preview"/>
+            <ScrollViewer MaxHeight="180" IsVisible="{Binding HasCandidates}">
+                <ItemsControl ItemsSource="{Binding Candidates}" AutomationProperties.Name="Videos to delete">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="services:AutoDeleteCandidate">
+                            <TextBlock Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding FilePath}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <Border Classes="Card" Padding="8" IsVisible="{Binding IsConfirmingDelete}">
+                <StackPanel Spacing="6">
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                               Text="Delete the files of the videos listed above? This cannot be undone. Their library entries are kept."/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Confirm delete" Command="{Binding ConfirmDeleteCommand}"
+                                Classes="SecondaryButton" Padding="12,4"/>
+                        <Button Content="Cancel delete" Command="{Binding CancelDeleteCommand}"
+                                Classes="SecondaryButton" Padding="12,4"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <StackPanel Spacing="6"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}" AutomationProperties.Name="Storage result"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy storage result"/>
             </StackPanel>
         </StackPanel>
 

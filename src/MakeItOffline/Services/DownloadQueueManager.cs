@@ -491,9 +491,35 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     public bool IsPausedByUser => _pausedByUser;
 
+    private int _pausedForDiskSpace;
+
+    /// <inheritdoc/>
+    public bool IsPausedForDiskSpace => Volatile.Read(ref _pausedForDiskSpace) == 1;
+
+    /// <inheritdoc/>
+    public event EventHandler<string>? PausedForDiskSpace;
+
+    /// <summary>
+    /// A download found its drive below the free-space limit: hold the queue (running downloads finish) and tell the
+    /// user once, until Resume all or Start queue.
+    /// </summary>
+    internal void PauseForDiskSpace(DownloadItem item)
+    {
+        if (Interlocked.Exchange(ref _pausedForDiskSpace, 1) == 1)
+            return;
+
+        _pausedByUser = true;
+        _queueCts?.Cancel();
+        _isProcessing = false;
+        _logger.LogWarning("Queue paused for disk space: QueueId={QueueId}, Url={Url}, Reason={Reason}",
+            item.QueueId, item.Url, item.ErrorMessage);
+        PausedForDiskSpace?.Invoke(this, item.ErrorMessage);
+    }
+
     public async Task StartQueueAsync()
     {
         _pausedByUser = false;
+        Interlocked.Exchange(ref _pausedForDiskSpace, 0);
         if (_isProcessing)
         {
             _logger.LogDebug("Queue already processing");
@@ -635,6 +661,20 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
 
         _logger.LogInformation("Resumed {Count} downloads", pausedItems.Count);
+
+        // Downloads stopped by a full drive try again: each one checks the free space before it starts
+        Interlocked.Exchange(ref _pausedForDiskSpace, 0);
+        var lowSpace = QueueItems
+            .Where(q => q.Status == Models.DownloadStatus.Failed && q.ErrorType == YtDlpErrorType.InsufficientDiskSpace)
+            .ToList();
+        if (lowSpace.Count > 0)
+        {
+            _logger.LogInformation("Resume all: checking {Count} downloads stopped for disk space again", lowSpace.Count);
+            foreach (var item in lowSpace)
+            {
+                await RetryDownloadAsync(item.QueueId);
+            }
+        }
 
         // Queued downloads held by Pause all start again too
         if (!_isProcessing && QueueItems.Any(q => q.Status == Models.DownloadStatus.Queued))
@@ -1115,6 +1155,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                             terminal.AppendLine($"\nError not retryable ({errorType}). Download failed.");
                             _logger.LogWarning("Download failed (not retryable): Title={Title}, QueueId={QueueId}, ErrorType={ErrorType}",
                                 item.Title, item.QueueId, errorType);
+                            if (errorType == YtDlpErrorType.InsufficientDiskSpace)
+                                PauseForDiskSpace(item);
                         }
                         else
                         {

@@ -625,6 +625,19 @@ public class InitializationService
                 });
             }
 
+            // Auto-delete of old downloads (Settings > Storage): 5 minutes after startup, then once a day when on
+            var autoDelete = _serviceProvider.GetService<IAutoDeleteService>();
+            var storageSettings = _serviceProvider.GetService<Models.AppSettings>();
+            if (autoDelete != null && storageSettings != null)
+            {
+                var saver = _serviceProvider.GetService<SettingsService>();
+                _ = Task.Run(() => AutoDeleteRunner.RunInBackgroundAsync(
+                    autoDelete, () => storageSettings, OperationsHistoryService.Instance,
+                    s => saver?.SaveSettingsAsync(s) ?? Task.CompletedTask,
+                    TimeSpan.FromMinutes(5), TimeSpan.FromHours(1)));
+                Log.Information("Auto-delete scheduled: first check in 5 minutes, Enabled={Enabled}", storageSettings.AutoDeleteEnabled);
+            }
+
             // Start the clipboard monitoring service
             var clipboardService = _serviceProvider.GetService<IClipboardMonitorService>();
             if (clipboardService != null)

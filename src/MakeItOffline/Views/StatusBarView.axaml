@@ -193,6 +193,15 @@
                                        Foreground="{DynamicResource WarningBrush}"/>
                         </StackPanel>
 
+                        <!-- Free space of the download drive, shown when it is under twice the pause limit -->
+                        <TextBlock Text="{Binding LowDiskSpaceText}"
+                                   IsVisible="{Binding HasLowDiskSpace}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource WarningBrush}"
+                                   VerticalAlignment="Center"
+                                   ToolTip.Tip="Downloads pause when the drive is below the limit in Settings &gt; Storage"
+                                   AutomationProperties.Name="Low disk space"/>
+
                         <!-- Network Status Indicator -->
                         <StackPanel Orientation="Horizontal"
                                     Spacing="4"

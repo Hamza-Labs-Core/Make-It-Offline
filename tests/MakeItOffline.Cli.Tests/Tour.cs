@@ -506,6 +506,7 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await ProfilesAsync();
         await BackupsAsync();
+        await StorageAsync();
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
         await DoAsync("click", "expander:Advanced: SponsorBlock server");
@@ -553,6 +554,28 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "set", "DownloadProfiles.ErrorMessage", "");
         await DoAsync("click", $"{profiles} >> row:Tour profile >> Delete");
         await DoAsync("wait", $"{profiles} >> row:Tour profile", "--gone");
+    }
+
+    /// <summary>
+    /// Settings > Storage: drives, Analyze, and auto-delete's Preview and Delete now up to its question, which is
+    /// cancelled. Nothing is ever deleted here.
+    /// </summary>
+    private async Task StorageAsync()
+    {
+        await DoAsync("click", "button:Refresh drives");
+        await DoAsync("click", "button:Analyze");
+        await DoAsync("set", "Auto-delete after days", "1");
+        await DoAsync("click", "button:Preview auto-delete");
+        await DoAsync("click", "button:Delete now");
+        await DoAsync("wait", "button:Confirm delete");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel delete");
+        await DoAsync("set", "Auto-delete after days", "30");
+        await DoAsync("vm", "set", "StorageSettings.StatusText", "Example");
+        await DoAsync("vm", "set", "StatusBar.LowDiskSpaceText", "1.0 GB free");
+        await LookAsync();
+        await DoAsync("vm", "set", "StatusBar.LowDiskSpaceText", "");
+        await DoAsync("vm", "set", "StorageSettings.StatusText", "");
     }
 
     /// <summary>The Backups part of Settings and the restore dialog, which is closed without restoring.</summary>

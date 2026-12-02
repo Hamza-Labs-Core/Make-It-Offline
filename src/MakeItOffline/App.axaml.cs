@@ -225,6 +225,8 @@ public partial class App : Application
         services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();
         services.AddSingleton<IBatchImportService, BatchImportService>();
         services.AddSingleton<IStorageService, StorageService>();
+        services.AddSingleton<IAutoDeleteService>(sp => new AutoDeleteService(
+            sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), () => sp.GetRequiredService<Models.AppSettings>()));
 
         // Register queue manager and subscription service with interfaces
         services.AddSingleton<DownloadQueueManager>();

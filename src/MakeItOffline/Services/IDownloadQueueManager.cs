@@ -58,6 +58,19 @@ public interface IDownloadQueueManager
     Task ReorderQueueAsync(Guid queueId, int newPosition);
 
     Task<DownloadQueueStatistics> GetStatisticsAsync();
+
+    /// <summary>Whether the queue is held because a drive is below the free-space limit (cleared by Resume all).</summary>
+    bool IsPausedForDiskSpace => false;
+
+    /// <summary>
+    /// Raised once when a download finds its drive below the free-space limit and the queue pauses. The text names the
+    /// drive and its free space.
+    /// </summary>
+    event EventHandler<string>? PausedForDiskSpace
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary>

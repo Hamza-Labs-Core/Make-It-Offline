@@ -47,7 +47,9 @@ public enum YtDlpErrorType
     /// <summary>FFmpeg could not merge or convert the downloaded files ("Conversion failed!")</summary>
     ConversionFailed,
     /// <summary>yt-dlp does not know an option the app asks for ("no such option"): it needs an update</summary>
-    OutdatedYtDlp
+    OutdatedYtDlp,
+    /// <summary>The drive the video goes to is (nearly) full: the queue pauses until the user resumes it</summary>
+    InsufficientDiskSpace
 }
 
 /// <summary>
@@ -55,6 +57,9 @@ public enum YtDlpErrorType
 /// </summary>
 public class DownloadService
 {
+    /// <summary>Reads the free space of the drive a download goes to (tests use fake drives).</summary>
+    public IDriveInfoProvider DriveSpace { get; set; } = SystemDriveInfoProvider.Instance;
+
     private readonly IYtDlpRunner _ytdl;
     private readonly SemaphoreSlim _throttle;
     private readonly object _throttleSync = new();
@@ -690,6 +695,17 @@ public class DownloadService
                     $"({ownFolder}) is on a drive that is not available. Connect the drive and retry.");
             }
 
+            // A drive below the free-space limit (Settings > Storage) stops the download before yt-dlp runs
+            var lowSpace = DiskSpace.BelowLimit(options.Output ?? currentOutput, _settings.PauseDownloadsBelowFreeGb, DriveSpace);
+            if (lowSpace != null)
+            {
+                _logger.LogWarning("Not starting {Url}: drive {Drive} has {Free} free, below the limit of {Limit} GB",
+                    item.Url, lowSpace.Root, DiskSpace.Format(lowSpace.FreeBytes), _settings.PauseDownloadsBelowFreeGb);
+                throw Exceptions.DownloadException.InsufficientDiskSpace(
+                    item.Url, DiskSpace.GbToBytes(_settings.PauseDownloadsBelowFreeGb),
+                    DiskSpace.LowSpaceMessage(lowSpace, _settings.PauseDownloadsBelowFreeGb));
+            }
+
             // yt-dlp writes the final path into this file as UTF-8. Console output can lose non-Latin
             // characters (Arabic titles came back blank), so it is not trusted for the saved path.
             var finalPathFile = Path.Combine(Path.GetTempPath(), $"mio-final-path-{downloadId:N}.txt");
@@ -839,6 +855,7 @@ public class DownloadService
 
                 videoEntity.Status = Models.Data.DownloadStatus.Complete;
                 videoEntity.DownloadedAt = DateTime.UtcNow;
+                videoEntity.FileRemovedAt = null;
 
                 // Cleanup partial file on successful download
                 if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))
@@ -1012,7 +1029,9 @@ public class DownloadService
 
             item.Status = Models.DownloadStatus.Failed;
             item.ErrorMessage = ex.Message;
-            item.ErrorType = ParseYtDlpError([ex.Message], item.Url);
+            item.ErrorType = ex is Exceptions.DownloadException { ErrorType: Exceptions.DownloadErrorType.InsufficientDiskSpace }
+                ? YtDlpErrorType.InsufficientDiskSpace
+                : ParseYtDlpError([ex.Message], item.Url);
             item.ProgressInfo = "Failed";
 
             terminal.AppendLine(new string('-', 50));
@@ -2008,6 +2027,11 @@ public class DownloadService
         if (combined.Contains("no such option"))
             return YtDlpErrorType.OutdatedYtDlp;
 
+        // The disk filled up while downloading (Linux/macOS "No space left on device", Windows "not enough space on the disk")
+        if (combined.Contains("no space left on device") || combined.Contains("not enough space on the disk") ||
+            combined.Contains("not enough free space on"))
+            return YtDlpErrorType.InsufficientDiskSpace;
+
         // Bot detection / sign-in required
         if ((combined.Contains("sign in") && combined.Contains("bot")) ||
             combined.Contains("confirm you're not a bot") ||
@@ -2154,6 +2178,7 @@ public class DownloadService
             YtDlpErrorType.ExtractorError => false,  // URL not supported
             YtDlpErrorType.ConversionFailed => false, // The same files fail the same way
             YtDlpErrorType.OutdatedYtDlp => false,   // Needs an update first
+            YtDlpErrorType.InsufficientDiskSpace => false, // Needs free space; the queue pauses
             _ => false
         };
     }

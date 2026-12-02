@@ -387,20 +387,19 @@ When a channel's schedule runs, it **checks the channel** the same way the check
 - A schedule does not start while yt-dlp is being updated; it runs a minute later.
 - If its channel was removed, the schedule switches itself off and says "Channel no longer exists".
 
-### Auto-Download Rules
+### Download Rules
 
-Configure when new videos should be downloaded:
+**Subscriptions → Rules** lists rules that judge the videos a channel or playlist check finds (manual, scheduled or background checks):
 
-1. Right-click subscription → "Auto-Download Rules"
-2. Set conditions:
-   - **Title Contains**: Keywords in title
-   - **Duration**: Minimum/maximum length
-   - **Upload Date**: Within X days
-   - **Description Contains**: Keywords in description
-3. Set action:
-   - Download immediately
-   - Add to queue
-   - Notify only
+- **Effect**: *Skip* (the video is not offered for download; the operation says "Skipped by rule …") or *Download* (queued automatically on the channel's VPN route, even when the channel does not auto-download).
+- **Conditions**: title contains, uploader, duration, upload date range, uploaded in the last N days, views, has subtitles, and only for chosen channels and playlists. Regular expressions and resolution are under **Advanced**. Match **All** or **Any** of them.
+- Rules run highest priority first (move them up and down); the first rule that matches wins. A condition whose data a check does not have (often upload date or views) does not match, and the operation says so.
+- **Test** runs a rule against the library without changing anything.
+
+### Stop Limits
+
+- **Settings → Subscription Check**: stop checking a channel after N videos already in the library in a row (0 = check all). Playlists are always checked in full.
+- **Settings → Download Behavior**: stop each batch (Download All, a schedule run, a rule's downloads) after N videos, N MB/GB or N minutes. Running downloads finish; the rest stay on the operation for Download All. A schedule can set its own limits under **Advanced → Limits**.
 
 ### Subscription Groups
 
@@ -434,6 +433,13 @@ Organize subscriptions into groups:
 - **Write Metadata**: Embed video information
 - **Keep Partial Files**: Save incomplete downloads
 - **SponsorBlock**: Off (default), **Mark segments as chapters** (chapters you can skip) or **Remove segments** (cut out of the video), for the ticked categories: Sponsor, Self-promotion, Interaction reminder (ticked by default), Intro, Outro, Preview, Off-topic music, Filler. Removing re-encodes around the cuts, which takes long for big files and shortens the video. Both need FFmpeg; without it, videos download without SponsorBlock and the app says so once. **Advanced: SponsorBlock server** sets another SponsorBlock server. A download profile whose custom arguments have their own `--sponsorblock-…` options uses those instead. If a download fails with "no such option", press **Update yt-dlp** in Settings → Updates.
+
+### Storage
+
+**Settings → Storage** shows the free space of every drive the library uses (the download folder and every channel and playlist folder). A drive that is not connected shows as "Not available". **Analyze** counts the downloaded videos and shows the largest ones and the size per channel.
+
+- **Pause downloads when free space is below N GB** (default 2, 0 = off): a download whose drive is below the limit does not start, the queue pauses and a notice names the drive. Free up space (or lower the limit) and press **Resume all**. The status bar shows the download drive's free space when it is under twice the limit.
+- **Auto-delete old downloads** (off by default): deletes videos downloaded more than N days ago, optionally only watched ones, keeping favourites unless you untick it. **Archived videos are never deleted** (Library → right-click → Archive (keep)). The video file and its thumbnail, info file and subtitles are deleted; the video stays in the library as **Removed (auto-delete)**, so checks do not download it again, and **Download again** in its menu brings it back. Videos on a drive that is not connected are skipped. **Preview** lists what would go; **Delete now** asks first. When on, it runs 5 minutes after start and then once a day, as an operation in **Queue → Operations**. Files are deleted, not moved to the recycle bin.
 
 ### Network Settings
 

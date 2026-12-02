@@ -66,7 +66,14 @@ public partial class QueueViewModel : ViewModelBase
 
     public bool HasQueueItems => QueueItems.Count > 0 || Statistics.TotalItems > 0;
     public bool HasActiveDownloads => Statistics.ActiveItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Downloading);
-    public bool HasPausedDownloads => Statistics.PausedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Paused);
+    /// <summary>Something to resume: paused downloads, or a queue held because a drive was below the free-space limit.</summary>
+    public bool HasPausedDownloads => Statistics.PausedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Paused) ||
+                                      IsHeldForDiskSpace;
+
+    /// <summary>The queue was paused because a drive was below the free-space limit; Resume all checks again.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPausedDownloads))]
+    private bool _isHeldForDiskSpace;
     public bool HasCompletedDownloads => Statistics.CompletedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Complete);
     public bool HasFailedDownloads => Statistics.FailedItems > 0 || QueueItems.Any(i => i.Status == DownloadStatus.Failed);
 
@@ -145,6 +152,7 @@ public partial class QueueViewModel : ViewModelBase
     {
         _profilesService = profilesService;
         _queueManager = queueManager;
+        _queueManager.PausedForDiskSpace += (_, _) => Dispatcher.UIThread.Post(() => IsHeldForDiskSpace = true);
         _logger = logger;
         _batchImportService = batchImportService;
         _playlistInfoService = playlistInfoService;
@@ -626,6 +634,7 @@ public partial class QueueViewModel : ViewModelBase
             new { Action = "ResumeAll", PausedCount = pausedCount });
         try
         {
+            IsHeldForDiskSpace = false;
             await _queueManager.ResumeAllAsync();
             _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.DownloadResumed,
                 new { ResumedCount = pausedCount });
