@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Search;
 using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
@@ -19,13 +21,11 @@ public class SearchService : ISearchService
 {
     private readonly MakeItOfflineDbContext _context;
     private readonly ILogger<SearchService> _logger;
-    private readonly SearchQueryParser _queryParser;
 
     public SearchService(MakeItOfflineDbContext context, ILogger<SearchService> logger)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _queryParser = new SearchQueryParser();
     }
 
     /// <summary>
@@ -52,35 +52,14 @@ public class SearchService : ISearchService
             }
             else
             {
-                var ftsQuery = _queryParser.ParseQuery(query);
-                _logger.LogDebug("Parsed FTS query: {FtsQuery}", ftsQuery);
-
-                var videoIds = await ExecuteFtsSearchAsync(ftsQuery);
-                _logger.LogDebug("FTS search returned {Count} video IDs", videoIds.Count);
-
-                if (!videoIds.Any())
-                {
-                    return Enumerable.Empty<SearchResult>();
-                }
-
-                videosQuery = _context.Videos
-                    .Include(v => v.Tags)
-                    .Where(v => videoIds.Contains(v.Id));
+                // The Library's search: the full-text index when it is built, LIKE before that
+                videosQuery = (await VideoRepository.QueryAsync(_context, new LibraryFilter { SearchText = query }))
+                    .Include(v => v.Tags);
             }
 
             videosQuery = ApplyFilters(videosQuery, filters);
 
             var videos = await videosQuery.ToListAsync();
-
-            // Apply TimeSpan duration filters in memory (EF Core SQLite cannot translate TimeSpan comparisons)
-            if (filters?.MinDuration.HasValue == true)
-            {
-                videos = videos.Where(v => v.Duration.HasValue && v.Duration.Value >= filters.MinDuration.Value).ToList();
-            }
-            if (filters?.MaxDuration.HasValue == true)
-            {
-                videos = videos.Where(v => v.Duration.HasValue && v.Duration.Value <= filters.MaxDuration.Value).ToList();
-            }
 
             _logger.LogDebug("Retrieved {Count} videos after filtering", videos.Count);
 
@@ -112,98 +91,6 @@ public class SearchService : ISearchService
             _logger.LogError(ex, "Error performing search with query: {Query}", query);
             throw;
         }
-    }
-
-    /// <summary>
-    /// Execute FTS5 search and return matching video IDs
-    /// </summary>
-    private async Task<List<int>> ExecuteFtsSearchAsync(string ftsQuery)
-    {
-        try
-        {
-            var sql = @"
-                SELECT video_id, bm25(videos_fts) as score
-                FROM videos_fts
-                WHERE videos_fts MATCH {0}
-                ORDER BY score
-                LIMIT 1000";
-
-            var results = await _context.Database
-                .SqlQueryRaw<FtsSearchResult>(sql, ftsQuery)
-                .ToListAsync();
-
-            return results.Select(r => r.VideoId).ToList();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "FTS search failed, falling back to LIKE search");
-            return await FallbackLikeSearchAsync(ftsQuery);
-        }
-    }
-
-    /// <summary>
-    /// Fallback search using LIKE if FTS fails
-    /// </summary>
-    private async Task<List<int>> FallbackLikeSearchAsync(string query)
-    {
-        var trimmed = query.Trim();
-
-        // Handle field-specific syntax (e.g., "uploader:TechGuru", "channel:TechGuru", "title:Python")
-        var colonIndex = trimmed.IndexOf(':');
-        if (colonIndex > 0 && !trimmed.StartsWith("\""))
-        {
-            var field = trimmed[..colonIndex].Trim().ToLowerInvariant();
-            var value = trimmed[(colonIndex + 1)..].Trim().Trim('"');
-            var fieldPattern = $"%{value}%";
-
-            if (field is "channel" or "uploader")
-            {
-                return await _context.Videos
-                    .Where(v => EF.Functions.Like(v.Uploader ?? "", fieldPattern))
-                    .Select(v => v.Id)
-                    .Take(1000)
-                    .ToListAsync();
-            }
-            if (field == "title")
-            {
-                return await _context.Videos
-                    .Where(v => EF.Functions.Like(v.Title, fieldPattern))
-                    .Select(v => v.Id)
-                    .Take(1000)
-                    .ToListAsync();
-            }
-            if (field == "description")
-            {
-                return await _context.Videos
-                    .Where(v => EF.Functions.Like(v.Description ?? "", fieldPattern))
-                    .Select(v => v.Id)
-                    .Take(1000)
-                    .ToListAsync();
-            }
-            if (field is "tag" or "tags")
-            {
-                return await _context.Videos
-                    .Where(v => v.Tags.Any(t => EF.Functions.Like(t.Name, fieldPattern)))
-                    .Select(v => v.Id)
-                    .Take(1000)
-                    .ToListAsync();
-            }
-        }
-
-        // Strip outer quotes for phrase searches (e.g., "\"C# programming\"")
-        if (trimmed.Length >= 2 && trimmed.StartsWith("\"") && trimmed.EndsWith("\""))
-        {
-            trimmed = trimmed[1..^1];
-        }
-
-        var searchTerm = $"%{trimmed}%";
-        return await _context.Videos
-            .Where(v => EF.Functions.Like(v.Title, searchTerm) ||
-                       EF.Functions.Like(v.Description ?? "", searchTerm) ||
-                       EF.Functions.Like(v.Uploader ?? "", searchTerm))
-            .Select(v => v.Id)
-            .Take(1000)
-            .ToListAsync();
     }
 
     /// <summary>
@@ -383,8 +270,18 @@ public class SearchService : ISearchService
                                      v.CreatedAt <= filters.EndDate.Value);
         }
 
-        // Note: MinDuration and MaxDuration are applied in memory after ToListAsync()
-        // because EF Core SQLite cannot translate TimeSpan >= / <= comparisons to SQL.
+        // A duration is stored as text, which does not compare past 24 hours; its length in seconds does
+        if (filters.MinDuration is { } minDuration)
+        {
+            var minSeconds = Video.ToSeconds(minDuration);
+            query = query.Where(v => v.DurationSeconds >= minSeconds);
+        }
+
+        if (filters.MaxDuration is { } maxDuration)
+        {
+            var maxSeconds = Video.ToSeconds(maxDuration);
+            query = query.Where(v => v.DurationSeconds <= maxSeconds);
+        }
 
         if (filters.MinFileSize.HasValue)
         {
@@ -657,22 +554,13 @@ public class SearchService : ISearchService
 
         try
         {
-            await _context.Database.ExecuteSqlRawAsync("INSERT INTO videos_fts(videos_fts) VALUES('rebuild')");
-            _logger.LogInformation("FTS5 index rebuilt successfully");
+            var result = await new LibraryIndexSetup(_context).RebuildSearchIndexAsync();
+            _logger.LogInformation("FTS5 index rebuilt: {Videos} videos in {Elapsed} ms", result.Videos, result.ElapsedMilliseconds);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error rebuilding FTS5 index");
             throw;
         }
-    }
-
-    /// <summary>
-    /// Helper class for FTS search results
-    /// </summary>
-    private class FtsSearchResult
-    {
-        public int VideoId { get; set; }
-        public double Score { get; set; }
     }
 }

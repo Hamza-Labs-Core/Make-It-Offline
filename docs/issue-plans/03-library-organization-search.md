@@ -6,7 +6,7 @@
 
 Each story below is one PR and can be pasted into a GitHub issue as is.
 
-**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). ✅ 3.14, 3.15, 3.16 and 3.17 are done (branch `feat/library-flags`, with plan 01 story 1.7). See "Done" notes under each of them for where the code differs from the plan.
+**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). ✅ 3.14, 3.15, 3.16 and 3.17 are done (branch `feat/library-flags`, with plan 01 story 1.7). ✅ 3.9, 3.10, 3.11 and 3.12 are done (branch `feat/library-search`). See "Done" notes under each of them for where the code differs from the plan.
 
 ---
 
@@ -70,10 +70,10 @@ Each story below is one PR and can be pasted into a GitHub issue as is.
 | 3.6 | Filter by tag and manage tags | S | 3.5 | C25 |
 | 3.7 | Collections | M | 3.1 | C25 |
 | 3.8 | Channels and playlists in library folders | M | 3.2 | C11, enables #15/#23 folder import |
-| 3.9 | Full-text search index (FTS5) | M | 3.1 | #44 |
-| 3.10 | Library search uses the index, with ranking and syntax | S | 3.9 | #44 |
-| 3.11 | Advanced filters in the Library | M | 3.1, 3.10 | #45 |
-| 3.12 | Saved searches in the Library | S | 3.11 | #45 |
+| 3.9 ✅ | Full-text search index (FTS5) | M | 3.1 | #44 |
+| 3.10 ✅ | Library search uses the index, with ranking and syntax | S | 3.9 | #44 |
+| 3.11 ✅ | Advanced filters in the Library | M | 3.1, 3.10 | #45 |
+| 3.12 ✅ | Saved searches in the Library | S | 3.11 | #45 |
 | 3.13 ✅ | Watched and unwatched in the Library | S | 3.1 | C17 |
 | 3.14 ✅ | New videos | M | 3.13 | C13, C17 |
 | 3.15 ✅ | Watch later and bookmarks | S | 3.13 | C13, C16 |
@@ -296,7 +296,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.9 Full-text search index (FTS5) — M (#44)
+## 3.9 Full-text search index (FTS5) — M (#44) ✅ Done
+
+> **Done:** `LibraryIndexSetup` owns `videos_fts` (the DDL in the plan) and the triggers `videos_fts_ai`, `videos_fts_ad` and `videos_fts_au` (`AFTER UPDATE OF Title, Description, Uploader` with a `WHEN` that skips unchanged text). A library of up to 2,000 videos is indexed on start (well under a second); a larger one is indexed after the splash by `InitializationService` as the status-bar job "Building search index" (`DatabaseService.SearchIndexPending`, `LibraryIndexSetup.BuildSearchIndexAsync`). The table and triggers are made in one transaction, so a search uses the index only when it is complete, and a table made by an older or different definition (or with a trigger missing) is dropped and rebuilt. "Search index ready" = the table exists (`LibraryIndexSetup.IsSearchIndexReadyAsync`). Settings → Data Management → **Rebuild search index** (`ViewModels/Settings/SearchIndexSettingsViewModel.cs`) shows the result, and a failure with `LogActions`. `SearchService` uses the Library's query (`VideoRepository.QueryAsync`) instead of its own `MATCH` on the test-only `video_id` column; its duration filter now runs in SQL on `DurationSeconds`. CI-safe plan test: `Data/SearchQueryPlanTests` (20k rows). Benchmark `Search_100k_FirstPage_Under100ms`: page + count medians 19–80 ms on 100k videos.
 
 **Problem:** Searching my library scans every row with `LIKE`, which gets slow on large libraries, and the app's search service already expects a full-text index that is never created, so it logs a warning and falls back on every search.
 
@@ -331,7 +333,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.10 Library search uses the index, with ranking and syntax — S (#44)
+## 3.10 Library search uses the index, with ranking and syntax — S (#44) ✅ Done
+
+> **Done:** `Services/Search/LibrarySearchQuery.cs` replaces `SearchQueryParser` (deleted; nothing else used it). Every term is emitted as a quoted FTS token (`"word"*`, `"exact phrase"`, `Title : "word"*`), so no input can break `MATCH`; `AND`, `OR`, `NOT`, `-word`, `title:`, `description:`/`desc:`, `uploader:`/`channel:` and `tag:` work. The search is composed into the Library query as `Id IN (SELECT rowid FROM videos_fts WHERE videos_fts MATCH @q)` through `SqlQuery<int>`; exclusions are a second `NOT IN`. Relevance joins `bm25(videos_fts, 10.0, 1.0, 5.0)` (title 10, description 1, uploader 5) and reads the page's ids first, then loads those rows. `LIKE` is used before the index is ready, for Chinese/Japanese, and if the index fails (the `SqliteException` is logged, then the search runs again without it); without the index, Relevance puts title matches first, then uploader. The "?" button beside the search box shows the syntax. `Relevance` appears in Sort by only while searching. `SearchPagedAsync` / `GetSearchCountAsync` now call the same path. Code: `Data/Repositories/VideoRepository.Search.cs` (partial class), `ViewModels/LibraryViewModel.Search.cs`.
 
 **Problem:** The Library search box should be instant on big libraries, find partial words, put the best matches first, and let me search for phrases or one field.
 
@@ -357,7 +361,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.11 Advanced filters in the Library — M (#45)
+## 3.11 Advanced filters in the Library — M (#45) ✅ Done
+
+> **Done:** New `ViewModels/LibraryFiltersViewModel.cs` and `Views/Controls/LibraryFiltersPanel.axaml` (uploader, length min/max in minutes, file size min/max in MB, downloaded after/before, uploaded after/before, quality, format; Apply, Reset filters, Save search…). `SearchViewModel`, `SearchView` and its hidden `search` screen are removed, with `SearchViewModelTests`; the CLI test became `LibraryTests.AdvancedFilters_ShouldNarrowTheList` / `ResetFilters_ShouldShowAll`. Differences from the plan: the panel has no Status field (the `Show` list already filters by status, and two status controls would disagree) and no Tags field (tags are being wired by stories 3.5/3.6; `tag:` works in the search box). The Filters button reads "Filters (n)". `Video.DurationSeconds` is set by the `Duration` setter, so every writer keeps it in step; `LibraryIndexSetup` backfills old rows with one SQL `UPDATE` that parses `[d.]hh:mm:ss[.fffffff]` and adds `IX_Videos_DurationSeconds`, `IX_Videos_FileSizeBytes`, `IX_Videos_UploadDate`. "Before" dates include the day chosen.
 
 **Problem:** I want to narrow the Library by upload or download date, duration, file size, format, quality and uploader. A search screen with these filters exists, but nothing opens it and it does not show results.
 
@@ -386,7 +392,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.12 Saved searches in the Library — S (#45, L8)
+## 3.12 Saved searches in the Library — S (#45, L8) ✅ Done
+
+> **Done:** `SavedSearchService` takes `IDbContextFactory` (one short-lived context per call) and is registered in DI; it gained `RenameAsync`. `Models/Search/SavedLibrarySearch.cs` stores the whole `LibraryFilter` in `FiltersJson` as `{"Version":2,"Filter":{...}}`; rows of the old search screen (`SearchFilter` JSON, or only a query) still load, and their comma-separated tags become `tag:"…"` terms. The sidebar has a **Saved searches** section (click applies; menu: Rename…, Pin to top / Unpin, Delete) and a name dialog that refuses empty or taken names. Applying restores channel, playlist or library folder, Show, search text and advanced filters (and keeps tag and collection ids for when their filters land); missing parts are left out with "Some parts of this search no longer exist (…)". "Favourite" is labelled **Pin to top**, since favourites already mean videos in this app.
 
 **Problem:** I repeat the same searches and filter sets ("long talks not watched"). I want to save and re-run them in one click.
 

@@ -8,6 +8,7 @@
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
              xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             xmlns:search="using:MakeItOffline.Avalonia.Models.Search"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
              x:Class="MakeItOffline.Avalonia.Views.LibraryView"
@@ -85,7 +86,7 @@
                   Margin="8,4,0,0" />
         </StackPanel>
       </Expander>
-      <Grid RowDefinitions="Auto,Auto,*,Auto">
+      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
         <!-- Header -->
         <TextBlock Grid.Row="0"
                    Text="Channels"
@@ -216,6 +217,64 @@
             <controls:FolderTreeControl DataContext="{Binding FolderTreeViewModel}" />
           </StackPanel>
         </Expander>
+
+        <!-- Saved searches: a click shows what they found -->
+        <Expander Grid.Row="4"
+                  x:Name="SavedSearchesSection"
+                  Header="Saved searches"
+                  IsExpanded="{Binding IsSavedSearchesSectionOpen}"
+                  ToolTip.Tip="Searches and filters saved with Filters, then Save search…"
+                  HorizontalAlignment="Stretch"
+                  Margin="0,8,0,0"
+                  Padding="6">
+          <StackPanel Spacing="4">
+            <TextBlock Text="None yet. Open Filters and choose Save search…"
+                       Classes="Meta"
+                       TextWrapping="Wrap"
+                       IsVisible="{Binding !HasSavedSearches}" />
+            <ItemsControl x:Name="SavedSearchesList" ItemsSource="{Binding SavedSearches}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="search:SavedSearch">
+                  <Button HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Left"
+                          Padding="8,4"
+                          Background="Transparent"
+                          AutomationProperties.Name="{Binding Name}"
+                          ToolTip.Tip="{Binding Query}"
+                          Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ApplySavedSearchCommand}"
+                          CommandParameter="{Binding}">
+                    <Button.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Rename…"
+                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).RequestRenameSavedSearchCommand}"
+                                  CommandParameter="{Binding}" />
+                        <MenuItem Header="Pin to top"
+                                  IsVisible="{Binding !IsFavorite}"
+                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleSavedSearchFavoriteCommand}"
+                                  CommandParameter="{Binding}" />
+                        <MenuItem Header="Unpin"
+                                  IsVisible="{Binding IsFavorite}"
+                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleSavedSearchFavoriteCommand}"
+                                  CommandParameter="{Binding}" />
+                        <MenuItem Header="Delete"
+                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).DeleteSavedSearchCommand}"
+                                  CommandParameter="{Binding}" />
+                      </ContextMenu>
+                    </Button.ContextMenu>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <PathIcon Data="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+                                Width="12" Height="12"
+                                ToolTip.Tip="Pinned to top"
+                                IsVisible="{Binding IsFavorite}"
+                                Foreground="{DynamicResource AccentBrush}" />
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Expander>
       </Grid>
       </DockPanel>
     </Border>
@@ -239,6 +298,7 @@
     <Grid Grid.Column="2" RowDefinitions="Auto,Auto,Auto,*,Auto">
     <!-- Header with Search and Filters -->
     <Border Grid.Row="0" Classes="Panel" Padding="10" Margin="12,12,12,8">
+    <StackPanel Spacing="10">
     <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
       <!-- Sidebar Toggle Button -->
       <Button Grid.Column="0"
@@ -274,14 +334,47 @@
         </StackPanel>
       </ToggleButton>
 
-      <!-- Search Box -->
-      <TextBox Grid.Column="3"
-               x:Name="SearchBox"
-               AutomationProperties.Name="Search videos..."
-               Text="{Binding SearchQuery}"
-               Watermark="Search videos..."
-               Margin="0,0,10,0"
-               VerticalAlignment="Center" />
+      <!-- Search Box, its syntax and the advanced filters -->
+      <Grid Grid.Column="3" ColumnDefinitions="*,Auto,Auto" Margin="0,0,10,0" VerticalAlignment="Center">
+        <TextBox Grid.Column="0"
+                 x:Name="SearchBox"
+                 AutomationProperties.Name="Search videos..."
+                 Text="{Binding SearchQuery}"
+                 Watermark="Search videos..."
+                 VerticalAlignment="Center" />
+        <Button Grid.Column="1"
+                x:Name="SearchHelpButton"
+                AutomationProperties.Name="Search syntax help"
+                ToolTip.Tip="How to search"
+                Content="?"
+                Margin="4,0,0,0"
+                Padding="10,4"
+                VerticalAlignment="Center">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel x:Name="SearchHelp" Spacing="6" MaxWidth="420">
+                <TextBlock Text="Search syntax" FontWeight="Bold" />
+                <TextBlock TextWrapping="Wrap" Text="Words: every word must be found in the title, description or uploader. A word also finds longer words (seed finds seeded)." />
+                <TextBlock TextWrapping="Wrap" Text="&quot;exact phrase&quot;: the words together, as typed." />
+                <TextBlock TextWrapping="Wrap" Text="-word or NOT word: leave out videos with the word. a OR b: either word." />
+                <TextBlock TextWrapping="Wrap" Text="title:word, uploader:word, description:word: search one field. tag:name: videos with that tag." />
+                <TextBlock TextWrapping="Wrap" Text="While searching, the list is sorted by Relevance: matches in the title first, then the uploader, then the description." />
+                <TextBlock TextWrapping="Wrap" Text="Chinese and Japanese are searched letter by letter, which is slower on large libraries." />
+                <TextBlock TextWrapping="Wrap" Text="Filters: uploader, length, size, dates, quality and format. Save search… keeps everything shown under a name." />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <Button Grid.Column="2"
+                x:Name="FiltersButton"
+                AutomationProperties.Name="Filters"
+                Command="{Binding Filters.ToggleCommand}"
+                Content="{Binding Filters.ButtonLabel}"
+                ToolTip.Tip="Filter by uploader, length, file size, dates, quality and format"
+                Margin="4,0,0,0"
+                Padding="10,4"
+                VerticalAlignment="Center" />
+      </Grid>
 
       <!-- Sort Dropdown and Direction -->
       <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
@@ -298,6 +391,8 @@
           <ComboBoxItem Content="Duration" Tag="{x:Static repositories:VideoSortBy.Duration}" />
           <ComboBoxItem Content="Uploader" Tag="{x:Static repositories:VideoSortBy.Uploader}" />
           <ComboBoxItem Content="Has Thumbnail" Tag="{x:Static repositories:VideoSortBy.HasThumbnail}" />
+          <ComboBoxItem Content="Relevance" Tag="{x:Static repositories:VideoSortBy.Relevance}"
+                        IsVisible="{Binding HasSearchText}" />
         </ComboBox>
         <!-- Sort Direction Toggle -->
         <ToggleButton Classes="TwoState"
@@ -364,6 +459,11 @@
         <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" Width="16" Height="16" />
       </Button>
     </Grid>
+
+    <!-- Advanced filters: applied to the list below -->
+    <controls:LibraryFiltersPanel DataContext="{Binding Filters}"
+                                  IsVisible="{Binding IsOpen}" />
+    </StackPanel>
     </Border>
 
     <!-- What the last action on videos did, with the log -->
@@ -1453,6 +1553,44 @@
             <Button Content="Delete library folder"
                     Classes="DangerButton"
                     Command="{Binding FolderTreeViewModel.ConfirmDeleteFolderCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Name of a new or renamed saved search -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            x:Name="SavedSearchDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsSavedSearchDialogOpen}">
+      <Border Classes="Dialog"
+              Width="420"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding SavedSearchDialogTitle}"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="Keeps the search text, Show, the channel, playlist or library folder and the filters."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBox AutomationProperties.Name="Saved search name"
+                   Watermark="Saved search name"
+                   Text="{Binding SavedSearchName}" />
+          <TextBlock Text="{Binding SavedSearchNameError}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource ErrorBrush}"
+                     IsVisible="{Binding HasSavedSearchNameError}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+            <Button Content="Cancel"
+                    Command="{Binding CancelSavedSearchNameCommand}" />
+            <Button Content="Save"
+                    Classes="PrimaryButton"
+                    IsDefault="True"
+                    Command="{Binding ConfirmSavedSearchNameCommand}" />
           </StackPanel>
         </StackPanel>
       </Border>

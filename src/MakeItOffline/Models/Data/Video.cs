@@ -17,7 +17,25 @@ public class Video
     public string? FilePath { get; set; }
     public string? PartialFilePath { get; set; }  // Path to .part file for resume capability
     public long? FileSizeBytes { get; set; }
-    public TimeSpan? Duration { get; set; }
+    private TimeSpan? _duration;
+
+    /// <summary>How long the video is. Setting it also sets <see cref="DurationSeconds"/>.</summary>
+    public TimeSpan? Duration
+    {
+        get => _duration;
+        set
+        {
+            _duration = value;
+            DurationSeconds = ToSeconds(value);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Duration"/> in whole seconds, so that the Library can filter by length in SQL: a duration is stored
+    /// as text, which does not compare correctly past 24 hours.
+    /// </summary>
+    public int? DurationSeconds { get; set; }
+
     public string? Format { get; set; }
     public string? Quality { get; set; }
 
@@ -94,6 +112,11 @@ public class Video
 
     /// <summary>Started but not finished: shown as a progress bar.</summary>
     public bool IsPartlyWatched => !IsWatched && WatchPercent > 0 && WatchPercent < 90;
+
+    /// <summary>Whole seconds of a duration; none for no duration or a negative one.</summary>
+    public static int? ToSeconds(TimeSpan? duration) => duration is { } d && d >= TimeSpan.Zero
+        ? (int)Math.Min(int.MaxValue, Math.Floor(d.TotalSeconds))
+        : null;
 }
 
 /// <summary>

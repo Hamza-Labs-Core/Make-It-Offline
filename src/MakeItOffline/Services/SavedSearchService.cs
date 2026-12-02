@@ -9,29 +9,29 @@ using Microsoft.EntityFrameworkCore;
 namespace MakeItOffline.Avalonia.Services;
 
 /// <summary>
-/// Service for managing saved searches with database persistence
+/// Saved searches of the Library, kept in the database. Every call uses its own short-lived database context, so that
+/// several screens can use the service at once.
 /// </summary>
 public class SavedSearchService
 {
-    private readonly MakeItOfflineDbContext _dbContext;
+    private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly ILoggerService _logger;
 
-    public SavedSearchService(MakeItOfflineDbContext? dbContext = null, ILoggerService? logger = null)
+    public SavedSearchService(IDbContextFactory<MakeItOfflineDbContext>? contextFactory = null, ILoggerService? logger = null)
     {
         _logger = logger ?? LoggerService.ForContext<SavedSearchService>();
-        _dbContext = dbContext ?? new MakeItOfflineDbContext();
-
-        _logger.LogDebug("SavedSearchService initialized with database persistence");
+        _contextFactory = contextFactory ?? new SimpleDbContextFactory();
     }
 
     /// <summary>
-    /// Load all saved searches from database
+    /// All saved searches: favourites first, then the most recently used.
     /// </summary>
     public async Task<List<SavedSearch>> LoadAsync()
     {
         try
         {
-            var searches = await _dbContext.SavedSearches
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var searches = await context.SavedSearches
                 .AsNoTracking()
                 .OrderByDescending(s => s.IsFavorite)
                 .ThenByDescending(s => s.LastUsedAt ?? s.CreatedAt)
@@ -48,13 +48,14 @@ public class SavedSearchService
     }
 
     /// <summary>
-    /// Get all saved searches (ordered by favorite and last used)
+    /// All saved searches (ordered by favorite and last used)
     /// </summary>
     public List<SavedSearch> GetAll()
     {
         try
         {
-            return _dbContext.SavedSearches
+            using var context = _contextFactory.CreateDbContext();
+            return context.SavedSearches
                 .AsNoTracking()
                 .OrderByDescending(s => s.IsFavorite)
                 .ThenByDescending(s => s.LastUsedAt ?? s.CreatedAt)
@@ -68,13 +69,14 @@ public class SavedSearchService
     }
 
     /// <summary>
-    /// Get a saved search by ID
+    /// A saved search by ID
     /// </summary>
     public async Task<SavedSearch?> GetByIdAsync(int id)
     {
         try
         {
-            return await _dbContext.SavedSearches
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            return await context.SavedSearches
                 .AsNoTracking()
                 .FirstOrDefaultAsync(s => s.Id == id);
         }
@@ -86,7 +88,7 @@ public class SavedSearchService
     }
 
     /// <summary>
-    /// Add a new saved search
+    /// Adds a saved search; its ID is set.
     /// </summary>
     public async Task<SavedSearch> AddAsync(SavedSearch search)
     {
@@ -97,16 +99,17 @@ public class SavedSearchService
 
         try
         {
+            await using var context = await _contextFactory.CreateDbContextAsync();
             search.CreatedAt = DateTime.Now;
-            _dbContext.SavedSearches.Add(search);
-            await _dbContext.SaveChangesAsync();
+            context.SavedSearches.Add(search);
+            await context.SaveChangesAsync();
 
-            _logger.LogInformation("Added new saved search: {Name}", search.Name);
+            _logger.LogInformation("Added new saved search {Id}: {Name}", search.Id, search.Name ?? string.Empty);
             return search;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to add saved search: {Name}", search.Name);
+            _logger.LogError(ex, "Failed to add saved search: {Name}", search.Name ?? string.Empty);
             throw;
         }
     }
@@ -118,16 +121,17 @@ public class SavedSearchService
     {
         try
         {
-            var existing = await _dbContext.SavedSearches.FindAsync(search.Id);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var existing = await context.SavedSearches.FindAsync(search.Id);
             if (existing == null)
             {
                 throw new ArgumentException($"Saved search with ID {search.Id} not found", nameof(search));
             }
 
-            _dbContext.Entry(existing).CurrentValues.SetValues(search);
-            await _dbContext.SaveChangesAsync();
+            context.Entry(existing).CurrentValues.SetValues(search);
+            await context.SaveChangesAsync();
 
-            _logger.LogInformation("Updated saved search: {Name}", search.Name);
+            _logger.LogInformation("Updated saved search: {Name}", search.Name ?? string.Empty);
             return search;
         }
         catch (Exception ex)
@@ -138,18 +142,43 @@ public class SavedSearchService
     }
 
     /// <summary>
+    /// Gives a saved search another name.
+    /// </summary>
+    public async Task RenameAsync(int id, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("Search name cannot be empty", nameof(name));
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var search = await context.SavedSearches.FindAsync(id);
+        if (search == null)
+        {
+            _logger.LogWarning("Saved search {Id} to rename was not found", id);
+            return;
+        }
+
+        var old = search.Name;
+        search.Name = name.Trim();
+        await context.SaveChangesAsync();
+        _logger.LogInformation("Renamed saved search {Id} from {Old} to {Name}", id, old ?? string.Empty, search.Name ?? string.Empty);
+    }
+
+    /// <summary>
     /// Delete a saved search
     /// </summary>
     public async Task DeleteAsync(int id)
     {
         try
         {
-            var search = await _dbContext.SavedSearches.FindAsync(id);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var search = await context.SavedSearches.FindAsync(id);
             if (search != null)
             {
-                _dbContext.SavedSearches.Remove(search);
-                await _dbContext.SaveChangesAsync();
-                _logger.LogInformation("Deleted saved search: {Name}", search.Name);
+                context.SavedSearches.Remove(search);
+                await context.SaveChangesAsync();
+                _logger.LogInformation("Deleted saved search: {Name}", search.Name ?? string.Empty);
             }
         }
         catch (Exception ex)
@@ -166,13 +195,14 @@ public class SavedSearchService
     {
         try
         {
-            var search = await _dbContext.SavedSearches.FindAsync(id);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var search = await context.SavedSearches.FindAsync(id);
             if (search != null)
             {
                 search.LastUsedAt = DateTime.Now;
                 search.UseCount++;
-                await _dbContext.SaveChangesAsync();
-                _logger.LogDebug("Marked search as used: {Name} (use count: {UseCount})", search.Name, search.UseCount);
+                await context.SaveChangesAsync();
+                _logger.LogDebug("Marked search as used: {Name} (use count: {UseCount})", search.Name ?? string.Empty, search.UseCount);
             }
         }
         catch (Exception ex)
@@ -188,12 +218,13 @@ public class SavedSearchService
     {
         try
         {
-            var search = await _dbContext.SavedSearches.FindAsync(id);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var search = await context.SavedSearches.FindAsync(id);
             if (search != null)
             {
                 search.IsFavorite = !search.IsFavorite;
-                await _dbContext.SaveChangesAsync();
-                _logger.LogDebug("Toggled favorite for search: {Name} (favorite: {IsFavorite})", search.Name, search.IsFavorite);
+                await context.SaveChangesAsync();
+                _logger.LogDebug("Toggled favorite for search: {Name} (favorite: {IsFavorite})", search.Name ?? string.Empty, search.IsFavorite);
             }
         }
         catch (Exception ex)
@@ -209,7 +240,9 @@ public class SavedSearchService
     {
         try
         {
-            return _dbContext.SavedSearches.Any(s => s.Name!.ToLower() == name.ToLower());
+            using var context = _contextFactory.CreateDbContext();
+            var lower = name.Trim().ToLower();
+            return context.SavedSearches.Any(s => s.Name!.ToLower() == lower);
         }
         catch (Exception ex)
         {

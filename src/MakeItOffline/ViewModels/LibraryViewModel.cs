@@ -105,7 +105,7 @@ public partial class LibraryViewModel : ViewModelBase
     /// <summary>
     /// Everything the list is filtered by. Channel, playlist and library folder exclude each other; the rest combine with them.
     /// </summary>
-    public LibraryFilter CurrentFilter => WithShowOnlyParts(new()
+    public LibraryFilter CurrentFilter => Filters.ApplyTo(WithShowOnlyParts(new()
     {
         PlaylistId = PlaylistFilter?.Id,
         ChannelId = PlaylistFilter == null ? SelectedChannel?.Id : null,
@@ -116,7 +116,7 @@ public partial class LibraryViewModel : ViewModelBase
         Status = StatusFilter,
         SearchText = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery,
         WatchState = WatchFilter
-    });
+    }));
 
     /// <summary>What the last action on videos did, or why it failed; shown above the list until dismissed.</summary>
     [ObservableProperty]
@@ -291,6 +291,7 @@ public partial class LibraryViewModel : ViewModelBase
         await LoadChannelsAsync();
 
         await LoadInitialDataAsync();
+        await LoadSavedSearchesAsync();
     }
 
     private async Task LoadChannelsAsync()
@@ -482,6 +483,7 @@ public partial class LibraryViewModel : ViewModelBase
         IsNotDownloadedFilter = false;
         StatusFilter = null;
         SearchQuery = string.Empty;
+        Filters.Load(new LibraryFilter());
     }
 
     /// <summary>"All Videos": shows every channel, playlist and library folder again; "Show" and the search stay.</summary>
@@ -1033,7 +1035,8 @@ public partial class LibraryViewModel : ViewModelBase
 
     partial void OnSearchQueryChanged(string value)
     {
-        // Trigger search when query changes
+        // Trigger search when query changes; a search is ordered by relevance
+        UpdateSortForSearch(value);
         _ = SearchAsync();
     }
 

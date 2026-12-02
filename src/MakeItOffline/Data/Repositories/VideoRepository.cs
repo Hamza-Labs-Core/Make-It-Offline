@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
 using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
@@ -15,7 +16,7 @@ namespace MakeItOffline.Avalonia.Data.Repositories;
 /// Uses DbContextFactory to create short-lived DbContext instances per operation
 /// for thread-safe concurrent access during parallel downloads.
 /// </summary>
-public class VideoRepository : IVideoRepository
+public partial class VideoRepository : IVideoRepository
 {
     private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly VideoCacheService? _cacheService;
@@ -398,43 +399,27 @@ public class VideoRepository : IVideoRepository
         bool descending = true,
         DownloadStatus? statusFilter = null)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        var query = context.Videos
-            .AsNoTracking()
-            .Include(v => v.Channel)
-            .Include(v => v.Tags)
-            .AsQueryable();
-
-        // Apply status filter if provided
-        if (statusFilter.HasValue)
-        {
-            query = query.Where(v => v.Status == statusFilter.Value);
-        }
-
-        // Apply search filter (case-insensitive search across title, description, uploader)
-        if (!string.IsNullOrWhiteSpace(searchQuery))
-        {
-            var lowerQuery = searchQuery.ToLower();
-            query = query.Where(v =>
-                v.Title.ToLower().Contains(lowerQuery) ||
-                (v.Description != null && v.Description.ToLower().Contains(lowerQuery)) ||
-                (v.Uploader != null && v.Uploader.ToLower().Contains(lowerQuery)));
-        }
-
-        // Apply sorting
-        query = ApplySorting(query, sortBy, descending);
-
-        // Apply pagination
-        return await query
-            .Skip(skip)
-            .Take(take)
-            .ToListAsync();
+        // The same search as the Library's
+        return await GetPageAsync(SearchFilter(searchQuery, statusFilter), sortBy, descending, skip, take);
     }
 
     public async Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        var query = await QueryAsync(context, filter);
+        try
+        {
+            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: true);
+        }
+        catch (SqliteException ex) when (!string.IsNullOrWhiteSpace(filter.SearchText))
+        {
+            LogSearchIndexFailure(ex, filter.SearchText);
+            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: false);
+        }
+    }
+
+    private static async Task<IReadOnlyList<Video>> GetPageAsync(
+        MakeItOfflineDbContext context, LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex)
+    {
+        var (query, relevance) = await BuildQueryAsync(context, filter, useSearchIndex);
 
         IQueryable<Video> ordered;
         if (filter.PlaylistId is { } playlistId)
@@ -460,6 +445,10 @@ public class VideoRepository : IVideoRepository
                     .Max())
                 .ThenBy(v => v.Id);
         }
+        else if (sortBy == VideoSortBy.Relevance && relevance != null)
+        {
+            return await GetRankedPageAsync(context, relevance(query), skip, take);
+        }
         else
         {
             ordered = ApplySorting(query, sortBy, descending);
@@ -476,16 +465,46 @@ public class VideoRepository : IVideoRepository
         return page;
     }
 
-    public async Task<int> CountAsync(LibraryFilter filter)
+    private async Task<IReadOnlyList<Video>> GetPageAsync(
+        LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
-        return await (await QueryAsync(context, filter)).CountAsync();
+        return await GetPageAsync(context, filter, sortBy, descending, skip, take, useSearchIndex);
+    }
+
+    public async Task<int> CountAsync(LibraryFilter filter)
+    {
+        try
+        {
+            return await CountAsync(filter, useSearchIndex: true);
+        }
+        catch (SqliteException ex) when (!string.IsNullOrWhiteSpace(filter.SearchText))
+        {
+            LogSearchIndexFailure(ex, filter.SearchText);
+            return await CountAsync(filter, useSearchIndex: false);
+        }
+    }
+
+    private async Task<int> CountAsync(LibraryFilter filter, bool useSearchIndex)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var (query, _) = await BuildQueryAsync(context, filter, useSearchIndex);
+        return await query.CountAsync();
     }
 
     /// <summary>
     /// The videos that match every part of <paramref name="filter"/> that is set, not ordered.
     /// </summary>
     public static async Task<IQueryable<Video>> QueryAsync(MakeItOfflineDbContext context, LibraryFilter filter)
+    {
+        return (await BuildQueryAsync(context, filter, useSearchIndex: true)).Query;
+    }
+
+    /// <summary>
+    /// The videos that match <paramref name="filter"/>, and how to order them by relevance when the search can rank them.
+    /// </summary>
+    private static async Task<(IQueryable<Video> Query, Func<IQueryable<Video>, IQueryable<Video>>? Relevance)> BuildQueryAsync(
+        MakeItOfflineDbContext context, LibraryFilter filter, bool useSearchIndex)
     {
         IQueryable<Video> query = context.Videos.AsNoTracking();
 
@@ -533,14 +552,9 @@ public class VideoRepository : IVideoRepository
             query = query.Where(v => v.Status == status);
         }
 
-        if (!string.IsNullOrWhiteSpace(filter.SearchText))
-        {
-            var text = filter.SearchText.Trim().ToLower();
-            query = query.Where(v =>
-                v.Title.ToLower().Contains(text) ||
-                (v.Description != null && v.Description.ToLower().Contains(text)) ||
-                (v.Uploader != null && v.Uploader.ToLower().Contains(text)));
-        }
+        query = ApplyAdvancedFilters(query, filter);
+        var (searched, relevance) = await ApplySearchAsync(context, query, filter.SearchText, useSearchIndex);
+        query = searched;
 
         if (filter.NewOnly)
         {
@@ -576,7 +590,7 @@ public class VideoRepository : IVideoRepository
             _ => query
         };
 
-        return query;
+        return (query, relevance);
     }
 
     /// <summary>
@@ -719,52 +733,8 @@ public class VideoRepository : IVideoRepository
 
     public async Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null)
     {
-        // Use cache if available
-        if (_cacheService != null && !string.IsNullOrWhiteSpace(searchQuery))
-        {
-            var cacheKey = VideoCacheService.GetSearchCountCacheKey(searchQuery, statusFilter);
-            return await _cacheService.GetOrSetCountAsync(cacheKey, async () =>
-            {
-                await using var context = await _contextFactory.CreateDbContextAsync();
-                var query = context.Videos.AsQueryable();
-
-                if (statusFilter.HasValue)
-                {
-                    query = query.Where(v => v.Status == statusFilter.Value);
-                }
-
-                if (!string.IsNullOrWhiteSpace(searchQuery))
-                {
-                    var lowerQuery = searchQuery.ToLower();
-                    query = query.Where(v =>
-                        v.Title.ToLower().Contains(lowerQuery) ||
-                        (v.Description != null && v.Description.ToLower().Contains(lowerQuery)) ||
-                        (v.Uploader != null && v.Uploader.ToLower().Contains(lowerQuery)));
-                }
-
-                return await query.CountAsync();
-            });
-        }
-
-        // Fallback without cache
-        await using var directContext = await _contextFactory.CreateDbContextAsync();
-        var directQuery = directContext.Videos.AsQueryable();
-
-        if (statusFilter.HasValue)
-        {
-            directQuery = directQuery.Where(v => v.Status == statusFilter.Value);
-        }
-
-        if (!string.IsNullOrWhiteSpace(searchQuery))
-        {
-            var lowerQuery = searchQuery.ToLower();
-            directQuery = directQuery.Where(v =>
-                v.Title.ToLower().Contains(lowerQuery) ||
-                (v.Description != null && v.Description.ToLower().Contains(lowerQuery)) ||
-                (v.Uploader != null && v.Uploader.ToLower().Contains(lowerQuery)));
-        }
-
-        return await directQuery.CountAsync();
+        // The same search as the Library's; not cached, so that the count is always right
+        return await CountAsync(SearchFilter(searchQuery, statusFilter));
     }
 
     public async Task<IEnumerable<Video>> GetByIdsAsync(IEnumerable<int> ids)

@@ -63,8 +63,6 @@ public sealed class ScreenCatalog
                 return Task.CompletedTask;
             }),
 
-            new("search", "Search with filters and saved searches", false, () =>
-                Host("Search", new SearchView { DataContext = new SearchViewModel(Get<IVideoRepository>()) })),
             new("player", "Video player, with the title of a video to play it", false, OpenPlayerAsync),
             new("tags", "Tag selection", false, () =>
                 Host("Tags", new TagInputControl

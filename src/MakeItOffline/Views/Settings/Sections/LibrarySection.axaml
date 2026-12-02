@@ -27,6 +27,23 @@
                     ToolTip.Tip="Show the data folder in the file manager"/>
         </settings:SettingRow>
 
+        <StackPanel DataContext="{Binding SearchIndex}" x:DataType="settingsvm:SearchIndexSettingsViewModel">
+            <settings:SettingRow Title="Search index"
+                                 Description="Indexes every video's title, description and uploader again. Use it when the Library search misses videos."
+                                 Keywords="search index rebuild fts find missing">
+                <Button Content="Rebuild search index" Classes="SecondaryButton"
+                        Command="{Binding RebuildSearchIndexCommand}"
+                        ToolTip.Tip="Index every video again"/>
+            </settings:SettingRow>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4"/>
+            <StackPanel Spacing="6"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock x:Name="SearchIndexStatus" Text="{Binding StatusText}" Classes="SettingsNote"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"
+                                     IsVisible="{Binding IsError}"/>
+            </StackPanel>
+        </StackPanel>
+
         <TextBlock Classes="SettingsGroupTitle" Text="Backups"/>
         <StackPanel DataContext="{Binding Backups}" x:DataType="settingsvm:BackupSettingsViewModel">
             <settings:SettingRow Title="Back up the library"

@@ -17,7 +17,10 @@ public enum VideoSortBy
     FileSize,
     Duration,
     Uploader,
-    HasThumbnail
+    HasThumbnail,
+
+    /// <summary>Best search matches first; without a search, the same as <see cref="DateDownloaded"/>.</summary>
+    Relevance
 }
 
 /// <summary>
