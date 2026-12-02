@@ -260,6 +260,7 @@ public partial class App : Application
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();
         services.AddTransient<ScheduledDownloadViewModel>();
+        services.AddTransient<DownloadRulesViewModel>();
         services.AddTransient<ImportWizardViewModel>();
         services.AddTransient<ClipboardNotificationViewModel>();
 

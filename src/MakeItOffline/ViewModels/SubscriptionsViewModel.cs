@@ -64,6 +64,11 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     public bool HasSchedules => Schedules != null;
 
+    /// <summary>The Rules tab; null where the app's services are not available (designer).</summary>
+    public DownloadRulesViewModel? Rules { get; }
+
+    public bool HasRules => Rules != null;
+
     [ObservableProperty]
     private SubscriptionStats? _stats;
 
@@ -99,7 +104,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         BackgroundPollingService pollingService,
         AppSettings? settings = null,
         IChannelCheckRunner? checkRunner = null,
-        ScheduledDownloadViewModel? schedules = null)
+        ScheduledDownloadViewModel? schedules = null,
+        DownloadRulesViewModel? rules = null)
     {
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         _subscriptionService = subscriptionService;
@@ -107,6 +113,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         _settings = settings;
         _checkRunner = checkRunner ?? new ChannelCheckRunner(subscriptionService);
         Schedules = schedules;
+        Rules = rules;
 
         _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
         Import = new SubscriptionImportViewModel(_subscriptionService, settings, checkChannels: CheckImportedChannelsAsync, refresh: RefreshAsync);

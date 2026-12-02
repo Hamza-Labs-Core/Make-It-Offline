@@ -13,6 +13,7 @@ internal sealed class Tour(AppFixture app)
         await QueueAsync();
         await SubscriptionsAsync();
         await SchedulesAsync();
+        await RulesAsync();
         await DialogsAsync();
         await SettingsAsync();
         await HiddenScreensAsync();
@@ -354,6 +355,55 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close result");
         await DoAsync("click", "button:Refresh schedules");
+        await DoAsync("click", "tab:Channels");
+    }
+
+    /// <summary>The Rules tab: the list, the editor with every condition type and Advanced, a test, and the row actions.</summary>
+    private async Task RulesAsync()
+    {
+        await DoAsync("open", "subscriptions");
+        await DoAsync("click", "tab:Rules");
+        await DoAsync("wait", $"row:{AppFixture.SeededRule}");
+        await LookAsync();
+        await DoAsync("click", "+ Add rule");
+        await DoAsync("type", "Rule name", "Tour rule");
+        await LookAsync();
+        foreach (var type in new[] { "Duration", "Upload date between", "Uploaded in the last N days", "Views", "Has subtitles" })
+        {
+            await DoAsync("set", "combobox:Condition", type);
+            await LookAsync();
+        }
+
+        await DoAsync("set", "expander:Advanced", "on");
+        await DoAsync("check", "Offer regular expression and resolution conditions");
+        await DoAsync("set", "combobox:Condition", "Title matches a regular expression");
+        await DoAsync("type", "Condition text", "([");
+        await LookAsync();
+        await DoAsync("type", "Condition text", "seeded");
+        await DoAsync("click", "+ Add condition");
+        await DoAsync("click", "Remove condition[2]");
+        await DoAsync("set", "Test against", "The whole library");
+        await DoAsync("click", "button:Test this rule");
+        await DoAsync("wait", "button:Copy test result");
+        await LookAsync();
+        await DoAsync("click", "button:Close test result");
+        await DoAsync("click", "button:Cancel rule");
+
+        var row = $"row:{AppFixture.SeededRule}";
+        await DoAsync("click", $"{row} >> Test rule");
+        await DoAsync("wait", "button:Close test result");
+        await DoAsync("click", "button:Close test result");
+        await DoAsync("click", $"{row} >> Move rule up (higher priority)");
+        await DoAsync("click", $"{row} >> Move rule down (lower priority)");
+        await DoAsync("click", $"{row} >> Rule on");
+        await DoAsync("click", $"{row} >> Rule on");
+        await DoAsync("click", $"{row} >> Edit rule");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel rule");
+        await DoAsync("click", $"{row} >> Delete rule");
+        await LookAsync();
+        await DoAsync("click", "button:Keep rule");
+        await DoAsync("click", "button:Refresh rules");
         await DoAsync("click", "tab:Channels");
     }
 

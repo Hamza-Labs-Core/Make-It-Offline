@@ -58,14 +58,14 @@ Tests that already exist and must keep passing: `tests/MakeItOffline.Tests/Servi
 | 1 | ✅ **Done** — Run a channel or playlist check from code, not only from the Subscriptions screen | S | — |
 | 2 | ✅ **Done** — Scheduled channel checks check the channel instead of downloading it all | S | 1 |
 | 3 | ✅ **Done** — Schedules tab: list, add, edit, delete, run now | M | 2 |
-| 4 | Schedules target several channels and playlists, run at startup or every N hours, and choose check-only or download | M | 3 |
-| 5 | Stop a channel check after N videos already in the library | S | — |
-| 6 | Stop a batch of downloads after N videos, N MB or N minutes | M | 1 |
-| 7 | Per-schedule stop limits | S | 4, 6 |
-| 8 | Rules skip or auto-download videos found by a check | M | 1 |
-| 9 | Rules tab: list, add, edit, test rules | M | 8 |
+| 4 | ✅ **Done** — Schedules target several channels and playlists, run at startup or every N hours, and choose check-only or download | M | 3 |
+| 5 | ✅ **Done** — Stop a channel check after N videos already in the library | S | — |
+| 6 | ✅ **Done** — Stop a batch of downloads after N videos, N MB or N minutes | M | 1 |
+| 7 | ✅ **Done** — Per-schedule stop limits | S | 4, 6 |
+| 8 | ✅ **Done** — Rules skip or auto-download videos found by a check | M | 1 |
+| 9 | ✅ **Done** — Rules tab: list, add, edit, test rules | M | 8 |
 | 10 | Disk space: show free space and pause downloads before a drive fills up | M | — |
-| 11 | Archive videos to protect them | S | — |
+| 11 | ✅ **Done** — Archive videos to protect them | S | — |
 | 12 | Auto-delete old downloads | M | 11, 10 |
 
 Stories 5, 10 and 11 can start straight away, in parallel with 1.
@@ -180,7 +180,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 4. Schedules target several channels and playlists, run at startup or every N hours, and choose check-only or download — M
+### 4. Schedules target several channels and playlists, run at startup or every N hours, and choose check-only or download — M ✅ Done
 
 **Problem.** Tartube users schedule "check all channels every 6 hours" or "download these five channels on weekdays at 2 AM". A schedule here has one channel or one URL, and can only run on a calendar date.
 
@@ -203,7 +203,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 5. Stop a channel check after N videos already in the library — S
+### 5. Stop a channel check after N videos already in the library — S ✅ Done
 
 **Problem.** Checking a big channel reads 200 entries per address and looks up each one, even though new videos are at the top. Tartube stops after N videos it already has (yt-dlp's `--break-on-existing`), which makes checks much faster.
 
@@ -224,7 +224,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 6. Stop a batch of downloads after N videos, N MB or N minutes — M
+### 6. Stop a batch of downloads after N videos, N MB or N minutes — M ✅ Done
 
 **Problem.** Pressing Download All on a channel with 300 new videos fills the disk or the data plan. Tartube can stop a download operation after N videos, N MB/GB or N minutes.
 
@@ -246,7 +246,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 7. Per-schedule stop limits — S
+### 7. Per-schedule stop limits — S ✅ Done
 
 **Problem.** "Download new videos from these channels at night" should stop at a different size than a manual Download All (Tartube SC4).
 
@@ -266,7 +266,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 8. Rules skip or auto-download videos found by a check — M
+### 8. Rules skip or auto-download videos found by a check — M ✅ Done
 
 **Problem.** Users want to skip Shorts or live replays, or always download videos with "tutorial" in the title, without picking them by hand after every check. The rule engine exists but nothing runs it, and its only action ("queue") ignores the channel's VPN route.
 
@@ -290,7 +290,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 9. Rules tab: list, add, edit, test rules — M
+### 9. Rules tab: list, add, edit, test rules — M ✅ Done
 
 **Problem.** Rules cannot be seen or made.
 
@@ -334,7 +334,7 @@ Tests: `SchedulerServiceTests` (missed 5 days runs once, Weekly, Monthly, 31st, 
 
 ---
 
-### 11. Archive videos to protect them — S
+### 11. Archive videos to protect them — S ✅ Done
 
 **Problem.** Tartube users mark videos as *archived* so they are never auto-deleted. The flag exists here, but nothing sets it. The existing `ArchiveService` moves files into an archive folder, and moving them back would put them in the app's download folder and undo channel folders.
 

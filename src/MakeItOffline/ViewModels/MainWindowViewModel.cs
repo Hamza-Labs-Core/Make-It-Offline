@@ -440,7 +440,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _scheduledDownloadViewModel = schedules;
         // Checks from the Subscriptions screen judge the download rules too
         var checkRunner = new ChannelCheckRunner(subscriptionService, App.ServiceProvider?.GetService<IDownloadRuleService>(), downloadQueueManager, Settings);
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules,
+            App.ServiceProvider?.GetService<DownloadRulesViewModel>());
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
