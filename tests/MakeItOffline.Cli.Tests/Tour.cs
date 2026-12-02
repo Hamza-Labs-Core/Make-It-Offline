@@ -492,6 +492,10 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateAvailable", "false");
         await DoAsync("vm", "set", "MainWindow.IsAppUpdateReadyToRestart", "false");
+        var checksYtDlp = await app.RunAsync("get", "Check for yt-dlp updates on startup");
+        await DoAsync("set", "Check for yt-dlp updates on startup", "on");
+        await LookAsync();
+        await DoAsync("set", "Check for yt-dlp updates on startup", checksYtDlp.Trim());
 
         await DoAsync("click", "item:Advanced");
         await DoAsync("click", "expander:Splunk logging");
