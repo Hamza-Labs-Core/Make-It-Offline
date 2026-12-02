@@ -21,6 +21,10 @@ public sealed class RuleTests(AppFixture app) : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        // Tests here open Queue → Operations; the other tests expect the Downloads tab and its toolbar
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Downloads");
+        await app.RunAsync("open", "subscriptions");
         await app.RunAsync("click", "tab:Channels");
     }
 

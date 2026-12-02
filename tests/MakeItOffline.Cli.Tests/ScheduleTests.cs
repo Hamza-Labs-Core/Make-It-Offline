@@ -23,6 +23,10 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        // Tests here open Queue → Operations; the other tests expect the Downloads tab and its toolbar
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Downloads");
+        await app.RunAsync("open", "subscriptions");
         await app.RunAsync("click", "tab:Channels");
     }
 
@@ -221,7 +225,8 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
             // One check per channel and playlist, each with its own Download All, and nothing queued
             await app.RunAsync("open", "queue");
             await app.RunAsync("click", "tab:Operations");
-            await app.RunAsync("wait", "row:Check Seeded channel (scheduled) >> Download All", "--timeout", "30");
+            // The seeded channel gets its own check; whether it finds new videos depends on what earlier tests downloaded
+            await app.RunAsync("wait", "row:Check Seeded channel (scheduled)", "--timeout", "30");
             await app.RunAsync("wait", "row:Check Fake schedall (scheduled) >> Download All", "--timeout", "30");
             await using (var context = app.OpenDatabase())
             {
