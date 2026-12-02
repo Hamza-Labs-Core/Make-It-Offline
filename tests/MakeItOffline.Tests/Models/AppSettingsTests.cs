@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using FluentAssertions;
 using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
 using Xunit;
 
 namespace MakeItOffline.Tests.Models;
@@ -26,13 +27,11 @@ public class AppSettingsTests
     }
 
     [Fact]
-    public void DownloadFolder_ShouldDefaultToMyVideos()
+    public void DownloadFolder_ShouldDefaultToTheVideosFolder()
     {
         // Act
         var settings = new AppSettings();
-        var expectedPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
-            "Make-It-Offline");
+        var expectedPath = Path.Combine(AppPaths.VideosRoot, "Make-It-Offline");
 
         // Assert
         settings.DownloadFolder.Should().Be(expectedPath);

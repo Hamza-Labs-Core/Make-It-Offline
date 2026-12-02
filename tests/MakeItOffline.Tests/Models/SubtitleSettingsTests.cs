@@ -102,7 +102,7 @@ public class SubtitleSettingsTests
     }
 
     [Fact]
-    public void ToYtDlpOptions_WithDownloadAllLanguages_ShouldIncludeAll()
+    public void ToYtDlpOptions_WithDownloadAllLanguages_ShouldIncludeAllButLiveChat()
     {
         // Arrange
         var settings = new SubtitleSettings
@@ -119,7 +119,7 @@ public class SubtitleSettingsTests
         Assert.Contains("--sub-langs", options);
         var langIndex = options.IndexOf("--sub-langs");
         Assert.True(langIndex >= 0);
-        Assert.Equal("all", options[langIndex + 1]);
+        Assert.Equal("all,-live_chat", options[langIndex + 1]);
     }
 
     [Fact]

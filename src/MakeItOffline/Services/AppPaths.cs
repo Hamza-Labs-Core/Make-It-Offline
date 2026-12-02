@@ -33,6 +33,12 @@ public static class AppPaths
     /// <summary>The user's Documents folder, or a "Documents" folder inside a test data root.</summary>
     public static string DocumentsRoot => Resolve("Documents", Environment.SpecialFolder.MyDocuments);
 
+    /// <summary>The user's Videos folder, or a "Videos" folder inside a test data root.</summary>
+    public static string VideosRoot => Resolve("Videos", Environment.SpecialFolder.MyVideos);
+
+    /// <summary>Where downloads go until the user chooses another folder.</summary>
+    public static string DefaultDownloadFolder => Path.Combine(VideosRoot, "Make-It-Offline");
+
     private static string Resolve(string overrideFolder, Environment.SpecialFolder defaultFolder)
     {
         var dataRoot = Environment.GetEnvironmentVariable(DataRootVariable);

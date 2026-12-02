@@ -1,0 +1,137 @@
+using System;
+using MakeItOffline.Avalonia.Models;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Puts the settings of one Settings page back to how a new installation has them.
+/// Only preferences are reset: imported VPN servers, installed versions, the welcome screen flag and the like are
+/// records of what happened and stay as they are.
+/// </summary>
+/// <remarks>
+/// Objects that services hold on to (clipboard, bandwidth, backups, updates) are changed in place, so the services
+/// see the new values. Plain objects without change notifications (download, subtitle, proxy and Splunk settings)
+/// are replaced by an updated copy, so that the Settings page shows the new values.
+/// </remarks>
+public static class SettingsDefaults
+{
+    public static void Reset(AppSettings settings, SettingsSection section)
+    {
+        var defaults = new AppSettings();
+        switch (section)
+        {
+            case SettingsSection.General:
+                settings.Theme = defaults.Theme;
+                settings.DarkMode = defaults.DarkMode;
+                ResetClipboard(settings.ClipboardMonitor, defaults.ClipboardMonitor);
+                break;
+
+            case SettingsSection.Downloads:
+                settings.DownloadFolder = defaults.DownloadFolder;
+                settings.MaxConcurrentDownloads = defaults.MaxConcurrentDownloads;
+                settings.PerDomainConcurrentLimit = defaults.PerDomainConcurrentLimit;
+                settings.DelayBetweenDownloadsMs = defaults.DelayBetweenDownloadsMs;
+                settings.AutoResumeEnabled = defaults.AutoResumeEnabled;
+                settings.KeepPartialDownloads = defaults.KeepPartialDownloads;
+                settings.Download = Change(settings.Download, download =>
+                {
+                    download.WriteThumbnail = defaults.Download.WriteThumbnail;
+                    download.WriteInfoJson = defaults.Download.WriteInfoJson;
+                    download.WriteDescription = defaults.Download.WriteDescription;
+                    download.DownloadDubs = defaults.Download.DownloadDubs;
+                });
+                break;
+
+            case SettingsSection.Quality:
+                settings.PreferredQuality = defaults.PreferredQuality;
+                settings.Download = Change(settings.Download, download =>
+                {
+                    download.SponsorBlockMode = defaults.Download.SponsorBlockMode;
+                    download.SponsorBlockCategories = [.. defaults.Download.SponsorBlockCategories];
+                    download.SponsorBlockApiUrl = defaults.Download.SponsorBlockApiUrl;
+                });
+                break;
+
+            case SettingsSection.Subtitles:
+                settings.Subtitle = defaults.Subtitle;
+                settings.Download = Change(settings.Download, download => download.WriteSubtitles = defaults.Download.WriteSubtitles);
+                break;
+
+            case SettingsSection.Subscriptions:
+                settings.SubscriptionPollingIntervalMinutes = defaults.SubscriptionPollingIntervalMinutes;
+                break;
+
+            case SettingsSection.Network:
+                settings.Download = Change(settings.Download, download =>
+                {
+                    download.CookiesFromBrowser = defaults.Download.CookiesFromBrowser;
+                    download.BrowserProfile = defaults.Download.BrowserProfile;
+                });
+                ResetBandwidth(settings.Bandwidth, defaults.Bandwidth);
+                settings.Proxy = defaults.Proxy;
+                settings.VpnCountries = defaults.VpnCountries;
+                settings.VpnGateways = defaults.VpnGateways;
+                break;
+
+            case SettingsSection.Library:
+                settings.Backup.Mode = defaults.Backup.Mode;
+                settings.Backup.KeepCount = defaults.Backup.KeepCount;
+                break;
+
+            case SettingsSection.Tools:
+                settings.YtDlpPath = defaults.YtDlpPath;
+                settings.FFmpegPath = defaults.FFmpegPath;
+                settings.Update.CheckForUpdatesOnStartup = defaults.Update.CheckForUpdatesOnStartup;
+                settings.Update.AutoUpdateYtDlp = defaults.Update.AutoUpdateYtDlp;
+                settings.Update.CheckForAppUpdatesOnStartup = defaults.Update.CheckForAppUpdatesOnStartup;
+                settings.Update.IncludePrereleases = defaults.Update.IncludePrereleases;
+                break;
+
+            case SettingsSection.Advanced:
+                settings.LogLevel = defaults.LogLevel;
+                settings.Splunk = defaults.Splunk;
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(section), section, "There is no such Settings page");
+        }
+    }
+
+    /// <summary>Every page back to its defaults.</summary>
+    public static void ResetAll(AppSettings settings)
+    {
+        foreach (var section in Enum.GetValues<SettingsSection>())
+        {
+            Reset(settings, section);
+        }
+    }
+
+    private static DownloadSettings Change(DownloadSettings? current, Action<DownloadSettings> change)
+    {
+        var copy = current?.Clone() ?? new DownloadSettings();
+        change(copy);
+        return copy;
+    }
+
+    private static void ResetClipboard(ClipboardMonitorSettings target, ClipboardMonitorSettings defaults)
+    {
+        target.Enabled = defaults.Enabled;
+        target.AutoAddToQueue = defaults.AutoAddToQueue;
+        target.ContinuousMonitoring = defaults.ContinuousMonitoring;
+        target.PollingIntervalSeconds = defaults.PollingIntervalSeconds;
+        target.NotificationStyle = defaults.NotificationStyle;
+        target.NotificationTimeoutSeconds = defaults.NotificationTimeoutSeconds;
+        target.ShowPreviewInfo = defaults.ShowPreviewInfo;
+        target.AutoSubscribeToChannels = defaults.AutoSubscribeToChannels;
+        target.IgnoreDuplicates = defaults.IgnoreDuplicates;
+    }
+
+    private static void ResetBandwidth(BandwidthSettings target, BandwidthSettings defaults)
+    {
+        target.LimitEnabled = defaults.LimitEnabled;
+        target.LimitKbps = defaults.LimitKbps;
+        target.ScheduleEnabled = defaults.ScheduleEnabled;
+        target.ScheduleStart = defaults.ScheduleStart;
+        target.ScheduleEnd = defaults.ScheduleEnd;
+    }
+}
