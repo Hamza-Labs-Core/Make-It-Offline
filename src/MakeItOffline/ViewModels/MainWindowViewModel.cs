@@ -589,6 +589,7 @@ public partial class MainWindowViewModel : ViewModelBase
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
             rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>());
         _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
+        HookAutoDelete();
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;

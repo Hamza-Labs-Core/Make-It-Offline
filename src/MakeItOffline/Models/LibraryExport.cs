@@ -200,6 +200,12 @@ public class ExportChannel
 
     /// <summary>The library folder it is in, as "Parent/Child" (<see cref="ExportFolder.Path"/>). Since 2.0.</summary>
     public string? LibraryFolderPath { get; set; }
+
+    /// <summary>Whether auto-delete is on for it. Since 2.0; see <see cref="LibraryExportService"/> for when it is restored.</summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own auto-delete "older than" days; null uses the default in Settings. Since 2.0.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
 }
 
 /// <summary>
@@ -228,6 +234,12 @@ public class ExportPlaylist
 
     /// <summary>The library folder it is in, as "Parent/Child" (<see cref="ExportFolder.Path"/>). Since 2.0.</summary>
     public string? LibraryFolderPath { get; set; }
+
+    /// <summary>Whether auto-delete is on for it. Since 2.0.</summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own auto-delete "older than" days; null uses the default in Settings. Since 2.0.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
 }
 
 /// <summary>A library folder; <see cref="Path"/> is "Parent/Child", which is how videos refer to it.</summary>
@@ -240,6 +252,12 @@ public class ExportFolder
     public string? Icon { get; set; }
     public int SortOrder { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>Whether auto-delete is on for it. Since 2.0.</summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own auto-delete "older than" days; null uses the default in Settings. Since 2.0.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
 }
 
 public class ExportDownloadRule

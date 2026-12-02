@@ -28,8 +28,9 @@ public sealed class AutoDeleteServiceTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly TestDbContextFactory _factory;
     private readonly string _scratch;
-    private readonly AppSettings _settings = new() { AutoDeleteOlderThanDays = 30 };
+    private readonly AppSettings _settings = new() { AutoDeleteOlderThanDays = 30, AutoDeleteEnabled = true };
     private readonly AutoDeleteService _service;
+    private readonly int _channelId;
 
     public AutoDeleteServiceTests()
     {
@@ -42,6 +43,13 @@ public sealed class AutoDeleteServiceTests : IDisposable
         _scratch = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", "AutoDelete", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_scratch);
         _service = new AutoDeleteService(_factory, () => _settings, () => Now);
+
+        // The videos of these tests are in a channel with auto-delete on, unless a test says otherwise
+        using var setup = _factory.CreateDbContext();
+        var channel = new Channel { Url = "https://www.youtube.com/@autodelete", Name = "Old talks", AutoDelete = true, CreatedAt = Now };
+        setup.Channels.Add(channel);
+        setup.SaveChanges();
+        _channelId = channel.Id;
     }
 
     public void Dispose()
@@ -70,56 +78,6 @@ public sealed class AutoDeleteServiceTests : IDisposable
         CreatedAt = Now.AddDays(-daysAgo)
     };
 
-    [Fact]
-    public void SelectCandidates_ShouldTakeOnlyVideosOlderThanTheCutOff()
-    {
-        var exactly = Downloaded(1, 30);
-        var justOlder = Downloaded(2, 30);
-        justOlder.DownloadedAt = Now.AddDays(-30).AddSeconds(-1);
-        var recent = Downloaded(3, 2);
-
-        AutoDeleteService.SelectCandidates([exactly, justOlder, recent], new HashSet<int>(), _settings, Now)
-            .Select(v => v.Id).Should().Equal(2);
-    }
-
-    [Fact]
-    public void SelectCandidates_ShouldNeverTakeArchivedVideos_AndKeepFavouritesWhenAsked()
-    {
-        var archived = Downloaded(1, 100);
-        archived.IsArchived = true;
-        var favourite = Downloaded(2, 100);
-        favourite.IsFavorite = true;
-        var plain = Downloaded(3, 100);
-        var removed = Downloaded(4, 100);
-        removed.FileRemovedAt = Now.AddDays(-50);
-        var failed = Downloaded(5, 100);
-        failed.Status = DownloadStatus.Failed;
-        var noFile = Downloaded(6, 100, path: null);
-        Video[] videos = [archived, favourite, plain, removed, failed, noFile];
-
-        AutoDeleteService.SelectCandidates(videos, new HashSet<int>(), _settings, Now).Select(v => v.Id).Should().Equal(3);
-
-        _settings.AutoDeleteKeepFavorites = false;
-        AutoDeleteService.SelectCandidates(videos, new HashSet<int>(), _settings, Now).Select(v => v.Id).Should().BeEquivalentTo([2, 3]);
-    }
-
-    [Fact]
-    public void SelectCandidates_WhenOnlyWatched_ShouldTakeOnlyWatchedVideos()
-    {
-        _settings.AutoDeleteOnlyWatched = true;
-
-        AutoDeleteService.SelectCandidates([Downloaded(1, 100), Downloaded(2, 100)], new HashSet<int> { 2 }, _settings, Now)
-            .Select(v => v.Id).Should().Equal(2);
-    }
-
-    [Fact]
-    public void SelectCandidates_WithNoAge_ShouldTakeNothing()
-    {
-        _settings.AutoDeleteOlderThanDays = 0;
-
-        AutoDeleteService.SelectCandidates([Downloaded(1, 1000)], new HashSet<int>(), _settings, Now).Should().BeEmpty();
-    }
-
     private string Write(string relative, int bytes)
     {
         var path = Path.Combine(_scratch, relative);
@@ -128,9 +86,11 @@ public sealed class AutoDeleteServiceTests : IDisposable
         return path;
     }
 
-    private async Task<int> AddAsync(Video video)
+    private async Task<int> AddAsync(Video video, bool inAutoDeleteChannel = true)
     {
         video.Id = 0;
+        if (inAutoDeleteChannel)
+            video.ChannelId = _channelId;
         await using var context = _factory.CreateDbContext();
         context.Videos.Add(video);
         await context.SaveChangesAsync();
@@ -245,7 +205,8 @@ public sealed class AutoDeleteServiceTests : IDisposable
     [Fact]
     public void IsDue_ShouldBeOnlyWhenOnAndNotRunInTheLastDay()
     {
-        _service.IsDue().Should().BeFalse("auto-delete is off by default");
+        _settings.AutoDeleteEnabled = false;
+        _service.IsDue().Should().BeFalse("auto-delete is off");
         _settings.AutoDeleteEnabled = true;
         _service.IsDue().Should().BeTrue();
         _settings.AutoDeleteLastRunUtc = Now.AddHours(-23);
@@ -254,12 +215,150 @@ public sealed class AutoDeleteServiceTests : IDisposable
         _service.IsDue().Should().BeTrue();
     }
 
+    [Fact]
+    public async Task MasterSwitchOff_ShouldDeleteNothing_ButPreviewShouldStillSayWhatWouldGo()
+    {
+        var file = Write("Off/Old.mp4", 100);
+        await AddAsync(Downloaded(0, 100, file));
+        _settings.AutoDeleteEnabled = false;
+
+        (await _service.PreviewAsync()).Should().ContainSingle("Preview shows what would go once it is on");
+        var result = await _service.DeleteAsync();
+
+        result.Deleted.Should().Be(0);
+        result.Lines.Should().ContainSingle().Which.Should().Contain("off");
+        File.Exists(file).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AVideoOfNoItemWithAutoDeleteOn_ShouldNeverBeDeleted()
+    {
+        var file = Write("Plain/Old.mp4", 100);
+        await AddAsync(Downloaded(0, 1000, file), inAutoDeleteChannel: false);
+
+        (await _service.DeleteAsync()).Deleted.Should().Be(0);
+        File.Exists(file).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ALibraryFolder_ShouldDeleteItsVideosAndThoseOfItsChannelsAndPlaylists_AfterTheLongestDays()
+    {
+        await using (var context = _factory.CreateDbContext())
+        {
+            var folder = new Folder { Name = "Talks", AutoDelete = true, AutoDeleteOlderThanDays = 60 };
+            context.Folders.Add(folder);
+            await context.SaveChangesAsync();
+            var channel = new Channel { Url = "https://www.youtube.com/@infolder", Name = "In folder", LibraryFolderId = folder.Id, CreatedAt = Now };
+            var playlist = new Playlist { Url = "https://www.youtube.com/playlist?list=PLfolder", Name = "Lectures", LibraryFolderId = folder.Id, CreatedAt = Now };
+            context.AddRange(channel, playlist);
+            await context.SaveChangesAsync();
+
+            var direct = Downloaded(0, 70, Write("F/Direct.mp4", 10));
+            direct.FolderId = folder.Id;
+            var ofChannel = Downloaded(0, 70, Write("F/Channel.mp4", 10));
+            ofChannel.ChannelId = channel.Id;
+            var ofPlaylist = Downloaded(0, 70, Write("F/Playlist.mp4", 10));
+            var tooNew = Downloaded(0, 50, Write("F/New.mp4", 10));
+            tooNew.FolderId = folder.Id;
+            // In the auto-delete channel (30 days) and in the folder (60 days): the longest applies
+            var both = Downloaded(0, 40, Write("F/Both.mp4", 10));
+            both.ChannelId = _channelId;
+            both.FolderId = folder.Id;
+            context.Videos.AddRange(direct, ofChannel, ofPlaylist, tooNew, both);
+            await context.SaveChangesAsync();
+            context.Set<PlaylistVideo>().Add(new PlaylistVideo { Playlist = playlist, Video = ofPlaylist, Position = 1 });
+            await context.SaveChangesAsync();
+        }
+
+        var preview = await _service.PreviewAsync();
+
+        preview.Select(c => c.Title).Should().BeEquivalentTo(["Video 0", "Video 0", "Video 0"]);
+        preview.Should().OnlyContain(c => c.ItemLabel == "Library folder Talks" && c.Days == 60);
+        AutoDeleteGroup.Of(preview).Should().ContainSingle().Which.Text.Should().StartWith("Library folder Talks (older than 60 days): 3 videos");
+        File.Exists(Path.Combine(_scratch, "F", "Both.mp4")).Should().BeTrue();
+        (await _service.DeleteAsync()).Deleted.Should().Be(3);
+        File.Exists(Path.Combine(_scratch, "F", "Both.mp4")).Should().BeTrue("60 days, not the channel's 30, apply to it");
+        File.Exists(Path.Combine(_scratch, "F", "New.mp4")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PreviewWithAnItemTurnedOn_ShouldCountOnlyThatItemsVideos()
+    {
+        int otherId;
+        await using (var context = _factory.CreateDbContext())
+        {
+            var other = new Channel { Url = "https://www.youtube.com/@other", Name = "Other", CreatedAt = Now };
+            context.Channels.Add(other);
+            await context.SaveChangesAsync();
+            otherId = other.Id;
+        }
+
+        var mine = Downloaded(0, 100, Write("P/Mine.mp4", 10));
+        mine.ChannelId = otherId;
+        mine.FileSizeBytes = 10;
+        await AddAsync(mine, inAutoDeleteChannel: false);
+        await AddAsync(Downloaded(0, 100, Write("P/Theirs.mp4", 10)));
+
+        var preview = await _service.PreviewAsync(new AutoDeleteItem(AutoDeleteItemKind.Channel, otherId, "Other", 90));
+
+        preview.Should().ContainSingle().Which.Should().Match<AutoDeleteCandidate>(c => c.ItemLabel == "Channel Other" && c.Days == 90);
+        (await _service.GetItemAsync(AutoDeleteItemKind.Channel, otherId))!.IsOn.Should().BeFalse("Preview changes nothing");
+    }
+
+    [Fact]
+    public async Task SetItem_ShouldSaveTheSwitchAndTheDays_AndGetItemsShouldListOnlyThoseOn()
+    {
+        int folderId;
+        await using (var context = _factory.CreateDbContext())
+        {
+            var folder = new Folder { Name = "Music" };
+            context.Folders.Add(folder);
+            await context.SaveChangesAsync();
+            folderId = folder.Id;
+        }
+
+        await _service.SetItemAsync(AutoDeleteItemKind.Folder, folderId, true, 14);
+        (await _service.GetItemAsync(AutoDeleteItemKind.Folder, folderId)).Should()
+            .Be(new AutoDeleteItemState(new AutoDeleteItem(AutoDeleteItemKind.Folder, folderId, "Music", 14), true));
+
+        await _service.SetItemAsync(AutoDeleteItemKind.Channel, _channelId, false, 0);
+        (await _service.GetItemAsync(AutoDeleteItemKind.Channel, _channelId))!.Item.OlderThanDays.Should().BeNull("0 or empty means the default");
+
+        (await _service.GetItemsAsync()).Should().Equal(new AutoDeleteItem(AutoDeleteItemKind.Folder, folderId, "Music", 14));
+    }
+
+    [Fact]
+    public async Task RunInBackground_ShouldTellWhatItDeleted()
+    {
+        var autoDelete = new CountingAutoDelete(due: true);
+        AutoDeleteResult? told = null;
+        using var stop = new CancellationTokenSource();
+
+        await AutoDeleteRunner.RunInBackgroundAsync(autoDelete, () => _settings, null, _ =>
+            {
+                stop.Cancel();
+                return Task.CompletedTask;
+            },
+            TimeSpan.Zero, TimeSpan.FromMilliseconds(10), () => Now, stop.Token, deleted: r => told = r).WaitAsync(TimeSpan.FromSeconds(10));
+
+        told!.Deleted.Should().Be(2);
+    }
+
     private sealed class CountingAutoDelete(bool due) : IAutoDeleteService
     {
         public int Runs { get; private set; }
 
-        public Task<IReadOnlyList<AutoDeleteCandidate>> PreviewAsync(CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<AutoDeleteCandidate>> PreviewAsync(AutoDeleteItem? alsoOn = null, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AutoDeleteCandidate>>([]);
+
+        public Task<IReadOnlyList<AutoDeleteItem>> GetItemsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AutoDeleteItem>>([]);
+
+        public Task<AutoDeleteItemState?> GetItemAsync(AutoDeleteItemKind kind, int id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AutoDeleteItemState?>(null);
+
+        public Task SetItemAsync(AutoDeleteItemKind kind, int id, bool on, int? olderThanDays, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task<AutoDeleteResult> DeleteAsync(CancellationToken cancellationToken = default)
         {

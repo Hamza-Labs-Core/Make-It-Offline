@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels.Settings;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -77,6 +81,13 @@ public partial class FolderViewModel : ViewModelBase
     partial void OnIsExpandedChanged(bool value) => IsExpandedChanged?.Invoke(this, EventArgs.Empty);
 
     public int Id => _folder.Id;
+
+    /// <summary>Whether auto-delete is on for this library folder (the tree shows an icon).</summary>
+    public bool AutoDelete => _folder.AutoDelete;
+
+    /// <summary>"Auto-delete…" of the folder menu.</summary>
+    [RelayCommand]
+    private Task AutoDeleteAsync() => AutoDeleteItemViewModel.OpenAsync(AutoDeleteItemKind.Folder, Id, Name);
     public int? ParentFolderId => _folder.ParentFolderId;
 
     /// <summary>The parent in the tree now, which may differ from the loaded <see cref="ParentFolderId"/> after a move.</summary>

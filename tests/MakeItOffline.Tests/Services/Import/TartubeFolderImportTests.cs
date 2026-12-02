@@ -206,6 +206,19 @@ public sealed class TartubeFolderImportTests : IDisposable
     }
 
     [Fact]
+    public async Task Import_ShouldNeverTurnOnAutoDelete()
+    {
+        await ImportAsync();
+
+        await using var read = Read();
+        (await read.Channels.CountAsync(c => c.AutoDelete || c.AutoDeleteOlderThanDays != null)).Should().Be(0);
+        (await read.Playlists.CountAsync(p => p.AutoDelete || p.AutoDeleteOlderThanDays != null)).Should().Be(0);
+        (await read.Folders.CountAsync(f => f.AutoDelete || f.AutoDeleteOlderThanDays != null)).Should().Be(0);
+        (await read.Channels.CountAsync()).Should().BeGreaterThan(0);
+        (await read.Folders.CountAsync()).Should().BeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task Import_ShouldStoreTheNestedDiskFolderOfAChannelInsideAFolder()
     {
         await ImportAsync();

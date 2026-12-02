@@ -297,6 +297,7 @@ public class LibraryExportService : ILibraryExportService
             var folders = await ImportFoldersAsync(export.Folders, export.Videos, result, cancellationToken,
                 export.Channels.Select(c => c.LibraryFolderPath).Concat(export.Playlists.Select(p => p.LibraryFolderPath)));
             await ImportChannelAndPlaylistFoldersAsync(export, mergeStrategy, folders, channels, cancellationToken);
+            await ImportAutoDeleteAsync(export, mergeStrategy, folders, channels, result, cancellationToken);
             var addedVideos = await ImportVideosAsync(export.Videos, mergeStrategy, result, channels, folders, cancellationToken);
             await ImportVideoTagsAsync(export.Videos, mergeStrategy, addedVideos, cancellationToken);
             await ImportPlaylistVideosAsync(export.Playlists, mergeStrategy, result, cancellationToken);
@@ -808,7 +809,9 @@ public class LibraryExportService : ILibraryExportService
             DownloadProfileName = channel.DownloadProfile?.Name,
             DownloadFolder = channel.DownloadFolder,
             ExtraUrls = channel.ExtraUrls,
-            VpnRoute = channel.VpnRoute
+            VpnRoute = channel.VpnRoute,
+            AutoDelete = channel.AutoDelete,
+            AutoDeleteOlderThanDays = channel.AutoDeleteOlderThanDays
         };
     }
 
@@ -836,7 +839,9 @@ public class LibraryExportService : ILibraryExportService
                 .Select(pv => videoUrlMap[pv.VideoId])
                 .ToList(),
             DownloadFolder = playlist.DownloadFolder,
-            VpnRoute = playlist.VpnRoute
+            VpnRoute = playlist.VpnRoute,
+            AutoDelete = playlist.AutoDelete,
+            AutoDeleteOlderThanDays = playlist.AutoDeleteOlderThanDays
         };
     }
 
@@ -1137,7 +1142,9 @@ public class LibraryExportService : ILibraryExportService
                 Color = f.Color,
                 Icon = f.Icon,
                 SortOrder = f.SortOrder,
-                CreatedAt = f.CreatedAt
+                CreatedAt = f.CreatedAt,
+                AutoDelete = f.AutoDelete,
+                AutoDeleteOlderThanDays = f.AutoDeleteOlderThanDays
             })
             .OrderBy(f => f.Path.Count(c => c == '/'))
             .ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
@@ -1235,6 +1242,81 @@ public class LibraryExportService : ILibraryExportService
         await context.SaveChangesAsync(cancellationToken);
         if (placed > 0)
             _logger.LogInformation("Import put {Count} channels and playlists in their library folders", placed);
+    }
+
+    /// <summary>
+    /// Restores auto-delete of the channels, playlists and library folders of the file (new ones, or any with
+    /// Overwrite). It is turned on only while auto-delete is off in Settings: then nothing is deleted until the user
+    /// turns it on there, which asks first. While it is on, an import would start deleting without asking, so those
+    /// items stay off with a warning; their own days are still restored.
+    /// </summary>
+    private async Task ImportAutoDeleteAsync(LibraryExport export, ImportMergeStrategy strategy, IReadOnlyDictionary<string, int> folders,
+        ChannelsByAddress channels, ImportResult result, CancellationToken cancellationToken)
+    {
+        if (_contextFactory == null)
+            return;
+
+        var masterOn = _settings.AutoDeleteEnabled;
+        var restored = 0;
+        var leftOff = new List<string>();
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        bool Apply(string name, bool fileOn, int? fileDays, bool isOn, int? days, Action<bool, int?> set)
+        {
+            if (isOn && strategy != ImportMergeStrategy.Overwrite)
+                return false;
+            if (!isOn && !fileOn && fileDays == null)
+                return false;
+            // Never newly on while the master switch is on; one already on stays on
+            var on = fileOn && (!masterOn || isOn);
+            if (fileOn && masterOn && !isOn)
+                leftOff.Add(name);
+            var newDays = fileDays ?? days;
+            if (on == isOn && newDays == days)
+                return false;
+            set(on, newDays);
+            return true;
+        }
+
+        foreach (var exportChannel in export.Channels)
+        {
+            if (channels.Find(exportChannel.Url, exportChannel.ExtraUrls) is not { } known)
+                continue;
+            var channel = await context.Channels.FirstOrDefaultAsync(c => c.Id == known.Id, cancellationToken);
+            if (channel != null && Apply($"channel {channel.Name}", exportChannel.AutoDelete, exportChannel.AutoDeleteOlderThanDays,
+                    channel.AutoDelete, channel.AutoDeleteOlderThanDays, (on, days) => (channel.AutoDelete, channel.AutoDeleteOlderThanDays) = (on, days)))
+                restored++;
+        }
+
+        foreach (var exportPlaylist in export.Playlists)
+        {
+            var playlist = await context.Playlists.FirstOrDefaultAsync(p => p.Url == exportPlaylist.Url, cancellationToken);
+            if (playlist != null && Apply($"playlist {playlist.Name}", exportPlaylist.AutoDelete, exportPlaylist.AutoDeleteOlderThanDays,
+                    playlist.AutoDelete, playlist.AutoDeleteOlderThanDays, (on, days) => (playlist.AutoDelete, playlist.AutoDeleteOlderThanDays) = (on, days)))
+                restored++;
+        }
+
+        foreach (var exportFolder in export.Folders)
+        {
+            if (FolderIdOf(exportFolder.Path, folders) is not int folderId)
+                continue;
+            var folder = await context.Folders.FirstOrDefaultAsync(f => f.Id == folderId, cancellationToken);
+            if (folder != null && Apply($"library folder {exportFolder.Path}", exportFolder.AutoDelete, exportFolder.AutoDeleteOlderThanDays,
+                    folder.AutoDelete, folder.AutoDeleteOlderThanDays, (on, days) => (folder.AutoDelete, folder.AutoDeleteOlderThanDays) = (on, days)))
+                restored++;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        if (restored > 0)
+            _logger.LogInformation("Import restored auto-delete of {Count} channels, playlists and library folders (master switch {Master})",
+                restored, masterOn ? "on" : "off");
+        if (leftOff.Count > 0)
+        {
+            _logger.LogWarning("Import left auto-delete off for {Count} items because auto-delete is on in Settings: {Items}",
+                leftOff.Count, string.Join(", ", leftOff));
+            result.Warnings.Add($"Auto-delete was not turned on for {leftOff.Count} item(s) ({string.Join(", ", leftOff.Take(5))}{(leftOff.Count > 5 ? ", …" : "")}) " +
+                                "because auto-delete is on in Settings and would start deleting without asking. Turn it on for each in its menu (Auto-delete…).");
+        }
     }
 
     private static int? FolderIdOf(string? path, IReadOnlyDictionary<string, int> folders) =>

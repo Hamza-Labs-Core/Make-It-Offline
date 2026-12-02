@@ -29,7 +29,7 @@ public sealed class LibraryExportFormatTests : IDisposable
     {
         private readonly SqliteConnection _connection;
 
-        public Library()
+        public Library(AppSettings? settings = null)
         {
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();
@@ -38,7 +38,7 @@ public sealed class LibraryExportFormatTests : IDisposable
                 context.Database.EnsureCreated();
             Factory = new TestDbContextFactory(options);
             Service = new LibraryExportService(new VideoRepository(Factory), new ChannelRepository(Factory), new PlaylistRepository(Factory),
-                new TagRepository(Factory), new CollectionRepository(Factory), new ProfileRepository(Factory), new AppSettings(),
+                new TagRepository(Factory), new CollectionRepository(Factory), new ProfileRepository(Factory), settings ?? new AppSettings(),
                 Mock.Of<ILoggerService>(), Factory);
         }
 
@@ -59,6 +59,7 @@ public sealed class LibraryExportFormatTests : IDisposable
 
     private readonly Library _source = new();
     private readonly Library _target = new();
+    private readonly AppSettings _masterOnSettings = new() { AutoDeleteEnabled = true };
 
     public void Dispose()
     {
@@ -189,6 +190,75 @@ public sealed class LibraryExportFormatTests : IDisposable
         everything.ScheduleType.Should().Be(ScheduleType.Interval);
         everything.IntervalMinutes.Should().Be(360);
         everything.LimitMegabytes.Should().Be(500);
+    }
+
+    private async Task TurnOnAutoDeleteInSourceAsync()
+    {
+        await SeedSourceAsync();
+        await using var context = _source.Open();
+        var channel = await context.Channels.SingleAsync();
+        channel.AutoDelete = true;
+        var playlist = await context.Playlists.SingleAsync();
+        playlist.AutoDeleteOlderThanDays = 45;
+        var year = await context.Folders.SingleAsync(f => f.Name == "2024");
+        year.AutoDelete = true;
+        year.AutoDeleteOlderThanDays = 90;
+        await context.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task RoundTrip_ShouldKeepAutoDeleteOfChannelsPlaylistsAndFolders_WhileAutoDeleteIsOffInSettings()
+    {
+        await TurnOnAutoDeleteInSourceAsync();
+
+        var json = await ExportSourceAsync();
+        var result = await _target.ImportAsync(json);
+
+        json.Should().Contain("\"AutoDelete\": true").And.Contain("\"AutoDeleteOlderThanDays\": 90");
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.Warnings.Should().NotContain(w => w.Contains("Auto-delete"));
+        await using var target = _target.Open();
+        (await target.Channels.SingleAsync()).Should().BeEquivalentTo(new { AutoDelete = true, AutoDeleteOlderThanDays = (int?)null }, o => o.ExcludingMissingMembers());
+        (await target.Playlists.SingleAsync()).Should().BeEquivalentTo(new { AutoDelete = false, AutoDeleteOlderThanDays = (int?)45 }, o => o.ExcludingMissingMembers());
+        (await target.Folders.SingleAsync(f => f.Name == "2024")).Should().BeEquivalentTo(new { AutoDelete = true, AutoDeleteOlderThanDays = (int?)90 }, o => o.ExcludingMissingMembers());
+        (await target.Folders.SingleAsync(f => f.Name == "Talks")).AutoDelete.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Import_WhileAutoDeleteIsOnInSettings_ShouldNotTurnItOnForItems_AndShouldSaySo()
+    {
+        await TurnOnAutoDeleteInSourceAsync();
+        using var target = new Library(_masterOnSettings);
+
+        var result = await target.ImportAsync(await ExportSourceAsync());
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.Warnings.Should().ContainSingle(w => w.Contains("Auto-delete was not turned on for 2 item(s)"))
+            .Which.Should().Contain("channel Speaker").And.Contain("library folder Talks/2024");
+        await using var context = target.Open();
+        (await context.Channels.SingleAsync()).AutoDelete.Should().BeFalse("it would start deleting without asking");
+        var year = await context.Folders.SingleAsync(f => f.Name == "2024");
+        year.AutoDelete.Should().BeFalse();
+        year.AutoDeleteOlderThanDays.Should().Be(90, "its own days are kept for when it is turned on");
+        _masterOnSettings.AutoDeleteEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Import_ShouldNeverTurnOnAutoDeleteInSettings()
+    {
+        await TurnOnAutoDeleteInSourceAsync();
+        var settings = new AppSettings();
+        using var target = new Library(settings);
+        await using var stream = new MemoryStream();
+        await new LibraryExportService(new VideoRepository(_source.Factory), new ChannelRepository(_source.Factory), new PlaylistRepository(_source.Factory),
+            new TagRepository(_source.Factory), new CollectionRepository(_source.Factory), new ProfileRepository(_source.Factory), _masterOnSettings,
+            Mock.Of<ILoggerService>(), _source.Factory).ExportLibraryToStreamAsync(stream, includeSettings: true);
+
+        await using var input = new MemoryStream(stream.ToArray());
+        var result = await target.Service.ImportLibraryFromStreamAsync(input, ImportMergeStrategy.Skip, importSettings: true);
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        settings.AutoDeleteEnabled.Should().BeFalse("the master switch is only turned on in Settings, after asking");
     }
 
     [Fact]

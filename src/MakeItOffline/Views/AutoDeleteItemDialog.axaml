@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+        mc:Ignorable="d" d:DesignWidth="460" d:DesignHeight="300"
+        x:Class="MakeItOffline.Avalonia.Views.AutoDeleteItemDialog"
+        x:DataType="vm:AutoDeleteItemViewModel"
+        Title="{Binding Title}"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="460" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SecondaryBackgroundBrush}">
+
+    <!-- Auto-delete of one channel, playlist or library folder: its switch and its own days -->
+    <StackPanel Margin="20" Spacing="12">
+        <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+        <Border Classes="Card" Padding="10" IsVisible="{Binding IsMasterOff}">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{Binding MasterOffText}" TextWrapping="Wrap" FontSize="12"
+                           AutomationProperties.Name="Auto-delete is off in Settings"
+                           Foreground="{DynamicResource WarningBrush}"/>
+                <Button Content="Open Settings" Command="{Binding OpenSettingsCommand}" Classes="SecondaryButton"
+                        AutomationProperties.Name="Open auto-delete settings"/>
+            </StackPanel>
+        </Border>
+
+        <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding SwitchLabel}" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+            <ToggleSwitch Grid.Column="1" OnContent="" OffContent="" IsChecked="{Binding IsOn}"
+                          AutomationProperties.Name="Auto-delete this item"/>
+        </Grid>
+
+        <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Older than" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBox Text="{Binding DaysText}" Width="100" Watermark="default"
+                         AutomationProperties.Name="Auto-delete days of this item"/>
+                <TextBlock Text="days" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+            <TextBlock Text="{Binding DaysHint}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+            <TextBlock Text="{Binding DaysError}" FontSize="12" IsVisible="{Binding HasDaysError}" TextWrapping="Wrap"
+                       Foreground="{DynamicResource ErrorBrush}"/>
+        </StackPanel>
+
+        <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap"
+                   IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   AutomationProperties.Name="Auto-delete status"
+                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="Close" Command="{Binding CancelCommand}" IsCancel="True" Classes="SecondaryButton"
+                    AutomationProperties.Name="Close auto-delete"/>
+            <Button Content="Save" Command="{Binding SaveCommand}" Classes="PrimaryButton"
+                    AutomationProperties.Name="Save auto-delete"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

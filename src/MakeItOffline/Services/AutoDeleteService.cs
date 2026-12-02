@@ -12,11 +12,39 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MakeItOffline.Avalonia.Services;
 
-/// <summary>A downloaded video auto-delete would remove.</summary>
-public sealed record AutoDeleteCandidate(int VideoId, string Title, string FilePath, long Bytes, DateTime DownloadedAt)
+/// <summary>A downloaded video auto-delete would remove, and the channel, playlist or library folder that decided it.</summary>
+public sealed record AutoDeleteCandidate(int VideoId, string Title, string FilePath, long Bytes, DateTime DownloadedAt,
+    string ItemLabel = "", int Days = 0)
 {
     public string Text => $"{DiskSpace.Format(Bytes)}  {Title}  (downloaded {DownloadedAt.ToLocalTime():yyyy-MM-dd})";
 }
+
+/// <summary>What auto-delete would remove of one channel, playlist or library folder.</summary>
+public sealed record AutoDeleteGroup(string ItemLabel, int Days, IReadOnlyList<AutoDeleteCandidate> Videos)
+{
+    public long Bytes => Videos.Sum(v => v.Bytes);
+
+    /// <summary>"Channel Speaker (older than 30 days): 3 videos, 1.2 GB"</summary>
+    public string Text => $"{ItemLabel} (older than {Days} days): {AutoDeleteCounts.Describe(Videos.Count, Bytes)}";
+
+    /// <summary>The candidates by the item that decided them, the biggest first.</summary>
+    public static IReadOnlyList<AutoDeleteGroup> Of(IEnumerable<AutoDeleteCandidate> candidates) => candidates
+        .GroupBy(c => (c.ItemLabel, c.Days))
+        .Select(g => new AutoDeleteGroup(g.Key.ItemLabel, g.Key.Days, g.ToList()))
+        .OrderByDescending(g => g.Bytes)
+        .ThenBy(g => g.ItemLabel, StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
+}
+
+/// <summary>Counts as auto-delete says them.</summary>
+public static class AutoDeleteCounts
+{
+    /// <summary>"3 videos, 1.2 GB"</summary>
+    public static string Describe(int videos, long bytes) => $"{videos} video{(videos == 1 ? "" : "s")}, {DiskSpace.Format(bytes)}";
+}
+
+/// <summary>Whether a channel, playlist or library folder has auto-delete on, and its own days.</summary>
+public sealed record AutoDeleteItemState(AutoDeleteItem Item, bool IsOn);
 
 /// <summary>What a run of auto-delete did.</summary>
 public sealed record AutoDeleteResult(int Deleted, long FreedBytes, int Skipped, IReadOnlyList<string> Lines)
@@ -30,14 +58,29 @@ public sealed record AutoDeleteResult(int Deleted, long FreedBytes, int Skipped,
 
 public interface IAutoDeleteService
 {
-    /// <summary>The videos the current settings would delete, oldest first. Changes nothing.</summary>
-    Task<IReadOnlyList<AutoDeleteCandidate>> PreviewAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// The videos auto-delete would delete now, oldest first, whether or not the switch in Settings is on. Changes
+    /// nothing. With <paramref name="alsoOn"/>, as if that item had auto-delete on too, and only its videos.
+    /// </summary>
+    Task<IReadOnlyList<AutoDeleteCandidate>> PreviewAsync(AutoDeleteItem? alsoOn = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Deletes the files of the videos <see cref="PreviewAsync"/> lists and keeps their library rows.</summary>
+    /// <summary>
+    /// Deletes the files of the videos <see cref="PreviewAsync"/> lists and keeps their library rows. Deletes nothing
+    /// while auto-delete is off in Settings.
+    /// </summary>
     Task<AutoDeleteResult> DeleteAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Whether auto-delete is on and did not run by itself in the last day.</summary>
     bool IsDue();
+
+    /// <summary>The channels, playlists and library folders that have auto-delete on.</summary>
+    Task<IReadOnlyList<AutoDeleteItem>> GetItemsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Whether this channel, playlist or library folder has auto-delete on; null when it is gone.</summary>
+    Task<AutoDeleteItemState?> GetItemAsync(AutoDeleteItemKind kind, int id, CancellationToken cancellationToken = default);
+
+    /// <summary>Turns auto-delete on or off for a channel, playlist or library folder, with its own days (null: the default).</summary>
+    Task SetItemAsync(AutoDeleteItemKind kind, int id, bool on, int? olderThanDays, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Runs auto-delete as a History operation, by itself once a day or from Delete now.</summary>
@@ -75,9 +118,10 @@ public static class AutoDeleteRunner
     /// Waits <paramref name="firstDelay"/> (5 minutes after startup), then every <paramref name="interval"/> runs
     /// auto-delete when it is due, remembers when it ran and saves the settings.
     /// </summary>
+    /// <param name="deleted">Told what a run deleted, when it deleted something (the OS notification).</param>
     public static async Task RunInBackgroundAsync(IAutoDeleteService autoDelete, Func<AppSettings> settings,
         IOperationsHistoryService? history, Func<AppSettings, Task> saveSettings, TimeSpan firstDelay, TimeSpan interval,
-        Func<DateTime>? utcNow = null, CancellationToken cancellationToken = default)
+        Func<DateTime>? utcNow = null, CancellationToken cancellationToken = default, Action<AutoDeleteResult>? deleted = null)
     {
         var logger = LoggerService.ForContext<AutoDeleteService>();
         utcNow ??= () => DateTime.UtcNow;
@@ -96,6 +140,8 @@ public static class AutoDeleteRunner
                         current.AutoDeleteLastRunUtc = utcNow();
                         await saveSettings(current);
                         logger.LogInformation("Background {Summary}", result.Summary);
+                        if (result.Deleted > 0)
+                            deleted?.Invoke(result);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -114,10 +160,13 @@ public static class AutoDeleteRunner
 }
 
 /// <summary>
-/// Deletes downloaded videos older than N days (Settings > Storage), optionally only watched ones, never archived
-/// ones and by default never favourites. The video file and its side files are deleted; the library row is kept with
+/// Deletes downloaded videos of the channels, playlists and library folders that have auto-delete on, once they are
+/// older than their days (Settings → Library &amp; storage holds the switch and the defaults). When several of them
+/// contain a video, the longest days apply. Never archived videos, by default never favourites, optionally only
+/// watched ones. The video file and its side files are deleted; the library row is kept with
 /// <see cref="Video.FileRemovedAt"/>, so <see cref="Data.Repositories.IVideoRepository.IsDownloadedByVideoIdAsync"/>
-/// still knows it and the next channel check does not offer it again. A video whose drive is not available is skipped.
+/// still knows it and the next channel check does not offer it again. A video whose drive is not available, or whose
+/// file another library video uses, is skipped.
 /// </summary>
 public sealed class AutoDeleteService : IAutoDeleteService
 {
@@ -136,32 +185,45 @@ public sealed class AutoDeleteService : IAutoDeleteService
     }
 
     /// <summary>
-    /// The videos to delete: downloaded, with a file, not removed already, never archived, older than the setting
-    /// (strictly), not a favourite when favourites are kept, and watched when only watched ones go. Oldest first.
+    /// The videos to delete: downloaded, with a file, not removed already, never archived, in an item with auto-delete
+    /// on and older than its days (strictly; the longest when several items contain it), not a favourite when
+    /// favourites are kept, and watched when only watched ones go. Oldest first.
     /// </summary>
-    public static IReadOnlyList<Video> SelectCandidates(IEnumerable<Video> videos, ISet<int> watchedIds, AppSettings settings, DateTime nowUtc)
+    public static IReadOnlyList<AutoDeleteMatch> SelectCandidates(IEnumerable<(Video Video, VideoPlace Place)> videos, ISet<int> watchedIds,
+        AutoDeleteRules rules, DateTime nowUtc)
     {
-        if (settings.AutoDeleteOlderThanDays <= 0)
+        if (!rules.HasItems)
             return [];
-        var cutoff = nowUtc.AddDays(-settings.AutoDeleteOlderThanDays);
-        return videos
-            .Where(v => v.Status == DownloadStatus.Complete)
-            .Where(v => !string.IsNullOrWhiteSpace(v.FilePath) && v.FileRemovedAt == null)
-            .Where(v => !v.IsArchived)
-            .Where(v => v.DownloadedAt is { } at && at < cutoff)
-            .Where(v => !settings.AutoDeleteKeepFavorites || !v.IsFavorite)
-            .Where(v => !settings.AutoDeleteOnlyWatched || watchedIds.Contains(v.Id))
-            .OrderBy(v => v.DownloadedAt)
-            .ToList();
+
+        var matches = new List<AutoDeleteMatch>();
+        foreach (var (video, place) in videos)
+        {
+            if (video.Status != DownloadStatus.Complete || string.IsNullOrWhiteSpace(video.FilePath) || video.FileRemovedAt != null
+                || video.IsArchived || (rules.KeepFavorites && video.IsFavorite) || (rules.OnlyWatched && !watchedIds.Contains(video.Id)))
+                continue;
+            if (rules.Decide(place) is not { } item)
+                continue;
+
+            var days = rules.DaysOf(item);
+            if (days > 0 && video.DownloadedAt is { } at && at < nowUtc.AddDays(-days))
+                matches.Add(new AutoDeleteMatch(video, item, days));
+        }
+
+        return matches.OrderBy(m => m.Video.DownloadedAt).ToList();
     }
 
-    public async Task<IReadOnlyList<AutoDeleteCandidate>> PreviewAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<AutoDeleteCandidate>> PreviewAsync(AutoDeleteItem? alsoOn = null, CancellationToken cancellationToken = default)
     {
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        var videos = await LoadCandidatesAsync(context, _settings(), cancellationToken);
-        _logger.LogInformation("Auto-delete preview: {Count} videos, {Bytes}", videos.Count,
-            DiskSpace.Format(videos.Sum(v => v.FileSizeBytes ?? 0)));
-        return videos.Select(ToCandidate).ToList();
+        var rules = AutoDeleteRules.From(_settings(), await ReadItemsAsync(context, cancellationToken));
+        if (alsoOn != null)
+            rules = rules.With(alsoOn);
+        var matches = await LoadCandidatesAsync(context, rules, cancellationToken);
+        if (alsoOn != null)
+            matches = await OnlyOfAsync(context, matches, alsoOn, cancellationToken);
+        _logger.LogInformation("Auto-delete preview{Scope}: {Count} videos, {Bytes}",
+            alsoOn == null ? "" : $" of {alsoOn.Label}", matches.Count, DiskSpace.Format(matches.Sum(m => m.Video.FileSizeBytes ?? 0)));
+        return matches.Select(ToCandidate).ToList();
     }
 
     public bool IsDue()
@@ -171,18 +233,81 @@ public sealed class AutoDeleteService : IAutoDeleteService
                (settings.AutoDeleteLastRunUtc is not { } last || _utcNow() - last >= TimeSpan.FromDays(1));
     }
 
+    public async Task<IReadOnlyList<AutoDeleteItem>> GetItemsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return await ReadItemsAsync(context, cancellationToken);
+    }
+
+    public async Task<AutoDeleteItemState?> GetItemAsync(AutoDeleteItemKind kind, int id, CancellationToken cancellationToken = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return kind switch
+        {
+            AutoDeleteItemKind.Channel => await context.Channels.AsNoTracking().Where(c => c.Id == id)
+                .Select(c => new AutoDeleteItemState(new AutoDeleteItem(AutoDeleteItemKind.Channel, c.Id, c.Name, c.AutoDeleteOlderThanDays), c.AutoDelete))
+                .FirstOrDefaultAsync(cancellationToken),
+            AutoDeleteItemKind.Playlist => await context.Playlists.AsNoTracking().Where(p => p.Id == id)
+                .Select(p => new AutoDeleteItemState(new AutoDeleteItem(AutoDeleteItemKind.Playlist, p.Id, p.Name, p.AutoDeleteOlderThanDays), p.AutoDelete))
+                .FirstOrDefaultAsync(cancellationToken),
+            _ => await context.Folders.AsNoTracking().Where(f => f.Id == id)
+                .Select(f => new AutoDeleteItemState(new AutoDeleteItem(AutoDeleteItemKind.Folder, f.Id, f.Name, f.AutoDeleteOlderThanDays), f.AutoDelete))
+                .FirstOrDefaultAsync(cancellationToken)
+        };
+    }
+
+    public async Task SetItemAsync(AutoDeleteItemKind kind, int id, bool on, int? olderThanDays, CancellationToken cancellationToken = default)
+    {
+        var days = olderThanDays is > 0 ? olderThanDays : null;
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        string name;
+        switch (kind)
+        {
+            case AutoDeleteItemKind.Channel when await context.Channels.FirstOrDefaultAsync(c => c.Id == id, cancellationToken) is { } channel:
+                channel.AutoDelete = on;
+                channel.AutoDeleteOlderThanDays = days;
+                name = channel.Name;
+                break;
+            case AutoDeleteItemKind.Playlist when await context.Playlists.FirstOrDefaultAsync(p => p.Id == id, cancellationToken) is { } playlist:
+                playlist.AutoDelete = on;
+                playlist.AutoDeleteOlderThanDays = days;
+                name = playlist.Name;
+                break;
+            case AutoDeleteItemKind.Folder when await context.Folders.FirstOrDefaultAsync(f => f.Id == id, cancellationToken) is { } folder:
+                folder.AutoDelete = on;
+                folder.AutoDeleteOlderThanDays = days;
+                name = folder.Name;
+                break;
+            default:
+                _logger.LogWarning("Auto-delete not changed: {Kind} {Id} is not in the library", kind, id);
+                return;
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Auto-delete {State} for {Kind} {Name} (Id={Id}), OlderThanDays={Days}",
+            on ? "turned on" : "turned off", kind, name, id, days?.ToString() ?? "default");
+    }
+
     public async Task<AutoDeleteResult> DeleteAsync(CancellationToken cancellationToken = default)
     {
         await _running.WaitAsync(cancellationToken);
         try
         {
             var settings = _settings();
-            _logger.LogInformation("Auto-delete started: OlderThanDays={Days}, OnlyWatched={OnlyWatched}, KeepFavorites={KeepFavorites}",
-                settings.AutoDeleteOlderThanDays, settings.AutoDeleteOnlyWatched, settings.AutoDeleteKeepFavorites);
+            if (!settings.AutoDeleteEnabled)
+            {
+                _logger.LogInformation("Auto-delete not run: it is off in Settings");
+                return new AutoDeleteResult(0, 0, 0, ["Auto-delete is off in Settings → Library & storage; nothing was deleted."]);
+            }
 
             await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-            var candidates = await LoadCandidatesAsync(context, settings, cancellationToken, tracked: true);
-            var candidateIds = candidates.Select(v => v.Id).ToHashSet();
+            var rules = AutoDeleteRules.From(settings, await ReadItemsAsync(context, cancellationToken));
+            _logger.LogInformation("Auto-delete started: Items={Items}, DefaultDays={Days}, OnlyWatched={OnlyWatched}, KeepFavorites={KeepFavorites}",
+                string.Join(", ", rules.Items.Select(i => $"{i.Label} ({rules.DaysOf(i)} days)")), settings.AutoDeleteOlderThanDays,
+                settings.AutoDeleteOnlyWatched, settings.AutoDeleteKeepFavorites);
+
+            var candidates = await LoadCandidatesAsync(context, rules, cancellationToken, tracked: true);
+            var candidateIds = candidates.Select(m => m.Video.Id).ToHashSet();
 
             // A file another library video still uses (the same download listed twice) is never deleted
             var usedElsewhere = (await context.Videos.AsNoTracking()
@@ -198,7 +323,7 @@ public sealed class AutoDeleteService : IAutoDeleteService
             var deleted = 0;
             var skipped = 0;
             long freed = 0;
-            foreach (var video in candidates)
+            foreach (var (video, item, days) in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var outcome = DeleteFiles(video, usedElsewhere);
@@ -212,7 +337,7 @@ public sealed class AutoDeleteService : IAutoDeleteService
 
                 deleted++;
                 freed += outcome.Bytes;
-                lines.Add($"Deleted '{video.Title}' ({DiskSpace.Format(outcome.Bytes)})");
+                lines.Add($"Deleted '{video.Title}' ({DiskSpace.Format(outcome.Bytes)}): {item.Label}, older than {days} days");
                 video.FileRemovedAt = _utcNow();
                 video.FilePath = null;
                 video.PartialFilePath = null;
@@ -236,26 +361,89 @@ public sealed class AutoDeleteService : IAutoDeleteService
         }
     }
 
-    private async Task<List<Video>> LoadCandidatesAsync(MakeItOfflineDbContext context, AppSettings settings, CancellationToken cancellationToken, bool tracked = false)
+    private static async Task<IReadOnlyList<AutoDeleteItem>> ReadItemsAsync(MakeItOfflineDbContext context, CancellationToken cancellationToken)
     {
-        if (settings.AutoDeleteOlderThanDays <= 0)
+        var channels = await context.Channels.AsNoTracking().Where(c => c.AutoDelete)
+            .Select(c => new AutoDeleteItem(AutoDeleteItemKind.Channel, c.Id, c.Name, c.AutoDeleteOlderThanDays)).ToListAsync(cancellationToken);
+        var playlists = await context.Playlists.AsNoTracking().Where(p => p.AutoDelete)
+            .Select(p => new AutoDeleteItem(AutoDeleteItemKind.Playlist, p.Id, p.Name, p.AutoDeleteOlderThanDays)).ToListAsync(cancellationToken);
+        var folders = await context.Folders.AsNoTracking().Where(f => f.AutoDelete)
+            .Select(f => new AutoDeleteItem(AutoDeleteItemKind.Folder, f.Id, f.Name, f.AutoDeleteOlderThanDays)).ToListAsync(cancellationToken);
+        return [.. channels, .. playlists, .. folders];
+    }
+
+    /// <summary>The videos that may go: of an item with auto-delete on, and old enough for the item with the fewest days.</summary>
+    private async Task<List<AutoDeleteMatch>> LoadCandidatesAsync(MakeItOfflineDbContext context, AutoDeleteRules rules,
+        CancellationToken cancellationToken, bool tracked = false)
+    {
+        if (!rules.HasItems || rules.ShortestDays <= 0)
             return [];
+
         var now = _utcNow();
-        var cutoff = now.AddDays(-settings.AutoDeleteOlderThanDays);
+        var cutoff = now.AddDays(-rules.ShortestDays);
+        var channelIds = rules.IdsOf(AutoDeleteItemKind.Channel).ToList();
+        var playlistIds = rules.IdsOf(AutoDeleteItemKind.Playlist).ToList();
+        var folderIds = rules.IdsOf(AutoDeleteItemKind.Folder).ToList();
+
         var query = context.Videos
             .Where(v => v.Status == DownloadStatus.Complete && v.FilePath != null && v.FileRemovedAt == null &&
-                        !v.IsArchived && v.DownloadedAt != null && v.DownloadedAt < cutoff);
-        if (settings.AutoDeleteKeepFavorites)
+                        !v.IsArchived && v.DownloadedAt != null && v.DownloadedAt < cutoff)
+            .Where(v => (v.ChannelId != null && channelIds.Contains(v.ChannelId.Value))
+                        || (v.FolderId != null && folderIds.Contains(v.FolderId.Value))
+                        || (v.Channel != null && v.Channel.LibraryFolderId != null && folderIds.Contains(v.Channel.LibraryFolderId.Value))
+                        || v.PlaylistVideos.Any(pv => playlistIds.Contains(pv.PlaylistId)
+                                                      || (pv.Playlist.LibraryFolderId != null && folderIds.Contains(pv.Playlist.LibraryFolderId.Value))));
+        if (rules.KeepFavorites)
             query = query.Where(v => !v.IsFavorite);
         var videos = tracked
             ? await query.Include(v => v.SubtitleFiles).ToListAsync(cancellationToken)
             : await query.AsNoTracking().ToListAsync(cancellationToken);
         var ids = videos.Select(v => v.Id).ToList();
-        var watched = settings.AutoDeleteOnlyWatched
+
+        var places = await ReadPlacesAsync(context, ids, cancellationToken);
+        var watched = rules.OnlyWatched
             ? (await context.WatchHistories.AsNoTracking().Where(w => w.IsWatched && ids.Contains(w.VideoId))
                 .Select(w => w.VideoId).ToListAsync(cancellationToken)).ToHashSet()
             : [];
-        return SelectCandidates(videos, watched, settings, now).ToList();
+        return SelectCandidates(videos.Select(v => (v, places[v.Id])), watched, rules, now).ToList();
+    }
+
+    /// <summary>Where each video is: its channel, its playlists, and the library folders that contain it.</summary>
+    private static async Task<Dictionary<int, VideoPlace>> ReadPlacesAsync(MakeItOfflineDbContext context, List<int> ids,
+        CancellationToken cancellationToken)
+    {
+        var own = await context.Videos.AsNoTracking().Where(v => ids.Contains(v.Id))
+            .Select(v => new { v.Id, v.ChannelId, v.FolderId, ChannelFolderId = v.Channel != null ? v.Channel.LibraryFolderId : null })
+            .ToListAsync(cancellationToken);
+        var playlists = (await context.Set<PlaylistVideo>().AsNoTracking().Where(pv => ids.Contains(pv.VideoId))
+                .Select(pv => new { pv.VideoId, pv.PlaylistId, pv.Playlist.LibraryFolderId })
+                .ToListAsync(cancellationToken))
+            .ToLookup(pv => pv.VideoId);
+
+        return own.ToDictionary(v => v.Id, v =>
+        {
+            var inPlaylists = playlists[v.Id].ToList();
+            var folders = new[] { v.FolderId, v.ChannelFolderId }.Concat(inPlaylists.Select(p => p.LibraryFolderId))
+                .OfType<int>().Distinct().ToList();
+            return new VideoPlace(v.ChannelId, inPlaylists.Select(p => p.PlaylistId).Distinct().ToList(), folders);
+        });
+    }
+
+    /// <summary>Only the videos <paramref name="item"/> contains (it may not be the item that decides their days).</summary>
+    private static async Task<List<AutoDeleteMatch>> OnlyOfAsync(MakeItOfflineDbContext context, List<AutoDeleteMatch> matches,
+        AutoDeleteItem item, CancellationToken cancellationToken)
+    {
+        var places = await ReadPlacesAsync(context, matches.Select(m => m.Video.Id).ToList(), cancellationToken);
+        return matches.Where(m =>
+        {
+            var place = places[m.Video.Id];
+            return item.Kind switch
+            {
+                AutoDeleteItemKind.Channel => place.ChannelId == item.Id,
+                AutoDeleteItemKind.Playlist => place.PlaylistIds.Contains(item.Id),
+                _ => place.FolderIds.Contains(item.Id)
+            };
+        }).ToList();
     }
 
     private sealed record FileOutcome(string? Problem, long Bytes, HashSet<string> Removed);
@@ -346,6 +534,7 @@ public sealed class AutoDeleteService : IAutoDeleteService
         return new FileOutcome(null, bytes, removed);
     }
 
-    private static AutoDeleteCandidate ToCandidate(Video v) =>
-        new(v.Id, v.Title, v.FilePath!, v.FileSizeBytes ?? 0, v.DownloadedAt ?? DateTime.MinValue);
+    private static AutoDeleteCandidate ToCandidate(AutoDeleteMatch m) =>
+        new(m.Video.Id, m.Video.Title, m.Video.FilePath!, m.Video.FileSizeBytes ?? 0, m.Video.DownloadedAt ?? DateTime.MinValue,
+            m.Item.Label, m.Days);
 }

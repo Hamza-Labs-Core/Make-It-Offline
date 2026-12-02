@@ -135,6 +135,10 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveChannelFromLibraryFolderCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding LibraryFolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <MenuItem Header="Auto-delete…"
+                              ToolTip.Tip="Delete old downloaded files of this channel every day"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AutoDeleteChannelCommand}"
+                              CommandParameter="{Binding}" />
                     <Separator />
                     <MenuItem Header="Remove from library…"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestRemoveChannelCommand}"
@@ -170,11 +174,18 @@
                 </Border>
 
                 <!-- Channel Name -->
-                <TextBlock Grid.Column="1"
-                           Text="{Binding Name}"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"
-                           FontSize="13" />
+                <DockPanel Grid.Column="1">
+                  <TextBlock DockPanel.Dock="Right" Text="auto-delete" FontSize="10" Margin="4,0,0,0"
+                             VerticalAlignment="Center"
+                             IsVisible="{Binding AutoDelete}"
+                             ToolTip.Tip="Auto-delete on"
+                             AutomationProperties.Name="Auto-delete on"
+                             Foreground="{DynamicResource TextTertiaryBrush}" />
+                  <TextBlock Text="{Binding Name}"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             FontSize="13" />
+                </DockPanel>
 
                 <!-- New videos of the channel -->
                 <Border Grid.Column="2"

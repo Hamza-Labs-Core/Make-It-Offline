@@ -218,11 +218,50 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "#LibraryFolderDialog >> button:Cancel");
 
+        // Auto-delete… of a library folder: the note that it is off in Settings, the question (cancelled, then yes)
+        await DoAsync("menu", "treeitem:Tour folder", "Auto-delete…");
+        await DoAsync("wait", "Auto-delete this item");
+        await LookAsync();
+        await DoAsync("type", "Auto-delete days of this item", "0");
+        await LookAsync();
+        await DoAsync("type", "Auto-delete days of this item", "60");
+        await DoAsync("set", "Auto-delete this item", "on");
+        await DoAsync("click", "button:Save auto-delete");
+        await DoAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel auto-delete");
+        await DoAsync("wait", "text:Auto-delete was not turned on.");
+        await LookAsync();
+        await DoAsync("set", "Auto-delete this item", "on");
+        await DoAsync("click", "button:Save auto-delete");
+        await DoAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+        await DoAsync("click", "button:Turn on auto-delete");
+        await DoAsync("wait", "Auto-delete this item", "--gone");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text", "treeitem:Tour folder")).Contains("auto-delete"), "the tree shows auto-delete is on");
+        await LookAsync();
+
         await DoAsync("click", "treeitem:Tour folder");
         await DoAsync("set", "Include subfolders", "off");
         await LookAsync();
         await DoAsync("set", "Include subfolders", "on");
         await DoAsync("click", "button:All Videos");
+
+        // Auto-delete… of a channel in the sidebar; Open Settings goes to the master switch
+        await DoAsync("menu", "item:Seeded channel", "Auto-delete…");
+        await DoAsync("wait", "Auto-delete this item");
+        await DoAsync("click", "button:Open auto-delete settings");
+        await DoAsync("wait", "Auto-delete old downloads");
+        await DoAsync("home");
+    }
+
+    /// <summary>The Auto-delete… dialog of a channel or playlist row in Subscriptions, closed without saving.</summary>
+    private async Task AutoDeleteDialogAsync(string name)
+    {
+        await DoAsync("click", $"row:{name} >> Auto-delete of {name}");
+        await DoAsync("wait", "Auto-delete this item");
+        await LookAsync();
+        await DoAsync("click", "button:Close auto-delete");
+        await DoAsync("wait", "Auto-delete this item", "--gone");
     }
 
     /// <summary>
@@ -512,6 +551,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("wait", "row:Fake tourplay", "--timeout", "30");
         await LookAsync();
         await ProfileDialogAsync("Fake tourplay");
+        await AutoDeleteDialogAsync("Fake tourplay");
         await DoAsync("click", "Toggle List/Grid view");
         await LookAsync();
         await ProfileDialogAsync("Fake tourplay");
@@ -522,8 +562,10 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "tab:Channels");
         await LookAsync();
         await ProfileDialogAsync("Seeded channel");
+        await AutoDeleteDialogAsync("Seeded channel");
         await DoAsync("click", "Toggle List/Grid view");
         await ProfileDialogAsync("Seeded channel");
+        await AutoDeleteDialogAsync("Seeded channel");
         await DoAsync("click", "row:Seeded channel >> Download profile for Seeded channel");
         await DoAsync("vm", "set", "Subscriptions.EditProfileError", "Example");
         await LookAsync();
@@ -970,10 +1012,25 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:Analyze");
         await DoAsync("set", "Auto-delete after days", "1");
         await DoAsync("click", "button:Preview auto-delete");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("Nothing to delete") || (await app.RunAsync("text")).Contains("would be deleted"), "Preview answers");
+        await LookAsync();
+
+        // The master switch asks first: Cancel, then yes
+        await DoAsync("click", "Auto-delete old downloads");
+        await DoAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel auto-delete");
+        await DoAsync("wait", "button:Turn on auto-delete", "--gone");
         await DoAsync("click", "button:Delete now");
-        await DoAsync("wait", "button:Confirm delete");
+        await LookAsync();
+        await DoAsync("click", "Auto-delete old downloads");
+        await DoAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+        await DoAsync("click", "button:Turn on auto-delete");
+        await DoAsync("wait", "button:Turn on auto-delete", "--gone");
+        await DoAsync("vm", "set", "StorageSettings.IsConfirmingDelete", "true");
         await LookAsync();
         await DoAsync("click", "button:Cancel delete");
+        await DoAsync("click", "Auto-delete old downloads");
         await DoAsync("set", "Auto-delete after days", "30");
         await DoAsync("vm", "set", "StorageSettings.StatusText", "Example");
         await DoAsync("vm", "set", "StatusBar.LowDiskSpaceText", "1.0 GB free");
@@ -1106,7 +1163,7 @@ internal sealed class Tour(AppFixture app)
     {
         foreach (var screen in new[]
                  {
-                     "player", "subtitle-settings", "translation-settings"
+                     "player", "translation-settings"
                  })
         {
             await DoAsync("open", screen);

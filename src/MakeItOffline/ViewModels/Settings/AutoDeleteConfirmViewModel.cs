@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Logging;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
+
+namespace MakeItOffline.Avalonia.ViewModels.Settings;
+
+/// <summary>
+/// The question before auto-delete is turned on, in Settings or for one channel, playlist or library folder: what will
+/// be deleted, by which rules, and how much would go right now. "Turn on auto-delete" or "Cancel".
+/// </summary>
+public partial class AutoDeleteConfirmViewModel : ViewModelBase
+{
+    public const string ConfirmLabel = "Turn on auto-delete";
+
+    private readonly ILoggerService _logger = LoggerService.ForContext<AutoDeleteConfirmViewModel>();
+    private readonly TaskCompletionSource<bool> _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public AutoDeleteConfirmViewModel(string title, string explanation)
+    {
+        Title = title;
+        Explanation = explanation;
+    }
+
+    /// <summary>
+    /// Shows the question and waits for the answer. Tests and the CLI replace it; by default it is a dialog over the
+    /// window in front.
+    /// </summary>
+    public static Func<AutoDeleteConfirmViewModel, Task<bool>> Ask { get; set; } = ShowDialogAsync;
+
+    public string Title { get; }
+
+    /// <summary>The rules, in plain words: permanent deletion, the days, watched, favourites, archived.</summary>
+    public string Explanation { get; }
+
+    [ObservableProperty]
+    private string _countText = "Counting what would be deleted now…";
+
+    [ObservableProperty]
+    private bool _isCounting = true;
+
+    /// <summary>Per channel, playlist or library folder: what would go right now.</summary>
+    public ObservableCollection<string> Groups { get; } = new();
+
+    /// <summary>Raised when the dialog should close.</summary>
+    public event Action? CloseRequested;
+
+    /// <summary>The answer: true for "Turn on auto-delete", false for Cancel or closing the dialog.</summary>
+    public Task<bool> Answer => _answer.Task;
+
+    /// <summary>Counts what <paramref name="preview"/> says would be deleted right now.</summary>
+    public async Task CountAsync(Func<Task<IReadOnlyList<AutoDeleteCandidate>>> preview)
+    {
+        IsCounting = true;
+        try
+        {
+            var candidates = await preview();
+            var groups = AutoDeleteGroup.Of(candidates);
+            Groups.Clear();
+            foreach (var group in groups)
+                Groups.Add(group.Text);
+            CountText = candidates.Count == 0
+                ? "Right now nothing would be deleted."
+                : $"Right now {AutoDeleteCounts.Describe(candidates.Count, candidates.Sum(c => c.Bytes))} would be deleted.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Counting what auto-delete would delete failed");
+            CountText = $"Could not count what would be deleted: {ex.Message}";
+        }
+        finally
+        {
+            IsCounting = false;
+        }
+    }
+
+    [RelayCommand]
+    private void Confirm()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ConfirmAutoDelete", Title });
+        _answer.TrySetResult(true);
+        CloseRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void Cancel()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "CancelAutoDelete", Title });
+        _answer.TrySetResult(false);
+        CloseRequested?.Invoke();
+    }
+
+    /// <summary>Closing the dialog any other way is Cancel.</summary>
+    public void Closed() => _answer.TrySetResult(false);
+
+    private static async Task<bool> ShowDialogAsync(AutoDeleteConfirmViewModel question)
+    {
+        if (global::Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+            return false;
+
+        var owner = desktop.Windows.LastOrDefault(w => w.IsActive) ?? desktop.MainWindow;
+        if (owner == null)
+            return false;
+
+        await new Views.AutoDeleteConfirmDialog(question).ShowDialog(owner);
+        return await question.Answer;
+    }
+}
+
+/// <summary>What auto-delete will do, in the words the confirmation and the dialogs use.</summary>
+public static class AutoDeleteText
+{
+    /// <summary>
+    /// "Downloaded video files older than 30 days will be permanently deleted from disk every day: only watched ones,
+    /// and favourites are kept. Archived videos are never deleted."
+    /// </summary>
+    public static string Rules(AppSettings settings, int days, string whose)
+    {
+        var which = new List<string>();
+        if (settings.AutoDeleteOnlyWatched)
+            which.Add("only watched ones");
+        which.Add(settings.AutoDeleteKeepFavorites ? "favourites are kept" : "favourites are deleted too");
+        return $"Downloaded video files{whose} older than {days} days will be permanently deleted from disk every day: " +
+               $"{string.Join(", and ", which)}. Archived videos are never deleted, nor files on a drive that is not connected. " +
+               "The videos stay in the library as removed; Download again brings them back.";
+    }
+
+    /// <summary>The explanation before the switch in Settings is turned on.</summary>
+    public static string ForSettings(AppSettings settings, int itemsOn) =>
+        Rules(settings, settings.AutoDeleteOlderThanDays, "") + " " + (itemsOn == 0
+            ? "Only channels, playlists and library folders that have auto-delete on are cleaned, and none has it on yet: turn it on in their menus (Auto-delete…)."
+            : $"Only channels, playlists and library folders that have auto-delete on are cleaned ({itemsOn} now); each can have its own days.");
+
+    /// <summary>The explanation before auto-delete is turned on for one channel, playlist or library folder.</summary>
+    public static string ForItem(AppSettings settings, AutoDeleteItem item, int days) =>
+        Rules(settings, days, $" of {item.KindText} {item.Name}") +
+        (item.Kind == AutoDeleteItemKind.Folder ? " That includes the videos of its channels and playlists." : "") +
+        " When another channel, playlist or folder with auto-delete on also contains a video, the longest number of days applies." +
+        (settings.AutoDeleteEnabled ? "" : " Auto-delete is off in Settings → Library & storage, so nothing is deleted until you turn it on there.");
+}

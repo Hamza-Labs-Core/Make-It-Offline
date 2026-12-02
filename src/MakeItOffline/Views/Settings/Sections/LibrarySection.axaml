@@ -162,13 +162,13 @@
             </StackPanel>
 
             <settings:SettingRow Title="Auto-delete"
-                                 Description="Deletes old downloaded video files every day. Archived videos are never deleted; videos on a drive that is not connected are skipped. The video stays in the library as removed; Download again brings it back."
-                                 Keywords="auto-delete delete old downloads clean free space storage">
+                                 Description="The master switch. Every day it deletes old downloaded video files of the channels, playlists and library folders whose menu has Auto-delete… on; nothing else is deleted, and while this is off nothing is deleted anywhere. Turning it on asks first. Archived videos are never deleted; videos on a drive that is not connected are skipped. The video stays in the library as removed; Download again brings it back."
+                                 Keywords="auto-delete delete old downloads clean free space storage master channel playlist folder">
                 <ToggleSwitch AutomationProperties.Name="Auto-delete old downloads" OnContent="" OffContent=""
-                              IsChecked="{Binding Settings.AutoDeleteEnabled}"/>
+                              IsChecked="{Binding AutoDeleteSwitch}"/>
             </settings:SettingRow>
             <settings:SettingRow Classes="Nested" Title="Older than"
-                                 Description="Days since the download."
+                                 Description="Days since the download. The default; a channel, playlist or folder can have its own. When a video is in several, the longest applies."
                                  Keywords="auto-delete days age old">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <NumericUpDown AutomationProperties.Name="Auto-delete after days" Width="120"
@@ -199,6 +199,14 @@
             <TextBlock Text="{Binding PreviewText}" Classes="SettingsNote"
                        IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        AutomationProperties.Name="Auto-delete preview"/>
+            <ItemsControl ItemsSource="{Binding PreviewGroups}" AutomationProperties.Name="Auto-delete per item">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <ScrollViewer MaxHeight="180" IsVisible="{Binding HasCandidates}">
                 <ItemsControl ItemsSource="{Binding Candidates}" AutomationProperties.Name="Videos to delete">
                     <ItemsControl.ItemTemplate>

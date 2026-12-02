@@ -8,13 +8,13 @@ control moves under its text.
 
 | # | Page (`SettingsSection`) | What is on it |
 |---|---|---|
-| 1 | General (`General`) | Theme; clipboard watching (on/off, add without asking, ignore repeats, title and thumbnail, hide after N seconds, check all the time + interval) |
+| 1 | General (`General`) | Theme; *Notifications*: tray icon, minimise / close to tray, system notifications with a switch per event (download finished, download failed, new videos found by a check, backup failed, livestream started or ended, low disk space or auto-delete), only when the window is hidden; *Clipboard*: watch, add without asking, ignore repeats, title and thumbnail, hide after N seconds, check all the time + interval |
 | 2 | Downloads (`Downloads`) | Download folder (Browse / Open); downloads at the same time; downloads from one site at the same time; pause between downloads (seconds); resume unfinished downloads at start; *Saved with each video*: thumbnail, description, video details (.info.json), dubbed audio tracks; *Advanced*: keep unfinished (.part) files |
-| 3 | Quality & formats (`Quality`) | Video quality; SponsorBlock mode and segments; download profiles |
-| 4 | Subtitles (`Subtitles`) | Save subtitles in every language the creator uploaded; save only chosen languages instead; for chosen languages: machine-made captions, embed in the video. The subtitle model of `feat/profiles-subtitles` (`SubtitleSettingsPanel` on `MainWindowViewModel.Subtitles`) replaces these rows |
-| 5 | Subscriptions (`Subscriptions`) | Check for new videos every N minutes |
-| 6 | Network (`Network`) | *Signing in*: cookies from a browser, browser profile; *Speed limit*: on/off, maximum KB/s with presets, only between certain hours; *Proxy*: on/off, kind, server, port, user name, password; *Proton VPN*: setup, import, blocked servers, server list, countries; *Advanced*: manual external gateways |
-| 7 | Library & storage (`Library`) | Export the library; data folder; backups (mode, how many, back up now, open folder, restore) |
+| 3 | Quality & formats (`Quality`) | Video quality; *SponsorBlock*: mode and segments; *Download profiles* (built-in and own, editor) |
+| 4 | Subtitles (`Subtitles`) | The subtitle model of `MainWindowViewModel.Subtitles`: save subtitles, languages, machine-made captions, format, embed |
+| 5 | Subscriptions (`Subscriptions`) | Check for new videos every N minutes; stop checking a channel after N known videos; *Stop each batch*: after N videos, N MB/GB, N minutes; *Livestreams*: watch upcoming and live streams, check interval, notify when a stream starts / ends, stop watching after N hours, record automatically, record from the beginning, recordings at once, when a stream ends |
+| 6 | Network (`Network`) | *Signing in*: cookies from a browser, browser profile; *Accounts*: site logins; *Speed limit*: on/off, maximum KB/s with presets, only between certain hours; *Proxy*: on/off, kind, server, port, user name, password; *Proton VPN*: setup, import, blocked servers, server list, countries; *Advanced*: manual external gateways |
+| 7 | Library & storage (`Library`) | Export / import the library; data folder; rebuild the search index; *Backups* (mode, how many, back up now, open folder, restore); *Storage*: drives and free space, pause downloads below N GB free, library size (Analyze), auto-delete master switch (asks before it turns on) with its defaults (older than N days, only if watched, keep favourites), Preview per item, Delete now (asks first) |
 | 8 | Tools & updates (`Tools`) | yt-dlp program, installed version + Update yt-dlp, check at start, install without asking; FFmpeg program; app version, check for updates, check at start, beta versions |
 | 9 | Advanced (`Advanced`) | Log detail; SponsorBlock server; *Splunk logging*; reset all settings |
 
@@ -55,7 +55,16 @@ control moves under its text.
 4. Test the logic in `tests/MakeItOffline.Tests`; reach the control from `tests/MakeItOffline.Cli.Tests/Tour.cs`
    (`SettingsAsync`) so `CoverageTests` passes, and add a CLI test that it is saved and used.
 
+Some settings belong to one channel, playlist or library folder and are not on a Settings page: its download
+profile, VPN route, library folder and **Auto-delete…** (switch and own days) are in its menus in Subscriptions and
+the Library. Auto-delete there only works while the Settings switch is on.
+
 ## Where new settings go
+
+Settings of v0.3.19 that followed this table: notifications and tray (General → *Notifications*), storage and
+auto-delete (Library & storage → *Storage*), livestreams, stop after known videos and batch limits
+(Subscriptions), site logins (Network → *Accounts*). Rules and schedules are tabs of the Subscriptions screen,
+not settings.
 
 | Setting | Page | Where on the page |
 |---|---|---|

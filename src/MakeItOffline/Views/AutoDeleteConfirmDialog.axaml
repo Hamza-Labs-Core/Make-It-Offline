@@ -1,0 +1,51 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+        mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="380"
+        x:Class="MakeItOffline.Avalonia.Views.AutoDeleteConfirmDialog"
+        x:DataType="vm:AutoDeleteConfirmViewModel"
+        Title="{Binding Title}"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="520" SizeToContent="Height" MaxHeight="640"
+        MinWidth="420"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SecondaryBackgroundBrush}">
+
+    <!-- Asked before auto-delete is turned on: in Settings, or for one channel, playlist or library folder -->
+    <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,*,Auto">
+        <TextBlock Grid.Row="0" Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
+
+        <TextBlock Grid.Row="1" Text="{Binding Explanation}" TextWrapping="Wrap" FontSize="13"
+                   AutomationProperties.Name="What auto-delete does"
+                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
+
+        <StackPanel Grid.Row="2" Spacing="6" Margin="0,0,0,8">
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsCounting}" Height="4"/>
+            <TextBlock Text="{Binding CountText}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="13"
+                       AutomationProperties.Name="Would be deleted now"
+                       Foreground="{DynamicResource WarningBrush}"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="3" MaxHeight="200" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Groups}" AutomationProperties.Name="Would be deleted per item">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,2"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,16,0,0">
+            <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" Classes="SecondaryButton"
+                    AutomationProperties.Name="Cancel auto-delete"/>
+            <Button Content="Turn on auto-delete" Command="{Binding ConfirmCommand}" Classes="PrimaryButton"
+                    IsEnabled="{Binding !IsCounting}"/>
+        </StackPanel>
+    </Grid>
+</Window>

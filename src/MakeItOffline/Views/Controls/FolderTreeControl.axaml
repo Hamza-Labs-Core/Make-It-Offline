@@ -67,11 +67,18 @@
                               Foreground="{DynamicResource TextPrimaryBrush}" />
                   </Border>
 
-                  <!-- Folder Name -->
-                  <TextBlock Grid.Column="1"
-                             Text="{Binding Name}"
-                             VerticalAlignment="Center"
-                             TextTrimming="CharacterEllipsis" />
+                  <!-- Folder Name, and whether auto-delete is on -->
+                  <DockPanel Grid.Column="1">
+                    <TextBlock DockPanel.Dock="Right" Text="auto-delete" FontSize="10" Margin="4,0,0,0"
+                               VerticalAlignment="Center"
+                               IsVisible="{Binding AutoDelete}"
+                               ToolTip.Tip="Auto-delete on"
+                               AutomationProperties.Name="Auto-delete on"
+                               Foreground="{DynamicResource TextTertiaryBrush}" />
+                    <TextBlock Text="{Binding Name}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                  </DockPanel>
 
                   <!-- Video Count Badge (subfolders included) -->
                   <Border Grid.Column="2"
@@ -104,6 +111,13 @@
                               CommandParameter="{Binding}">
                       <MenuItem.Icon>
                         <PathIcon Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+                      </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="Auto-delete…"
+                              ToolTip.Tip="Delete old downloaded files of the videos in this library folder every day"
+                              Command="{Binding AutoDeleteCommand}">
+                      <MenuItem.Icon>
+                        <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
                       </MenuItem.Icon>
                     </MenuItem>
                     <Separator />

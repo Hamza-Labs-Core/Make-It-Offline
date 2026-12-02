@@ -85,55 +85,140 @@ public sealed class StorageTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AutoDelete_PreviewThenDeleteNow_ShouldRemoveOnlyOldFiles_AndTheLibraryCanDownloadItAgain()
+    public async Task AutoDeleteSwitch_ShouldAskFirst_CancelShouldSaveNothing_AndTurnOnShouldSaveIt()
     {
-        // Scratch videos downloaded 400 days ago: one plain, one archived (never deleted)
+        app.ReadSettings().AutoDeleteEnabled.Should().BeFalse("auto-delete is off by default");
+        try
+        {
+            await app.RunAsync("click", "Auto-delete old downloads");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+            var question = await ScreenAsync();
+            question.Should().Contain("permanently deleted from disk every day").And.Contain("Archived videos are never deleted")
+                .And.Contain("Right now");
+            await app.RunAsync("vm", "run", "MainWindow.SaveSettings");
+            app.ReadSettings().AutoDeleteEnabled.Should().BeFalse("nothing is saved while the question is open");
+
+            await app.RunAsync("click", "button:Cancel auto-delete");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--gone");
+            await app.RunAsync("vm", "run", "MainWindow.SaveSettings");
+            app.ReadSettings().AutoDeleteEnabled.Should().BeFalse("Cancel leaves it off");
+
+            await app.RunAsync("click", "Auto-delete old downloads");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+            await app.RunAsync("click", "button:Turn on auto-delete");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--gone");
+            await app.RunAsync("vm", "run", "MainWindow.SaveSettings");
+            app.ReadSettings().AutoDeleteEnabled.Should().BeTrue();
+        }
+        finally
+        {
+            await TurnOffMasterAsync();
+        }
+    }
+
+    private async Task TurnOffMasterAsync()
+    {
+        await app.RunAsync("open", "settings", "Library");
+        await app.RunAsync("vm", "set", "StorageSettings.AutoDeleteSwitch", "false");
+        await app.RunAsync("vm", "run", "MainWindow.SaveSettings");
+    }
+
+    [Fact]
+    public async Task AutoDelete_OfAChannel_ShouldAskForThatChannel_ThenDeleteNowRemovesOnlyItsOldFiles_AndTheLibraryCanDownloadItAgain()
+    {
+        // Scratch videos downloaded 400 days ago: two in a channel (one archived, never deleted), one in no channel
         var folder = Path.Combine(app.Downloads, "Auto-delete test");
         Directory.CreateDirectory(folder);
         var oldFile = Path.Combine(folder, "Old auto-delete video.mp4");
         var oldThumb = Path.Combine(folder, "Old auto-delete video.jpg");
         var archivedFile = Path.Combine(folder, "Archived auto-delete video.mp4");
+        var otherFile = Path.Combine(folder, "Other auto-delete video.mp4");
         await File.WriteAllBytesAsync(oldFile, new byte[4096]);
         await File.WriteAllBytesAsync(oldThumb, new byte[64]);
         await File.WriteAllBytesAsync(archivedFile, new byte[2048]);
+        await File.WriteAllBytesAsync(otherFile, new byte[1024]);
+        const string channelUrl = "https://www.youtube.com/@autodeletechannel";
+        const string channelName = "Auto-delete channel";
         const string oldUrl = "https://www.youtube.com/watch?v=autodel0001";
         const string archivedUrl = "https://www.youtube.com/watch?v=autodel0002";
+        const string otherUrl = "https://www.youtube.com/watch?v=autodel0003";
         await using (var context = app.OpenDatabase())
         {
             var longAgo = DateTime.UtcNow.AddDays(-400);
-            context.Videos.Add(new Video
+            var channel = new Channel { Url = channelUrl, Name = channelName, IsSubscribed = true, CreatedAt = longAgo };
+            Video Old(string url, string title, string file, long size) => new()
             {
-                Url = oldUrl,
-                Title = "Old auto-delete video",
-                FilePath = oldFile,
-                FileSizeBytes = 4096,
+                Url = url,
+                Title = title,
+                FilePath = file,
+                FileSizeBytes = size,
                 Status = DownloadStatus.Complete,
                 DownloadedAt = longAgo,
                 CreatedAt = longAgo
-            });
-            context.Videos.Add(new Video
-            {
-                Url = archivedUrl,
-                Title = "Archived auto-delete video",
-                FilePath = archivedFile,
-                FileSizeBytes = 2048,
-                Status = DownloadStatus.Complete,
-                DownloadedAt = longAgo,
-                CreatedAt = longAgo,
-                IsArchived = true,
-                ArchivedAt = longAgo
-            });
+            };
+            var old = Old(oldUrl, "Old auto-delete video", oldFile, 4096);
+            old.Channel = channel;
+            var archived = Old(archivedUrl, "Archived auto-delete video", archivedFile, 2048);
+            archived.Channel = channel;
+            archived.IsArchived = true;
+            archived.ArchivedAt = longAgo;
+            context.AddRange(channel, old, archived, Old(otherUrl, "Other auto-delete video", otherFile, 1024));
             await context.SaveChangesAsync();
         }
 
         try
         {
-            await app.RunAsync("set", "Auto-delete after days", "300");
+            // The channel's Auto-deleteâ€¦ in Subscriptions: it says the master switch is off; Cancel leaves it off
+            await app.RunAsync("open", "subscriptions");
+            await app.RunAsync("click", "tab:Channels");
+            await app.RunAsync("vm", "run", "Subscriptions.Reload");
+            await app.RunAsync("wait", $"row:{channelName}", "--timeout", "30");
+            await app.RunAsync("click", $"row:{channelName} >> Auto-delete of {channelName}");
+            await app.RunAsync("wait", "Auto-delete this item");
+            (await ScreenAsync()).Should().Contain("Auto-delete is off in Settings");
+            await app.RunAsync("set", "Auto-delete this item", "on");
+            await app.RunAsync("type", "Auto-delete days of this item", "300");
+            await app.RunAsync("click", "button:Save auto-delete");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+            var question = await ScreenAsync();
+            question.Should().Contain($"Turn on auto-delete for {channelName}?").And.Contain("older than 300 days")
+                .And.Contain("Right now 1 video");
+            await app.RunAsync("click", "button:Cancel auto-delete");
+            await app.RunAsync("wait", "text:Auto-delete was not turned on.");
+            await using (var context = app.OpenDatabase())
+                (await context.Channels.AsNoTracking().SingleAsync(c => c.Url == channelUrl)).AutoDelete.Should().BeFalse("Cancel saves nothing");
+
+            await app.RunAsync("set", "Auto-delete this item", "on");
+            await app.RunAsync("click", "button:Save auto-delete");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+            await app.RunAsync("click", "button:Turn on auto-delete");
+            await app.RunAsync("wait", "Auto-delete this item", "--gone");
+            await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text", $"row:{channelName}")).Contains("Auto-delete on"),
+                "the row shows auto-delete is on");
+            await using (var context = app.OpenDatabase())
+            {
+                var channel = await context.Channels.AsNoTracking().SingleAsync(c => c.Url == channelUrl);
+                (channel.AutoDelete, channel.AutoDeleteOlderThanDays).Should().Be((true, (int?)300));
+            }
+
+            // Settings: while the master switch is off, Preview lists it but Delete now deletes nothing
+            await app.RunAsync("open", "settings", "Library");
             await app.RunAsync("click", "button:Preview auto-delete");
             await AppFixture.EventuallyAsync(async () => (await ScreenAsync()).Contains("1 video would be deleted"), "Preview lists one video",
                 explain: ScreenAsync);
-            (await ScreenAsync()).Should().Contain("Old auto-delete video").And.NotContain("Archived auto-delete video");
-            File.Exists(oldFile).Should().BeTrue("Preview deletes nothing");
+            var preview = await ScreenAsync();
+            preview.Should().Contain($"Channel {channelName} (older than 300 days): 1 video").And.Contain("Old auto-delete video")
+                .And.NotContain("Archived auto-delete video").And.NotContain("Other auto-delete video");
+            await app.RunAsync("click", "button:Delete now");
+            await app.RunAsync("wait", "text:Auto-delete is off. Turn it on first");
+            File.Exists(oldFile).Should().BeTrue("nothing is deleted while auto-delete is off");
+
+            await app.RunAsync("click", "Auto-delete old downloads");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+            (await ScreenAsync()).Should().Contain("Right now 1 video");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
+            await app.RunAsync("click", "button:Turn on auto-delete");
+            await app.RunAsync("wait", "button:Turn on auto-delete", "--gone");
 
             // Delete now asks first; Cancel keeps everything
             await app.RunAsync("click", "button:Delete now");
@@ -144,9 +229,11 @@ public sealed class StorageTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("click", "button:Confirm delete");
             await AppFixture.EventuallyAsync(async () => (await ScreenAsync()).Contains("Auto-delete: 1 video"), "Delete now reports",
                 explain: ScreenAsync);
+            (await ScreenAsync()).Should().Contain($"Channel {channelName}, older than 300 days");
             File.Exists(oldFile).Should().BeFalse();
             File.Exists(oldThumb).Should().BeFalse("its side files go with it");
             File.Exists(archivedFile).Should().BeTrue("archived videos are never deleted");
+            File.Exists(otherFile).Should().BeTrue("it is in no channel, playlist or folder with auto-delete on");
 
             await using (var context = app.OpenDatabase())
             {
@@ -174,15 +261,16 @@ public sealed class StorageTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
-            await app.RunAsync("open", "settings", "Library");
-            await app.RunAsync("set", "Auto-delete after days", "30");
+            await TurnOffMasterAsync();
             await app.RunAsync("open", "library");
             await app.TryRunAsync("clear", "Search videos...");
             await app.RunAsync("open", "queue");
             await app.TryRunAsync("click", "Stop queue");
             await app.TryRunAsync("vm", "run", "Queue.ClearAll");
             await using var context = app.OpenDatabase();
-            await context.Videos.Where(v => v.Url == oldUrl || v.Url == archivedUrl).ExecuteDeleteAsync();
+            await context.Videos.Where(v => v.Url == oldUrl || v.Url == archivedUrl || v.Url == otherUrl).ExecuteDeleteAsync();
+            await context.Channels.Where(c => c.Url == channelUrl).ExecuteDeleteAsync();
+            await app.TryRunAsync("vm", "run", "Subscriptions.Reload");
             Directory.Delete(folder, recursive: true);
         }
     }

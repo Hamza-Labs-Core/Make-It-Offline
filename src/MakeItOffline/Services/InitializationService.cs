@@ -709,7 +709,15 @@ public class InitializationService
                 _ = Task.Run(() => AutoDeleteRunner.RunInBackgroundAsync(
                     autoDelete, () => storageSettings, OperationsHistoryService.Instance,
                     s => saver?.SaveSettingsAsync(s) ?? Task.CompletedTask,
-                    TimeSpan.FromMinutes(5), TimeSpan.FromHours(1)));
+                    TimeSpan.FromMinutes(5), TimeSpan.FromHours(1),
+                    deleted: result => _serviceProvider.GetService<INotificationService>()?.ShowEvent(DesktopNotifications.AppEvent.AutoDeleted, new Models.AppNotification
+                    {
+                        Type = Models.NotificationType.Info,
+                        Title = "Auto-delete removed old downloads",
+                        Message = result.Summary,
+                        Details = string.Join(Environment.NewLine, result.Lines),
+                        AutoDismissSeconds = 20
+                    }, showToast: true, screen: "Library")));
                 Log.Information("Auto-delete scheduled: first check in 5 minutes, Enabled={Enabled}", storageSettings.AutoDeleteEnabled);
             }
 
