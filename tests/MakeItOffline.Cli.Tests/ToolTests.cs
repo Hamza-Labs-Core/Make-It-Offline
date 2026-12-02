@@ -127,10 +127,13 @@ public sealed class ToolTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task Clipboard_ShouldOfferCopiedVideos()
     {
-        await app.RunAsync("open", "clipboard-settings");
-        await app.RunAsync("check", "Enable clipboard monitoring");
-        (await app.RunAsync("get", "combobox:Notification style")).Should().StartWith("Popup");
-        await app.RunAsync("uncheck", "Enable clipboard monitoring");
-        await app.RunAsync("close");
+        await app.RunAsync("open", "settings", "General");
+        var watching = (await app.RunAsync("get", "Watch the clipboard for video links")).Trim();
+        await app.RunAsync("set", "Watch the clipboard for video links", "on");
+        (await app.RunAsync("get", "Hide the notice after")).Should().NotBeNullOrWhiteSpace();
+        await app.RunAsync("set", "Watch the clipboard for video links", "off");
+        await app.RunAsync("wait", "Hide the notice after", "--gone");
+        await app.RunAsync("set", "Watch the clipboard for video links", watching);
+        await app.RunAsync("home");
     }
 }

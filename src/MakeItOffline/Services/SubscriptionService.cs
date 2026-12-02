@@ -31,7 +31,7 @@ public class SubscriptionService : ISubscriptionService
     private readonly IVpnGatewayManager? _vpnGatewayManager;
 
     private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
+        ? AppPaths.DefaultDownloadFolder
         : _settings.DownloadFolder;
 
     /// <summary>

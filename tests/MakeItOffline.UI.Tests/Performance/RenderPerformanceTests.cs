@@ -92,22 +92,22 @@ public class RenderPerformanceTests : AvaloniaTestBase
     }
 
     [AvaloniaFact]
-    public async Task SettingsWindow_Render_ShouldComplete()
+    public async Task SettingsView_Render_ShouldComplete()
     {
         // Arrange
         var stopwatch = Stopwatch.StartNew();
 
-        // Act - Create and show SettingsWindow
-        var window = RunOnUIThread(() => new SettingsWindow());
+        // Act - Create and show Settings view
+        var window = RunOnUIThread(() => new SettingsView());
 
         WaitForIdle();
         stopwatch.Stop();
 
         // Assert
         stopwatch.ElapsedMilliseconds.Should().BeLessThan(300,
-            $"SettingsWindow render took {stopwatch.ElapsedMilliseconds}ms, should be < 300ms");
+            $"Settings view render took {stopwatch.ElapsedMilliseconds}ms, should be < 300ms");
 
-        _output.WriteLine($"SettingsWindow render: {stopwatch.ElapsedMilliseconds}ms");
+        _output.WriteLine($"Settings view render: {stopwatch.ElapsedMilliseconds}ms");
     }
 
     [AvaloniaFact]

@@ -27,9 +27,11 @@ public static class AutomationCoverage
 
     private static string GetView(Control control)
     {
-        // Menus and lists that float above a window still belong to the view that opened them
+        // Menus and lists that float above a window still belong to the view that opened them. A view is a
+        // UserControl or Window of its own .axaml file; the building blocks inside views (like a settings row) are not.
         return control.GetSelfAndLogicalAncestors().OfType<Control>()
             .Concat(control.GetSelfAndVisualAncestors().OfType<Control>())
+            .Where(c => c is UserControl or Window)
             .Select(c => c.GetType())
             .FirstOrDefault(t => t.Namespace?.Contains(".Views", StringComparison.Ordinal) == true)?.Name ?? string.Empty;
     }

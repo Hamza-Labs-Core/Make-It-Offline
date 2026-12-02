@@ -1,0 +1,479 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
+
+namespace MakeItOffline.Avalonia.ViewModels.Settings;
+
+/// <summary>A browser yt-dlp can read cookies from, as the Settings list shows it.</summary>
+public sealed record CookieBrowserOption(string Id, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>A proxy kind as the Settings list shows it.</summary>
+public sealed record ProxyTypeOption(ProxyType Type, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>
+/// The Settings panel: its pages, the search box, saving by itself, and resetting a page to its defaults.
+/// The fields of the pages bind to the application's one settings object, which this saves soon after every change.
+/// </summary>
+public partial class SettingsViewModel : ViewModelBase
+{
+    /// <summary>How soon after a change it is saved.</summary>
+    public static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(400);
+
+    private readonly Func<AppSettings> _getSettings;
+    private readonly SettingsAutoSaver _saver;
+    private readonly Func<Action, IDisposable> _startTimer;
+    private readonly ILoggerService _logger;
+    private IDisposable? _timer;
+    private bool _checking;
+
+    public SettingsViewModel(
+        Func<AppSettings> getSettings,
+        Func<AppSettings, Task> save,
+        SettingsValidator? validator = null,
+        Func<Action, IDisposable>? startTimer = null,
+        ILoggerService? logger = null)
+    {
+        _getSettings = getSettings;
+        _logger = logger ?? LoggerService.ForContext<SettingsViewModel>();
+        _saver = new SettingsAutoSaver(getSettings, save, validator, _logger);
+        _startTimer = startTimer ?? StartDispatcherTimer;
+        _selectedCategory = Categories[0];
+        Problems.Update(_saver.Accept());
+    }
+
+    public IReadOnlyList<SettingsCategory> Categories { get; } =
+    [
+        new(SettingsSection.General, "General", "Theme and clipboard",
+            "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"),
+        new(SettingsSection.Downloads, "Downloads", "Folder, how many at once, extra files",
+            "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"),
+        new(SettingsSection.Quality, "Quality & formats", "Quality, profiles, SponsorBlock",
+            "M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8 12H9.5v-2h-2v2H6V9h1.5v2.5h2V9H11v6zm2-6h4c.55 0 1 .45 1 1v4c0 .55-.45 1-1 1h-4V9zm1.5 4.5h2v-3h-2v3z"),
+        new(SettingsSection.Subtitles, "Subtitles", "Which subtitles are saved",
+            "M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"),
+        new(SettingsSection.Subscriptions, "Subscriptions", "Checking channels for new videos",
+            "M20 8H4V6h16v2zm-2-6H6v2h12V2zm4 10v8c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-8c0-1.1.9-2 2-2h16c1.1 0 2 .9 2 2zm-6 4l-6-3.27v6.53L16 16z"),
+        new(SettingsSection.Network, "Network", "Cookies, speed limit, VPN, proxy",
+            "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"),
+        new(SettingsSection.Library, "Library & storage", "Export, data folder, backups",
+            "M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z"),
+        new(SettingsSection.Tools, "Tools & updates", "yt-dlp, FFmpeg, app updates",
+            "M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"),
+        new(SettingsSection.Advanced, "Advanced", "Logging, reset everything",
+            "M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z")
+    ];
+
+    /// <summary>The problem of each checked field.</summary>
+    public SettingsProblems Problems { get; } = new();
+
+    /// <summary>Raised after a page was reset, so that views showing copies of its values read them again.</summary>
+    public event Action<SettingsSection?>? WasReset;
+
+    private AppSettings Settings => _getSettings();
+
+    // ===== Navigation and search =====
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedTitle))]
+    private SettingsCategory? _selectedCategory;
+
+    partial void OnSelectedCategoryChanged(SettingsCategory? value)
+    {
+        if (value == null)
+        {
+            return;
+        }
+
+        _logger.LogDebug("Settings page shown: {Section}", value.Section);
+        if (IsSearching)
+        {
+            // Choosing a page leaves the search, to show the whole page
+            SearchText = string.Empty;
+        }
+    }
+
+    public string SelectedTitle => SelectedCategory?.Title ?? string.Empty;
+
+    /// <summary>True when the window is too narrow for the page list; a drop-down picks the page instead.</summary>
+    [ObservableProperty]
+    private bool _isNarrow;
+
+    /// <summary>What happened to the last library export.</summary>
+    [ObservableProperty]
+    private string _exportStatus = string.Empty;
+
+    /// <summary>Show a page by its section, as the "open settings Network" command does.</summary>
+    public void ShowSection(SettingsSection section) =>
+        SelectedCategory = Categories.First(c => c.Section == section);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSearching))]
+    private string _searchText = string.Empty;
+
+    partial void OnSearchTextChanged(string value)
+    {
+        if (!IsSearching)
+        {
+            foreach (var category in Categories)
+            {
+                category.MatchCount = -1;
+            }
+
+            SearchSummary = string.Empty;
+        }
+    }
+
+    public bool IsSearching => SettingsSearch.Words(SearchText).Count > 0;
+
+    /// <summary>How many settings match, or that none does.</summary>
+    [ObservableProperty]
+    private string _searchSummary = string.Empty;
+
+    /// <summary>
+    /// The view counts the matching settings of every page and reports them here.
+    /// </summary>
+    public void ReportMatches(IReadOnlyDictionary<SettingsSection, int> matches)
+    {
+        foreach (var category in Categories)
+        {
+            category.MatchCount = IsSearching ? matches.GetValueOrDefault(category.Section) : -1;
+        }
+
+        var total = matches.Values.Sum();
+        SearchSummary = !IsSearching
+            ? string.Empty
+            : total switch
+            {
+                0 => $"No setting matches \"{SearchText.Trim()}\". Try another word, like \"folder\" or \"proxy\".",
+                1 => "1 setting matches",
+                _ => $"{total} settings match"
+            };
+    }
+
+    [RelayCommand]
+    private void ClearSearch() => SearchText = string.Empty;
+
+    // ===== Saving =====
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSaveError))]
+    [NotifyPropertyChangedFor(nameof(IsSaved))]
+    private SettingsSaveState _saveState = SettingsSaveState.Idle;
+
+    [ObservableProperty]
+    private string _saveStatusText = IdleText;
+
+    /// <summary>Why saving failed, for copying into a bug report.</summary>
+    [ObservableProperty]
+    private string _saveError = string.Empty;
+
+    public bool HasSaveError => SaveState == SettingsSaveState.Failed;
+
+    public bool IsSaved => SaveState == SettingsSaveState.Saved;
+
+    public const string IdleText = "Changes are saved automatically";
+    public const string SavedText = "All changes saved";
+
+    /// <summary>Start watching for changes: Settings was opened.</summary>
+    /// <remarks>
+    /// What was saved last stays the baseline, so a field left wrong when Settings was closed still shows its
+    /// problem, and still waits to be saved, when Settings opens again.
+    /// </remarks>
+    public void Open()
+    {
+        ShowState(SettingsSaveState.Idle, null);
+        _ = CheckForChangesAsync();
+        _timer ??= _startTimer(() => _ = CheckForChangesAsync());
+        WatchBandwidth(Settings.Bandwidth);
+        IsConfirmingResetAll = false;
+        _logger.LogInformation("Settings opened on {Section}", SelectedCategory?.Title ?? "no page");
+    }
+
+    /// <summary>Save what is left and stop watching: Settings was closed.</summary>
+    public async Task CloseAsync()
+    {
+        _timer?.Dispose();
+        _timer = null;
+        SearchText = string.Empty;
+        WatchBandwidth(null);
+        IsConfirmingResetAll = false;
+        await SaveNowAsync();
+    }
+
+    /// <summary>Save now, without waiting for the timer. Tries again a save that failed before.</summary>
+    public async Task<SettingsSaveResult> SaveNowAsync()
+    {
+        var result = await _saver.SaveIfChangedAsync(retryFailed: true);
+        Show(result);
+        return result;
+    }
+
+    /// <summary>Check for changes and save them; the timer calls this while Settings is open.</summary>
+    public async Task CheckForChangesAsync()
+    {
+        if (_checking)
+        {
+            return;
+        }
+
+        _checking = true;
+        try
+        {
+            Show(await _saver.SaveIfChangedAsync());
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    private void Show(SettingsSaveResult result)
+    {
+        Problems.Update(result.Problems);
+        ShowState(result.State, result.Error);
+    }
+
+    private void ShowState(SettingsSaveState state, string? error)
+    {
+        SaveState = state;
+        SaveError = error ?? string.Empty;
+        SaveStatusText = state switch
+        {
+            SettingsSaveState.Saved => SavedText,
+            SettingsSaveState.Invalid => Problems.ErrorCount == 1
+                ? "Not saved: one field needs fixing"
+                : $"Not saved: {Problems.ErrorCount} fields need fixing",
+            SettingsSaveState.Failed => "Your changes could not be saved",
+            _ => IdleText
+        };
+    }
+
+    private static IDisposable StartDispatcherTimer(Action tick)
+    {
+        var timer = new DispatcherTimer { Interval = SaveDelay };
+        timer.Tick += (_, _) => tick();
+        timer.Start();
+        return new TimerHandle(timer);
+    }
+
+    private sealed class TimerHandle(DispatcherTimer timer) : IDisposable
+    {
+        public void Dispose() => timer.Stop();
+    }
+
+    // ===== Resetting =====
+
+    /// <summary>Put one page back to its defaults. The parameter is the page's section.</summary>
+    [RelayCommand]
+    private void ResetSection(SettingsSection section)
+    {
+        _logger.LogInformation("Settings page reset to defaults: {Section}", section);
+        SettingsDefaults.Reset(Settings, section);
+        AfterReset(section);
+    }
+
+    /// <summary>True while "Reset all settings" waits to be confirmed.</summary>
+    [ObservableProperty]
+    private bool _isConfirmingResetAll;
+
+    [RelayCommand]
+    private void AskToResetAll() => IsConfirmingResetAll = true;
+
+    [RelayCommand]
+    private void CancelResetAll() => IsConfirmingResetAll = false;
+
+    /// <summary>Put every page back to its defaults.</summary>
+    [RelayCommand]
+    private void ResetAll()
+    {
+        IsConfirmingResetAll = false;
+        _logger.LogInformation("All settings reset to defaults");
+        SettingsDefaults.ResetAll(Settings);
+        AfterReset(null);
+    }
+
+    private void AfterReset(SettingsSection? section)
+    {
+        OnPropertyChanged(nameof(DelayBetweenDownloadsSeconds));
+        OnPropertyChanged(nameof(SelectedCookieBrowser));
+        OnPropertyChanged(nameof(SelectedProxyType));
+        OnPropertyChanged(nameof(ProxyEnabled));
+        OnPropertyChanged(nameof(SelectedLogLevel));
+        OnPropertyChanged(nameof(BandwidthLimitText));
+        WasReset?.Invoke(section);
+        _ = CheckForChangesAsync();
+    }
+
+    // ===== Fields that need a translation between what is shown and what is saved =====
+
+    /// <summary>The pause between starting two downloads, in seconds (saved in milliseconds).</summary>
+    public decimal DelayBetweenDownloadsSeconds
+    {
+        get => Settings.DelayBetweenDownloadsMs / 1000m;
+        set
+        {
+            var milliseconds = (int)Math.Round(Math.Clamp(value, 0m, 600m) * 1000m);
+            if (milliseconds == Settings.DelayBetweenDownloadsMs)
+            {
+                return;
+            }
+
+            Settings.DelayBetweenDownloadsMs = milliseconds;
+            OnPropertyChanged();
+        }
+    }
+
+    public static IReadOnlyList<CookieBrowserOption> CookieBrowsers { get; } =
+    [
+        new("none", "Don't use cookies"),
+        new("brave", "Brave"),
+        new("chrome", "Google Chrome"),
+        new("edge", "Microsoft Edge"),
+        new("firefox", "Firefox"),
+        new("opera", "Opera"),
+        new("vivaldi", "Vivaldi")
+    ];
+
+    public CookieBrowserOption SelectedCookieBrowser
+    {
+        get => CookieBrowsers.FirstOrDefault(b => string.Equals(b.Id, Settings.Download.CookiesFromBrowser, StringComparison.OrdinalIgnoreCase))
+               ?? CookieBrowsers[0];
+        set
+        {
+            if (value == null || value.Id == Settings.Download.CookiesFromBrowser)
+            {
+                return;
+            }
+
+            Settings.Download.CookiesFromBrowser = value.Id;
+            _logger.LogInformation("Cookies browser chosen: {Browser}", value.Id);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(UsesCookies));
+        }
+    }
+
+    /// <summary>The profile only matters when cookies are read from a browser.</summary>
+    public bool UsesCookies => SelectedCookieBrowser.Id != "none";
+
+    public static IReadOnlyList<ProxyTypeOption> ProxyTypes { get; } =
+    [
+        new(ProxyType.Http, "HTTP"),
+        new(ProxyType.Https, "HTTPS"),
+        new(ProxyType.Socks4, "SOCKS4"),
+        new(ProxyType.Socks5, "SOCKS5")
+    ];
+
+    /// <summary>
+    /// Whether downloads go through the proxy. Turning it on picks HTTP when no kind was chosen yet.
+    /// </summary>
+    public bool ProxyEnabled
+    {
+        get => Settings.Proxy.IsEnabled;
+        set
+        {
+            if (value == Settings.Proxy.IsEnabled)
+            {
+                return;
+            }
+
+            Settings.Proxy.IsEnabled = value;
+            if (value && Settings.Proxy.ProxyType == ProxyType.None)
+            {
+                Settings.Proxy.ProxyType = ProxyType.Http;
+                OnPropertyChanged(nameof(SelectedProxyType));
+            }
+
+            _logger.LogInformation("Proxy turned {State}", value ? "on" : "off");
+            OnPropertyChanged();
+        }
+    }
+
+    public ProxyTypeOption? SelectedProxyType
+    {
+        get => ProxyTypes.FirstOrDefault(t => t.Type == Settings.Proxy.ProxyType);
+        set
+        {
+            if (value == null || value.Type == Settings.Proxy.ProxyType)
+            {
+                return;
+            }
+
+            Settings.Proxy.ProxyType = value.Type;
+            OnPropertyChanged();
+        }
+    }
+
+    public static IReadOnlyList<string> LogLevels { get; } = ["Debug", "Information", "Warning", "Error"];
+
+    public string SelectedLogLevel
+    {
+        get => LogLevels.FirstOrDefault(l => string.Equals(l, Settings.LogLevel, StringComparison.OrdinalIgnoreCase)) ?? "Information";
+        set
+        {
+            if (string.IsNullOrEmpty(value) || value == Settings.LogLevel)
+            {
+                return;
+            }
+
+            Settings.LogLevel = value;
+            _logger.LogInformation("Log detail chosen: {Level}", value);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The speed limit in plain words, like "2 MB/s".</summary>
+    public string BandwidthLimitText => FormatSpeed(Settings.Bandwidth.LimitKbps);
+
+    public static string FormatSpeed(int kilobytesPerSecond) => kilobytesPerSecond >= 1024
+        ? string.Format(CultureInfo.CurrentCulture, "= {0:0.#} MB/s", kilobytesPerSecond / 1024.0)
+        : string.Format(CultureInfo.CurrentCulture, "= {0} KB/s", kilobytesPerSecond);
+
+    /// <summary>Set the speed limit to one of the quick choices, in KB/s.</summary>
+    [RelayCommand]
+    private void SetBandwidthLimit(int kilobytesPerSecond)
+    {
+        Settings.Bandwidth.LimitKbps = kilobytesPerSecond;
+        Settings.Bandwidth.LimitEnabled = true;
+        OnPropertyChanged(nameof(BandwidthLimitText));
+    }
+
+    private BandwidthSettings? _watchedBandwidth;
+
+    /// <summary>Keep the text next to the speed limit up to date while it is typed.</summary>
+    private void WatchBandwidth(BandwidthSettings? bandwidth)
+    {
+        if (_watchedBandwidth != null)
+        {
+            _watchedBandwidth.PropertyChanged -= Bandwidth_PropertyChanged;
+        }
+
+        _watchedBandwidth = bandwidth;
+        if (bandwidth != null)
+        {
+            bandwidth.PropertyChanged += Bandwidth_PropertyChanged;
+        }
+
+        OnPropertyChanged(nameof(BandwidthLimitText));
+    }
+
+    private void Bandwidth_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(BandwidthSettings.LimitKbps) or null)
+        {
+            OnPropertyChanged(nameof(BandwidthLimitText));
+        }
+    }
+}

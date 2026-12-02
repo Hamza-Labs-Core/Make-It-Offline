@@ -26,6 +26,14 @@ public class AppPathsTests
     }
 
     [Fact]
+    public void DefaultDownloadFolder_WhenDataRootIsSet_ShouldNotBeTheRealVideosFolder()
+    {
+        AppPaths.VideosRoot.Should().Be(Path.Combine(DataRoot, "Videos"));
+        AppPaths.DefaultDownloadFolder.Should().Be(Path.Combine(DataRoot, "Videos", "Make-It-Offline"));
+        new MakeItOffline.Avalonia.Models.AppSettings().DownloadFolder.Should().Be(AppPaths.DefaultDownloadFolder);
+    }
+
+    [Fact]
     public void SettingsService_DefaultPath_ShouldNotBeRealUserSettings()
     {
         var path = new SettingsService().GetSettingsPath();

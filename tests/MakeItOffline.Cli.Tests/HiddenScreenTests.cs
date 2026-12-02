@@ -60,24 +60,6 @@ public sealed class HiddenScreenTests(AppFixture app)
     }
 
     [Fact]
-    public async Task Bandwidth_ShouldBeSaved()
-    {
-        await OpenAsync("bandwidth-settings");
-        await app.RunAsync("check", "Enable bandwidth limiting for downloads");
-        await app.RunAsync("click", "button:5 MB/s");
-        await app.RunAsync("check", "Apply bandwidth limit only during specific hours");
-        await app.RunAsync("set", "Start time", "22:00");
-        await app.RunAsync("set", "End time", "06:00");
-        await app.RunAsync("click", "button:Save");
-        await AppFixture.EventuallyAsync(() => Task.FromResult(app.ReadSettings().Bandwidth.LimitKbps == 5120), "it is saved");
-        app.ReadSettings().Bandwidth.ScheduleEnabled.Should().BeTrue();
-
-        await app.RunAsync("click", "button:Reset to Defaults");
-        await app.RunAsync("click", "button:Save");
-        await CloseAsync();
-    }
-
-    [Fact]
     public async Task Subtitles_ShouldBeSaved()
     {
         await OpenAsync("subtitle-settings");
@@ -110,16 +92,6 @@ public sealed class HiddenScreenTests(AppFixture app)
     }
 
     [Fact]
-    public async Task Updates_ShouldBeChecked()
-    {
-        await OpenAsync("update-settings");
-        await app.RunAsync("uncheck", "Check for yt-dlp updates on startup");
-        await app.RunAsync("click", "button:Save Preferences");
-        await AppFixture.EventuallyAsync(() => Task.FromResult(!app.ReadSettings().Update.CheckForUpdatesOnStartup), "it is saved");
-        await CloseAsync();
-    }
-
-    [Fact]
     public async Task Player_ShouldChangeSpeedAndVolume()
     {
         await OpenAsync("player");
@@ -130,16 +102,6 @@ public sealed class HiddenScreenTests(AppFixture app)
         await app.RunAsync("click", "Mute (M)");
         // The progress bar is reachable by name; clicking it seeks (handled pointer events are listened to)
         await app.RunAsync("get", "slider:Playback position");
-        await CloseAsync();
-    }
-
-    [Fact]
-    public async Task SettingsWindow_ShouldSave()
-    {
-        await OpenAsync("settings-window");
-        await app.RunAsync("set", "Delay between downloads (ms)", "200");
-        await app.RunAsync("click", "button:Save Changes");
-        await AppFixture.EventuallyAsync(() => Task.FromResult(app.ReadSettings().DelayBetweenDownloadsMs == 200), "it is saved");
         await CloseAsync();
     }
 }

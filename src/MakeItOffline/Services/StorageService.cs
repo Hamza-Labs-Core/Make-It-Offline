@@ -20,7 +20,7 @@ public class StorageService : IStorageService
     private readonly ILoggerService _logger;
 
     private string DownloadFolder => string.IsNullOrWhiteSpace(_settings.DownloadFolder)
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
+        ? AppPaths.DefaultDownloadFolder
         : _settings.DownloadFolder;
 
     public StorageService(

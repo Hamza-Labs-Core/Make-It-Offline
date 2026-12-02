@@ -84,6 +84,21 @@ internal static class VpnRoutes
         options.Format = $"({format})[protocol~='^(https?|http_dash_segments(_generator)?)$']";
     }
 
+    /// <summary>
+    /// What is wrong with one line of the manual gateways, in plain words, or null when downloads can use it.
+    /// </summary>
+    public static string? DescribeLineProblem(string line)
+    {
+        var pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+        if (pair.Length != 2 || pair[0].Length == 0)
+            return "write it as Name=socks5h://127.0.0.1:port.";
+        if (pair[0].Equals(Default, StringComparison.OrdinalIgnoreCase) || pair[0].Equals(Direct, StringComparison.OrdinalIgnoreCase))
+            return $"\"{pair[0]}\" is a reserved name; choose another.";
+        return IsValidEndpoint(pair[1])
+            ? null
+            : "the address must be socks5h://127.0.0.1:port or socks5h://[::1]:port.";
+    }
+
     private static bool IsValidEndpoint(string endpoint) =>
         Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) &&
         uri.Scheme == "socks5h" && (uri.Host is "127.0.0.1" or "[::1]") &&

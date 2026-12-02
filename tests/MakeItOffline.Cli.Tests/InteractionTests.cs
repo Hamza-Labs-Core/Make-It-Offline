@@ -235,12 +235,11 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task Update_ShouldRunYtDlp()
     {
-        await app.RunAsync("open", "update-settings");
-        await app.RunAsync("vm", "set", "UpdateSettings.YtDlpUpdateAvailable", "true");
+        await app.RunAsync("open", "settings", "Tools");
         var before = await app.CountYtDlpRunsAsync("-U");
-        await app.RunAsync("click", "button:Update Now", "--timeout", "60");
+        await app.RunAsync("click", "button:Update yt-dlp", "--timeout", "60");
         await AppFixture.EventuallyAsync(async () => await app.CountYtDlpRunsAsync("-U") > before, "yt-dlp is updated");
-        await app.RunAsync("close");
+        await app.RunAsync("home");
     }
 
     [Fact]
@@ -248,10 +247,10 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
     {
         await using var other = await app.StartOtherAsync(settings =>
             settings.YtDlpPath = Path.Combine(app.Root, "missing-yt-dlp"));
-        await other.RunAsync("open", "update-settings");
-        await other.RunAsync("vm", "set", "UpdateSettings.YtDlpUpdateAvailable", "true");
-        await other.RunAsync("click", "button:Update Now");
-        await other.RunAsync("close");
+        await other.RunAsync("open", "settings", "Tools");
+        await other.RunAsync("click", "button:Update yt-dlp");
+        await other.RunAsync("wait", "text:yt-dlp update failed");
+        await other.RunAsync("click", "button:Close");
 
         await other.RunAsync("click", "button:View update output");
         var text = await other.RunAsync("text");

@@ -1,0 +1,44 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels;
+
+namespace MakeItOffline.Avalonia.Views.Settings.Sections;
+
+/// <summary>Settings → Downloads: folder, how many at once, and the files saved with each video.</summary>
+public partial class DownloadsSection : UserControl
+{
+    public DownloadsSection()
+    {
+        InitializeComponent();
+    }
+
+    private async void BrowseDownloadFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null || DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        var folder = await FilePickers.PickFolderAsync(topLevel, new FolderPickerOpenOptions
+        {
+            Title = "Choose the download folder",
+            AllowMultiple = false
+        });
+        if (folder != null)
+        {
+            viewModel.Settings.DownloadFolder = folder;
+            await viewModel.SettingsScreen.SaveNowAsync();
+        }
+    }
+
+    private void OpenDownloadFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel viewModel)
+        {
+            FolderOpener.Open(DownloadService.AppDownloadFolder(viewModel.Settings), createIfMissing: true);
+        }
+    }
+}

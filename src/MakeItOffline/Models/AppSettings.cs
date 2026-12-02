@@ -24,7 +24,7 @@ public partial class AppSettings : ObservableObject
     }
 
     [ObservableProperty]
-    private string _downloadFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline");
+    private string _downloadFolder = Services.AppPaths.DefaultDownloadFolder;
 
     [ObservableProperty]
     private int _maxConcurrentDownloads = 3;

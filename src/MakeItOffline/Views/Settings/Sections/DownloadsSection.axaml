@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.DownloadsSection"
+             x:DataType="vm:MainWindowViewModel">
+
+    <!-- Downloads: where files go, how many at once, and what is saved next to each video.
+         File naming belongs here too. -->
+    <StackPanel>
+        <settings:SettingRow Classes="Stacked" Title="Download folder"
+                             Description="Where videos are saved. Each channel gets its own folder inside it."
+                             Keywords="location path directory save"
+                             Problem="{Binding SettingsScreen.Problems.DownloadFolder}">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBox Grid.Column="0" AutomationProperties.Name="Download Folder"
+                         Text="{Binding Settings.DownloadFolder}"/>
+                <Button Grid.Column="1" Content="Browse…" Classes="SecondaryButton"
+                        AutomationProperties.Name="Browse"
+                        ToolTip.Tip="Choose the download folder"
+                        Click="BrowseDownloadFolder_Click"/>
+                <Button Grid.Column="2" Content="Open" Classes="SecondaryButton"
+                        AutomationProperties.Name="Open download folder"
+                        ToolTip.Tip="Show the download folder in the file manager"
+                        Click="OpenDownloadFolder_Click"/>
+            </Grid>
+        </settings:SettingRow>
+
+        <settings:SettingRow Title="Downloads at the same time"
+                             Description="More is faster, but sites may slow you down or block you."
+                             Keywords="concurrent parallel simultaneous max">
+            <NumericUpDown AutomationProperties.Name="Concurrent Downloads" Width="120"
+                           Minimum="1" Maximum="10" Increment="1" FormatString="0"
+                           Value="{Binding Settings.MaxConcurrentDownloads}"/>
+        </settings:SettingRow>
+
+        <settings:SettingRow Title="Downloads from one site at the same time"
+                             Description="A lower number makes YouTube less likely to block you."
+                             Keywords="per domain per-domain site limit concurrent">
+            <NumericUpDown AutomationProperties.Name="Per-site limit" Width="120"
+                           Minimum="1" Maximum="20" Increment="1" FormatString="0"
+                           Value="{Binding Settings.PerDomainConcurrentLimit}"/>
+        </settings:SettingRow>
+
+        <settings:SettingRow Title="Pause between downloads"
+                             Description="Waits this long before starting the next download."
+                             Keywords="delay wait throttle seconds">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <NumericUpDown AutomationProperties.Name="Pause between downloads" Width="120"
+                               Minimum="0" Maximum="600" Increment="0.5" FormatString="0.#"
+                               Value="{Binding SettingsScreen.DelayBetweenDownloadsSeconds}"/>
+                <TextBlock Text="seconds" Classes="Meta"/>
+            </StackPanel>
+        </settings:SettingRow>
+
+        <settings:SettingRow Title="Resume unfinished downloads when the app starts"
+                             Description="Downloads that were running when you closed the app continue by themselves."
+                             Keywords="auto resume startup restart continue">
+            <ToggleSwitch AutomationProperties.Name="Resume unfinished downloads when the app starts" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.AutoResumeEnabled}"/>
+        </settings:SettingRow>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="Saved with each video"/>
+        <settings:SettingRow Title="Thumbnail"
+                             Description="The cover picture, as a .jpg file next to the video."
+                             Keywords="image picture jpg webp cover">
+            <ToggleSwitch AutomationProperties.Name="Save the thumbnail" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Download.WriteThumbnail}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Description"
+                             Description="The text under the video, as a .description file."
+                             Keywords="text about">
+            <ToggleSwitch AutomationProperties.Name="Save the description" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Download.WriteDescription}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Video details"
+                             Description="Title, channel, dates and chapters, as an .info.json file. Lets the library be rebuilt later."
+                             Keywords="metadata info json">
+            <ToggleSwitch AutomationProperties.Name="Save the video details" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Download.WriteInfoJson}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Dubbed audio tracks"
+                             Description="Other-language soundtracks the creator uploaded, as separate audio files."
+                             Keywords="dub language audio track">
+            <ToggleSwitch AutomationProperties.Name="Save dubbed audio tracks" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Download.DownloadDubs}"/>
+        </settings:SettingRow>
+        <TextBlock Classes="SettingsNote" Margin="0,6,0,0"
+                   Text="Subtitles have their own page: Settings → Subtitles."/>
+
+        <Expander Classes="SettingsAdvanced" Header="Advanced: unfinished files">
+            <settings:SettingRow Title="Keep unfinished files"
+                                 Description="Keeps the .part file when a download fails or is stopped, so it can continue later instead of starting over."
+                                 Keywords="partial part resume temporary">
+                <ToggleSwitch AutomationProperties.Name="Keep unfinished files" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.KeepPartialDownloads}"/>
+            </settings:SettingRow>
+        </Expander>
+    </StackPanel>
+</UserControl>
