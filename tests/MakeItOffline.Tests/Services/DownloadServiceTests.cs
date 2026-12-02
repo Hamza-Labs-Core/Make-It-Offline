@@ -1011,7 +1011,7 @@ public class DownloadServiceTests : IDisposable
         opts.EmbedSubs.Should().BeTrue();
         opts.EmbedThumbnail.Should().BeTrue();
         opts.EmbedMetadata.Should().BeTrue();
-        opts.CookiesFromBrowser.Should().Be("chrome:Default");
+        opts.CookiesFromBrowser.Should().BeNull("the login's cookies file wins over browser cookies for its site");
         opts.Cookies.Should().Be(cookieFile);
     }
 
@@ -1044,8 +1044,9 @@ public class DownloadServiceTests : IDisposable
 
         var opts = runner.DownloadCalls[0].Options!;
         opts.ExtractAudio.Should().BeTrue();
-        opts.Username.Should().Be("alice");
-        opts.Password.Should().Be("secret123");
+        opts.Username.Should().BeNull("the login goes in a config file, not on the command line");
+        opts.Password.Should().BeNull();
+        opts.ToString().Should().Contain("--config-locations").And.NotContain("secret123");
     }
 
     #endregion

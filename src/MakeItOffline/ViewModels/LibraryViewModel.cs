@@ -704,6 +704,32 @@ public partial class LibraryViewModel : ViewModelBase
         _logger.LogInformation("Opened file scanner from Library view");
     }
 
+    /// <summary>Shows the Find duplicates window; replaced in tests.</summary>
+    internal Func<DuplicatesViewModel, Task>? ShowDuplicatesOverride { get; set; }
+
+    /// <summary>Library → Find duplicates: the same video more than once, by video ID or file contents.</summary>
+    [RelayCommand]
+    private async Task FindDuplicatesAsync()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", Logging.LogEvents.UserClick, new { Action = "OpenFindDuplicates" });
+        var finder = App.ServiceProvider?.GetService<LibraryDuplicateFinder>()
+                     ?? new LibraryDuplicateFinder(_contextFactory, new HashService(_logger), _logger);
+        var dialog = new DuplicatesViewModel(finder);
+        dialog.LibraryChanged += () => _ = RefreshAsync();
+        if (ShowDuplicatesOverride != null)
+        {
+            await ShowDuplicatesOverride(dialog);
+            return;
+        }
+
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
+        {
+            var window = new DuplicatesView(dialog);
+            window.Show(owner);
+            await dialog.FindCommand.ExecuteAsync(null);
+        }
+    }
+
     // Video action commands
 
     [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]

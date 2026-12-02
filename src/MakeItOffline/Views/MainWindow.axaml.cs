@@ -1,3 +1,5 @@
+using System;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MakeItOffline.Avalonia.Models;
@@ -12,10 +14,78 @@ public partial class MainWindow : Window
 {
     private readonly MainWindowViewModel? _viewModel;
 
+    private bool _quitting;
+
     public MainWindow()
     {
         InitializeComponent();
         Loaded += OnWindowLoaded;
+        Activated += (_, _) => UpdateForeground();
+        Deactivated += (_, _) => UpdateForeground();
+    }
+
+    /// <summary>Whether the window is shown and focused; read from any thread by the OS notifications.</summary>
+    public static bool IsInForeground => _isInForeground;
+
+    private static volatile bool _isInForeground;
+
+    private static TrayViewModel? Tray => App.ServiceProvider?.GetService<TrayViewModel>();
+
+    /// <summary>Closing the window keeps the app running in the tray (for the command line's 'close').</summary>
+    public bool ClosesToTray => !_quitting && Tray?.ShouldHideOnClose == true;
+
+    private void UpdateForeground() =>
+        _isInForeground = IsVisible && IsActive && WindowState != WindowState.Minimized;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty || change.Property == IsVisibleProperty)
+            UpdateForeground();
+        if (change.Property == WindowStateProperty && WindowState == WindowState.Minimized && Tray?.ShouldHideOnMinimize == true)
+        {
+            Serilog.Log.Information("Window minimised to the tray");
+            Hide();
+            ShowTrayNoticeOnce();
+        }
+    }
+
+    /// <summary>
+    /// The user closing the window (not the app quitting) hides it to the tray when Close to tray is on and there is
+    /// a tray; quitting (tray menu, File → Exit, the system shutting down) always closes it.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        if (e.CloseReason == WindowCloseReason.WindowClosing && ClosesToTray)
+        {
+            e.Cancel = true;
+            Serilog.Log.Information("Window closed to the tray; the app keeps running");
+            Hide();
+            ShowTrayNoticeOnce();
+            return;
+        }
+
+        base.OnClosing(e);
+    }
+
+    /// <summary>The first time the window goes to the tray, a notice says the app is still running there.</summary>
+    private static void ShowTrayNoticeOnce()
+    {
+        var settingsService = App.ServiceProvider?.GetService<SettingsService>();
+        if (settingsService == null || settingsService.Settings.Window.TrayNoticeShown)
+            return;
+        settingsService.Settings.Window.TrayNoticeShown = true;
+        settingsService.SaveSettings();
+        var notice = new AppNotification
+        {
+            Type = NotificationType.Info,
+            Title = "Still running in the tray",
+            Message = "Make-It-Offline keeps downloading. Click its tray icon to show the window; Quit is in its menu.",
+            AutoDismissSeconds = 15
+        };
+        App.ServiceProvider?.GetService<INotificationService>()?.Show(notice);
+        App.ServiceProvider?.GetService<Services.DesktopNotifications.DesktopNotificationGate>()?.ShowNow(
+            new Services.DesktopNotifications.DesktopNotification(Services.DesktopNotifications.AppEvent.DownloadFinished, notice.Title, notice.Message));
     }
 
     // Constructor for DI
@@ -64,6 +134,8 @@ public partial class MainWindow : Window
 
     private void Exit_Click(object? sender, RoutedEventArgs e)
     {
+        // File → Exit quits, also with Close to tray on
+        _quitting = true;
         Close();
     }
 

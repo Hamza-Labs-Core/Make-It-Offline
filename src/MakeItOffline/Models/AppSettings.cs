@@ -171,4 +171,16 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private BackupSettings _backup = new BackupSettings();
+
+    /// <summary>
+    /// The tray icon, minimise to tray and close to tray
+    /// </summary>
+    [ObservableProperty]
+    private WindowSettings _window = new WindowSettings();
+
+    /// <summary>
+    /// Operating-system notifications per event
+    /// </summary>
+    [ObservableProperty]
+    private NotificationSettings _notifications = new NotificationSettings();
 }

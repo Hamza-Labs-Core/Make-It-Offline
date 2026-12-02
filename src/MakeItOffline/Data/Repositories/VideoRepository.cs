@@ -142,6 +142,30 @@ public class VideoRepository : IVideoRepository
         return source == null ? null : DescribeSource(source.Channel, source.Playlists);
     }
 
+    public async Task<IReadOnlyList<LibraryMatch>> FindByVideoIdAsync(string videoId)
+    {
+        if (string.IsNullOrWhiteSpace(videoId))
+            return [];
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var rows = await context.Videos
+            .AsNoTracking()
+            .Where(v => v.Url.Contains(videoId))
+            .Select(v => new
+            {
+                v.Id,
+                v.Title,
+                v.Url,
+                v.FilePath,
+                v.Status,
+                Channel = v.Channel != null ? v.Channel.Name : null,
+                Playlists = v.PlaylistVideos.Select(pv => pv.Playlist.Name).ToList()
+            })
+            .Take(50)
+            .ToListAsync();
+        return rows.Select(r => new LibraryMatch(r.Id, r.Title, r.Url, r.FilePath, DescribeSource(r.Channel, r.Playlists), r.Status)).ToList();
+    }
+
     /// <summary>"Channel: X · Playlist: Y, Z" (at most two playlists named), or null when there is neither.</summary>
     public static string? DescribeSource(string? channel, IReadOnlyCollection<string> playlists)
     {

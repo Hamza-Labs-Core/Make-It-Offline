@@ -1,82 +1,47 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services.Secrets;
 
 namespace MakeItOffline.Avalonia.Services;
 
 /// <summary>
-/// Service for managing site authentication credentials with encryption
-/// Uses AES encryption for cross-platform secure password storage
+/// Site logins. Passwords are kept by the operating system's secret store (<see cref="SecretStore"/>): DPAPI on
+/// Windows, the Keychain on macOS, the Secret Service on Linux, or a key file when none of those can be used.
+/// Passwords are never logged and never put into exception messages.
 /// </summary>
 public class CredentialService : ICredentialService
 {
     private readonly ISiteCredentialRepository _repository;
     private readonly ILoggerService _logger;
-
-    // Key and IV for AES encryption (derived from machine-specific data)
-    // In production, this should be stored more securely or derived from user-specific data
-    private static readonly byte[] _key;
-    private static readonly byte[] _iv;
-
-    static CredentialService()
-    {
-        // Generate a consistent key/IV based on machine GUID
-        var machineId = Environment.MachineName + Environment.UserName;
-        using var sha256 = SHA256.Create();
-        var hash = sha256.ComputeHash(Encoding.UTF8.GetBytes(machineId + "MakeItOffline-Key"));
-        _key = hash; // 32 bytes for AES-256
-
-        var ivHash = sha256.ComputeHash(Encoding.UTF8.GetBytes(machineId + "MakeItOffline-IV"));
-        _iv = new byte[16]; // 16 bytes for AES IV
-        Array.Copy(ivHash, _iv, 16);
-    }
+    private readonly SecretStore _store;
 
     public CredentialService(ISiteCredentialRepository repository, ILoggerService logger)
+        : this(repository, logger, SecretStore.CreateDefault())
+    {
+    }
+
+    public CredentialService(ISiteCredentialRepository repository, ILoggerService logger, SecretStore store)
     {
         _repository = repository;
         _logger = logger;
+        _store = store;
 
-        _logger.LogDebug("CredentialService initialized");
+        _logger.LogDebug("CredentialService initialized: Scheme={Scheme}, Fallback={Fallback}",
+            store.PreferredScheme, store.FallbackWarning != null);
     }
+
+    /// <inheritdoc />
+    public string? ProtectionWarning => _store.FallbackWarning;
 
     public string EncryptPassword(string plainPassword)
     {
-        if (string.IsNullOrEmpty(plainPassword))
-        {
-            _logger.LogDebug("EncryptPassword called with empty password");
-            plainPassword = "";
-        }
-
-        try
-        {
-            using var aes = Aes.Create();
-            aes.Key = _key;
-            aes.IV = _iv;
-
-            var encryptor = aes.CreateEncryptor(aes.Key, aes.IV);
-            using var msEncrypt = new System.IO.MemoryStream();
-            using var csEncrypt = new CryptoStream(msEncrypt, encryptor, CryptoStreamMode.Write);
-            using var swEncrypt = new System.IO.StreamWriter(csEncrypt);
-
-            swEncrypt.Write(plainPassword);
-            swEncrypt.Close();
-
-            var encryptedBytes = msEncrypt.ToArray();
-            var encryptedBase64 = Convert.ToBase64String(encryptedBytes);
-
-            _logger.LogDebug("Password encrypted successfully");
-            return encryptedBase64;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to encrypt password: {ErrorType}", ex.GetType().Name);
-            throw;
-        }
+        var protectedValue = _store.Protect(plainPassword ?? string.Empty);
+        _logger.LogDebug("Password protected with {Scheme}", SecretStore.SchemeOf(protectedValue) ?? "?");
+        return protectedValue;
     }
 
     public string DecryptPassword(string encryptedPassword)
@@ -89,28 +54,58 @@ public class CredentialService : ICredentialService
 
         try
         {
-            var encryptedBytes = Convert.FromBase64String(encryptedPassword);
-
-            using var aes = Aes.Create();
-            aes.Key = _key;
-            aes.IV = _iv;
-
-            var decryptor = aes.CreateDecryptor(aes.Key, aes.IV);
-            using var msDecrypt = new System.IO.MemoryStream(encryptedBytes);
-            using var csDecrypt = new CryptoStream(msDecrypt, decryptor, CryptoStreamMode.Read);
-            using var srDecrypt = new System.IO.StreamReader(csDecrypt);
-
-            var plainPassword = srDecrypt.ReadToEnd();
-
-            _logger.LogDebug("Password decrypted successfully");
-            return plainPassword;
+            return _store.Unprotect(encryptedPassword);
         }
-        catch (Exception ex)
+        catch (SecretUnavailableException ex)
         {
-            _logger.LogError(ex, "Failed to decrypt password: {ErrorType}, Message={Message}",
-                ex.GetType().Name, ex.Message);
+            _logger.LogWarning("A saved password cannot be read here: {Reason}", ex.Message);
             throw;
         }
+    }
+
+    /// <inheritdoc />
+    public bool CanReadPassword(SiteCredential credential)
+    {
+        if (credential.UseCookies || string.IsNullOrEmpty(credential.EncryptedPassword))
+            return true;
+        try
+        {
+            _store.Unprotect(credential.EncryptedPassword);
+            return true;
+        }
+        catch (SecretUnavailableException)
+        {
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<int> MigrateLegacyPasswordsAsync()
+    {
+        var all = (await _repository.GetAllAsync()).ToList();
+        var moved = 0;
+        foreach (var credential in all.Where(c => SecretStore.IsLegacy(c.EncryptedPassword)))
+        {
+            try
+            {
+                var plain = LegacyCredentialCipher.Decrypt(credential.EncryptedPassword);
+                credential.EncryptedPassword = _store.Protect(plain);
+                credential.UpdatedAt = DateTime.UtcNow;
+                await _repository.UpdateAsync(credential);
+                moved++;
+                _logger.LogInformation("Moved the saved password for {Domain} to the {Scheme} store",
+                    credential.SiteDomain, SecretStore.SchemeOf(credential.EncryptedPassword) ?? "?");
+            }
+            catch (SecretUnavailableException)
+            {
+                // Made on another computer or by another user: it must be entered again, and stays as it is until then
+                _logger.LogWarning("The saved password for {Domain} cannot be read here and must be entered again", credential.SiteDomain);
+            }
+        }
+
+        if (moved > 0)
+            _logger.LogInformation("Saved passwords moved to the secret store: {Count}", moved);
+        return moved;
     }
 
     public async Task<SiteCredential> AddCredentialAsync(
@@ -120,16 +115,13 @@ public class CredentialService : ICredentialService
         bool useCookies = false,
         string? cookiesFilePath = null)
     {
-        _logger.LogInformation("Adding credential for domain: {Domain}, Username={Username}, UseCookies={UseCookies}",
-            siteDomain, username, useCookies);
-
-        var encryptedPassword = EncryptPassword(plainPassword);
+        _logger.LogInformation("Adding credential for domain: {Domain}, UseCookies={UseCookies}", siteDomain, useCookies);
 
         var credential = new SiteCredential
         {
             SiteDomain = siteDomain,
             Username = username,
-            EncryptedPassword = encryptedPassword,
+            EncryptedPassword = string.IsNullOrEmpty(plainPassword) ? string.Empty : EncryptPassword(plainPassword),
             UseCookies = useCookies,
             CookiesFilePath = cookiesFilePath,
             IsEnabled = true,
@@ -139,9 +131,7 @@ public class CredentialService : ICredentialService
 
         var result = await _repository.AddAsync(credential);
 
-        _logger.LogInformation("Credential added successfully: Id={Id}, Domain={Domain}",
-            result.Id, result.SiteDomain);
-
+        _logger.LogInformation("Credential added successfully: Id={Id}, Domain={Domain}", result.Id, result.SiteDomain);
         return result;
     }
 
@@ -153,7 +143,7 @@ public class CredentialService : ICredentialService
         string? cookiesFilePath = null,
         bool? isEnabled = null)
     {
-        _logger.LogInformation("Updating credential: Id={Id}", id);
+        _logger.LogInformation("Updating credential: Id={Id}, NewPassword={NewPassword}", id, plainPassword != null);
 
         var credential = await _repository.GetByIdAsync(id);
         if (credential == null)
@@ -162,39 +152,29 @@ public class CredentialService : ICredentialService
             throw new InvalidOperationException($"Credential with ID {id} not found");
         }
 
-        // Update fields if provided
+        string? replaced = null;
         if (username != null)
-        {
             credential.Username = username;
-        }
-
         if (plainPassword != null)
         {
-            credential.EncryptedPassword = EncryptPassword(plainPassword);
+            replaced = credential.EncryptedPassword;
+            credential.EncryptedPassword = plainPassword.Length == 0 ? string.Empty : EncryptPassword(plainPassword);
         }
-
         if (useCookies.HasValue)
-        {
             credential.UseCookies = useCookies.Value;
-        }
-
         if (cookiesFilePath != null)
-        {
-            credential.CookiesFilePath = cookiesFilePath;
-        }
-
+            credential.CookiesFilePath = cookiesFilePath.Length == 0 ? null : cookiesFilePath;
         if (isEnabled.HasValue)
-        {
             credential.IsEnabled = isEnabled.Value;
-        }
 
         credential.UpdatedAt = DateTime.UtcNow;
-
         var result = await _repository.UpdateAsync(credential);
 
-        _logger.LogInformation("Credential updated successfully: Id={Id}, Domain={Domain}",
-            result.Id, result.SiteDomain);
+        // The old secret is removed from the Keychain or keyring only once the new one is saved
+        if (!string.IsNullOrEmpty(replaced))
+            _store.Delete(replaced);
 
+        _logger.LogInformation("Credential updated successfully: Id={Id}, Domain={Domain}", result.Id, result.SiteDomain);
         return result;
     }
 
@@ -202,7 +182,10 @@ public class CredentialService : ICredentialService
     {
         _logger.LogInformation("Deleting credential: Id={Id}", id);
 
+        var credential = await _repository.GetByIdAsync(id);
         await _repository.DeleteAsync(id);
+        if (!string.IsNullOrEmpty(credential?.EncryptedPassword))
+            _store.Delete(credential.EncryptedPassword);
 
         _logger.LogInformation("Credential deleted successfully: Id={Id}", id);
     }
@@ -211,42 +194,34 @@ public class CredentialService : ICredentialService
     {
         _logger.LogDebug("Getting credential for domain: {Domain}", domain);
 
+        // A login for "example.com" also serves "videos.example.com"
         var credential = await _repository.GetByDomainAsync(domain);
+        var parent = domain;
+        while (credential == null && parent.IndexOf('.') is var dot and > 0 && parent.IndexOf('.', dot + 1) > 0)
+        {
+            parent = parent[(dot + 1)..];
+            credential = await _repository.GetByDomainAsync(parent);
+        }
 
         if (credential != null)
-        {
-            _logger.LogInformation("Credential found for domain: {Domain}, Id={Id}",
-                domain, credential.Id);
-        }
+            _logger.LogInformation("Credential found for domain: {Domain}, Id={Id}", domain, credential.Id);
         else
-        {
             _logger.LogDebug("No credential found for domain: {Domain}", domain);
-        }
 
         return credential;
     }
 
     public async Task<IEnumerable<SiteCredential>> GetAllCredentialsAsync()
     {
-        _logger.LogDebug("Getting all credentials");
-
-        var credentials = await _repository.GetAllAsync();
-        var count = credentials.Count();
-
-        _logger.LogInformation("Retrieved all credentials: Count={Count}", count);
-
+        var credentials = (await _repository.GetAllAsync()).ToList();
+        _logger.LogInformation("Retrieved all credentials: Count={Count}", credentials.Count);
         return credentials;
     }
 
     public async Task<IEnumerable<SiteCredential>> GetEnabledCredentialsAsync()
     {
-        _logger.LogDebug("Getting enabled credentials");
-
-        var credentials = await _repository.GetEnabledAsync();
-        var count = credentials.Count();
-
-        _logger.LogInformation("Retrieved enabled credentials: Count={Count}", count);
-
+        var credentials = (await _repository.GetEnabledAsync()).ToList();
+        _logger.LogInformation("Retrieved enabled credentials: Count={Count}", credentials.Count);
         return credentials;
     }
 
@@ -261,25 +236,17 @@ public class CredentialService : ICredentialService
             return false;
         }
 
+        if (credential.UseCookies)
+            return !string.IsNullOrEmpty(credential.CookiesFilePath);
+
         try
         {
-            // Attempt to decrypt password as a basic validation
-            var plainPassword = DecryptPassword(credential.EncryptedPassword);
-
-            // Additional validation would require yt-dlp integration
-            // For now, we validate that credentials exist and can be decrypted
-            var isValid = !string.IsNullOrEmpty(credential.Username) &&
-                         !string.IsNullOrEmpty(plainPassword);
-
-            _logger.LogInformation("Credential validation result: Domain={Domain}, IsValid={IsValid}",
-                domain, isValid);
-
+            var isValid = !string.IsNullOrEmpty(credential.Username) && !string.IsNullOrEmpty(DecryptPassword(credential.EncryptedPassword));
+            _logger.LogInformation("Credential validation result: Domain={Domain}, IsValid={IsValid}", domain, isValid);
             return isValid;
         }
-        catch (Exception ex)
+        catch (SecretUnavailableException)
         {
-            _logger.LogError(ex, "Credential validation failed: Domain={Domain}, Error={ErrorType}",
-                domain, ex.GetType().Name);
             return false;
         }
     }
@@ -292,31 +259,22 @@ public class CredentialService : ICredentialService
             return string.Empty;
         }
 
-        try
+        var text = url.Trim();
+        if (!text.Contains("://", StringComparison.Ordinal))
+            text = "https://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host) || !uri.Host.Contains('.'))
         {
-            var uri = new Uri(url);
-            var host = uri.Host;
-
-            // Remove "www." prefix if present
-            if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
-            {
-                host = host.Substring(4);
-            }
-
-            // Remove mobile prefix if present (e.g., "m.youtube.com" -> "youtube.com")
-            if (host.StartsWith("m.", StringComparison.OrdinalIgnoreCase))
-            {
-                host = host.Substring(2);
-            }
-
-            _logger.LogDebug("Extracted domain from URL: {URL} -> {Domain}", url, host);
-            return host;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to extract domain from URL: {URL}, Error={ErrorType}",
-                url, ex.GetType().Name);
+            _logger.LogDebug("Not a site address: {URL}", url);
             return string.Empty;
         }
+
+        var host = uri.Host.ToLowerInvariant();
+        if (host.StartsWith("www.", StringComparison.Ordinal))
+            host = host[4..];
+        if (host.StartsWith("m.", StringComparison.Ordinal))
+            host = host[2..];
+
+        _logger.LogDebug("Extracted domain from URL: {URL} -> {Domain}", url, host);
+        return host;
     }
 }

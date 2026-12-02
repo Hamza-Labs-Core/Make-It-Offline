@@ -1,0 +1,40 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels.Settings;
+
+namespace MakeItOffline.Avalonia.Views;
+
+public partial class ImportDataDialog : Window
+{
+    public ImportDataDialog()
+    {
+        InitializeComponent();
+    }
+
+    public ImportDataDialog(ImportDataViewModel viewModel) : this()
+    {
+        DataContext = viewModel;
+        viewModel.CloseRequested += Close;
+    }
+
+    private async void ChooseFile_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ImportDataViewModel viewModel)
+            return;
+
+        var path = await FilePickers.PickFileAsync(this, new FilePickerOpenOptions
+        {
+            Title = "Choose a Make-It-Offline export",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Make-It-Offline export") { Patterns = ["*.json"] },
+                new FilePickerFileType("All files") { Patterns = ["*.*"] }
+            ]
+        });
+        if (path != null)
+            await viewModel.UseFileAsync(path);
+    }
+}

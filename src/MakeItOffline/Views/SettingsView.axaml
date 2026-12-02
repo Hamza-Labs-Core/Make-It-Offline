@@ -450,15 +450,30 @@
         <!-- Data Management -->
         <StackPanel Spacing="8">
             <TextBlock Text="Data Management" Classes="SectionHeader"/>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Export Data"
-                       Click="ExportData_Click"
-                       Classes="SecondaryButton"
-                       Padding="12,4"/>
-                <Button Content="Open Folder"
-                       Click="OpenDataFolder_Click"
-                       Classes="SecondaryButton"
-                       Padding="12,4"/>
+            <StackPanel Spacing="8" DataContext="{Binding DataTransfer}" x:DataType="settingsvm:DataTransferViewModel">
+                <TextBlock Text="Export the library to one file (channels with their folders and addresses, playlists, library folders, rules and schedules; never site logins), and import it here or on another computer."
+                           Classes="SectionDesc" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Export Data"
+                           Command="{Binding ExportDataCommand}"
+                           ToolTip.Tip="Write the library to a file"
+                           Classes="SecondaryButton"
+                           Padding="12,4"/>
+                    <Button Content="Import Data…"
+                           Command="{Binding ImportDataCommand}"
+                           ToolTip.Tip="Bring back a library from an export file"
+                           Classes="SecondaryButton"
+                           Padding="12,4"/>
+                    <Button Content="Open Folder"
+                           Click="OpenDataFolder_Click"
+                           Classes="SecondaryButton"
+                           Padding="12,4"/>
+                </StackPanel>
+                <StackPanel Spacing="6" IsVisible="{Binding HasStatus}">
+                    <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy export result"/>
+                </StackPanel>
             </StackPanel>
 
             <!-- Backups -->
@@ -530,6 +545,49 @@
                                TextWrapping="Wrap"/>
                     <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"/>
                 </StackPanel>
+            </StackPanel>
+        </StackPanel>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
+        <!-- Site logins -->
+        <settings:SiteLoginsPanel DataContext="{Binding SiteLogins}"/>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
+        <!-- Window and tray -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Window and tray" Classes="SectionHeader"/>
+            <TextBlock Text="Keep downloading with the window out of the way. Quit from the tray icon's menu."
+                       Classes="SectionDesc" TextWrapping="Wrap"/>
+            <CheckBox Content="Show tray icon" IsChecked="{Binding Settings.Window.ShowTrayIcon}"
+                      ToolTip.Tip="An icon in the system tray (the menu bar on macOS) with a menu"/>
+            <CheckBox Content="Minimise to tray" IsChecked="{Binding Settings.Window.MinimizeToTray}"
+                      IsEnabled="{Binding Settings.Window.ShowTrayIcon}"
+                      ToolTip.Tip="Minimising the window hides it; click the tray icon to show it again"/>
+            <CheckBox Content="Close to tray" IsChecked="{Binding Settings.Window.CloseToTray}"
+                      IsEnabled="{Binding Settings.Window.ShowTrayIcon}"
+                      ToolTip.Tip="Closing the window keeps the app running in the tray instead of quitting"/>
+            <TextBlock Text="No system tray was found on this desktop, so the window is never hidden. On GNOME, install the AppIndicator extension."
+                       IsVisible="{Binding IsTrayMissing}"
+                       Foreground="{DynamicResource WarningBrush}" FontSize="12" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
+        <!-- Operating-system notifications -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="Notifications" Classes="SectionHeader"/>
+            <TextBlock Text="System notifications outside the app's window, for when it is hidden or another app is in front."
+                       Classes="SectionDesc" TextWrapping="Wrap"/>
+            <CheckBox Content="Show system notifications" IsChecked="{Binding Settings.Notifications.Enabled}"/>
+            <StackPanel Spacing="4" Margin="20,0,0,0" IsEnabled="{Binding Settings.Notifications.Enabled}">
+                <CheckBox Content="Download finished" IsChecked="{Binding Settings.Notifications.DownloadFinished}"/>
+                <CheckBox Content="Download failed" IsChecked="{Binding Settings.Notifications.DownloadFailed}"/>
+                <CheckBox Content="New videos found by a check" IsChecked="{Binding Settings.Notifications.NewVideos}"/>
+                <CheckBox Content="Backup failed" IsChecked="{Binding Settings.Notifications.BackupFailed}"/>
+                <CheckBox Content="Only when the window is hidden or not focused"
+                          IsChecked="{Binding Settings.Notifications.OnlyWhenInBackground}"/>
             </StackPanel>
         </StackPanel>
 

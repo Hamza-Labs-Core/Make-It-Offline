@@ -92,50 +92,6 @@ public partial class SettingsView : UserControl
             await viewModel.ImportVpnConfigsFromFolderAsync(folder);
     }
 
-    private async void ExportData_Click(object? sender, RoutedEventArgs e)
-    {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null) return;
-
-        try
-        {
-            var saveOptions = new FilePickerSaveOptions
-            {
-                Title = "Export Library Data",
-                SuggestedFileName = ExportService.GetDefaultExportFileName(),
-                DefaultExtension = "json",
-                FileTypeChoices = new[]
-                {
-                    new FilePickerFileType("JSON Files") { Patterns = new[] { "*.json" } },
-                    new FilePickerFileType("All Files") { Patterns = new[] { "*.*" } }
-                }
-            };
-
-            var filePath = await FilePickers.PickSaveFileAsync(topLevel, saveOptions);
-            if (filePath != null)
-            {
-                if (!string.IsNullOrEmpty(filePath))
-                {
-                    var exportService = new ExportService();
-                    var result = await exportService.ExportAllDataAsync(filePath);
-
-                    if (result.Success)
-                    {
-                        Log.Information("Export completed: {Message}", result.Message);
-                    }
-                    else
-                    {
-                        Log.Error("Export failed: {Message}", result.Message);
-                    }
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Error during export");
-        }
-    }
-
     private void OpenDataFolder_Click(object? sender, RoutedEventArgs e)
     {
         try

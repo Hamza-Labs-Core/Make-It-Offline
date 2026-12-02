@@ -343,7 +343,9 @@ public class InitializationServiceTests : IDisposable
     {
         var notifications = new Mock<INotificationService>();
         var shown = new System.Collections.Generic.List<AppNotification>();
-        notifications.Setup(n => n.Show(It.IsAny<AppNotification>())).Callback<AppNotification>(shown.Add);
+        notifications.Setup(n => n.ShowEvent(MakeItOffline.Avalonia.Services.DesktopNotifications.AppEvent.BackupFailed,
+                It.IsAny<AppNotification>(), It.IsAny<bool>(), It.IsAny<string?>()))
+            .Callback<MakeItOffline.Avalonia.Services.DesktopNotifications.AppEvent, AppNotification, bool, string?>((_, n, _, _) => shown.Add(n));
 
         InitializationService.ReportStartupBackup(
             new StartupBackupReport(
@@ -352,7 +354,8 @@ public class InitializationServiceTests : IDisposable
             notifications.Object);
 
         shown.Should().HaveCount(2);
-        shown.Should().OnlyContain(n => n.Type == NotificationType.Error && n.ActionText == "Open log folder");
+        // Errors carry Copy / Copy log / Open log folder, and also show as an OS notification when allowed
+        shown.Should().OnlyContain(n => n.Type == NotificationType.Error && n.HasLogActions && n.Details != null);
         shown[0].Title.Should().Be("Restore Failed");
         shown[0].Message.Should().Contain("your library was not changed").And.Contain("Settings → Backups");
         shown[1].Title.Should().Be("Backup Failed");

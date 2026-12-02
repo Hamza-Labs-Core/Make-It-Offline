@@ -60,6 +60,12 @@ public interface IVideoRepository
     /// (for example "Channel: Speaker · Playlist: Lectures"), or null when it belongs to none or is not in the library.
     /// </summary>
     Task<string?> GetSourceAsync(string url);
+
+    /// <summary>
+    /// Library videos whose address contains this video ID (at most 50), each with its channel and playlists as
+    /// the downloads list shows them, for the "already in your library" warning.
+    /// </summary>
+    Task<IReadOnlyList<LibraryMatch>> FindByVideoIdAsync(string videoId);
     /// <summary>
     /// Check if a video with the given video ID is downloaded (status = Complete).
     /// Searches for URLs containing the video ID.
@@ -115,3 +121,6 @@ public interface IVideoRepository
     Task<int> GetFavoritesCountAsync();
     Task ToggleFavoriteAsync(int videoId);
 }
+
+/// <summary>A library video found by its video ID or address.</summary>
+public sealed record LibraryMatch(int Id, string Title, string Url, string? FilePath, string? Source, DownloadStatus Status);

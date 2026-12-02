@@ -262,7 +262,7 @@ public sealed class UiDriver
     private async Task<string> CloseAsync(Arguments a)
     {
         var window = _finder.GetCurrentWindow(a.Optional(0) ?? a.Window);
-        if (window == _desktop.MainWindow)
+        if (window == _desktop.MainWindow && window is not Views.MainWindow { ClosesToTray: true })
         {
             throw new AutomationException("That is the main window. Use 'exit' to close the application.");
         }

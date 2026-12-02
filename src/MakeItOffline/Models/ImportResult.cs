@@ -84,21 +84,38 @@ public class ImportStatistics
     public int DownloadProfilesSkipped { get; set; }
     public int DownloadProfilesUpdated { get; set; }
 
+    public int FoldersImported { get; set; }
+    public int FoldersSkipped { get; set; }
+
+    public int DownloadRulesImported { get; set; }
+    public int DownloadRulesSkipped { get; set; }
+    public int DownloadRulesUpdated { get; set; }
+
+    public int SchedulesImported { get; set; }
+    public int SchedulesSkipped { get; set; }
+    public int SchedulesUpdated { get; set; }
+
+    /// <summary>Items that could not be imported (each also in the warnings).</summary>
+    public int Failed { get; set; }
+
     /// <summary>
     /// Total items imported (sum of all imported counts)
     /// </summary>
     public int TotalImported => VideosImported + ChannelsImported + PlaylistsImported +
-                                 TagsImported + CollectionsImported + DownloadProfilesImported;
+                                 TagsImported + CollectionsImported + DownloadProfilesImported +
+                                 FoldersImported + DownloadRulesImported + SchedulesImported;
 
     /// <summary>
     /// Total items skipped (sum of all skipped counts)
     /// </summary>
     public int TotalSkipped => VideosSkipped + ChannelsSkipped + PlaylistsSkipped +
-                                TagsSkipped + CollectionsSkipped + DownloadProfilesSkipped;
+                                TagsSkipped + CollectionsSkipped + DownloadProfilesSkipped +
+                                FoldersSkipped + DownloadRulesSkipped + SchedulesSkipped;
 
     /// <summary>
     /// Total items updated (sum of all updated counts)
     /// </summary>
     public int TotalUpdated => VideosUpdated + ChannelsUpdated + PlaylistsUpdated +
-                                TagsUpdated + CollectionsUpdated + DownloadProfilesUpdated;
+                                TagsUpdated + CollectionsUpdated + DownloadProfilesUpdated +
+                                DownloadRulesUpdated + SchedulesUpdated;
 }

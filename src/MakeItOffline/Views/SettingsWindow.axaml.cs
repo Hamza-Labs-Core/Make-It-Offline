@@ -42,57 +42,26 @@ public partial class SettingsWindow : Window
 
     private async void ExportData_Click(object? sender, RoutedEventArgs e)
     {
-        try
+        var export = App.ServiceProvider?.GetService(typeof(ILibraryExportService)) as ILibraryExportService;
+        if (export == null)
+            return;
+
+        var filePath = await FilePickers.PickSaveFileAsync(this, new FilePickerSaveOptions
         {
-            var saveOptions = new FilePickerSaveOptions
+            Title = "Export the library",
+            SuggestedFileName = LibraryExportService.GetDefaultExportFileName(),
+            DefaultExtension = "json",
+            FileTypeChoices = new[]
             {
-                Title = "Export Library Data",
-                SuggestedFileName = ExportService.GetDefaultExportFileName(),
-                DefaultExtension = "json",
-                FileTypeChoices = new[]
-                {
-                    new FilePickerFileType("JSON Files") { Patterns = new[] { "*.json" } },
-                    new FilePickerFileType("All Files") { Patterns = new[] { "*.*" } }
-                }
-            };
-
-            var filePath = await FilePickers.PickSaveFileAsync(this, saveOptions);
-            if (filePath != null)
-            {
-                if (!string.IsNullOrEmpty(filePath))
-                {
-                    var exportService = new ExportService();
-                    var result = await exportService.ExportAllDataAsync(filePath);
-
-                    if (result.Success)
-                    {
-                        Log.Information("Export completed: {Message}", result.Message);
-
-                        // Show success message
-                        await ShowMessageAsync("Export Successful",
-                            $"Data exported successfully!\n\n" +
-                            $"Videos: {result.VideosExported}\n" +
-                            $"Channels: {result.ChannelsExported}\n" +
-                            $"Playlists: {result.PlaylistsExported}\n" +
-                            $"Tags: {result.TagsExported}\n" +
-                            $"Folders: {result.FoldersExported}\n" +
-                            $"Rules: {result.RulesExported}\n" +
-                            $"Schedules: {result.SchedulesExported}\n\n" +
-                            $"File: {filePath}");
-                    }
-                    else
-                    {
-                        Log.Error("Export failed: {Message}", result.Message);
-                        await ShowMessageAsync("Export Failed", result.Message);
-                    }
-                }
+                new FilePickerFileType("JSON Files") { Patterns = new[] { "*.json" } },
+                new FilePickerFileType("All Files") { Patterns = new[] { "*.*" } }
             }
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Error during export");
-            await ShowMessageAsync("Export Error", $"An error occurred: {ex.Message}");
-        }
+        });
+        if (string.IsNullOrEmpty(filePath))
+            return;
+
+        var (success, message) = await ViewModels.Settings.DataTransferViewModel.ExportAsync(export, filePath);
+        await ShowMessageAsync(success ? "Export Successful" : "Export Failed", message);
     }
 
     private void OpenDataFolder_Click(object? sender, RoutedEventArgs e)

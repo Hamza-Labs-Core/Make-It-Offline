@@ -104,7 +104,7 @@ public class LibraryExportServiceTests : IDisposable
 
         export.Should().NotBeNull();
         export!.Metadata.Should().NotBeNull();
-        export.Metadata.Version.Should().Be("1.0");
+        export.Metadata.Version.Should().Be(LibraryExportService.CurrentVersion);
         export.Videos.Should().BeEmpty();
         export.Channels.Should().BeEmpty();
         export.Playlists.Should().BeEmpty();

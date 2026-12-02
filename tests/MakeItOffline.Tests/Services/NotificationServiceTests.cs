@@ -148,4 +148,49 @@ public class NotificationServiceTests
         completed.Should().Be(tcs.Task);
         (await tcs.Task).Should().Be(notification.Id);
     }
+
+    [Fact]
+    public void ShowError_WithDetails_ShouldCarryThemForCopy()
+    {
+        var service = new NotificationService();
+        AppNotification? received = null;
+        service.NotificationReceived += (_, n) => received = n;
+
+        service.ShowError("Export Failed", "The file could not be written.", "IOException: disk full");
+
+        received!.Details.Should().Be("IOException: disk full");
+        received.HasLogActions.Should().BeTrue();
+        received.LogText.Should().Be("Export Failed: The file could not be written.\nIOException: disk full");
+    }
+
+    [Fact]
+    public void ShowWarning_WithDetails_ShouldShowLogActions()
+    {
+        var service = new NotificationService();
+        AppNotification? received = null;
+        service.NotificationReceived += (_, n) => received = n;
+
+        service.ShowWarning("Careful", "Something", "details", autoDismissSeconds: 0);
+
+        received!.Type.Should().Be(NotificationType.Warning);
+        received.HasLogActions.Should().BeTrue();
+        received.Details.Should().Be("details");
+    }
+
+    [Fact]
+    public void InfoAndSuccess_ShouldNotShowLogActions_AndCopyTheMessageWithoutDetails()
+    {
+        var info = new AppNotification { Type = NotificationType.Info, Title = "T", Message = "M" };
+        var success = new AppNotification { Type = NotificationType.Success, Title = "T", Message = "M" };
+
+        info.HasLogActions.Should().BeFalse();
+        success.HasLogActions.Should().BeFalse();
+        new AppNotification { Type = NotificationType.Error, Title = "T", Message = "M" }.LogText.Should().Be("T: M");
+    }
+
+    [Fact]
+    public void DescribeException_ShouldNameTheTypeMessageAndTime()
+    {
+        NotificationService.DescribeException(new InvalidOperationException("boom")).Should().StartWith("InvalidOperationException: boom\nAt ");
+    }
 }

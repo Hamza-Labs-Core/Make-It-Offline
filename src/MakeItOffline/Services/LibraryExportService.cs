@@ -5,9 +5,11 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace MakeItOffline.Avalonia.Services;
 
@@ -25,6 +27,13 @@ public class LibraryExportService : ILibraryExportService
     private readonly IProfileRepository _profileRepository;
     private readonly AppSettings _settings;
     private readonly ILoggerService _logger;
+    private readonly IDbContextFactory<MakeItOfflineDbContext>? _contextFactory;
+
+    /// <summary>The format this version writes. 1.0 files (and the old Export Data files) are still read.</summary>
+    public const string CurrentVersion = "2.0";
+
+    /// <summary>"make-it-offline-export-2026-12-01-093000.json"</summary>
+    public static string GetDefaultExportFileName() => $"make-it-offline-export-{DateTime.Now:yyyy-MM-dd-HHmmss}.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -40,8 +49,10 @@ public class LibraryExportService : ILibraryExportService
         ICollectionRepository collectionRepository,
         IProfileRepository profileRepository,
         AppSettings settings,
-        ILoggerService logger)
+        ILoggerService logger,
+        IDbContextFactory<MakeItOfflineDbContext>? contextFactory = null)
     {
+        _contextFactory = contextFactory;
         _videoRepository = videoRepository ?? throw new ArgumentNullException(nameof(videoRepository));
         _channelRepository = channelRepository ?? throw new ArgumentNullException(nameof(channelRepository));
         _playlistRepository = playlistRepository ?? throw new ArgumentNullException(nameof(playlistRepository));
@@ -96,6 +107,7 @@ public class LibraryExportService : ILibraryExportService
         var tags = (await _tagRepository.GetAllAsync()).ToList();
         var collections = (await _collectionRepository.GetAllAsync()).ToList();
         var profiles = (await _profileRepository.GetAllAsync()).ToList();
+        var extra = await ReadFoldersRulesAndSchedulesAsync(cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -109,31 +121,56 @@ public class LibraryExportService : ILibraryExportService
         {
             Metadata = new ExportMetadata
             {
-                Version = "1.0",
+                Version = CurrentVersion,
                 ExportedAt = DateTime.UtcNow,
                 ApplicationVersion = GetApplicationVersion(),
                 VideoCount = videos.Count,
                 ChannelCount = channels.Count,
                 PlaylistCount = playlists.Count,
                 TagCount = tags.Count,
-                CollectionCount = collections.Count
+                CollectionCount = collections.Count,
+                FolderCount = extra.Folders.Count,
+                DownloadRuleCount = extra.Rules.Count,
+                ScheduledDownloadCount = extra.Schedules.Count
             },
             Settings = includeSettings ? _settings : null,
-            Videos = videos.Select(v => MapVideoToExport(v, channelUrlMap, profileNameMap)).ToList(),
+            Videos = videos.Select(v => MapVideoToExport(v, channelUrlMap, profileNameMap, extra.FolderPaths)).ToList(),
             Channels = channels.Select(MapChannelToExport).ToList(),
             Playlists = playlists.Select(p => MapPlaylistToExport(p, videoUrlMap, channelUrlMap, profileNameMap)).ToList(),
             Tags = tags.Select(MapTagToExport).ToList(),
             Collections = collections.Select(c => MapCollectionToExport(c, videoUrlMap)).ToList(),
-            DownloadProfiles = profiles.Select(MapProfileToExport).ToList()
+            DownloadProfiles = profiles.Select(MapProfileToExport).ToList(),
+            Folders = extra.Folders,
+            DownloadRules = extra.Rules,
+            ScheduledDownloads = extra.Schedules.Select(s => new ExportScheduledDownload
+            {
+                Name = s.Name,
+                Url = s.Url,
+                ChannelUrl = s.ChannelId is int id && channelUrlMap.TryGetValue(id, out var url) ? url : null,
+                ScheduleType = s.ScheduleType.ToString(),
+                CronExpression = s.CronExpression,
+                NextRunTime = s.NextRunTime,
+                IsEnabled = s.IsEnabled,
+                DownloadProfileName = s.DownloadProfileId is int p && profileNameMap.TryGetValue(p, out var name) ? name : null,
+                CreatedAt = s.CreatedAt
+            }).ToList()
         };
+
+        // The repositories do not load which videos each playlist has
+        foreach (var playlist in export.Playlists.Where(p => p.VideoUrls.Count == 0))
+        {
+            if (extra.PlaylistVideoUrls.TryGetValue(playlist.Url, out var urls))
+                playlist.VideoUrls = urls;
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
 
         // Serialize to stream
         await JsonSerializer.SerializeAsync(stream, export, JsonOptions, cancellationToken);
 
-        _logger.LogInformation("Exported {VideoCount} videos, {ChannelCount} channels, {PlaylistCount} playlists, {TagCount} tags, {CollectionCount} collections",
-            videos.Count, channels.Count, playlists.Count, tags.Count, collections.Count);
+        _logger.LogInformation("Exported {VideoCount} videos, {ChannelCount} channels, {PlaylistCount} playlists, {TagCount} tags, {CollectionCount} collections, {FolderCount} folders, {RuleCount} rules, {ScheduleCount} schedules (format {Version}, no site logins)",
+            videos.Count, channels.Count, playlists.Count, tags.Count, collections.Count,
+            extra.Folders.Count, extra.Rules.Count, extra.Schedules.Count, CurrentVersion);
 
         return export;
     }
@@ -193,8 +230,8 @@ public class LibraryExportService : ILibraryExportService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Deserialize export
-            var export = await JsonSerializer.DeserializeAsync<LibraryExport>(stream, JsonOptions, cancellationToken);
+            // This format (any version) or the old Export Data format
+            var export = await ReadExportAsync(stream, cancellationToken);
 
             if (export == null || export.Metadata == null)
             {
@@ -214,20 +251,27 @@ public class LibraryExportService : ILibraryExportService
             // 1. Import tags (no dependencies)
             await ImportTagsAsync(export.Tags, mergeStrategy, result, cancellationToken);
 
-            // 2. Import channels (no dependencies, but videos reference them)
-            await ImportChannelsAsync(export.Channels, mergeStrategy, result, cancellationToken);
+            // 2. Import channels (no dependencies, but videos reference them). A channel is matched by any of its
+            // addresses, so one known by an extra address is not added twice.
+            var channels = await LoadChannelsByAddressAsync();
+            await ImportChannelsAsync(export.Channels, mergeStrategy, result, channels, cancellationToken);
 
             // 3. Import download profiles (no dependencies)
             await ImportDownloadProfilesAsync(export.DownloadProfiles, mergeStrategy, result, cancellationToken);
 
             // 4. Import playlists (depend on channels)
-            await ImportPlaylistsAsync(export.Playlists, mergeStrategy, result, cancellationToken);
+            await ImportPlaylistsAsync(export.Playlists, mergeStrategy, result, channels, cancellationToken);
 
-            // 5. Import videos (depend on channels, tags, playlists)
-            await ImportVideosAsync(export.Videos, mergeStrategy, result, cancellationToken);
+            // 5. Library folders, then videos (depend on channels, folders, tags, playlists)
+            var folders = await ImportFoldersAsync(export.Folders, export.Videos, result, cancellationToken);
+            await ImportVideosAsync(export.Videos, mergeStrategy, result, channels, folders, cancellationToken);
+            await ImportPlaylistVideosAsync(export.Playlists, mergeStrategy, result, cancellationToken);
 
             // 6. Import collections (depend on videos)
             await ImportCollectionsAsync(export.Collections, mergeStrategy, result, cancellationToken);
+
+            // 7. Download rules and schedules (depend on channels and profiles)
+            await ImportRulesAndSchedulesAsync(export, mergeStrategy, result, channels, cancellationToken);
 
             // 7. Import settings if requested
             if (importSettings && export.Settings != null)
@@ -262,7 +306,7 @@ public class LibraryExportService : ILibraryExportService
                 return false;
 
             using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read);
-            var export = await JsonSerializer.DeserializeAsync<LibraryExport>(stream, JsonOptions, cancellationToken);
+            var export = await ReadExportAsync(stream, cancellationToken);
 
             return export != null && export.Metadata != null;
         }
@@ -280,7 +324,7 @@ public class LibraryExportService : ILibraryExportService
                 return null;
 
             using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read);
-            var export = await JsonSerializer.DeserializeAsync<LibraryExport>(stream, JsonOptions, cancellationToken);
+            var export = await ReadExportAsync(stream, cancellationToken);
 
             return export?.Metadata;
         }
@@ -332,13 +376,15 @@ public class LibraryExportService : ILibraryExportService
             result.Statistics.TagsImported, result.Statistics.TagsSkipped, result.Statistics.TagsUpdated);
     }
 
-    private async Task ImportChannelsAsync(List<ExportChannel> exportChannels, ImportMergeStrategy strategy, ImportResult result, CancellationToken cancellationToken)
+    private async Task ImportChannelsAsync(List<ExportChannel> exportChannels, ImportMergeStrategy strategy, ImportResult result,
+        ChannelsByAddress channels, CancellationToken cancellationToken)
     {
         foreach (var exportChannel in exportChannels)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var existing = await _channelRepository.GetByUrlAsync(exportChannel.Url);
+            var existing = channels.Find(exportChannel.Url, exportChannel.ExtraUrls)
+                           ?? await _channelRepository.GetByUrlAsync(exportChannel.Url);
 
             if (existing != null)
             {
@@ -369,7 +415,7 @@ public class LibraryExportService : ILibraryExportService
                     Name = exportChannel.Name
                 };
                 MapExportToChannel(exportChannel, channel);
-                await _channelRepository.AddAsync(channel);
+                channels.Add(await _channelRepository.AddAsync(channel));
                 result.Statistics.ChannelsImported++;
             }
         }
@@ -417,7 +463,8 @@ public class LibraryExportService : ILibraryExportService
             result.Statistics.DownloadProfilesImported, result.Statistics.DownloadProfilesSkipped, result.Statistics.DownloadProfilesUpdated);
     }
 
-    private async Task ImportPlaylistsAsync(List<ExportPlaylist> exportPlaylists, ImportMergeStrategy strategy, ImportResult result, CancellationToken cancellationToken)
+    private async Task ImportPlaylistsAsync(List<ExportPlaylist> exportPlaylists, ImportMergeStrategy strategy, ImportResult result,
+        ChannelsByAddress channels, CancellationToken cancellationToken)
     {
         foreach (var exportPlaylist in exportPlaylists)
         {
@@ -458,7 +505,7 @@ public class LibraryExportService : ILibraryExportService
                 // Resolve channel reference
                 if (!string.IsNullOrEmpty(exportPlaylist.ChannelUrl))
                 {
-                    var channel = await _channelRepository.GetByUrlAsync(exportPlaylist.ChannelUrl);
+                    var channel = channels.Find(exportPlaylist.ChannelUrl) ?? await _channelRepository.GetByUrlAsync(exportPlaylist.ChannelUrl);
                     if (channel != null)
                     {
                         playlist.ChannelId = channel.Id;
@@ -474,7 +521,8 @@ public class LibraryExportService : ILibraryExportService
             result.Statistics.PlaylistsImported, result.Statistics.PlaylistsSkipped, result.Statistics.PlaylistsUpdated);
     }
 
-    private async Task ImportVideosAsync(List<ExportVideo> exportVideos, ImportMergeStrategy strategy, ImportResult result, CancellationToken cancellationToken)
+    private async Task ImportVideosAsync(List<ExportVideo> exportVideos, ImportMergeStrategy strategy, ImportResult result,
+        ChannelsByAddress channels, IReadOnlyDictionary<string, int> folders, CancellationToken cancellationToken)
     {
         foreach (var exportVideo in exportVideos)
         {
@@ -493,12 +541,14 @@ public class LibraryExportService : ILibraryExportService
                 if (strategy == ImportMergeStrategy.Overwrite)
                 {
                     MapExportToVideo(exportVideo, existing);
+                    existing.FolderId = FolderIdOf(exportVideo.FolderPath, folders) ?? existing.FolderId;
                     await _videoRepository.UpdateAsync(existing);
                     result.Statistics.VideosUpdated++;
                 }
                 else if (strategy == ImportMergeStrategy.Merge)
                 {
                     MergeVideoData(exportVideo, existing);
+                    existing.FolderId ??= FolderIdOf(exportVideo.FolderPath, folders);
                     await _videoRepository.UpdateAsync(existing);
                     result.Statistics.VideosUpdated++;
                 }
@@ -511,11 +561,12 @@ public class LibraryExportService : ILibraryExportService
                     Title = exportVideo.Title
                 };
                 MapExportToVideo(exportVideo, video);
+                video.FolderId = FolderIdOf(exportVideo.FolderPath, folders);
 
                 // Resolve channel reference
                 if (!string.IsNullOrEmpty(exportVideo.ChannelUrl))
                 {
-                    var channel = await _channelRepository.GetByUrlAsync(exportVideo.ChannelUrl);
+                    var channel = channels.Find(exportVideo.ChannelUrl) ?? await _channelRepository.GetByUrlAsync(exportVideo.ChannelUrl);
                     if (channel != null)
                     {
                         video.ChannelId = channel.Id;
@@ -599,7 +650,8 @@ public class LibraryExportService : ILibraryExportService
 
     #region Mapping Methods
 
-    private ExportVideo MapVideoToExport(Video video, Dictionary<int, string> channelUrlMap, Dictionary<int, string> profileNameMap)
+    private ExportVideo MapVideoToExport(Video video, Dictionary<int, string> channelUrlMap, Dictionary<int, string> profileNameMap,
+        IReadOnlyDictionary<int, string> folderPaths)
     {
         return new ExportVideo
         {
@@ -632,9 +684,12 @@ public class LibraryExportService : ILibraryExportService
             DownloadProfileName = video.DownloadProfileId.HasValue && profileNameMap.ContainsKey(video.DownloadProfileId.Value)
                 ? profileNameMap[video.DownloadProfileId.Value]
                 : null,
+            FolderPath = video.FolderId is int folderId && folderPaths.TryGetValue(folderId, out var folderPath)
+                ? folderPath
+                : video.Folder?.GetFullPath(),
             TagNames = video.Tags.Select(t => t.Name).ToList(),
             CollectionNames = video.Collections.Select(c => c.Name).ToList(),
-            PlaylistUrls = video.PlaylistVideos.Select(pv => pv.Playlist.Url).ToList()
+            PlaylistUrls = video.PlaylistVideos.Where(pv => pv.Playlist != null).Select(pv => pv.Playlist.Url).ToList()
         };
     }
 
@@ -653,7 +708,10 @@ public class LibraryExportService : ILibraryExportService
             AutoDownload = channel.AutoDownload,
             LastChecked = channel.LastChecked,
             CreatedAt = channel.CreatedAt,
-            DownloadProfileName = channel.DownloadProfile?.Name
+            DownloadProfileName = channel.DownloadProfile?.Name,
+            DownloadFolder = channel.DownloadFolder,
+            ExtraUrls = channel.ExtraUrls,
+            VpnRoute = channel.VpnRoute
         };
     }
 
@@ -679,7 +737,9 @@ public class LibraryExportService : ILibraryExportService
             VideoUrls = playlist.PlaylistVideos
                 .Where(pv => videoUrlMap.ContainsKey(pv.VideoId))
                 .Select(pv => videoUrlMap[pv.VideoId])
-                .ToList()
+                .ToList(),
+            DownloadFolder = playlist.DownloadFolder,
+            VpnRoute = playlist.VpnRoute
         };
     }
 
@@ -803,6 +863,27 @@ public class LibraryExportService : ILibraryExportService
         channel.AutoDownload = export.AutoDownload;
         channel.LastChecked = export.LastChecked;
         channel.CreatedAt = export.CreatedAt;
+        ApplyFolderUrlsAndRoute(export, channel, replace: true);
+    }
+
+    /// <summary>
+    /// The channel's folder, extra addresses and route. A folder that is set is never blanked by an empty one;
+    /// extra addresses are added to the ones it has.
+    /// </summary>
+    private static void ApplyFolderUrlsAndRoute(ExportChannel export, Channel channel, bool replace)
+    {
+        if (!string.IsNullOrWhiteSpace(export.DownloadFolder) && (replace || string.IsNullOrWhiteSpace(channel.DownloadFolder)))
+            channel.DownloadFolder = export.DownloadFolder;
+        if (!string.IsNullOrWhiteSpace(export.ExtraUrls))
+        {
+            var known = channel.AllUrls.Select(SubscriptionUrls.Key).ToHashSet();
+            var added = Channel.ParseUrls(export.ExtraUrls).Where(u => !known.Contains(SubscriptionUrls.Key(u))).ToList();
+            if (added.Count > 0)
+                channel.ExtraUrls = string.Join("\n", Channel.ParseUrls(channel.ExtraUrls).Concat(added));
+        }
+
+        if (!string.IsNullOrWhiteSpace(export.VpnRoute) && (replace || string.IsNullOrWhiteSpace(channel.VpnRoute)))
+            channel.VpnRoute = export.VpnRoute;
     }
 
     private void MergeChannelData(ExportChannel export, Channel existing)
@@ -817,6 +898,8 @@ public class LibraryExportService : ILibraryExportService
             existing.IsSubscribed = true;
             existing.AutoDownload = export.AutoDownload;
         }
+
+        ApplyFolderUrlsAndRoute(export, existing, replace: false);
     }
 
     private void MapExportToPlaylist(ExportPlaylist export, Playlist playlist)
@@ -829,6 +912,10 @@ public class LibraryExportService : ILibraryExportService
         playlist.AutoDownload = export.AutoDownload;
         playlist.LastChecked = export.LastChecked;
         playlist.CreatedAt = export.CreatedAt;
+        if (!string.IsNullOrWhiteSpace(export.DownloadFolder))
+            playlist.DownloadFolder = export.DownloadFolder;
+        if (!string.IsNullOrWhiteSpace(export.VpnRoute))
+            playlist.VpnRoute = export.VpnRoute;
     }
 
     private void MergePlaylistData(ExportPlaylist export, Playlist existing)
@@ -840,6 +927,9 @@ public class LibraryExportService : ILibraryExportService
             existing.IsSubscribed = true;
             existing.AutoDownload = export.AutoDownload;
         }
+
+        if (!string.IsNullOrWhiteSpace(export.DownloadFolder) && string.IsNullOrWhiteSpace(existing.DownloadFolder))
+            existing.DownloadFolder = export.DownloadFolder;
     }
 
     private void MapExportToProfile(ExportDownloadProfile export, DownloadProfile profile)
@@ -862,6 +952,306 @@ public class LibraryExportService : ILibraryExportService
         profile.Description = export.Description;
         profile.CreatedAt = export.CreatedAt;
         profile.UpdatedAt = export.UpdatedAt;
+    }
+
+    #endregion
+
+    #region Folders, rules, schedules, playlist videos (format 2.0)
+
+    private sealed record FoldersRulesAndSchedules(
+        List<ExportFolder> Folders,
+        IReadOnlyDictionary<int, string> FolderPaths,
+        List<ExportDownloadRule> Rules,
+        List<ScheduledDownload> Schedules,
+        IReadOnlyDictionary<string, List<string>> PlaylistVideoUrls);
+
+    private async Task<FoldersRulesAndSchedules> ReadFoldersRulesAndSchedulesAsync(CancellationToken cancellationToken)
+    {
+        if (_contextFactory == null)
+            return new FoldersRulesAndSchedules([], new Dictionary<int, string>(), [], [], new Dictionary<string, List<string>>());
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var folders = await context.Folders.AsNoTracking().ToListAsync(cancellationToken);
+        var byId = folders.ToDictionary(f => f.Id);
+        string PathOf(Folder folder)
+        {
+            var parts = new List<string> { folder.Name };
+            var seen = new HashSet<int> { folder.Id };
+            while (folder.ParentFolderId is int parent && byId.TryGetValue(parent, out var up) && seen.Add(up.Id))
+            {
+                parts.Insert(0, up.Name);
+                folder = up;
+            }
+
+            return string.Join("/", parts);
+        }
+
+        var paths = folders.ToDictionary(f => f.Id, PathOf);
+        var exportFolders = folders
+            .Select(f => new ExportFolder
+            {
+                Path = paths[f.Id],
+                Name = f.Name,
+                Description = f.Description,
+                Color = f.Color,
+                Icon = f.Icon,
+                SortOrder = f.SortOrder,
+                CreatedAt = f.CreatedAt
+            })
+            .OrderBy(f => f.Path.Count(c => c == '/'))
+            .ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var rules = (await context.DownloadRules.AsNoTracking().ToListAsync(cancellationToken))
+            .Select(r => new ExportDownloadRule
+            {
+                Name = r.Name,
+                Description = r.Description,
+                IsEnabled = r.IsEnabled,
+                Priority = r.Priority,
+                LogicOperator = r.LogicOperator.ToString(),
+                ConditionsJson = r.ConditionsJson,
+                ActionsJson = r.ActionsJson,
+                CreatedAt = r.CreatedAt
+            })
+            .ToList();
+        var schedules = await context.ScheduledDownloads.AsNoTracking().ToListAsync(cancellationToken);
+        var members = await context.Set<PlaylistVideo>().AsNoTracking()
+            .OrderBy(pv => pv.Position)
+            .Select(pv => new { Playlist = pv.Playlist.Url, Video = pv.Video.Url })
+            .ToListAsync(cancellationToken);
+        var playlistVideos = members.GroupBy(m => m.Playlist).ToDictionary(g => g.Key, g => g.Select(m => m.Video).ToList());
+        return new FoldersRulesAndSchedules(exportFolders, paths, rules, schedules, playlistVideos);
+    }
+
+    /// <summary>Channels by every one of their addresses, so a channel known by an extra address is found.</summary>
+    private sealed class ChannelsByAddress
+    {
+        private readonly Dictionary<string, Channel> _byKey = new(StringComparer.Ordinal);
+
+        public void Add(Channel channel)
+        {
+            foreach (var url in channel.AllUrls)
+                _byKey.TryAdd(SubscriptionUrls.Key(SubscriptionUrls.NormalizeChannelUrl(url)), channel);
+        }
+
+        public Channel? Find(string url, string? extraUrls = null) =>
+            Channel.ParseUrls(url + "\n" + extraUrls)
+                .Select(u => _byKey.GetValueOrDefault(SubscriptionUrls.Key(SubscriptionUrls.NormalizeChannelUrl(u))))
+                .FirstOrDefault(c => c != null);
+    }
+
+    private async Task<ChannelsByAddress> LoadChannelsByAddressAsync()
+    {
+        var channels = new ChannelsByAddress();
+        foreach (var channel in await _channelRepository.GetAllAsync() ?? [])
+            channels.Add(channel);
+        return channels;
+    }
+
+    private static int? FolderIdOf(string? path, IReadOnlyDictionary<string, int> folders) =>
+        !string.IsNullOrWhiteSpace(path) && folders.TryGetValue(path.Trim('/'), out var id) ? id : null;
+
+    /// <summary>
+    /// Makes the library folders of the file that are missing (and those videos are filed in), and returns every
+    /// folder by its path. Folders are matched by path, so importing twice adds none.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, int>> ImportFoldersAsync(List<ExportFolder> exportFolders, List<ExportVideo> videos,
+        ImportResult result, CancellationToken cancellationToken)
+    {
+        var byPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (_contextFactory == null)
+        {
+            if (exportFolders.Count > 0)
+                result.Warnings.Add("Library folders were not imported (no database).");
+            return byPath;
+        }
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var existing = await context.Folders.ToListAsync(cancellationToken);
+        var byId = existing.ToDictionary(f => f.Id);
+        foreach (var folder in existing)
+        {
+            var parts = new List<string> { folder.Name };
+            var current = folder;
+            var seen = new HashSet<int> { folder.Id };
+            while (current.ParentFolderId is int parent && byId.TryGetValue(parent, out var up) && seen.Add(up.Id))
+            {
+                parts.Insert(0, up.Name);
+                current = up;
+            }
+
+            byPath.TryAdd(string.Join("/", parts), folder.Id);
+        }
+
+        var described = exportFolders.ToDictionary(f => f.Path.Trim('/'), StringComparer.OrdinalIgnoreCase);
+        var wanted = described.Keys
+            .Concat(videos.Select(v => v.FolderPath?.Trim('/')).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(p => p.Count(c => c == '/'));
+        foreach (var path in wanted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            int? parentId = null;
+            for (var depth = 1; depth <= parts.Length; depth++)
+            {
+                var partial = string.Join("/", parts.Take(depth));
+                if (byPath.TryGetValue(partial, out var id))
+                {
+                    if (depth == parts.Length && described.ContainsKey(partial))
+                        result.Statistics.FoldersSkipped++;
+                    parentId = id;
+                    continue;
+                }
+
+                described.TryGetValue(partial, out var info);
+                var folder = new Folder
+                {
+                    Name = parts[depth - 1],
+                    ParentFolderId = parentId,
+                    Description = info?.Description,
+                    Color = info?.Color,
+                    Icon = info?.Icon,
+                    SortOrder = info?.SortOrder ?? 0,
+                    CreatedAt = info?.CreatedAt is { } created && created != default ? created : DateTime.UtcNow
+                };
+                context.Folders.Add(folder);
+                await context.SaveChangesAsync(cancellationToken);
+                byPath[partial] = folder.Id;
+                parentId = folder.Id;
+                result.Statistics.FoldersImported++;
+            }
+        }
+
+        _logger.LogDebug("Library folders: {Imported} made, {Skipped} already there", result.Statistics.FoldersImported, result.Statistics.FoldersSkipped);
+        return byPath;
+    }
+
+    /// <summary>Puts the videos of each playlist back in it (new playlists, or any with Update or Replace).</summary>
+    private async Task ImportPlaylistVideosAsync(List<ExportPlaylist> exportPlaylists, ImportMergeStrategy strategy, ImportResult result,
+        CancellationToken cancellationToken)
+    {
+        if (_contextFactory == null)
+            return;
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        foreach (var exportPlaylist in exportPlaylists.Where(p => p.VideoUrls.Count > 0))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var playlist = await context.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Url == exportPlaylist.Url, cancellationToken);
+            if (playlist == null)
+                continue;
+            var member = await context.Set<PlaylistVideo>().AnyAsync(pv => pv.PlaylistId == playlist.Id, cancellationToken);
+            if (member && strategy == ImportMergeStrategy.Skip)
+                continue;
+            var ids = await context.Videos.AsNoTracking().Where(v => exportPlaylist.VideoUrls.Contains(v.Url)).Select(v => v.Id).ToListAsync(cancellationToken);
+            try
+            {
+                await _playlistRepository.AddVideosAsync(playlist.Id, ids);
+            }
+            catch (Exception ex)
+            {
+                result.Statistics.Failed++;
+                result.Warnings.Add($"The videos of playlist {exportPlaylist.Name} could not be added: {ex.Message}");
+                _logger.LogWarning("Could not add the videos of playlist {Playlist}: {Error}", exportPlaylist.Name, ex.Message);
+            }
+        }
+    }
+
+    /// <summary>Download rules (by name) and schedules (by name), with their channel by any of its addresses.</summary>
+    private async Task ImportRulesAndSchedulesAsync(LibraryExport export, ImportMergeStrategy strategy, ImportResult result,
+        ChannelsByAddress channels, CancellationToken cancellationToken)
+    {
+        if (_contextFactory == null || (export.DownloadRules.Count == 0 && export.ScheduledDownloads.Count == 0))
+            return;
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        foreach (var rule in export.DownloadRules)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var existing = await context.DownloadRules.FirstOrDefaultAsync(r => r.Name == rule.Name, cancellationToken);
+            if (existing != null && strategy == ImportMergeStrategy.Skip)
+            {
+                result.Statistics.DownloadRulesSkipped++;
+                continue;
+            }
+
+            var target = existing ?? new DownloadRule { Name = rule.Name, ConditionsJson = rule.ConditionsJson, ActionsJson = rule.ActionsJson };
+            target.Description = rule.Description;
+            target.IsEnabled = rule.IsEnabled;
+            target.Priority = rule.Priority;
+            target.LogicOperator = Enum.TryParse<RuleLogicOperator>(rule.LogicOperator, true, out var logic) ? logic : RuleLogicOperator.All;
+            target.ConditionsJson = rule.ConditionsJson;
+            target.ActionsJson = rule.ActionsJson;
+            if (existing == null)
+            {
+                target.CreatedAt = rule.CreatedAt == default ? DateTime.UtcNow : rule.CreatedAt;
+                context.DownloadRules.Add(target);
+                result.Statistics.DownloadRulesImported++;
+            }
+            else
+            {
+                target.UpdatedAt = DateTime.UtcNow;
+                result.Statistics.DownloadRulesUpdated++;
+            }
+        }
+
+        var profiles = await context.DownloadProfiles.AsNoTracking().ToDictionaryAsync(p => p.Name, p => p.Id, cancellationToken);
+        foreach (var schedule in export.ScheduledDownloads)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var existing = await context.ScheduledDownloads.FirstOrDefaultAsync(s => s.Name == schedule.Name, cancellationToken);
+            if (existing != null && strategy == ImportMergeStrategy.Skip)
+            {
+                result.Statistics.SchedulesSkipped++;
+                continue;
+            }
+
+            var channel = string.IsNullOrWhiteSpace(schedule.ChannelUrl) ? null : channels.Find(schedule.ChannelUrl);
+            if (!string.IsNullOrWhiteSpace(schedule.ChannelUrl) && channel == null && string.IsNullOrWhiteSpace(schedule.Url))
+            {
+                result.Statistics.Failed++;
+                result.Warnings.Add($"Schedule {schedule.Name} was not imported: its channel {schedule.ChannelUrl} is not in the library.");
+                continue;
+            }
+
+            var target = existing ?? new ScheduledDownload { Name = schedule.Name };
+            target.Url = schedule.Url;
+            target.ChannelId = channel?.Id;
+            target.ScheduleType = Enum.TryParse<ScheduleType>(schedule.ScheduleType, true, out var type) ? type : ScheduleType.Daily;
+            target.CronExpression = schedule.CronExpression;
+            target.NextRunTime = schedule.NextRunTime == default ? DateTime.UtcNow.AddDays(1) : schedule.NextRunTime;
+            target.IsEnabled = schedule.IsEnabled;
+            target.DownloadProfileId = schedule.DownloadProfileName != null && profiles.TryGetValue(schedule.DownloadProfileName, out var profileId) ? profileId : null;
+            if (existing == null)
+            {
+                target.CreatedAt = schedule.CreatedAt == default ? DateTime.UtcNow : schedule.CreatedAt;
+                context.ScheduledDownloads.Add(target);
+                result.Statistics.SchedulesImported++;
+            }
+            else
+            {
+                target.UpdatedAt = DateTime.UtcNow;
+                result.Statistics.SchedulesUpdated++;
+            }
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads an export of this format (any version) or a file written by the old Export Data button, which had no
+    /// metadata block and its own field names.
+    /// </summary>
+    internal static async Task<LibraryExport?> ReadExportAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            return null;
+        if (root.EnumerateObject().Any(p => p.Name.Equals("Metadata", StringComparison.OrdinalIgnoreCase)))
+            return root.Deserialize<LibraryExport>(JsonOptions);
+        return LegacyExportFormat.TryRead(root);
     }
 
     #endregion

@@ -18,19 +18,36 @@ public partial class AppNotification : ObservableObject
     /// Type of notification (affects styling and icon)
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLogActions))]
     private NotificationType _type;
 
     /// <summary>
     /// Notification title
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogText))]
     private string _title = string.Empty;
 
     /// <summary>
     /// Notification message body
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogText))]
     private string _message = string.Empty;
+
+    /// <summary>
+    /// What "Copy" puts on the clipboard for an error or warning, e.g. the exception message and when it happened.
+    /// The message is copied when this is empty.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LogText))]
+    private string? _details;
+
+    /// <summary>What the toast's Copy button copies.</summary>
+    public string LogText => string.IsNullOrWhiteSpace(Details) ? $"{Title}: {Message}" : $"{Title}: {Message}\n{Details}";
+
+    /// <summary>Errors and warnings show Copy / Copy log / Open log folder.</summary>
+    public bool HasLogActions => Type is NotificationType.Error or NotificationType.Warning;
 
     /// <summary>
     /// Optional text for the action button

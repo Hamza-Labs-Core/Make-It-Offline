@@ -145,6 +145,7 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
             if (newVideoCount > 0)
             {
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.NewVideosFound, foundData(newVideoCount));
+                RaiseNewVideosFound(name, newVideoCount);
             }
 
             _history.Complete(operation, result.Success ? OperationStatus.Completed : OperationStatus.Failed,
@@ -166,6 +167,22 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
             _history.Complete(operation, OperationStatus.Failed, ex.Message);
             terminal.Finish(false);
             return new ChannelCheckRun(operation, failed);
+        }
+    }
+
+    /// <summary>A check found new videos: the channel's or playlist's name and how many. Once per check.</summary>
+    public static event Action<string, int>? NewVideosFound;
+
+    /// <summary>Tells whoever listens (the OS notifications) that a check found new videos.</summary>
+    public static void RaiseNewVideosFound(string name, int count)
+    {
+        try
+        {
+            NewVideosFound?.Invoke(name, count);
+        }
+        catch (Exception ex)
+        {
+            LoggerService.ForContext<ChannelCheckRunner>().LogError(ex, "A new-videos handler failed for {Name}", name);
         }
     }
 

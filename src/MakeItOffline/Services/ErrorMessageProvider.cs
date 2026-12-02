@@ -81,8 +81,13 @@ public static class ErrorMessageProvider
     /// The message a failed download shows: yt-dlp's own words, plus what to do when the cause is one the user
     /// can fix here (an outdated yt-dlp: press Update yt-dlp).
     /// </summary>
+    /// <summary>What a failed download that needs a login says; the queue row and the toast offer Add login.</summary>
+    public const string NeedsLoginText = "This site needs a login. Press Add login to save one, then retry.";
+
     public static string DescribeYtDlpFailure(YtDlpErrorType errorType, string message)
     {
+        if (errorType == YtDlpErrorType.AuthRequired)
+            return message.Contains(NeedsLoginText, StringComparison.Ordinal) ? message : message + "\n" + NeedsLoginText;
         if (errorType != YtDlpErrorType.OutdatedYtDlp || message.Contains("Update yt-dlp", StringComparison.Ordinal))
             return message;
         var info = GetMessageInfo("DOWNLOAD_OutdatedYtDlp");

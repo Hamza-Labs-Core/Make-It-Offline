@@ -291,6 +291,13 @@
                                                            ToolTip.Tip="Cancel">
                                                            <PathIcon Data="{StaticResource IconClose}" Width="16" Height="16"/>
                                                 </Button>
+                                                    <!-- The site needs a login: open the login form with the site filled in -->
+                                                    <Button Classes="RowAction" Content="Add login"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).AddLoginForCommand}"
+                                                           CommandParameter="{Binding}"
+                                                           ToolTip.Tip="This site needs a login. Save one in Settings → Site logins, then retry"
+                                                           AutomationProperties.Name="Add login"
+                                                           IsVisible="{Binding NeedsLogin}"/>
                                                     <!-- Retry (Failed only) -->
                                                     <Button Classes="RowAction" Click="PlayDownload_Click"
                                                            ToolTip.Tip="Play" AutomationProperties.Name="Play download"
@@ -707,6 +714,38 @@
                                 <TextBlock Text="Use settings follows Settings. A playlist's videos all get the chosen profile." Classes="Meta" TextWrapping="Wrap"/>
                             </StackPanel>
 
+                            <!-- Already in the library or the queue: download anyway, skip, or look at the file -->
+                            <Border x:Name="DuplicateWarning"
+                                    IsVisible="{Binding HasDuplicateWarning}"
+                                    Background="{DynamicResource SecondaryBackgroundBrush}"
+                                    BorderBrush="{DynamicResource WarningBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="12"
+                                    Margin="0,0,0,12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Already downloaded or queued" FontSize="12" FontWeight="Bold"
+                                               Foreground="{DynamicResource WarningBrush}"/>
+                                    <TextBlock Text="{Binding DuplicateWarningMessage}" FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="Download anyway"
+                                                Command="{Binding DownloadAnywayCommand}"
+                                                Classes="PrimaryButton"
+                                                Padding="12,6" FontSize="12"/>
+                                        <Button Content="Skip"
+                                                Command="{Binding SkipDuplicateCommand}"
+                                                Padding="12,6" FontSize="12"/>
+                                        <Button Content="Open folder"
+                                                Command="{Binding OpenDuplicateFolderCommand}"
+                                                IsVisible="{Binding HasDuplicateFolder}"
+                                                ToolTip.Tip="{Binding DuplicateFolder}"
+                                                AutomationProperties.Name="Open folder of the duplicate"
+                                                Padding="12,6" FontSize="12"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
                             <!-- Playlist Info Panel (Shown when playlist detected) -->
                             <Border IsVisible="{Binding IsPlaylistMode}"
                                    Background="{DynamicResource SecondaryBackgroundBrush}"
@@ -758,7 +797,7 @@
                                Classes="PrimaryButton"
                                Padding="12,6"
                                FontSize="12"
-                               IsVisible="{Binding !IsPlaylistMode}"/>
+                               IsVisible="{Binding ShowAddButton}"/>
                     </StackPanel>
                 </Grid>
             </Border>

@@ -89,6 +89,7 @@ public partial class QueueViewModel : ViewModelBase
     private bool _isClearAllConfirmDialogOpen = false;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAddButton))]
     private bool _isPlaylistMode = false;
 
     [ObservableProperty]
@@ -104,13 +105,137 @@ public partial class QueueViewModel : ViewModelBase
     private bool _downloadSubtitles = false;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAddButton))]
     private bool _hasDuplicateWarning = false;
 
     [ObservableProperty]
     private string _duplicateWarningMessage = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DuplicateFolder), nameof(HasDuplicateFolder))]
     private DuplicateCheckResult? _duplicateCheckResult = null;
+
+    /// <summary>Add is replaced by Download anyway / Skip while a duplicate is shown.</summary>
+    public bool ShowAddButton => !IsPlaylistMode && !HasDuplicateWarning;
+
+    /// <summary>The folder of the first match that has a file (or a channel folder), for Open folder.</summary>
+    public string? DuplicateFolder => DuplicateCheckResult?.Matches
+        .Select(m => m.MatchType == MatchType.Channel ? m.FilePath : System.IO.Path.GetDirectoryName(m.FilePath ?? string.Empty))
+        .FirstOrDefault(f => !string.IsNullOrWhiteSpace(f));
+
+    public bool HasDuplicateFolder => DuplicateFolder != null;
+
+    /// <summary>A different address is a new question.</summary>
+    partial void OnNewUrlChanged(string value)
+    {
+        if (HasDuplicateWarning)
+        {
+            HasDuplicateWarning = false;
+            DuplicateWarningMessage = string.Empty;
+            DuplicateCheckResult = null;
+        }
+    }
+
+    /// <summary>
+    /// What the duplicate warning says: the best match's title, where it is (channel and playlist, as in the
+    /// downloads list) and its file.
+    /// </summary>
+    internal static string DescribeDuplicate(DuplicateCheckResult result)
+    {
+        var best = result.Matches
+            .OrderBy(m => m.MatchType == MatchType.Queued ? 0 : m.MatchType == MatchType.Channel ? 2 : 1)
+            .ThenByDescending(m => m.Confidence)
+            .First();
+        var where = best.MatchType switch
+        {
+            MatchType.Queued => $"is already in the download queue ({best.Details?.Replace("In the download queue (", "").TrimEnd(')') ?? "waiting"})",
+            MatchType.Channel => "is a channel already in your library",
+            _ => "is already in your library"
+        };
+        var text = $"'{best.VideoTitle}' {where}.";
+        if (!string.IsNullOrWhiteSpace(best.Source) && best.MatchType != MatchType.Channel)
+            text += $" {best.Source}.";
+        if (!string.IsNullOrWhiteSpace(best.FilePath))
+            text += best.MatchType == MatchType.Channel ? $" Folder: {best.FilePath}" : $" File: {best.FilePath}";
+        else if (best.MatchType is MatchType.UrlExact or MatchType.VideoId)
+            text += " It has not been downloaded yet.";
+        if (result.Matches.Count > 1)
+            text += $" ({result.Matches.Count} matches)";
+        return text;
+    }
+
+    /// <summary>
+    /// Shows this dialog with the duplicate warning when the address is already in the library or queue (used by
+    /// the Add Download dialog of the main window). Returns false, doing nothing, when it is not a duplicate.
+    /// </summary>
+    public async Task<bool> WarnIfDuplicateAsync(string url, string? vpnRoute, int? profileId)
+    {
+        if (_duplicateDetectionService == null || string.IsNullOrWhiteSpace(url))
+            return false;
+
+        var result = await _duplicateDetectionService.CheckForDuplicatesAsync(url.Trim());
+        if (!result.HasDuplicates)
+            return false;
+
+        ShowAddUrlDialog();
+        NewUrl = url.Trim();
+        if (vpnRoute != null)
+            SelectedVpnRoute = vpnRoute;
+        await ProfileChoicesLoaded;
+        SelectedProfile = AvailableProfiles.FirstOrDefault(p => p.Id == profileId) ?? SelectedProfile;
+        ShowDuplicate(result);
+        return true;
+    }
+
+    private void ShowDuplicate(DuplicateCheckResult result)
+    {
+        HasDuplicateWarning = true;
+        DuplicateCheckResult = result;
+        DuplicateWarningMessage = DescribeDuplicate(result);
+        _logger.LogWarning("Duplicate detected for URL: {Url} - {MatchCount} matches found: {Message}",
+            result.CheckedUrl, result.Matches.Count, DuplicateWarningMessage);
+    }
+
+    /// <summary>Asks for the login form with the site of this address filled in (a download that needs a login).</summary>
+    public static event Action<string>? LoginRequested;
+
+    /// <summary>Opens Settings → Site logins with the site of a failed download filled in.</summary>
+    public static void RequestLogin(string url)
+    {
+        LoggerService.ForContext<QueueViewModel>().LogInformation("Login asked for: {Url}", url);
+        LoginRequested?.Invoke(url);
+    }
+
+    [RelayCommand]
+    private void AddLoginFor(DownloadItem? item)
+    {
+        if (item == null)
+            return;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "AddLoginFor", item.Url });
+        RequestLogin(item.Url);
+    }
+
+    [RelayCommand]
+    private void OpenDuplicateFolder()
+    {
+        var folder = DuplicateFolder;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "OpenDuplicateFolder", Folder = folder });
+        var existing = folder == null ? null : SubscriptionsViewModel.ExistingFolder(folder);
+        if (existing == null)
+        {
+            _logger.LogWarning("The folder of the duplicate is not available: {Folder}", folder ?? "(none)");
+            return;
+        }
+
+        try
+        {
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = existing, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not open the folder of the duplicate: {Folder}", existing);
+        }
+    }
 
     // Operations history - shared service
     public ObservableCollection<OperationHistoryEntry> OperationsHistory => OperationsHistoryService.Instance.Operations;
@@ -296,16 +421,7 @@ public partial class QueueViewModel : ViewModelBase
 
                 if (duplicateResult.HasDuplicates)
                 {
-                    // Show duplicate warning
-                    HasDuplicateWarning = true;
-                    DuplicateCheckResult = duplicateResult;
-
-                    var topMatch = duplicateResult.Matches.OrderByDescending(m => m.Confidence).First();
-                    DuplicateWarningMessage = $"Potential duplicate found: '{topMatch.VideoTitle}' ({topMatch.MatchType}, {topMatch.Confidence}% confidence). Found {duplicateResult.Matches.Count} match(es).";
-
-                    _logger.LogWarning("Duplicate detected for URL: {Url} - {MatchCount} matches found",
-                        trimmedUrl, duplicateResult.Matches.Count);
-
+                    ShowDuplicate(duplicateResult);
                     return;
                 }
             }

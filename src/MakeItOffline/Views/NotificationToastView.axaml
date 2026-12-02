@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:models="using:MakeItOffline.Avalonia.Models"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              mc:Ignorable="d" d:DesignWidth="350" d:DesignHeight="100"
              x:Class="MakeItOffline.Avalonia.Views.NotificationToastView"
              x:DataType="models:AppNotification">
@@ -40,7 +41,7 @@
                 </Border.Styles>
             </Border>
 
-            <Grid Grid.Column="1" Margin="12" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto">
+            <Grid Grid.Column="1" Margin="12" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
 
                 <!-- Icon -->
                 <Border Grid.Row="0" Grid.Column="0" Grid.RowSpan="2"
@@ -143,6 +144,13 @@
                         Padding="12,6"
                         FontSize="12"
                         Margin="0,8,0,0"/>
+
+                <!-- Errors and warnings: copy what happened, copy the log, open the log folder -->
+                <controls:LogActions Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                     Text="{Binding LogText}"
+                                     IsVisible="{Binding HasLogActions}"
+                                     HorizontalAlignment="Left"
+                                     Margin="0,8,0,0"/>
             </Grid>
         </Grid>
     </Border>

@@ -234,6 +234,8 @@ public class InitializationService
             }
         }
 
+        await PrepareSiteLoginsAsync(_serviceProvider.GetService<ICredentialService>());
+
         // The backup the backup mode asks for is made in the background, so it never delays the window
         if (backupService != null)
         {
@@ -245,6 +247,24 @@ public class InitializationService
                     ShowBackupProblem(notificationService, "Backup Failed", result.Message);
                 }
             });
+        }
+    }
+
+    /// <summary>
+    /// Removes login files left by downloads that never ended, and moves passwords saved before the secret store
+    /// into it. Neither ever stops the app from starting.
+    /// </summary>
+    internal static async Task PrepareSiteLoginsAsync(ICredentialService? credentialService)
+    {
+        try
+        {
+            LoginConfigFiles.RemoveLeftovers();
+            if (credentialService != null)
+                await credentialService.MigrateLegacyPasswordsAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not prepare site logins: {ErrorType}: {Message}", ex.GetType().Name, ex.Message);
         }
     }
 
@@ -275,13 +295,12 @@ public class InitializationService
     private static void ShowBackupProblem(INotificationService? notificationService, string title, string message)
     {
         Log.Error("{Title}: {Message}", title, message);
-        notificationService?.Show(new Models.AppNotification
+        notificationService?.ShowEvent(DesktopNotifications.AppEvent.BackupFailed, new Models.AppNotification
         {
             Type = Models.NotificationType.Error,
             Title = title,
             Message = $"{message} The details are in Settings → Backups and in the log.",
-            ActionText = "Open log folder",
-            OnAction = () => AppLog.OpenFolder()
+            Details = message
         });
     }
 
