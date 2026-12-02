@@ -17,7 +17,7 @@ public sealed class BackupTests(AppFixture app) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await app.RunAsync("home");
-        await app.RunAsync("open", "settings");
+        await app.RunAsync("open", "settings", "Library");
     }
 
     public async Task DisposeAsync()
@@ -98,7 +98,7 @@ public sealed class BackupTests(AppFixture app) : IAsyncLifetime
     public async Task Restore_ShouldBringBackTheBackupAfterARestartAndKeepTheReplacedLibrary()
     {
         await using var other = await app.StartOtherAsync();
-        await other.RunAsync("open", "settings");
+        await other.RunAsync("open", "settings", "Library");
         await other.RunAsync("click", "button:Back up now");
         await other.RunAsync("wait", "button:Copy result");
 

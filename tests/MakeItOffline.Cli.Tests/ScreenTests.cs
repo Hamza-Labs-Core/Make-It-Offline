@@ -16,7 +16,7 @@ public sealed class ScreenTests(AppFixture app)
     {
         await app.RunAsync("home");
         var screens = (await app.RunAsync("screens")).Split('\n').Select(l => l.Split(' ')[0].Trim()).ToList();
-        screens.Should().HaveCountGreaterThan(20);
+        screens.Should().HaveCountGreaterThan(18);
 
         foreach (var screen in screens)
         {

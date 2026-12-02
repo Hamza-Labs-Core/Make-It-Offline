@@ -34,7 +34,7 @@ public sealed class AppUpdateTests(AppFixture app)
                 [AppUpdateService.ReleasesApiOverrideVariable] = server.ReleasesUrl
             });
 
-        await other.RunAsync("open", "settings");
+        await other.RunAsync("open", "settings", "Tools");
         await other.RunAsync("click", "button:Check for App Updates");
         await AppFixture.EventuallyAsync(
             async () => (await other.RunAsync("text")).Contains("v9.9.9-beta"),
@@ -66,7 +66,7 @@ public sealed class AppUpdateTests(AppFixture app)
                 [AppUpdateService.ReleasesApiOverrideVariable] = server.ReleasesUrl
             });
 
-        await other.RunAsync("open", "settings");
+        await other.RunAsync("open", "settings", "Tools");
         await other.RunAsync("click", "button:Check for App Updates");
         await AppFixture.EventuallyAsync(
             async () => (await other.RunAsync("text")).Contains("v9.9.9-beta"),
