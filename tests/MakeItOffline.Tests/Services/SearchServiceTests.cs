@@ -532,6 +532,10 @@ public class SearchServiceTests : IDisposable
         await SeedLargeDataset(1000);
         var query = "video";
 
+        // The first search compiles the query and opens the search index, which is not what is measured (the app
+        // has done both long before the user searches). The warm-up uses another word, so nothing is cached for it.
+        await _searchService.SearchAsync("warm-up");
+
         // Act & Assert - Should complete within 100ms
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var results = await _searchService.SearchAsync(query);

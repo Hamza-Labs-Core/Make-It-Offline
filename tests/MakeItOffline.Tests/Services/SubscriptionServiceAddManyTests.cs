@@ -261,10 +261,12 @@ public sealed class SubscriptionServiceAddManyTests : IDisposable
     public async Task NewChannels_ShouldFetchTheirDetailsAtMostTwoAtATime()
     {
         var running = 0;
+        var started = 0;
         var most = 0;
         var gate = new SemaphoreSlim(0);
         _runner.FetchHandler = async (url, _, _) =>
         {
+            Interlocked.Increment(ref started);
             var now = Interlocked.Increment(ref running);
             InterlockedMax(ref most, now);
             await gate.WaitAsync();
@@ -276,8 +278,11 @@ public sealed class SubscriptionServiceAddManyTests : IDisposable
         var result = await _service.AddManyAsync(candidates, false, null);
         for (var i = 0; i < 6; i++)
         {
+            // "Running" alone is not enough: right after a release it still counts the released fetch until it returns.
+            // A new fetch starts only after a released one returned, so the started count tells they all did.
             var expected = Math.Min(MetadataFetchQueue.MaxParallel, 6 - i);
-            await WaitUntilAsync(() => Volatile.Read(ref running) == expected);
+            var startedBy = Math.Min(i + MetadataFetchQueue.MaxParallel, 6);
+            await WaitUntilAsync(() => Volatile.Read(ref started) == startedBy && Volatile.Read(ref running) == expected);
             gate.Release();
         }
         await result.MetadataFetch;

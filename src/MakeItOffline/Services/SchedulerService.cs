@@ -296,7 +296,7 @@ public class SchedulerService : IDisposable
             {
                 await _queueManager.AddToQueueAsync(schedule.Url!, Models.DownloadPriority.Normal);
                 result = $"Queued {schedule.Url}";
-                _logger.LogInformation("Queued download for schedule: {ScheduleName}, URL: {Url}", schedule.Name, schedule.Url);
+                _logger.LogInformation("Queued download for schedule: {ScheduleName}, URL: {Url}", schedule.Name, schedule.Url ?? "");
             }
             else
             {
