@@ -31,12 +31,14 @@ public partial class BandwidthSettings : ObservableObject
     /// <summary>
     /// Start time for applying bandwidth limit (when schedule is enabled)
     /// </summary>
-    public TimeSpan ScheduleStart { get; set; } = TimeSpan.Zero;
+    [ObservableProperty]
+    private TimeSpan _scheduleStart = TimeSpan.Zero;
 
     /// <summary>
     /// End time for applying bandwidth limit (when schedule is enabled)
     /// </summary>
-    public TimeSpan ScheduleEnd { get; set; } = TimeSpan.Zero;
+    [ObservableProperty]
+    private TimeSpan _scheduleEnd = TimeSpan.Zero;
 
     /// <summary>
     /// Build yt-dlp bandwidth limiting options

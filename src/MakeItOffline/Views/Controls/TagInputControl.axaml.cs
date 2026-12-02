@@ -73,20 +73,8 @@ public partial class TagInputControl : UserControl
         switch (e.Key)
         {
             case Key.Enter:
-                // Select first suggestion or create new tag
-                if (viewModel.AvailableTags.Count > 0)
-                {
-                    var firstTag = viewModel.AvailableTags[0];
-                    if (viewModel.ToggleTagCommand?.CanExecute(firstTag) == true)
-                    {
-                        viewModel.ToggleTagCommand.Execute(firstTag);
-                    }
-                }
-                else if (!string.IsNullOrWhiteSpace(viewModel.SearchQuery))
-                {
-                    viewModel.CreateAndAddTagCommand.Execute(viewModel.SearchQuery);
-                    viewModel.SearchQuery = string.Empty;
-                }
+                // The tag with that name, or a new one
+                viewModel.AddOrCreateFromSearchCommand.Execute(null);
                 e.Handled = true;
                 break;
 

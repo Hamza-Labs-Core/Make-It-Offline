@@ -1,0 +1,113 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings">
+
+    <!-- One setting: text on the left, its control on the right, a problem under both -->
+    <Style Selector="settings|SettingRow">
+        <Setter Property="HorizontalContentAlignment" Value="Right"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="PART_Root" Padding="0,10" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
+                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2" Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock Name="PART_Title" Text="{TemplateBinding Title}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Name="PART_Description" Text="{TemplateBinding Description}" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextTertiaryBrush}"
+                                       IsVisible="{TemplateBinding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        </StackPanel>
+                        <ContentPresenter Name="PART_ContentPresenter" Grid.Row="0" Grid.Column="1"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        <TextBlock Name="PART_Problem" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,6,0,0"
+                                   FontSize="12" TextWrapping="Wrap" IsVisible="False"
+                                   Text="{Binding Problem.Message, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=''}"/>
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="settings|SettingRow.Stacked /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Control).SettingsNarrow settings|SettingRow /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Grid.Row" Value="1"/>
+        <Setter Property="Grid.Column" Value="0"/>
+        <Setter Property="Grid.ColumnSpan" Value="2"/>
+        <Setter Property="Margin" Value="0,8,0,0"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector=":is(Control).SettingsNarrow settings|SettingRow:not(.Stacked) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <!-- Settings search hides the rows that do not match, and the group headings -->
+    <Style Selector="settings|SettingRow[IsFilteredOut=True] /template/ Border#PART_Root">
+        <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector=":is(Control).SettingsSearching TextBlock.SettingsGroupTitle">
+        <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="settings|SettingRow:error /template/ TextBlock#PART_Problem">
+        <Setter Property="IsVisible" Value="True"/>
+        <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+    </Style>
+    <Style Selector="settings|SettingRow:warning /template/ TextBlock#PART_Problem">
+        <Setter Property="IsVisible" Value="True"/>
+        <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+    </Style>
+    <!-- A row inside another, for an option that only matters when the one above is on -->
+    <Style Selector="settings|SettingRow.Nested">
+        <Setter Property="Margin" Value="24,0,0,0"/>
+    </Style>
+
+    <!-- A page: title, what it is for, reset button, then its settings -->
+    <Style Selector="settings|SettingsPage">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="{TemplateBinding Title}" FontSize="18" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="{TemplateBinding Description}" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextTertiaryBrush}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Reset to defaults" Classes="SecondaryButton"
+                                VerticalAlignment="Top" Padding="10,4" FontSize="12"
+                                AutomationProperties.Name="{Binding Title, RelativeSource={RelativeSource TemplatedParent}, StringFormat='Reset {0} to defaults'}"
+                                ToolTip.Tip="Put the settings on this page back to how a new installation has them"
+                                Command="{TemplateBinding ResetCommand}"
+                                CommandParameter="{TemplateBinding Section}"
+                                IsVisible="{TemplateBinding ResetCommand, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                    </Grid>
+                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                </StackPanel>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <!-- A group of rows inside a page, with a small heading -->
+    <Style Selector="TextBlock.SettingsGroupTitle">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Margin" Value="0,18,0,0"/>
+    </Style>
+    <Style Selector="TextBlock.SettingsNote">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}"/>
+    </Style>
+    <Style Selector="Expander.SettingsAdvanced">
+        <Setter Property="Margin" Value="0,12,0,0"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+
+    <!-- Navigation list -->
+    <Style Selector="ListBox.SettingsNav > ListBoxItem">
+        <Setter Property="Padding" Value="10,8"/>
+        <Setter Property="Margin" Value="0,1"/>
+        <Setter Property="CornerRadius" Value="6"/>
+    </Style>
+</Styles>

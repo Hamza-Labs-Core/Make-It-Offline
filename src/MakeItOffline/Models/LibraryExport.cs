@@ -49,6 +49,15 @@ public class LibraryExport
     /// All download profiles
     /// </summary>
     public List<ExportDownloadProfile> DownloadProfiles { get; set; } = new();
+
+    /// <summary>Library folders (the folder tree of the Library screen), parents before children. Since 2.0.</summary>
+    public List<ExportFolder> Folders { get; set; } = new();
+
+    /// <summary>Download rules. Since 2.0.</summary>
+    public List<ExportDownloadRule> DownloadRules { get; set; } = new();
+
+    /// <summary>Scheduled downloads. Since 2.0.</summary>
+    public List<ExportScheduledDownload> ScheduledDownloads { get; set; } = new();
 }
 
 /// <summary>
@@ -96,6 +105,12 @@ public class ExportMetadata
     /// </summary>
     public int CollectionCount { get; set; }
 
+    public int FolderCount { get; set; }
+
+    public int DownloadRuleCount { get; set; }
+
+    public int ScheduledDownloadCount { get; set; }
+
     /// <summary>
     /// Optional description/notes about the export
     /// </summary>
@@ -131,6 +146,22 @@ public class ExportVideo
     public bool IsFavorite { get; set; }
     public DateTime? FavoriteChangedAt { get; set; }
 
+    /// <summary>Kept in the archive: never deleted to free space. Since 2.0.</summary>
+    public bool IsArchived { get; set; }
+    public DateTime? ArchivedAt { get; set; }
+
+    /// <summary>New: downloaded and not watched since. Since 2.0.</summary>
+    public bool IsNew { get; set; }
+    public DateTime? NewSince { get; set; }
+
+    /// <summary>In the watch-later list. Since 2.0.</summary>
+    public bool IsWatchLater { get; set; }
+    public DateTime? WatchLaterSince { get; set; }
+
+    /// <summary>Bookmarked. Since 2.0.</summary>
+    public bool IsBookmarked { get; set; }
+    public DateTime? BookmarkedAt { get; set; }
+
     // Foreign key references (URLs/names instead of IDs)
     public string? ChannelUrl { get; set; }
     public string? FolderPath { get; set; }
@@ -157,6 +188,24 @@ public class ExportChannel
     public DateTime? LastChecked { get; set; }
     public DateTime CreatedAt { get; set; }
     public string? DownloadProfileName { get; set; }
+
+    /// <summary>Where its videos are saved. Since 2.0; never blanks a folder that is set when imported.</summary>
+    public string? DownloadFolder { get; set; }
+
+    /// <summary>Its other addresses, one per line (Channel.ExtraUrls). Since 2.0.</summary>
+    public string? ExtraUrls { get; set; }
+
+    /// <summary>The VPN route its checks and downloads use. Since 2.0.</summary>
+    public string? VpnRoute { get; set; }
+
+    /// <summary>The library folder it is in, as "Parent/Child" (<see cref="ExportFolder.Path"/>). Since 2.0.</summary>
+    public string? LibraryFolderPath { get; set; }
+
+    /// <summary>Whether auto-delete is on for it. Since 2.0; see <see cref="LibraryExportService"/> for when it is restored.</summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own auto-delete "older than" days; null uses the default in Settings. Since 2.0.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
 }
 
 /// <summary>
@@ -176,6 +225,87 @@ public class ExportPlaylist
     public string? ChannelUrl { get; set; }
     public string? DownloadProfileName { get; set; }
     public List<string> VideoUrls { get; set; } = new();
+
+    /// <summary>Where its videos are saved. Since 2.0.</summary>
+    public string? DownloadFolder { get; set; }
+
+    /// <summary>The VPN route its checks and downloads use. Since 2.0.</summary>
+    public string? VpnRoute { get; set; }
+
+    /// <summary>The library folder it is in, as "Parent/Child" (<see cref="ExportFolder.Path"/>). Since 2.0.</summary>
+    public string? LibraryFolderPath { get; set; }
+
+    /// <summary>Whether auto-delete is on for it. Since 2.0.</summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own auto-delete "older than" days; null uses the default in Settings. Since 2.0.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
+}
+
+/// <summary>A library folder; <see cref="Path"/> is "Parent/Child", which is how videos refer to it.</summary>
+public class ExportFolder
+{
+    public required string Path { get; set; }
+    public required string Name { get; set; }
+    public string? Description { get; set; }
+    public string? Color { get; set; }
+    public string? Icon { get; set; }
+    public int SortOrder { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    /// <summary>Whether auto-delete is on for it. Since 2.0.</summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own auto-delete "older than" days; null uses the default in Settings. Since 2.0.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
+}
+
+public class ExportDownloadRule
+{
+    public required string Name { get; set; }
+    public string? Description { get; set; }
+    public bool IsEnabled { get; set; }
+    public int Priority { get; set; }
+    public string LogicOperator { get; set; } = "All";
+    public required string ConditionsJson { get; set; }
+    public required string ActionsJson { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public class ExportScheduledDownload
+{
+    public required string Name { get; set; }
+    public string? Url { get; set; }
+    public string? ChannelUrl { get; set; }
+    public string ScheduleType { get; set; } = "Daily";
+    public string? CronExpression { get; set; }
+    public DateTime NextRunTime { get; set; }
+    public bool IsEnabled { get; set; }
+    public string? DownloadProfileName { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    /// <summary>What it checks: "Chosen" (the target addresses), "All" subscriptions, or "Url". Since 2.0.</summary>
+    public string TargetKind { get; set; } = "Chosen";
+
+    /// <summary>The channels it checks, by address. Since 2.0.</summary>
+    public List<string> TargetChannelUrls { get; set; } = new();
+
+    /// <summary>The playlists it checks, by address. Since 2.0.</summary>
+    public List<string> TargetPlaylistUrls { get; set; } = new();
+
+    /// <summary>"CheckAndDownload" or "CheckOnly". Since 2.0.</summary>
+    public string Mode { get; set; } = "CheckAndDownload";
+
+    /// <summary>Minutes between runs of an Interval schedule. Since 2.0.</summary>
+    public int IntervalMinutes { get; set; }
+
+    /// <summary>The days a weekly schedule runs on, e.g. "Monday, Friday"; "None" is the day of its date. Since 2.0.</summary>
+    public string Weekdays { get; set; } = "None";
+
+    /// <summary>Its own batch limits; null uses Settings. Since 2.0.</summary>
+    public int? LimitVideos { get; set; }
+    public int? LimitMegabytes { get; set; }
+    public int? LimitMinutes { get; set; }
 }
 
 /// <summary>
@@ -216,6 +346,9 @@ public class ExportDownloadProfile
     public string? SubtitleLanguages { get; set; }
     public bool IncludeAutoGeneratedSubtitles { get; set; }
     public bool DownloadAllSubtitles { get; set; }
+    public ProfileSubtitleMode SubtitleMode { get; set; }
+    public SubtitleFormat? SubtitleFormat { get; set; }
+    public SponsorBlockMode? SponsorBlockMode { get; set; }
     public bool EmbedThumbnail { get; set; }
     public bool EmbedMetadata { get; set; }
     public bool IsBuiltIn { get; set; }

@@ -29,6 +29,9 @@ public class DownloadQueueItem
 
     // Queue ordering
     public int QueuePosition { get; set; }
+
+    /// <summary>Records a livestream instead of downloading a finished video.</summary>
+    public bool IsLiveRecording { get; set; }
 }
 
 /// <summary>

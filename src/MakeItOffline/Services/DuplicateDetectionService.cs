@@ -18,6 +18,8 @@ public class DuplicateDetectionService : IDuplicateDetectionService
     private readonly IVideoRepository _videoRepository;
     private readonly IHashService _hashService;
     private readonly ILoggerService _logger;
+    private readonly IDownloadQueueManager? _queue;
+    private readonly IChannelRepository? _channels;
 
     // Regex patterns for video ID extraction
     private static readonly Dictionary<string, Regex> VideoIdPatterns = new()
@@ -37,11 +39,15 @@ public class DuplicateDetectionService : IDuplicateDetectionService
     public DuplicateDetectionService(
         IVideoRepository videoRepository,
         IHashService hashService,
-        ILoggerService logger)
+        ILoggerService logger,
+        IDownloadQueueManager? queue = null,
+        IChannelRepository? channels = null)
     {
         _videoRepository = videoRepository;
         _hashService = hashService;
         _logger = logger;
+        _queue = queue;
+        _channels = channels;
     }
 
     /// <inheritdoc />
@@ -67,11 +73,14 @@ public class DuplicateDetectionService : IDuplicateDetectionService
             // Strategy 1: Exact URL match
             await CheckExactUrlMatchAsync(url, result, cancellationToken);
 
-            // Strategy 2: Video ID match (if no exact match found)
-            if (!result.HasDuplicates || result.HighestConfidence < 100)
-            {
-                await CheckVideoIdMatchAsync(url, result, cancellationToken);
-            }
+            // Strategy 2: Video ID match, so youtu.be/X and watch?v=X are the same video
+            await CheckVideoIdMatchAsync(url, result, cancellationToken);
+
+            // Strategy 3: already waiting in the download queue
+            CheckQueue(url, result);
+
+            // Strategy 4: one of a subscribed channel's addresses
+            await CheckChannelUrlsAsync(url, result, cancellationToken);
 
             _logger.LogInformation("Duplicate check completed for {Url}: {MatchCount} matches found",
                 url, result.Matches.Count);
@@ -151,6 +160,21 @@ public class DuplicateDetectionService : IDuplicateDetectionService
             _logger.LogError(ex, "Error checking file hash duplicates: {FilePath}", filePath);
             return result;
         }
+    }
+
+    /// <summary>The video ID in an address (YouTube, Vimeo, Dailymotion), or null; without logging.</summary>
+    public static string? ExtractId(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return null;
+        foreach (var pattern in VideoIdPatterns.Values)
+        {
+            var match = pattern.Match(url);
+            if (match.Success && match.Groups.Count > 1)
+                return match.Groups[1].Value;
+        }
+
+        return null;
     }
 
     /// <inheritdoc />
@@ -262,7 +286,9 @@ public class DuplicateDetectionService : IDuplicateDetectionService
                 VideoUrl = existingVideo.Url,
                 MatchType = MatchType.UrlExact,
                 Confidence = 100,
-                Details = "Exact URL match"
+                Details = "Exact URL match",
+                FilePath = existingVideo.FilePath,
+                Source = await _videoRepository.GetSourceAsync(url)
             });
         }
     }
@@ -282,34 +308,102 @@ public class DuplicateDetectionService : IDuplicateDetectionService
             return;
         }
 
-        // Get all videos and check if any contain the same video ID
-        var allVideos = await _videoRepository.GetAllAsync();
+        // Only addresses that contain the ID are read (no file hashing here), so this stays fast in a large library
+        var candidates = await _videoRepository.FindByVideoIdAsync(videoId);
 
-        foreach (var video in allVideos)
+        foreach (var video in candidates)
         {
-            var existingVideoId = ExtractVideoId(video.Url);
-
-            if (!string.IsNullOrEmpty(existingVideoId) && existingVideoId == videoId)
+            if (ExtractVideoId(video.Url) != videoId || result.Matches.Any(m => m.VideoId == video.Id))
             {
-                // Don't add if already matched by exact URL
-                if (result.Matches.Any(m => m.VideoId == video.Id && m.MatchType == MatchType.UrlExact))
-                {
-                    continue;
-                }
-
-                _logger.LogDebug("Video ID match found: {VideoId} - {Title}",
-                    video.Id, video.Title);
-
-                result.Matches.Add(new DuplicateMatch
-                {
-                    VideoId = video.Id,
-                    VideoTitle = video.Title,
-                    VideoUrl = video.Url,
-                    MatchType = MatchType.VideoId,
-                    Confidence = 95,
-                    Details = $"Matching video ID: {videoId}"
-                });
+                continue;
             }
+
+            _logger.LogDebug("Video ID match found: {VideoId} - {Title}", video.Id, video.Title);
+
+            result.Matches.Add(new DuplicateMatch
+            {
+                VideoId = video.Id,
+                VideoTitle = video.Title,
+                VideoUrl = video.Url,
+                MatchType = MatchType.VideoId,
+                Confidence = 95,
+                Details = $"Matching video ID: {videoId}",
+                FilePath = video.FilePath,
+                Source = video.Source
+            });
+        }
+    }
+
+    /// <summary>The same video waiting, downloading or paused in the queue (by address or video ID).</summary>
+    private void CheckQueue(string url, DuplicateCheckResult result)
+    {
+        if (_queue == null)
+        {
+            return;
+        }
+
+        var videoId = ExtractVideoId(url);
+        List<DownloadItem> items;
+        try
+        {
+            items = _queue.QueueItems.ToList();
+        }
+        catch (InvalidOperationException)
+        {
+            // Changed while read; the next check sees it
+            return;
+        }
+
+        foreach (var item in items.Where(i => i.Status is not (Models.DownloadStatus.Failed or Models.DownloadStatus.Cancelled)))
+        {
+            var same = string.Equals(item.Url?.Trim(), url.Trim(), StringComparison.OrdinalIgnoreCase)
+                       || (videoId != null && ExtractVideoId(item.Url ?? string.Empty) == videoId);
+            if (!same)
+            {
+                continue;
+            }
+
+            _logger.LogDebug("Queued duplicate found: {QueueId} - {Title} ({Status})", item.QueueId, item.Title, item.Status);
+            result.Matches.Add(new DuplicateMatch
+            {
+                VideoTitle = string.IsNullOrWhiteSpace(item.Title) ? item.Url ?? url : item.Title,
+                VideoUrl = item.Url ?? url,
+                MatchType = MatchType.Queued,
+                Confidence = 100,
+                Details = $"In the download queue ({item.Status})",
+                FilePath = item.FilePath,
+                Source = item.Source
+            });
+        }
+    }
+
+    /// <summary>An address of a subscribed channel, compared with all of its addresses.</summary>
+    private async Task CheckChannelUrlsAsync(string url, DuplicateCheckResult result, CancellationToken cancellationToken)
+    {
+        if (_channels == null || ExtractVideoId(url) != null)
+        {
+            return;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var key = SubscriptionUrls.Key(SubscriptionUrls.NormalizeChannelUrl(url));
+        foreach (var channel in await _channels.GetAllAsync())
+        {
+            if (!channel.AllUrls.Any(u => SubscriptionUrls.Key(SubscriptionUrls.NormalizeChannelUrl(u)) == key))
+            {
+                continue;
+            }
+
+            result.Matches.Add(new DuplicateMatch
+            {
+                VideoTitle = channel.Name,
+                VideoUrl = channel.Url,
+                MatchType = MatchType.Channel,
+                Confidence = 100,
+                Details = channel.IsSubscribed ? "A subscribed channel" : "A channel in the library",
+                FilePath = channel.DownloadFolder,
+                Source = $"Channel: {channel.Name}"
+            });
         }
     }
 

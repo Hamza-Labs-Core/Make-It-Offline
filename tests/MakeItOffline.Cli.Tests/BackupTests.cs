@@ -17,7 +17,7 @@ public sealed class BackupTests(AppFixture app) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await app.RunAsync("home");
-        await app.RunAsync("open", "settings");
+        await app.RunAsync("open", "settings", "Library");
     }
 
     public async Task DisposeAsync()
@@ -31,16 +31,16 @@ public sealed class BackupTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("set", "Backup mode", "Daily");
         await app.RunAsync("wait", "Backups to keep");
         await app.RunAsync("set", "Backups to keep", "7");
-        await app.RunAsync("click", "button:Save");
 
-        var settings = app.ReadSettings();
-        settings.Backup.Mode.Should().Be(BackupMode.Daily);
-        settings.Backup.KeepCount.Should().Be(7);
+        // Settings save by themselves a moment after a change
+        await AppFixture.EventuallyAsync(
+            () => Task.FromResult(app.ReadSettings().Backup is { Mode: BackupMode.Daily, KeepCount: 7 }),
+            "the daily mode and the number to keep are saved");
 
         await app.RunAsync("set", "Backup mode", "Keep one");
         await app.RunAsync("wait", "Backups to keep", "--gone");
-        await app.RunAsync("click", "button:Save");
-        app.ReadSettings().Backup.Mode.Should().Be(BackupMode.KeepOne);
+        await AppFixture.EventuallyAsync(
+            () => Task.FromResult(app.ReadSettings().Backup.Mode == BackupMode.KeepOne), "keep one is saved");
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class BackupTests(AppFixture app) : IAsyncLifetime
     public async Task Restore_ShouldBringBackTheBackupAfterARestartAndKeepTheReplacedLibrary()
     {
         await using var other = await app.StartOtherAsync();
-        await other.RunAsync("open", "settings");
+        await other.RunAsync("open", "settings", "Library");
         await other.RunAsync("click", "button:Back up now");
         await other.RunAsync("wait", "button:Copy result");
 

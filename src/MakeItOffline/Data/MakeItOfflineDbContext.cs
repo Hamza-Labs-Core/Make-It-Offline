@@ -40,6 +40,7 @@ public class MakeItOfflineDbContext : DbContext
     public DbSet<TranslationHistory> TranslationHistories { get; set; } = null!;
     public DbSet<Collection> Collections { get; set; } = null!;
     public DbSet<ScheduledDownload> ScheduledDownloads { get; set; } = null!;
+    public DbSet<ScheduledDownloadTarget> ScheduledDownloadTargets { get; set; } = null!;
     public DbSet<DownloadRule> DownloadRules { get; set; } = null!;
     public DbSet<SiteCredential> SiteCredentials { get; set; } = null!;
     public DbSet<VpnServer> VpnServers { get; set; } = null!;
@@ -234,6 +235,9 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(c => c.ChannelId);
             entity.HasIndex(c => c.IsSubscribed);
 
+            // A plain column: deleting a library folder clears it (FolderRepository), so no foreign key is needed
+            entity.HasIndex(c => c.LibraryFolderId);
+
             entity.HasOne(c => c.DownloadProfile)
                 .WithMany(p => p.Channels)
                 .HasForeignKey(c => c.DownloadProfileId)
@@ -254,6 +258,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(p => p.Url);
             entity.HasIndex(p => p.PlaylistId);
             entity.HasIndex(p => p.IsSubscribed);
+            entity.HasIndex(p => p.LibraryFolderId);
 
             entity.HasOne(p => p.Channel)
                 .WithMany()
@@ -381,6 +386,9 @@ public class MakeItOfflineDbContext : DbContext
             entity.Property(p => p.OutputTemplate).HasMaxLength(500);
             entity.Property(p => p.CustomArguments).HasMaxLength(1000);
             entity.Property(p => p.Description).HasMaxLength(500);
+            // SchemaRepair adds these to older databases as 0 (Settings) and null (Settings): downloads stay as they were
+            entity.Property(p => p.SubtitleFormat).HasConversion<string>().HasMaxLength(20);
+            entity.Property(p => p.SponsorBlockMode).HasConversion<string>().HasMaxLength(20);
 
             entity.HasIndex(p => p.Name);
             entity.HasIndex(p => p.IsDefault);
@@ -569,6 +577,32 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(s => s.NextRunTime);
             entity.HasIndex(s => s.ChannelId);
             entity.HasIndex(s => new { s.IsEnabled, s.NextRunTime }); // For finding due schedules efficiently
+
+            entity.HasMany(s => s.Targets)
+                .WithOne()
+                .HasForeignKey(t => t.ScheduledDownloadId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // The channels and playlists a schedule checks; a removed channel or playlist leaves its schedules
+        modelBuilder.Entity<ScheduledDownloadTarget>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+            entity.Ignore(t => t.Name);
+
+            entity.HasOne(t => t.Channel)
+                .WithMany()
+                .HasForeignKey(t => t.ChannelId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(t => t.Playlist)
+                .WithMany()
+                .HasForeignKey(t => t.PlaylistId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(t => t.ScheduledDownloadId);
+            entity.HasIndex(t => t.ChannelId);
+            entity.HasIndex(t => t.PlaylistId);
         });
 
         // DownloadRule configuration

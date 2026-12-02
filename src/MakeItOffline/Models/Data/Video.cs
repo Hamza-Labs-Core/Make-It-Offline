@@ -17,7 +17,25 @@ public class Video
     public string? FilePath { get; set; }
     public string? PartialFilePath { get; set; }  // Path to .part file for resume capability
     public long? FileSizeBytes { get; set; }
-    public TimeSpan? Duration { get; set; }
+    private TimeSpan? _duration;
+
+    /// <summary>How long the video is. Setting it also sets <see cref="DurationSeconds"/>.</summary>
+    public TimeSpan? Duration
+    {
+        get => _duration;
+        set
+        {
+            _duration = value;
+            DurationSeconds = ToSeconds(value);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Duration"/> in whole seconds, so that the Library can filter by length in SQL: a duration is stored
+    /// as text, which does not compare correctly past 24 hours.
+    /// </summary>
+    public int? DurationSeconds { get; set; }
+
     public string? Format { get; set; }
     public string? Quality { get; set; }
 
@@ -43,6 +61,22 @@ public class Video
     public DateTime? DownloadedAt { get; set; }
     public string? ErrorMessage { get; set; }
 
+    // Livestreams: what the last check or the livestream watcher saw
+    public VideoLiveStatus LiveStatus { get; set; }
+    /// <summary>When an upcoming stream is scheduled to start (UTC).</summary>
+    public DateTime? LiveStartsAt { get; set; }
+    /// <summary>When <see cref="LiveStatus"/> last changed (UTC).</summary>
+    public DateTime? LiveStatusChangedAt { get; set; }
+    public LiveRecordingState LiveRecording { get; set; }
+
+    /// <summary>"Upcoming · starts Tue 18:00", "● Live" or "Was live"; null for an ordinary video.</summary>
+    [NotMapped]
+    public string? LiveBadge => Services.LiveStatusText.Badge(LiveStatus, LiveStartsAt);
+
+    /// <summary>An upcoming or live stream, which a normal download cannot save yet.</summary>
+    [NotMapped]
+    public bool IsWaitingLivestream => LiveStatus is VideoLiveStatus.Upcoming or VideoLiveStatus.Live;
+
     // Favorites
     public bool IsFavorite { get; set; } = false;
     public DateTime? FavoriteChangedAt { get; set; }
@@ -51,6 +85,30 @@ public class Video
     public bool IsArchived { get; set; } = false;
     public DateTime? ArchivedAt { get; set; }
     public string? ArchivePath { get; set; }
+
+    // States the user tracks, like Tartube's new, waiting and bookmark marks. Independent of the download status.
+
+    /// <summary>Downloaded and not watched since (Tartube: new). Cleared by watching or by "Mark as not new".</summary>
+    public bool IsNew { get; set; }
+    public DateTime? NewSince { get; set; }
+
+    /// <summary>In the watch-later list (Tartube: waiting). Never queues a download; watching removes it.</summary>
+    public bool IsWatchLater { get; set; }
+    public DateTime? WatchLaterSince { get; set; }
+
+    /// <summary>Bookmarked to find again (Tartube: bookmark). Watching keeps it.</summary>
+    public bool IsBookmarked { get; set; }
+    public DateTime? BookmarkedAt { get; set; }
+
+    /// <summary>
+    /// When auto-delete removed the video's files. The row stays (Status Complete) so a channel check does not find
+    /// the video again; the Library shows it as removed with Download again.
+    /// </summary>
+    public DateTime? FileRemovedAt { get; set; }
+
+    /// <summary>The files were removed by auto-delete.</summary>
+    [NotMapped]
+    public bool IsFileRemoved => FileRemovedAt != null;
 
     // Download profile
     public int? DownloadProfileId { get; set; }
@@ -80,6 +138,11 @@ public class Video
 
     /// <summary>Started but not finished: shown as a progress bar.</summary>
     public bool IsPartlyWatched => !IsWatched && WatchPercent > 0 && WatchPercent < 90;
+
+    /// <summary>Whole seconds of a duration; none for no duration or a negative one.</summary>
+    public static int? ToSeconds(TimeSpan? duration) => duration is { } d && d >= TimeSpan.Zero
+        ? (int)Math.Min(int.MaxValue, Math.Floor(d.TotalSeconds))
+        : null;
 }
 
 /// <summary>

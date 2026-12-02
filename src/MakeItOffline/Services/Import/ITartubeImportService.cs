@@ -107,6 +107,37 @@ public class ImportOptions
     /// If true, import videos
     /// </summary>
     public bool ImportVideos { get; set; } = true;
+
+    /// <summary>
+    /// If true, Tartube's folders become library folders, with their channels, playlists and videos in them.
+    /// Library folders group things inside the app; files on disk are not moved.
+    /// </summary>
+    public bool ImportFolders { get; set; } = true;
+
+    /// <summary>
+    /// Tartube's own folders that are not imported: they are virtual or hold copies of videos kept elsewhere.
+    /// </summary>
+    public HashSet<string> SystemFoldersToSkip { get; set; } = new(TartubeFolderTree.DefaultSystemFolders, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// If true, keep Tartube's favourite, bookmark, waiting (watch later), archive and new marks. Marks are only
+    /// ever turned on, also for videos that were imported before, so importing again brings back lost marks.
+    /// </summary>
+    public bool ImportUserMarks { get; set; } = true;
+}
+
+/// <summary>
+/// Tartube marks that a video carries into Make-It-Offline.
+/// </summary>
+[Flags]
+public enum ImportedMarks
+{
+    None = 0,
+    Favorite = 1,
+    Bookmark = 2,
+    WatchLater = 4,
+    Archived = 8,
+    New = 16
 }
 
 /// <summary>
@@ -153,11 +184,60 @@ public class ImportStatistics
     public int SkippedVideos { get; set; }
     public int FailedVideos { get; set; }
 
+    /// <summary>Tartube folders to import as library folders (system folders not counted).</summary>
+    public int TotalFolders { get; set; }
+
+    /// <summary>Library folders made from Tartube folders.</summary>
+    public int ImportedFolders { get; set; }
+
+    /// <summary>Tartube folders that matched a library folder made by an earlier import.</summary>
+    public int SkippedFolders { get; set; }
+
+    public int FailedFolders { get; set; }
+
+    /// <summary>Channels, playlists and videos put in a library folder by the import.</summary>
+    public int ItemsPutInFolders { get; set; }
+
     public int FilesFound { get; set; }
     public int FilesMissing { get; set; }
     public int FilesRescanned { get; set; }
 
     public int RelationshipsCreated { get; set; }
+
+    /// <summary>Videos that carry Tartube's favourite mark into the library.</summary>
+    public int MarkedFavorites { get; set; }
+
+    /// <summary>Videos that carry Tartube's bookmark into the library.</summary>
+    public int MarkedBookmarks { get; set; }
+
+    /// <summary>Videos that carry Tartube's waiting mark into the watch-later list.</summary>
+    public int MarkedWatchLater { get; set; }
+
+    /// <summary>Videos that carry Tartube's archive mark into the library.</summary>
+    public int MarkedArchived { get; set; }
+
+    /// <summary>Newly imported videos that are new in Tartube.</summary>
+    public int MarkedNew { get; set; }
+
+    /// <summary>All marks kept.</summary>
+    public int TotalMarked => MarkedFavorites + MarkedBookmarks + MarkedWatchLater + MarkedArchived + MarkedNew;
+
+    /// <summary>"1 favourite, 2 bookmarks, 3 watch later, 4 archived, 5 new", or "none".</summary>
+    public string MarkedVideosSummary => TotalMarked == 0
+        ? "none"
+        : $"{MarkedFavorites} {(MarkedFavorites == 1 ? "favourite" : "favourites")}, " +
+          $"{MarkedBookmarks} {(MarkedBookmarks == 1 ? "bookmark" : "bookmarks")}, " +
+          $"{MarkedWatchLater} watch later, {MarkedArchived} archived, {MarkedNew} new";
+
+    /// <summary>Counts the marks one video carries.</summary>
+    public void CountMarks(ImportedMarks marks)
+    {
+        if (marks.HasFlag(ImportedMarks.Favorite)) MarkedFavorites++;
+        if (marks.HasFlag(ImportedMarks.Bookmark)) MarkedBookmarks++;
+        if (marks.HasFlag(ImportedMarks.WatchLater)) MarkedWatchLater++;
+        if (marks.HasFlag(ImportedMarks.Archived)) MarkedArchived++;
+        if (marks.HasFlag(ImportedMarks.New)) MarkedNew++;
+    }
 
     public List<string> Warnings { get; set; } = new();
     public List<string> Errors { get; set; } = new();

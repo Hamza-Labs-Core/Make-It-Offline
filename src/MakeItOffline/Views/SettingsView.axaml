@@ -3,546 +3,119 @@
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models"
              xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             xmlns:sections="using:MakeItOffline.Avalonia.Views.Settings.Sections"
              xmlns:settingsvm="using:MakeItOffline.Avalonia.ViewModels.Settings"
-             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              x:Class="MakeItOffline.Avalonia.Views.SettingsView"
              x:DataType="vm:MainWindowViewModel">
 
-    <StackPanel Spacing="12" Margin="16">
-        <!-- Save Confirmation Message -->
-        <Border Background="{DynamicResource SuccessBrush}"
-                CornerRadius="4"
-                Padding="12,8"
-                IsVisible="{Binding IsSettingsSaveMessageVisible}">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <PathIcon Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
-                          Width="14" Height="14"
-                          Foreground="{DynamicResource OnAccentBrush}"/>
-                <TextBlock Text="{Binding SettingsSaveMessage}"
-                           Foreground="{DynamicResource OnAccentBrush}"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           VerticalAlignment="Center"/>
-            </StackPanel>
+    <!-- Settings: pages listed on the left, the chosen page on the right, a search box above both.
+         docs/settings.md says which page a new setting belongs on. -->
+    <Grid Name="Root" RowDefinitions="Auto,Auto,*" ColumnDefinitions="Auto,*">
+        <!-- Search -->
+        <Border Grid.Row="0" Grid.ColumnSpan="2" Padding="16,10" BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource BorderBrush}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Name="SearchBox" Grid.Column="0"
+                         AutomationProperties.Name="Search settings"
+                         Watermark="Search settings, like &quot;proxy&quot; or &quot;subtitles&quot;"
+                         Text="{Binding SettingsScreen.SearchText}"
+                         KeyDown="SearchBox_KeyDown"/>
+                <Button Grid.Column="1" Content="Clear" Classes="SecondaryButton"
+                        AutomationProperties.Name="Clear search"
+                        ToolTip.Tip="Show all settings again (Esc)"
+                        IsVisible="{Binding SettingsScreen.IsSearching}"
+                        Command="{Binding SettingsScreen.ClearSearchCommand}"/>
+            </Grid>
         </Border>
 
-        <!-- Theme Selection -->
-        <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" Spacing="2">
-                <TextBlock Text="Theme" Classes="SectionHeader"/>
-                <TextBlock Text="Choose your preferred color theme" Classes="SectionDesc"/>
-            </StackPanel>
-            <ComboBox Grid.Column="1"
-                     ItemsSource="{Binding AvailableThemes}"
-                     SelectedItem="{Binding SelectedTheme}"
-                     Width="180">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-        </Grid>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Download Folder -->
-        <StackPanel Spacing="4">
-            <TextBlock Text="Download Folder" Classes="SectionHeader"/>
-            <Grid ColumnDefinitions="*,Auto">
-                <TextBox Text="{Binding Settings.DownloadFolder}"
-                        Classes="DarkTextBox"
-                        FontSize="12"
-                        Grid.Column="0"
-                        Watermark="e.g., /home/user/Videos"/>
-                <Button Content="Browse"
-                       Classes="SecondaryButton"
-                       Grid.Column="1"
-                       Margin="8,0,0,0"
-                       Padding="12,4"
-                       Click="BrowseDownloadFolder_Click"/>
-            </Grid>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <StackPanel Spacing="8">
-            <TextBlock Text="Proton VPN servers" Classes="SectionHeader"/>
-            <TextBlock Text="Automatic setup opens Proton sign-in in a separate browser, then saves every server on your plan and one WireGuard key. Downloads use up to 9 connections at once; a server YouTube blocks is never used again. This uses Proton's internal account API and is experimental. Only Make-It-Offline uses the tunnels; your system VPN is unchanged."
-                       Classes="SectionDesc" TextWrapping="Wrap"/>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="Countries" VerticalAlignment="Center"/>
-                <TextBox Grid.Column="1" AutomationProperties.Name="VPN countries"
-                         Text="{Binding Settings.VpnCountries}" Watermark="All countries (or e.g. US, CA, GB)"/>
-            </Grid>
-            <WrapPanel Orientation="Horizontal">
-                <Button Content="Automatic Proton setup" Classes="PrimaryButton" Padding="12,4" Margin="0,0,8,6"
-                        ToolTip.Tip="Signs in with the first installed browser that works, trying Brave first"
-                        Command="{Binding RunProtonAutomaticSetupCommand}" IsEnabled="{Binding !IsVpnImportBusy}"/>
-                <Button Content="Open in ▾" Classes="SecondaryButton" Padding="12,4" Margin="0,0,8,6"
-                        AutomationProperties.Name="Open Proton setup in"
-                        ToolTip.Tip="Choose which installed browser to sign in to Proton with"
-                        IsEnabled="{Binding !IsVpnImportBusy}">
-                    <Button.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OpenInMenu_Opening"/>
-                    </Button.Flyout>
-                </Button>
-                <Button Content="Import folder" Classes="SecondaryButton" Padding="12,4" Margin="0,0,8,6"
-                        IsEnabled="{Binding !IsVpnImportBusy}" Click="ImportVpnFolder_Click"/>
-                <Button Content="Clear blocked servers" Classes="SecondaryButton" Padding="12,4" Margin="0,0,8,6"
-                        Command="{Binding ClearBlockedVpnServersCommand}" IsEnabled="{Binding !IsVpnImportBusy}"/>
-            </WrapPanel>
-            <TextBlock Text="{Binding VpnImportStatus}" Classes="SectionDesc" TextWrapping="Wrap"/>
-            <TextBlock Text="{Binding ProtonServerSummary}" Classes="SectionDesc" TextWrapping="Wrap"
-                       IsVisible="{Binding ProtonServerSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-            <Border Classes="Card" Padding="8" MaxHeight="180" IsVisible="{Binding HasManagedVpnRoutes}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding ManagedVpnRoutes}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="models:ManagedVpnRoute">
-                                <Grid ColumnDefinitions="*,*,Auto" Margin="0,3">
-                                    <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding StatusDisplayText}" Classes="Meta" TextTrimming="CharacterEllipsis"/>
-                                    <Button Grid.Column="2" Content="Remove" Classes="RowAction Danger"
-                                            AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} VPN server'}"
-                                            Command="{Binding $parent[ItemsControl].DataContext.RemoveVpnRouteCommand}"
-                                            CommandParameter="{Binding}"/>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </Border>
-            <Expander Header="Advanced: manual external gateways">
-                <StackPanel Spacing="4" Margin="0,8,0,0">
-                    <TextBlock Text="Optional external gateways, one per line as Name=socks5h://127.0.0.1:port. Imported servers are managed automatically."
-                               Classes="SectionDesc" TextWrapping="Wrap"/>
-                    <TextBox AutomationProperties.Name="VPN gateways" Text="{Binding Settings.VpnGateways}"
-                             AcceptsReturn="True" MinHeight="60" Watermark="Switzerland=socks5h://127.0.0.1:1081"/>
-                </StackPanel>
-            </Expander>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Concurrent Downloads -->
-        <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" Spacing="2">
-                <TextBlock Text="Concurrent Downloads" Classes="SectionHeader"/>
-                <TextBlock Text="Max simultaneous downloads" Classes="SectionDesc"/>
-            </StackPanel>
-            <NumericUpDown Grid.Column="1"
-                          Value="{Binding Settings.MaxConcurrentDownloads}"
-                          Minimum="1"
-                          Maximum="10"
-                          Width="130"/>
-        </Grid>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Browser Cookies (YouTube Auth) -->
-        <StackPanel Spacing="8">
-            <StackPanel Spacing="2">
-                <TextBlock Text="Browser Cookies" Classes="SectionHeader"/>
-                <TextBlock Text="Bypass YouTube bot detection using browser cookies" Classes="SectionDesc"/>
-            </StackPanel>
-            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
-                <ComboBox Grid.Column="0"
-                         SelectedItem="{Binding Settings.Download.CookiesFromBrowser}"
-                         Width="150">
-                    <x:String>none</x:String>
-                    <x:String>chrome</x:String>
-                    <x:String>firefox</x:String>
-                    <x:String>edge</x:String>
-                    <x:String>brave</x:String>
-                    <x:String>opera</x:String>
-                    <x:String>vivaldi</x:String>
-                </ComboBox>
-                <TextBox Grid.Column="1"
-                        Text="{Binding Settings.Download.BrowserProfile}"
-                        AutomationProperties.Name="Browser profile"
-                        Width="170"
-                        Margin="8,0,0,0"
-                        Watermark="Profile (optional)"
-                        FontSize="12"/>
-            </Grid>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Preferred Quality -->
-        <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" Spacing="2">
-                <TextBlock Text="Video Quality" Classes="SectionHeader"/>
-                <TextBlock Text="Default quality for downloads" Classes="SectionDesc"/>
-            </StackPanel>
-            <ComboBox Grid.Column="1"
-                     SelectedValue="{Binding Settings.PreferredQuality}"
-                     SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}"
-                     Width="170">
-                <ComboBoxItem Content="Best available" Tag="best"/>
-                <ComboBoxItem Content="2160p (4K)" Tag="2160p"/>
-                <ComboBoxItem Content="1440p" Tag="1440p"/>
-                <ComboBoxItem Content="1080p" Tag="1080p"/>
-                <ComboBoxItem Content="720p" Tag="720p"/>
-                <ComboBoxItem Content="480p" Tag="480p"/>
-                <ComboBoxItem Content="360p" Tag="360p"/>
-            </ComboBox>
-        </Grid>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <settings:DownloadProfilesPanel DataContext="{Binding DownloadProfiles}"/>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Bandwidth Limiting -->
-        <StackPanel Spacing="8">
-            <TextBlock Text="Bandwidth" Classes="SectionHeader"/>
-            <CheckBox Content="Enable bandwidth limiting"
-                     IsChecked="{Binding Settings.Bandwidth.LimitEnabled}"
-                     FontSize="12"/>
-            <Grid ColumnDefinitions="*,80" IsEnabled="{Binding Settings.Bandwidth.LimitEnabled}" Margin="20,0,0,0">
-                <Slider Grid.Column="0"
-                       Minimum="128"
-                       Maximum="10240"
-                       Value="{Binding Settings.Bandwidth.LimitKbps}"
-                       TickFrequency="128"
-                       IsSnapToTickEnabled="True"/>
-                <TextBlock Grid.Column="1"
-                          Text="{Binding BandwidthDisplay}"
-                          FontSize="12"
-                          Foreground="{DynamicResource TextPrimaryBrush}"
-                          VerticalAlignment="Center"
-                          HorizontalAlignment="Right"/>
-            </Grid>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Subtitles -->
-        <StackPanel Spacing="8">
-            <TextBlock Text="Subtitles" Classes="SectionHeader"/>
-            <CheckBox Content="Auto-download subtitles"
-                     IsChecked="{Binding Settings.Subtitle.AutoDownload}"
-                     FontSize="12"/>
-            <StackPanel Margin="20,0,0,0" Spacing="4" IsEnabled="{Binding Settings.Subtitle.AutoDownload}">
-                <CheckBox Content="Include auto-generated"
-                         IsChecked="{Binding Settings.Subtitle.IncludeAutoGenerated}"
-                         FontSize="12"/>
-                <CheckBox Content="Embed in video file"
-                         IsChecked="{Binding Settings.Subtitle.EmbedInVideo}"
-                         FontSize="12"/>
-            </StackPanel>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Download Behavior -->
-        <StackPanel Spacing="8">
-            <TextBlock Text="Download Behavior" Classes="SectionHeader"/>
-            <CheckBox Content="Auto-resume on startup"
-                     IsChecked="{Binding Settings.AutoResumeEnabled}"
-                     FontSize="12"/>
-            <CheckBox Content="Keep partial files (.part)"
-                     IsChecked="{Binding Settings.KeepPartialDownloads}"
-                     FontSize="12"/>
-            <CheckBox Content="Save thumbnail files (.jpg/.webp)"
-                     IsChecked="{Binding Settings.Download.WriteThumbnail}"
-                     FontSize="12"/>
-            <CheckBox Content="Save metadata files (.info.json)"
-                     IsChecked="{Binding Settings.Download.WriteInfoJson}"
-                     FontSize="12"/>
-            <CheckBox Content="Save description files (.description)"
-                     IsChecked="{Binding Settings.Download.WriteDescription}"
-                     FontSize="12"/>
-            <CheckBox Content="Save subtitles (all creator-made languages)"
-                     IsChecked="{Binding Settings.Download.WriteSubtitles}"
-                     FontSize="12"/>
-            <CheckBox Content="Save dubbed audio tracks as separate files"
-                     IsChecked="{Binding Settings.Download.DownloadDubs}"
-                     FontSize="12"/>
-
-            <!-- SponsorBlock: sponsor reads and the like, marked as chapters or cut out -->
-            <StackPanel Spacing="4" Margin="0,6,0,0">
-                <TextBlock Text="SponsorBlock" FontSize="12" FontWeight="SemiBold"/>
-                <ComboBox AutomationProperties.Name="SponsorBlock" Width="260"
-                          ItemsSource="{Binding SponsorBlock.Modes}" SelectedItem="{Binding SponsorBlock.SelectedMode}"/>
-                <TextBlock Classes="SectionDesc" TextWrapping="Wrap"
-                           Text="Uses the SponsorBlock community database. Marking adds chapters you can skip. Removing cuts the segments out and re-encodes around the cuts, which can take long for big files and shortens the video. Both need FFmpeg; without it videos download without SponsorBlock."/>
-                <ItemsControl ItemsSource="{Binding SponsorBlock.Categories}" IsEnabled="{Binding SponsorBlock.IsEnabled}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="settingsvm:SponsorBlockCategoryChoice">
-                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,0,12,0" FontSize="12"
-                                      AutomationProperties.Name="{Binding Label}"/>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Expander Header="Advanced: SponsorBlock server">
-                    <StackPanel Spacing="4" Margin="0,6,0,0">
-                        <TextBlock Text="Another SponsorBlock server. Leave empty for the default one." Classes="SectionDesc" TextWrapping="Wrap"/>
-                        <TextBox AutomationProperties.Name="SponsorBlock API URL" Text="{Binding Settings.Download.SponsorBlockApiUrl}"
-                                 Watermark="https://sponsor.ajay.app" Height="26" FontSize="12"/>
-                    </StackPanel>
-                </Expander>
-            </StackPanel>
-            <Grid ColumnDefinitions="*,80" Margin="0,4,0,0">
-                <TextBlock Text="Per-domain limit" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1"
-                              Value="{Binding Settings.PerDomainConcurrentLimit}"
-                              Minimum="1"
-                              Maximum="20"
-                              Width="130"
-                              Height="26"/>
-            </Grid>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Subscriptions -->
-        <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" Spacing="2">
-                <TextBlock Text="Subscription Check" Classes="SectionHeader"/>
-                <TextBlock Text="Interval in minutes (5-1440)" Classes="SectionDesc"/>
-            </StackPanel>
-            <NumericUpDown Grid.Column="1"
-                          Value="{Binding Settings.SubscriptionPollingIntervalMinutes}"
-                          Minimum="5"
-                          Maximum="1440"
-                          Width="130"/>
-        </Grid>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- External Tools -->
-        <StackPanel Spacing="8">
-            <TextBlock Text="External Tools" Classes="SectionHeader"/>
-            <StackPanel Spacing="4">
-                <TextBlock Text="yt-dlp Path" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                <TextBox Text="{Binding Settings.YtDlpPath}"
-                        Classes="DarkTextBox"
-                        Height="26"
-                        FontSize="12"/>
-            </StackPanel>
-            <StackPanel Spacing="4">
-                <TextBlock Text="FFmpeg Path" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                <TextBox Text="{Binding Settings.FFmpegPath}"
-                        Classes="DarkTextBox"
-                        Height="26"
-                        FontSize="12"/>
-            </StackPanel>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Updates -->
-        <StackPanel Spacing="8">
-            <TextBlock Text="Updates" Classes="SectionHeader"/>
-
-            <!-- Application Self-Update -->
-            <Border Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="10">
-                <StackPanel Spacing="8">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <TextBlock Text="Make-It-Offline:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding AppVersion}"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <Button Grid.Column="1"
-                                Content="Check for App Updates"
-                                Command="{Binding CheckForAppUpdatesCommand}"
-                                IsEnabled="{Binding IsAppUpdateNotBusy}"
-                                Classes="SecondaryButton"
-                                Padding="10,4"
-                                FontSize="12"/>
+        <!-- Pages, on the left; a drop-down instead in a narrow window -->
+        <ListBox Name="Nav" Grid.Row="1" Grid.RowSpan="2" Grid.Column="0" Width="200"
+                 Classes="SettingsNav" Padding="8" Background="Transparent"
+                 BorderThickness="0,0,1,0" BorderBrush="{DynamicResource BorderBrush}"
+                 AutomationProperties.Name="Settings pages"
+                 DataContext="{Binding SettingsScreen}" x:DataType="settingsvm:SettingsViewModel"
+                 IsVisible="{Binding !IsNarrow}"
+                 ItemsSource="{Binding Categories}"
+                 SelectedItem="{Binding SelectedCategory}">
+            <ListBox.Styles>
+                <Style Selector="ListBoxItem" x:DataType="settingsvm:SettingsCategory">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                </Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="settingsvm:SettingsCategory">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Opacity="1">
+                        <PathIcon Grid.Column="0" Data="{Binding Icon}" Width="16" Height="16"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <Border Grid.Column="2" CornerRadius="8" Padding="6,0" Background="{DynamicResource AccentBrush}"
+                                IsVisible="{Binding MatchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding MatchText}" FontSize="11" Foreground="{DynamicResource OnAccentBrush}"/>
+                        </Border>
                     </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <ComboBox Grid.Row="1" Grid.Column="1" Margin="16,12,16,0" HorizontalAlignment="Stretch"
+                  AutomationProperties.Name="Settings page"
+                  DataContext="{Binding SettingsScreen}" x:DataType="settingsvm:SettingsViewModel"
+                  IsVisible="{Binding IsNarrow}"
+                  ItemsSource="{Binding Categories}"
+                  SelectedItem="{Binding SelectedCategory}"/>
 
-                    <ProgressBar Minimum="0"
-                                 Maximum="100"
-                                 Value="{Binding AppUpdateProgress}"
-                                 IsVisible="{Binding IsDownloadingAppUpdate}"
-                                 Height="4"/>
+        <!-- The chosen page, or every page with matches while searching -->
+        <ScrollViewer Name="ContentScroll" Grid.Row="2" Grid.Column="1"
+                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Name="Pages" Margin="20,16,20,32" Spacing="32">
+                <TextBlock Classes="SettingsNote" Text="{Binding SettingsScreen.SearchSummary}"
+                           IsVisible="{Binding SettingsScreen.IsSearching}"/>
 
-                    <TextBlock Text="{Binding AppUpdateStatusText}"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               TextWrapping="Wrap"
-                               IsVisible="{Binding AppUpdateStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Download Update"
-                                Command="{Binding DownloadAppUpdateCommand}"
-                                IsVisible="{Binding IsAppUpdateAvailable}"
-                                IsEnabled="{Binding IsAppUpdateNotBusy}"
-                                Classes="PrimaryButton"
-                                Padding="12,4"
-                                FontSize="12"/>
-                        <Button Content="Restart &amp; Update"
-                                Command="{Binding RestartAndApplyAppUpdateCommand}"
-                                IsVisible="{Binding IsAppUpdateReadyToRestart}"
-                                Classes="PrimaryButton"
-                                Padding="12,4"
-                                FontSize="12"/>
-                    </StackPanel>
-
-                    <CheckBox Content="Check for app updates on startup"
-                              IsChecked="{Binding Settings.Update.CheckForAppUpdatesOnStartup}"
-                              FontSize="12"/>
-                    <CheckBox Content="Include beta releases"
-                              IsChecked="{Binding Settings.Update.IncludePrereleases}"
-                              FontSize="12"
-                              Margin="20,0,0,0"/>
-                </StackPanel>
-            </Border>
-
-            <!-- yt-dlp Updates -->
-            <CheckBox Content="Check for yt-dlp updates on startup"
-                     IsChecked="{Binding Settings.Update.CheckForUpdatesOnStartup}"
-                     FontSize="12"/>
-            <CheckBox Content="Auto-update yt-dlp"
-                     IsChecked="{Binding Settings.Update.AutoUpdateYtDlp}"
-                     FontSize="12"
-                     IsEnabled="{Binding Settings.Update.CheckForUpdatesOnStartup}"
-                     Margin="20,0,0,0"/>
-            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="yt-dlp version:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Settings.Update.InstalledYtDlpVersion, FallbackValue='Unknown', TargetNullValue='Unknown'}"
-                              FontSize="12"
-                              FontWeight="SemiBold"
-                              Foreground="{DynamicResource TextPrimaryBrush}"
-                              VerticalAlignment="Center"/>
-                </StackPanel>
-                <Button Grid.Column="1"
-                        Content="Update yt-dlp"
-                        Command="{Binding UpdateYtDlpCommand}"
-                        ToolTip.Tip="Update yt-dlp to its latest release"
-                        Classes="SecondaryButton"
-                        Padding="10,4"
-                        FontSize="12"/>
-            </Grid>
-            <ProgressBar IsIndeterminate="True"
-                         IsVisible="{Binding IsUpdatingYtDlp}"
-                         Height="4"/>
-            <TextBlock Text="{Binding YtDlpUpdateStatusText}"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextSecondaryBrush}"
-                       TextWrapping="Wrap"
-                       IsVisible="{Binding YtDlpUpdateStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Data Management -->
-        <StackPanel Spacing="8">
-            <TextBlock Text="Data Management" Classes="SectionHeader"/>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Export Data"
-                       Click="ExportData_Click"
-                       Classes="SecondaryButton"
-                       Padding="12,4"/>
-                <Button Content="Open Folder"
-                       Click="OpenDataFolder_Click"
-                       Classes="SecondaryButton"
-                       Padding="12,4"/>
+                <settings:SettingsPage Section="General" Title="General"
+                                       Description="How the app looks, and what it does with links you copy."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:GeneralSection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Downloads" Title="Downloads"
+                                       Description="Where videos go, how many download at once, and what is saved with them."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:DownloadsSection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Quality" Title="Quality &amp; formats"
+                                       Description="The quality of downloads, SponsorBlock, and saved download profiles."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:QualitySection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Subtitles" Title="Subtitles"
+                                       Description="Which subtitles are saved with each video."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:SubtitlesSection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Subscriptions" Title="Subscriptions"
+                                       Description="How subscribed channels and playlists are checked for new videos."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:SubscriptionsSection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Network" Title="Network"
+                                       Description="Signing in with browser cookies, the speed limit, a proxy, and Proton VPN."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:NetworkSection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Library" Title="Library &amp; storage"
+                                       Description="Export the library, find its data, and keep backups of it."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:LibrarySection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Tools" Title="Tools &amp; updates"
+                                       Description="The yt-dlp and FFmpeg programs downloads use, and updates."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:ToolsSection/>
+                </settings:SettingsPage>
+                <settings:SettingsPage Section="Advanced" Title="Advanced"
+                                       Description="Logging, a different SponsorBlock server, and starting over."
+                                       ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
+                    <sections:AdvancedSection/>
+                </settings:SettingsPage>
             </StackPanel>
-
-            <!-- Backups -->
-            <StackPanel Spacing="8" Margin="0,8,0,0"
-                        DataContext="{Binding Backups}"
-                        x:DataType="settingsvm:BackupSettingsViewModel">
-                <TextBlock Text="Backups" FontSize="13" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimaryBrush}"/>
-                <TextBlock Text="Copies of the library database, kept in the backups folder."
-                           FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextSecondaryBrush}"/>
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="Backup mode" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <ComboBox Grid.Column="1"
-                              ItemsSource="{Binding Modes}"
-                              SelectedItem="{Binding SelectedMode}"
-                              AutomationProperties.Name="Backup mode"
-                              ToolTip.Tip="Off: none. Keep one: a copy at every start, replacing the last. Daily: one a day. Every start: a copy at every start."
-                              Width="180">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="settingsvm:BackupModeOption">
-                                <TextBlock Text="{Binding Label}"/>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                </Grid>
-                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowKeepCount}">
-                    <TextBlock Text="Backups to keep" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <NumericUpDown Grid.Column="1"
-                                   Value="{Binding Settings.Backup.KeepCount}"
-                                   Minimum="1"
-                                   Maximum="100"
-                                   Increment="1"
-                                   FormatString="0"
-                                   AutomationProperties.Name="Backups to keep"
-                                   Width="180"/>
-                </Grid>
-                <TextBlock Text="{Binding SummaryText}"
-                           FontSize="12"
-                           Foreground="{DynamicResource TextSecondaryBrush}"
-                           TextWrapping="Wrap"/>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="Back up now"
-                            Command="{Binding BackUpNowCommand}"
-                            ToolTip.Tip="Make a copy of the library database now"
-                            Classes="SecondaryButton"
-                            Padding="12,4"/>
-                    <Button Content="Open backups folder"
-                            Command="{Binding OpenBackupsFolderCommand}"
-                            ToolTip.Tip="{Binding BackupsFolder}"
-                            Classes="SecondaryButton"
-                            Padding="12,4"/>
-                    <Button Content="Restore from backup…"
-                            Command="{Binding RestoreFromBackupCommand}"
-                            ToolTip.Tip="Replace the library with a backup; the app restarts"
-                            Classes="SecondaryButton"
-                            Padding="12,4"/>
-                </StackPanel>
-                <ProgressBar IsIndeterminate="True"
-                             IsVisible="{Binding IsBusy}"
-                             Height="4"/>
-                <StackPanel Spacing="6"
-                            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                    <TextBlock Text="{Binding StatusText}"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               TextWrapping="Wrap"/>
-                    <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"/>
-                </StackPanel>
-            </StackPanel>
-        </StackPanel>
-
-        <Separator Background="{DynamicResource BorderBrush}"/>
-
-        <!-- Reset -->
-        <Button Content="Reset to Defaults"
-               Command="{Binding ResetSettingsCommand}"
-               Classes="SecondaryButton"
-               Padding="12,4"
-               HorizontalAlignment="Left"/>
-
-        <!-- Bottom spacing -->
-        <Border Height="20"/>
-    </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

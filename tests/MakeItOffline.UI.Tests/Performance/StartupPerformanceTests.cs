@@ -112,21 +112,21 @@ public class StartupPerformanceTests : AvaloniaTestBase
     }
 
     [AvaloniaFact]
-    public async Task SettingsWindow_Startup_ShouldComplete()
+    public async Task SettingsView_Startup_ShouldComplete()
     {
         // Arrange & Act
         var stopwatch = Stopwatch.StartNew();
 
-        var window = RunOnUIThread(() => new SettingsWindow());
+        var window = RunOnUIThread(() => new SettingsView());
         WaitForIdle();
 
         stopwatch.Stop();
 
         // Assert
         stopwatch.ElapsedMilliseconds.Should().BeLessThan(1000,
-            $"SettingsWindow startup took {stopwatch.ElapsedMilliseconds}ms, should be < 1000ms");
+            $"Settings view startup took {stopwatch.ElapsedMilliseconds}ms, should be < 1000ms");
 
-        _output.WriteLine($"SettingsWindow startup: {stopwatch.ElapsedMilliseconds}ms");
+        _output.WriteLine($"Settings view startup: {stopwatch.ElapsedMilliseconds}ms");
     }
 
     [AvaloniaFact]

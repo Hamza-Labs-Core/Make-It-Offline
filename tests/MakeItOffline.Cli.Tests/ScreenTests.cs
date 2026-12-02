@@ -16,7 +16,8 @@ public sealed class ScreenTests(AppFixture app)
     {
         await app.RunAsync("home");
         var screens = (await app.RunAsync("screens")).Split('\n').Select(l => l.Split(' ')[0].Trim()).ToList();
-        screens.Should().HaveCountGreaterThan(20);
+        // 17 since v0.3.19: the bandwidth, clipboard, update and subtitle panels became Settings pages
+        screens.Should().HaveCountGreaterThan(16);
 
         foreach (var screen in screens)
         {

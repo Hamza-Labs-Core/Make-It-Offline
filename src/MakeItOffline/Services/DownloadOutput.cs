@@ -15,8 +15,12 @@ internal sealed partial class DownloadOutput(TerminalInstance terminal) : IProgr
     private readonly object _lock = new();
     private readonly List<string> _destinations = [];
 
+    /// <summary>A site password in use for this download; yt-dlp echoing it is shown as ***.</summary>
+    public string? Secret { get; set; }
+
     public void Report(string value)
     {
+        value = LoginConfigFiles.Redact(value, Secret);
         var match = DestinationPattern().Match(value);
         if (match.Success)
         {

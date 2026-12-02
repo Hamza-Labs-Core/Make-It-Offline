@@ -1,0 +1,59 @@
+using System.Collections.Generic;
+using System.Linq;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MakeItOffline.Avalonia.Services;
+
+namespace MakeItOffline.Avalonia.ViewModels.Settings;
+
+/// <summary>
+/// The problem of each checked field of Settings, for the message under that field. Null when it is fine.
+/// </summary>
+public partial class SettingsProblems : ObservableObject
+{
+    [ObservableProperty]
+    private SettingsProblem? _downloadFolder;
+
+    [ObservableProperty]
+    private SettingsProblem? _ytDlpPath;
+
+    [ObservableProperty]
+    private SettingsProblem? _fFmpegPath;
+
+    [ObservableProperty]
+    private SettingsProblem? _sponsorBlockApiUrl;
+
+    [ObservableProperty]
+    private SettingsProblem? _vpnGateways;
+
+    [ObservableProperty]
+    private SettingsProblem? _vpnCountries;
+
+    [ObservableProperty]
+    private SettingsProblem? _proxy;
+
+    [ObservableProperty]
+    private SettingsProblem? _bandwidthSchedule;
+
+    [ObservableProperty]
+    private SettingsProblem? _splunk;
+
+    /// <summary>How many fields have an error that stops saving.</summary>
+    [ObservableProperty]
+    private int _errorCount;
+
+    public void Update(IReadOnlyList<SettingsProblem> problems)
+    {
+        SettingsProblem? Find(string field) => problems.FirstOrDefault(p => p.Field == field);
+
+        DownloadFolder = Find(SettingsFields.DownloadFolder);
+        YtDlpPath = Find(SettingsFields.YtDlpPath);
+        FFmpegPath = Find(SettingsFields.FFmpegPath);
+        SponsorBlockApiUrl = Find(SettingsFields.SponsorBlockApiUrl);
+        VpnGateways = Find(SettingsFields.VpnGateways);
+        VpnCountries = Find(SettingsFields.VpnCountries);
+        Proxy = Find(SettingsFields.Proxy);
+        BandwidthSchedule = Find(SettingsFields.BandwidthSchedule);
+        Splunk = Find(SettingsFields.Splunk);
+        ErrorCount = problems.Count(p => p.IsError);
+    }
+}

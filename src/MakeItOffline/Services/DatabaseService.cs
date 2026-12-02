@@ -38,6 +38,12 @@ public class DatabaseService
     }
 
     /// <summary>
+    /// After <see cref="InitializeAsync"/>: the library is large and its search index is still to be built, in the
+    /// background (<see cref="LibraryIndexSetup.BuildSearchIndexAsync"/>). Until then searches use LIKE.
+    /// </summary>
+    public bool SearchIndexPending { get; private set; }
+
+    /// <summary>
     /// Initialize the database, creating it if it doesn't exist
     /// </summary>
     public async Task InitializeAsync()
@@ -49,8 +55,10 @@ public class DatabaseService
         // The migration history is incomplete, so a new database lacks parts of the model
         await new SchemaRepair(_context).AddMissingPartsAsync().ConfigureAwait(false);
 
-        // Indexes on tables that existing databases already have
-        await new LibraryIndexSetup(_context).RunAsync().ConfigureAwait(false);
+        // Indexes on tables that existing databases already have, and the search index
+        var indexSetup = new LibraryIndexSetup(_context);
+        await indexSetup.RunAsync().ConfigureAwait(false);
+        SearchIndexPending = indexSetup.SearchIndexPending;
 
         // Apply SQLite performance optimizations
         if (!_isOptimized)

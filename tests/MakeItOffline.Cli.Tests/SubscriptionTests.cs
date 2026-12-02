@@ -1,6 +1,7 @@
 using FluentAssertions;
 using MakeItOffline.Avalonia.Models.Data;
 using Microsoft.EntityFrameworkCore;
+using SponsorBlockMode = MakeItOffline.Avalonia.Models.SponsorBlockMode;
 
 namespace MakeItOffline.Cli.Tests;
 
@@ -10,6 +11,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await app.RunAsync("home");
+        await app.DismissNoticesAsync();
         await app.RunAsync("open", "subscriptions");
         await app.RunAsync("click", "tab:Channels");
         await app.RunAsync("clear", "textbox:Search channels and playlists...");
@@ -96,6 +98,144 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "button:Add Subscription");
         await app.RunAsync("click", $"tab:{tab}");
         await app.RunAsync("wait", $"row:{expectedName}", "--timeout", "30");
+    }
+
+    private async Task<string> SingleFileAsync(string id)
+    {
+        string? file = null;
+        await AppFixture.EventuallyAsync(() =>
+        {
+            file = Directory.GetFiles(app.Root, $"*{id}*", SearchOption.AllDirectories)
+                .FirstOrDefault(f => !f.EndsWith(".json", StringComparison.Ordinal) && !f.EndsWith(".log", StringComparison.Ordinal)
+                                     && !f.EndsWith(".part", StringComparison.Ordinal) && !f.EndsWith(".description", StringComparison.Ordinal)
+                                     && !f.EndsWith(".jpg", StringComparison.Ordinal) && !f.Contains(".vtt", StringComparison.Ordinal));
+            return Task.FromResult(file != null);
+        }, $"{id} is downloaded", 60);
+        return file!;
+    }
+
+    private async Task DownloadAllFromCheckAsync(string name)
+    {
+        await app.RunAsync("open", "queue");
+        await app.RunAsync("click", "tab:Operations");
+        await app.RunAsync("wait", $"row:Check {name}", "--timeout", "30");
+        await app.RunAsync("click", $"row:Check {name} >> Download All");
+        await app.RunAsync("click", "tab:Downloads");
+        await app.RunAsync("click", "Start queue");
+    }
+
+    [Fact]
+    public async Task DownloadProfile_ChosenForAChannel_ShouldBeUsedByDownloadAllAndKeepItsFolder()
+    {
+        await SubscribeAsync("https://www.youtube.com/@profchan", "Fake profchan");
+        try
+        {
+            await app.RunAsync("click", "row:Fake profchan >> Download profile for Fake profchan");
+            (await app.RunAsync("get", "Profile for downloads")).Should().Be("Use settings (no profile)");
+            await app.RunAsync("set", "Profile for downloads", "Audio Only (MP3)");
+            await app.RunAsync("click", "button:Save profile");
+            await app.RunAsync("wait", "row:Fake profchan", "--value", "Profile: Audio Only (MP3)");
+
+            await using (var context = app.OpenDatabase())
+            {
+                var channel = await context.Channels.AsNoTracking().Include(c => c.DownloadProfile).SingleAsync(c => c.Url.EndsWith("/@profchan"));
+                channel.DownloadProfile!.Name.Should().Be("Audio Only (MP3)");
+                channel.ExtraUrls.Should().BeNull("only the profile changes");
+            }
+
+            await app.RunAsync("click", "row:Fake profchan >> View channel details");
+            await app.RunAsync("wait", "text:Profile: Audio Only (MP3)");
+            await app.RunAsync("click", "button:Close");
+
+            await app.RunAsync("click", "row:Fake profchan >> Check for new videos");
+            await app.RunAsync("wait", "row:Fake profchan", "--value", "3 videos", "--timeout", "30");
+            await DownloadAllFromCheckAsync("Fake profchan");
+
+            await AppFixture.EventuallyAsync(
+                async () => (await app.ReadYtDlpLogAsync()).Count(l => l.Contains("profchan") && l.Contains("--audio-format mp3")) >= 3,
+                "every video found by the check is downloaded with the channel's profile", 60,
+                async () => string.Join(Environment.NewLine, (await app.ReadYtDlpLogAsync()).Where(l => l.Contains("profchan"))));
+            var file = await SingleFileAsync("00profchan1");
+            Path.GetFileName(Path.GetDirectoryName(file)).Should().Be("Fake profchan", "a profile never changes the folder");
+        }
+        finally
+        {
+            await app.RunAsync("open", "subscriptions");
+            await app.ForgetChannelAsync("Fake profchan");
+        }
+    }
+
+    [Fact]
+    public async Task DownloadProfile_ChosenForAPlaylist_ShouldBringItsSponsorBlockChoice()
+    {
+        int profileId;
+        await using (var context = app.OpenDatabase())
+        {
+            var profile = new DownloadProfile { Name = "No sponsors", VideoQuality = "720", SponsorBlockMode = SponsorBlockMode.Remove, CreatedAt = DateTime.UtcNow };
+            context.DownloadProfiles.Add(profile);
+            await context.SaveChangesAsync();
+            profileId = profile.Id;
+        }
+
+        // SponsorBlock needs FFmpeg, and other tests may have pointed it elsewhere
+        var ffmpeg = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fake-yt-dlp.exe" : "fake-yt-dlp");
+        await app.RunAsync("open", "settings", "Tools");
+        await app.RunAsync("type", "FFmpeg Path", ffmpeg);
+        await app.RunAsync("vm", "run", "MainWindow.SaveSettings");
+        await app.RunAsync("home");
+        await InitializeAsync();
+        try
+        {
+            await SubscribeAsync("https://www.youtube.com/playlist?list=nosponsor", "Fake nosponsor", "Playlists");
+            await app.RunAsync("click", "row:Fake nosponsor >> Download profile for Fake nosponsor");
+            await app.RunAsync("set", "Profile for downloads", "No sponsors");
+            await app.RunAsync("click", "button:Save profile");
+            await app.RunAsync("wait", "row:Fake nosponsor", "--value", "Profile: No sponsors");
+            await using (var context = app.OpenDatabase())
+                (await context.Playlists.AsNoTracking().SingleAsync(p => p.Url.EndsWith("list=nosponsor"))).DownloadProfileId.Should().Be(profileId);
+
+            await app.RunAsync("click", "row:Fake nosponsor >> Check for new videos");
+            await app.RunAsync("wait", "row:Fake nosponsor", "--value", "3 videos", "--timeout", "30");
+            await DownloadAllFromCheckAsync("Fake nosponsor");
+
+            await AppFixture.EventuallyAsync(
+                async () => (await app.ReadYtDlpLogAsync()).Any(l => l.Contains("nosponsor") && l.Contains("--sponsorblock-remove") && l.Contains("height<=720")),
+                "the playlist's profile asks for SponsorBlock though Settings has it off", 60,
+                async () => string.Join(Environment.NewLine, (await app.ReadYtDlpLogAsync()).Where(l => l.Contains("nosponsor"))));
+        }
+        finally
+        {
+            await app.RunAsync("open", "subscriptions");
+            await app.RunAsync("click", "tab:Playlists");
+            await app.RunAsync("click", "row:Fake nosponsor >> Remove Fake nosponsor from library");
+            await app.RunAsync("click", "button:Remove");
+            await app.RunAsync("wait", "row:Fake nosponsor", "--gone");
+            await using var context = app.OpenDatabase();
+            await context.Videos.Where(v => v.DownloadProfileId == profileId).ExecuteUpdateAsync(u => u.SetProperty(v => v.DownloadProfileId, (int?)null));
+            await context.DownloadProfiles.Where(p => p.Id == profileId).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AddSubscription_WithAProfile_ShouldStoreIt()
+    {
+        await app.RunAsync("click", "+ Add");
+        (await app.RunAsync("get", "Download profile")).Should().Be("Use settings (no profile)");
+        await app.RunAsync("type", "textbox:URL", "https://www.youtube.com/@addprof");
+        await app.RunAsync("set", "Download profile", "720p");
+        await app.RunAsync("click", "button:Add Subscription");
+        await app.RunAsync("wait", "row:Fake addprof", "--timeout", "30");
+        try
+        {
+            await app.RunAsync("wait", "row:Fake addprof", "--value", "Profile: 720p");
+            await using var context = app.OpenDatabase();
+            var channel = await context.Channels.AsNoTracking().Include(c => c.DownloadProfile).SingleAsync(c => c.Url.EndsWith("/@addprof"));
+            channel.DownloadProfile!.Name.Should().Be("720p");
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Fake addprof");
+        }
     }
 
     [Fact]
@@ -333,7 +473,10 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
 
         await app.RunAsync("open", "queue");
         await app.RunAsync("click", "tab:Terminal");
-        await app.RunAsync("wait", "text:Check: Fake checkall", "--timeout", "30");
+        // Each check writes to a terminal of the pool; with more channels than terminals a later check reuses the
+        // terminal of an earlier one, so which channel's name is still shown depends on how many channels there are
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RunAsync("text")).Contains("Check: ", StringComparison.Ordinal), "the checks wrote to a terminal");
 
         await app.RunAsync("click", "tab:Operations");
         var operations = await app.RunAsync("text");

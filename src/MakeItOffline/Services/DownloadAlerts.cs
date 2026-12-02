@@ -1,0 +1,90 @@
+using System;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services.DesktopNotifications;
+using MakeItOffline.Avalonia.ViewModels;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Turns finished and failed downloads, and checks that found new videos, into app events: OS notifications when
+/// Settings allow them, and an in-app toast with Add login and the log buttons when a site needs a login. Other
+/// failures keep their details in the queue row, so a long list of failures does not fill the screen with toasts.
+/// </summary>
+public sealed class DownloadAlerts : IDisposable
+{
+    private readonly IDownloadQueueManager _queue;
+    private readonly INotificationService _notifications;
+    private readonly ILoggerService _logger;
+
+    public DownloadAlerts(IDownloadQueueManager queue, INotificationService notifications)
+    {
+        _queue = queue;
+        _notifications = notifications;
+        _logger = LoggerService.ForContext<DownloadAlerts>();
+        _queue.DownloadEnded += OnDownloadEnded;
+        ChannelCheckRunner.NewVideosFound += OnNewVideosFound;
+    }
+
+    /// <summary>"Title — Channel: X · Playlist: Y", as the downloads list shows it.</summary>
+    public static string Describe(DownloadItem item)
+    {
+        var title = string.IsNullOrWhiteSpace(item.Title) || item.Title == "Loading..." ? item.Url : item.Title;
+        return string.IsNullOrWhiteSpace(item.Source) ? title : $"{title} — {item.Source}";
+    }
+
+    internal void OnDownloadEnded(object? sender, DownloadItem item)
+    {
+        var text = Describe(item);
+        if (item.Status == DownloadStatus.Complete)
+        {
+            _notifications.ShowEvent(AppEvent.DownloadFinished,
+                new AppNotification { Type = NotificationType.Success, Title = "Download finished", Message = text },
+                showToast: false, screen: "Queue");
+            return;
+        }
+
+        if (item.Status != DownloadStatus.Failed)
+            return;
+
+        _logger.LogInformation("Download failed, telling the user: {Title}, NeedsLogin={NeedsLogin}", text, item.NeedsLogin);
+        if (item.NeedsLogin)
+        {
+            var url = item.Url;
+            _notifications.ShowEvent(AppEvent.DownloadFailed, new AppNotification
+            {
+                Type = NotificationType.Error,
+                Title = "This site needs a login",
+                Message = $"{text}. Add a login for the site, then retry.",
+                Details = item.ErrorMessage,
+                ActionText = "Add login",
+                OnAction = () => QueueViewModel.RequestLogin(url),
+                AutoDismissSeconds = 60
+            }, showToast: true, screen: "Queue");
+            return;
+        }
+
+        _notifications.ShowEvent(AppEvent.DownloadFailed, new AppNotification
+        {
+            Type = NotificationType.Error,
+            Title = "Download failed",
+            Message = text,
+            Details = item.ErrorMessage
+        }, showToast: false, screen: "Queue");
+    }
+
+    internal void OnNewVideosFound(string name, int count)
+    {
+        _notifications.ShowEvent(AppEvent.NewVideos, new AppNotification
+        {
+            Type = NotificationType.Info,
+            Title = "New videos",
+            Message = $"{count} new video{(count == 1 ? "" : "s")} in {name}"
+        }, showToast: false, screen: "Subscriptions");
+    }
+
+    public void Dispose()
+    {
+        _queue.DownloadEnded -= OnDownloadEnded;
+        ChannelCheckRunner.NewVideosFound -= OnNewVideosFound;
+    }
+}

@@ -1,0 +1,278 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             x:Class="MakeItOffline.Avalonia.Views.Controls.LibraryOrganizeDialogs"
+             x:DataType="vm:LibraryViewModel">
+
+  <!-- The Library's questions for tags and collections. Only one is open at a time; when none is, nothing here takes clicks. -->
+  <Panel>
+    <!-- Tags of one video, or of the selected videos: every change is saved at once -->
+    <Border x:Name="TagEditorDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsTagEditorOpen}">
+      <Border Classes="Dialog"
+              Width="460"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Tags"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding TagEditorTitle}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBlock Text="Type a tag and press Enter: an existing tag is added, or a new one is made. Changes are saved at once."
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextTertiaryBrush}" />
+          <controls:TagInputControl DataContext="{Binding TagEditor}" />
+          <TextBlock Text="{Binding TagEditor.StatusMessage, FallbackValue=''}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource ErrorBrush}"
+                     IsVisible="{Binding TagEditor.StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
+          <Button Content="Done"
+                  Classes="PrimaryButton"
+                  HorizontalAlignment="Right"
+                  Command="{Binding CloseTagEditorCommand}" />
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Manage tags: rename, recolour, delete -->
+    <Border x:Name="TagManagerDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsTagManagerOpen}">
+      <Border Classes="Dialog"
+              Width="560"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Manage tags"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <Grid ColumnDefinitions="220,*" ColumnSpacing="16">
+            <StackPanel Grid.Column="0" Spacing="6">
+              <TextBox AutomationProperties.Name="Find a tag"
+                       Watermark="Find a tag"
+                       Text="{Binding TagManager.SearchQuery, FallbackValue=''}" />
+              <Border BorderBrush="{DynamicResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      MinHeight="120"
+                      MaxHeight="280">
+                <ListBox x:Name="ManagedTagList"
+                         ItemsSource="{Binding TagManager.Tags, FallbackValue={x:Null}}"
+                         SelectedItem="{Binding TagManager.SelectedTag, FallbackValue={x:Null}}"
+                         Background="Transparent">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate DataType="vm:TagViewModel">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Border Grid.Column="0" Width="4" Height="14" CornerRadius="2" Margin="0,0,8,0"
+                                Background="{Binding Color, FallbackValue=#94A3B8}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Text="{Binding VideoCount}" Classes="Meta" Margin="6,0,0,0" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Border>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="8">
+              <TextBlock Text="Choose a tag to rename or recolour it, or make a new one."
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBox x:Name="TagNameBox"
+                       AutomationProperties.Name="Tag name"
+                       Watermark="Tag name"
+                       Text="{Binding TagManager.TagName, FallbackValue=''}" />
+              <ComboBox AutomationProperties.Name="Tag colour"
+                        ItemsSource="{x:Static vm:TagManagerViewModel.Colors}"
+                        SelectedItem="{Binding TagManager.SelectedColor, FallbackValue={x:Null}}"
+                        HorizontalAlignment="Stretch" />
+              <TextBlock Text="{Binding TagManager.ValidationMessage, FallbackValue=''}"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource ErrorBrush}"
+                         IsVisible="{Binding TagManager.HasValidationError, FallbackValue=False}" />
+              <TextBlock Text="{Binding TagManager.StatusMessage, FallbackValue=''}"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         IsVisible="{Binding TagManager.StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" />
+              <WrapPanel>
+                <Button Content="Save tag"
+                        Classes="PrimaryButton"
+                        Command="{Binding TagManager.SaveCommand, FallbackValue={x:Null}}"
+                        Margin="0,0,8,4" />
+                <Button Content="New tag"
+                        Command="{Binding TagManager.InitializeForCreateCommand, FallbackValue={x:Null}}"
+                        ToolTip.Tip="Clear the form to make a new tag"
+                        Margin="0,0,8,4" />
+                <Button Content="Delete tag…"
+                        Classes="DangerButton"
+                        Command="{Binding TagManager.RequestDeleteTagCommand, FallbackValue={x:Null}}"
+                        IsEnabled="{Binding TagManager.IsEditMode, FallbackValue=False}"
+                        ToolTip.Tip="The tag is taken off its videos; the videos stay"
+                        Margin="0,0,0,4" />
+              </WrapPanel>
+              <Border Classes="Panel"
+                      Padding="10"
+                      IsVisible="{Binding TagManager.IsDeleteConfirmOpen, FallbackValue=False}">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding TagManager.DeleteQuestion, FallbackValue=''}" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button Content="Keep tag"
+                            Command="{Binding TagManager.CancelDeleteTagCommand, FallbackValue={x:Null}}" />
+                    <Button Content="Delete"
+                            Classes="DangerButton"
+                            Command="{Binding TagManager.ConfirmDeleteTagCommand, FallbackValue={x:Null}}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+          <Button Content="Close"
+                  HorizontalAlignment="Right"
+                  Command="{Binding CloseTagManagerCommand}" />
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Choose a collection for videos -->
+    <Border x:Name="CollectionPicker"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsCollectionPickerOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Add to collection"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding CollectionPickerTitle}"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <Border BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  MinHeight="80"
+                  MaxHeight="300">
+            <Grid>
+              <TextBlock Text="No collections yet"
+                         Margin="12"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         IsVisible="{Binding !HasCollections}" />
+              <ListBox x:Name="PickedCollectionList"
+                       ItemsSource="{Binding Collections}"
+                       SelectedItem="{Binding PickedCollection}"
+                       Background="Transparent">
+                <ListBox.ItemTemplate>
+                  <DataTemplate DataType="vm:CollectionViewModel">
+                    <TextBlock Text="{Binding Name}" Padding="2,4" />
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </Border>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <Button Grid.Column="0"
+                    Content="New collection…"
+                    Command="{Binding NewCollectionCommand}" />
+            <Button Grid.Column="2"
+                    Content="Cancel"
+                    Margin="0,0,8,0"
+                    Command="{Binding CancelAddToCollectionCommand}" />
+            <Button Grid.Column="3"
+                    Content="Add"
+                    Classes="PrimaryButton"
+                    IsDefault="True"
+                    Command="{Binding ConfirmAddToCollectionCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Name, description and colour of a new or renamed collection; after the picker so it shows above it when made from there -->
+    <Border x:Name="CollectionDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsCollectionEditorOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding CollectionEditorTitle}"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="A collection is a hand-picked list of videos from any channel. A video can be in many collections."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBox x:Name="CollectionNameBox"
+                   AutomationProperties.Name="Collection name"
+                   Watermark="Collection name"
+                   Text="{Binding CollectionEditor.Name, FallbackValue=''}" />
+          <TextBox AutomationProperties.Name="Collection description"
+                   Watermark="Description (optional)"
+                   Text="{Binding CollectionEditor.Description, FallbackValue=''}" />
+          <ComboBox AutomationProperties.Name="Collection colour"
+                    ItemsSource="{Binding CollectionColors}"
+                    SelectedItem="{Binding CollectionEditorColor}"
+                    HorizontalAlignment="Stretch" />
+          <TextBlock Text="{Binding CollectionEditorError}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource ErrorBrush}"
+                     IsVisible="{Binding HasCollectionEditorError}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+            <Button Content="Cancel"
+                    Command="{Binding CancelCollectionEditorCommand}" />
+            <Button Content="Save"
+                    Classes="PrimaryButton"
+                    IsDefault="True"
+                    Command="{Binding SaveCollectionEditorCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Delete a collection: never its videos -->
+    <Border x:Name="DeleteCollectionDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsDeleteCollectionConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Delete collection?"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding CollectionPendingDelete.Name, FallbackValue=''}"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="Only the collection is deleted. Its videos stay in the library."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+            <Button Content="Cancel"
+                    Command="{Binding CancelDeleteCollectionCommand}" />
+            <Button Content="Delete collection"
+                    Classes="DangerButton"
+                    Command="{Binding ConfirmDeleteCollectionCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Panel>
+</UserControl>

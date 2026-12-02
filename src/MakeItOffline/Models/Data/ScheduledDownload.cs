@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 namespace MakeItOffline.Avalonia.Models.Data;
 
@@ -30,7 +33,75 @@ public enum ScheduleType
     /// <summary>
     /// Custom schedule using cron expression
     /// </summary>
-    Custom
+    Custom,
+
+    /// <summary>
+    /// Once each time the app starts
+    /// </summary>
+    AtStartup,
+
+    /// <summary>
+    /// Every <see cref="ScheduledDownload.IntervalMinutes"/> minutes (shown as minutes, hours or days)
+    /// </summary>
+    Interval
+}
+
+/// <summary>What a schedule checks.</summary>
+public enum ScheduleTargetKind
+{
+    /// <summary>The channels and playlists in <see cref="ScheduledDownload.Targets"/>.</summary>
+    Chosen,
+
+    /// <summary>Every subscribed channel and playlist, as they are when it runs.</summary>
+    All,
+
+    /// <summary>Downloads <see cref="ScheduledDownload.Url"/>.</summary>
+    Url
+}
+
+/// <summary>What a schedule does with the videos its checks find.</summary>
+public enum ScheduleMode
+{
+    /// <summary>Queues them, as one batch per channel or playlist.</summary>
+    CheckAndDownload,
+
+    /// <summary>Leaves them on each check's operation for its Download All button.</summary>
+    CheckOnly
+}
+
+/// <summary>The days a weekly schedule runs on. None means the day of its date.</summary>
+[Flags]
+public enum ScheduleWeekdays
+{
+    None = 0,
+    Sunday = 1,
+    Monday = 2,
+    Tuesday = 4,
+    Wednesday = 8,
+    Thursday = 16,
+    Friday = 32,
+    Saturday = 64
+}
+
+/// <summary>One channel or playlist a schedule checks.</summary>
+public class ScheduledDownloadTarget
+{
+    public int Id { get; set; }
+
+    public int ScheduledDownloadId { get; set; }
+
+    /// <summary>The channel checked; null for a playlist.</summary>
+    public int? ChannelId { get; set; }
+
+    public Channel? Channel { get; set; }
+
+    /// <summary>The playlist checked; null for a channel.</summary>
+    public int? PlaylistId { get; set; }
+
+    public Playlist? Playlist { get; set; }
+
+    /// <summary>The channel's or playlist's name, or why there is none.</summary>
+    public string Name => Channel?.Name ?? Playlist?.Name ?? (ChannelId.HasValue ? "A removed channel" : "A removed playlist");
 }
 
 /// <summary>
@@ -66,9 +137,33 @@ public class ScheduledDownload
     public Channel? Channel { get; set; }
 
     /// <summary>
-    /// Type of schedule (Once, Daily, Weekly, Monthly, Custom)
+    /// Type of schedule (Once, Daily, Weekly, Monthly, Custom, AtStartup, Interval)
     /// </summary>
     public ScheduleType ScheduleType { get; set; }
+
+    /// <summary>What it checks: chosen channels and playlists, all of them, or a URL.</summary>
+    public ScheduleTargetKind TargetKind { get; set; }
+
+    /// <summary>The channels and playlists it checks when <see cref="TargetKind"/> is Chosen.</summary>
+    public List<ScheduledDownloadTarget> Targets { get; set; } = new();
+
+    /// <summary>Check and download, or check only.</summary>
+    public ScheduleMode Mode { get; set; }
+
+    /// <summary>For <see cref="ScheduleType.Interval"/>: minutes between runs.</summary>
+    public int IntervalMinutes { get; set; }
+
+    /// <summary>For <see cref="ScheduleType.Weekly"/>: the days it runs on; None is the day of its date.</summary>
+    public ScheduleWeekdays Weekdays { get; set; }
+
+    /// <summary>Stop each of its batches after this many videos; null uses Settings, 0 is no limit.</summary>
+    public int? LimitVideos { get; set; }
+
+    /// <summary>Stop each of its batches after this many MB; null uses Settings, 0 is no limit.</summary>
+    public int? LimitMegabytes { get; set; }
+
+    /// <summary>Stop each of its batches this many minutes after it was queued; null uses Settings, 0 is no limit.</summary>
+    public int? LimitMinutes { get; set; }
 
     /// <summary>
     /// Cron expression for custom schedules
@@ -125,8 +220,45 @@ public class ScheduledDownload
     /// </summary>
     public bool IsDue()
     {
-        return IsEnabled && DateTime.UtcNow >= NextRunTime;
+        return IsEnabled && ScheduleType != ScheduleType.AtStartup && DateTime.UtcNow >= NextRunTime;
     }
+
+    /// <summary>The next run of an At-startup schedule: never by the clock.</summary>
+    public static readonly DateTime NotByTheClock = new(9999, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// What it checks when it runs, as (channel, playlist) ids: its targets, or the channel of a schedule made before
+    /// schedules had several targets. Empty for a URL schedule or "all".
+    /// </summary>
+    public IReadOnlyList<(int? ChannelId, int? PlaylistId)> ChosenTargets =>
+        Targets.Count > 0
+            ? Targets.Select(t => (t.ChannelId, t.PlaylistId)).ToList()
+            : ChannelId is int channelId ? [(channelId, null)] : [];
+
+    /// <summary>What it checks: the URL, all subscriptions, or the chosen ones.</summary>
+    public ScheduleTargetKind EffectiveTargetKind => !string.IsNullOrWhiteSpace(Url) ? ScheduleTargetKind.Url
+        : TargetKind == ScheduleTargetKind.All ? ScheduleTargetKind.All
+        : ScheduleTargetKind.Chosen;
+
+    /// <summary>"Every 6 hours", "Every 90 minutes", "Every 2 days".</summary>
+    public static string DescribeInterval(int minutes) => minutes switch
+    {
+        <= 0 => "Every ? minutes",
+        _ when minutes % 1440 == 0 => minutes == 1440 ? "Every day" : $"Every {minutes / 1440} days",
+        _ when minutes % 60 == 0 => minutes == 60 ? "Every hour" : $"Every {minutes / 60} hours",
+        _ => $"Every {minutes} minutes"
+    };
+
+    /// <summary>"Mon, Wed, Fri".</summary>
+    public static string DescribeWeekdays(ScheduleWeekdays days)
+    {
+        var names = CultureInfo.CurrentCulture.DateTimeFormat.AbbreviatedDayNames;
+        var order = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
+        return string.Join(", ", order.Where(d => days.HasFlag(ToFlag(d))).Select(d => names[(int)d]));
+    }
+
+    /// <summary>The flag of one day.</summary>
+    public static ScheduleWeekdays ToFlag(DayOfWeek day) => (ScheduleWeekdays)(1 << (int)day);
 
     /// <summary>
     /// Get a user-friendly description of the schedule, in local time
@@ -134,15 +266,20 @@ public class ScheduledDownload
     public string GetScheduleDescription()
     {
         var next = LocalNextRunTime;
-        return ScheduleType switch
+        var when = ScheduleType switch
         {
             ScheduleType.Once => $"Once on {next:g}",
             ScheduleType.Daily => $"Daily at {next:t}",
+            ScheduleType.Weekly when Weekdays != ScheduleWeekdays.None => $"Weekly on {DescribeWeekdays(Weekdays)} at {next:t}",
             ScheduleType.Weekly => $"Weekly on {next:dddd} at {next:t}",
             ScheduleType.Monthly => $"Monthly on day {next.Day} at {next:t}",
             ScheduleType.Custom => $"Custom: {CronExpression ?? "Not set"}",
+            ScheduleType.AtStartup => "When the app starts",
+            ScheduleType.Interval => DescribeInterval(IntervalMinutes),
             _ => "Unknown schedule"
         };
+        return EffectiveTargetKind == ScheduleTargetKind.Url ? when
+            : $"{when} · {(Mode == ScheduleMode.CheckOnly ? "Check only" : "Check and download")}";
     }
 
     /// <summary>The next run in local time.</summary>
@@ -151,11 +288,21 @@ public class ScheduledDownload
     /// <summary>When it runs, for the list of schedules.</summary>
     public string Description => GetScheduleDescription();
 
-    /// <summary>What it checks or downloads: the channel's name, or the URL.</summary>
-    public string Target => Channel?.Name ?? Url ?? (ChannelId.HasValue ? "A removed channel" : "Nothing");
+    /// <summary>What it checks or downloads: the URL, all subscriptions, or the names of its channels and playlists.</summary>
+    public string Target => EffectiveTargetKind switch
+    {
+        ScheduleTargetKind.Url => Url!,
+        ScheduleTargetKind.All => "All channels and playlists",
+        _ when Targets.Count > 0 => Targets.Count <= 3
+            ? string.Join(", ", Targets.Select(t => t.Name))
+            : $"{string.Join(", ", Targets.Take(2).Select(t => t.Name))} and {Targets.Count - 2} more",
+        _ => Channel?.Name ?? (ChannelId.HasValue ? "A removed channel" : "Nothing")
+    };
 
     /// <summary>The next run for the list, e.g. "Next: 01/12/2026 02:00", or "Off" when switched off.</summary>
-    public string NextRunDisplay => IsEnabled ? $"Next: {LocalNextRunTime:g}" : "Off";
+    public string NextRunDisplay => !IsEnabled ? "Off"
+        : ScheduleType == ScheduleType.AtStartup ? "Next: when the app starts"
+        : $"Next: {LocalNextRunTime:g}";
 
     /// <summary>The last run for the list, e.g. "Last: 30/11/2026 02:00", or "Never run".</summary>
     public string LastRunDisplay => LastRunTime is { } last
@@ -167,13 +314,20 @@ public class ScheduledDownload
     /// </summary>
     public bool IsValid()
     {
-        // Must have either URL or ChannelId
-        if (string.IsNullOrWhiteSpace(Url) && !ChannelId.HasValue)
+        // Must have a URL, all subscriptions, or something chosen
+        if (EffectiveTargetKind == ScheduleTargetKind.Chosen && ChosenTargets.Count == 0)
             return false;
 
         // Custom schedules must have cron expression
         if (ScheduleType == ScheduleType.Custom && string.IsNullOrWhiteSpace(CronExpression))
             return false;
+
+        if (ScheduleType == ScheduleType.Interval && IntervalMinutes <= 0)
+            return false;
+
+        // An At-startup schedule has no time
+        if (ScheduleType == ScheduleType.AtStartup)
+            return true;
 
         // NextRunTime must be in the future for new schedules
         if (LastRunTime == null && NextRunTime <= DateTime.UtcNow)

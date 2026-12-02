@@ -159,6 +159,50 @@ public class InitializationService
         });
     }
 
+    /// <summary>
+    /// A large library is indexed for search after startup, as a job in the status bar, so that startup is not slower.
+    /// Until the job is done, searches use LIKE.
+    /// </summary>
+    private void StartSearchIndexBuild()
+    {
+        var jobs = _serviceProvider.GetService<IBackgroundJobService>();
+        var contextFactory = _serviceProvider.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<Data.MakeItOfflineDbContext>>();
+        if (contextFactory == null)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Models.BackgroundJob? job = null;
+            if (jobs != null)
+            {
+                job = await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => jobs.CreateDatabaseJob("Building search index"));
+            }
+
+            try
+            {
+                await using var context = await contextFactory.CreateDbContextAsync();
+                var result = await new Data.LibraryIndexSetup(context).BuildSearchIndexAsync();
+                Log.Information("Search index ready: {Videos} videos in {Elapsed} ms", result.Videos, result.ElapsedMilliseconds);
+                if (job != null)
+                {
+                    await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => jobs!.CompleteJob(job));
+                }
+            }
+            catch (Exception ex)
+            {
+                // Searches keep using LIKE; Settings > Rebuild search index tries again
+                Log.Error(ex, "Could not build the search index");
+                if (job != null)
+                {
+                    await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => jobs!.FailJob(job, ex.Message));
+                }
+            }
+        });
+    }
+
     private async Task LoadSettingsAsync()
     {
         await Task.Run(() =>
@@ -189,6 +233,10 @@ public class InitializationService
         {
             await dbService.InitializeAsync();
             Log.Information("Database initialized at: {Path}", dbService.GetDatabasePath());
+            if (dbService.SearchIndexPending)
+            {
+                StartSearchIndexBuild();
+            }
         }
 
         // Load the video player engine in the background once startup is done, so the first video opens instantly
@@ -234,6 +282,8 @@ public class InitializationService
             }
         }
 
+        await PrepareSiteLoginsAsync(_serviceProvider.GetService<ICredentialService>());
+
         // The backup the backup mode asks for is made in the background, so it never delays the window
         if (backupService != null)
         {
@@ -245,6 +295,24 @@ public class InitializationService
                     ShowBackupProblem(notificationService, "Backup Failed", result.Message);
                 }
             });
+        }
+    }
+
+    /// <summary>
+    /// Removes login files left by downloads that never ended, and moves passwords saved before the secret store
+    /// into it. Neither ever stops the app from starting.
+    /// </summary>
+    internal static async Task PrepareSiteLoginsAsync(ICredentialService? credentialService)
+    {
+        try
+        {
+            LoginConfigFiles.RemoveLeftovers();
+            if (credentialService != null)
+                await credentialService.MigrateLegacyPasswordsAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not prepare site logins: {ErrorType}: {Message}", ex.GetType().Name, ex.Message);
         }
     }
 
@@ -275,13 +343,12 @@ public class InitializationService
     private static void ShowBackupProblem(INotificationService? notificationService, string title, string message)
     {
         Log.Error("{Title}: {Message}", title, message);
-        notificationService?.Show(new Models.AppNotification
+        notificationService?.ShowEvent(DesktopNotifications.AppEvent.BackupFailed, new Models.AppNotification
         {
             Type = Models.NotificationType.Error,
             Title = title,
             Message = $"{message} The details are in Settings → Backups and in the log.",
-            ActionText = "Open log folder",
-            OnAction = () => AppLog.OpenFolder()
+            Details = message
         });
     }
 
@@ -603,12 +670,55 @@ public class InitializationService
                 Log.Information("BackgroundPollingService started successfully");
             }
 
+            // Watch the upcoming and live streams the library knows of
+            var livestreamMonitor = _serviceProvider.GetService<ILivestreamMonitorService>();
+            if (livestreamMonitor != null)
+            {
+                livestreamMonitor.Start();
+                Log.Information("LivestreamMonitorService started successfully");
+            }
+
             // Start the scheduler service (processes scheduled downloads)
             var schedulerService = _serviceProvider.GetService<SchedulerService>();
             if (schedulerService != null)
             {
                 await schedulerService.StartAsync();
                 Log.Information("SchedulerService started successfully");
+
+                // At-startup schedules run once per launch, in the background, so the window does not wait for them
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var ran = await schedulerService.RunStartupSchedulesAsync();
+                        Log.Information("At-startup schedules done: {Count} ran", ran);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error(ex, "At-startup schedules failed");
+                    }
+                });
+            }
+
+            // Auto-delete of old downloads (Settings > Storage): 5 minutes after startup, then once a day when on
+            var autoDelete = _serviceProvider.GetService<IAutoDeleteService>();
+            var storageSettings = _serviceProvider.GetService<Models.AppSettings>();
+            if (autoDelete != null && storageSettings != null)
+            {
+                var saver = _serviceProvider.GetService<SettingsService>();
+                _ = Task.Run(() => AutoDeleteRunner.RunInBackgroundAsync(
+                    autoDelete, () => storageSettings, OperationsHistoryService.Instance,
+                    s => saver?.SaveSettingsAsync(s) ?? Task.CompletedTask,
+                    TimeSpan.FromMinutes(5), TimeSpan.FromHours(1),
+                    deleted: result => _serviceProvider.GetService<INotificationService>()?.ShowEvent(DesktopNotifications.AppEvent.AutoDeleted, new Models.AppNotification
+                    {
+                        Type = Models.NotificationType.Info,
+                        Title = "Auto-delete removed old downloads",
+                        Message = result.Summary,
+                        Details = string.Join(Environment.NewLine, result.Lines),
+                        AutoDismissSeconds = 20
+                    }, showToast: true, screen: "Library")));
+                Log.Information("Auto-delete scheduled: first check in 5 minutes, Enabled={Enabled}", storageSettings.AutoDeleteEnabled);
             }
 
             // Start the clipboard monitoring service

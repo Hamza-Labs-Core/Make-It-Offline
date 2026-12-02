@@ -27,7 +27,7 @@ public class TartubeDataMapper
     /// <summary>
     /// Map Tartube media object (channel type) to Make-It-Offline channel entity
     /// </summary>
-    public Channel MapChannel(TartubeMediaObject source, string? tartubeDownloadsPath = null)
+    public Channel MapChannel(TartubeMediaObject source, string? tartubeDownloadsPath = null, IReadOnlyList<string>? parentFolders = null)
     {
         var channel = new Channel
         {
@@ -39,7 +39,7 @@ public class TartubeDataMapper
             IsSubscribed = true, // All imported channels marked as subscribed by default
             AutoDownload = source.AutoDownload == true && source.DownloadDisabled != true,
             LastChecked = ParseDateTime(source.LastChecked),
-            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath),
+            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath, parentFolders),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -49,7 +49,7 @@ public class TartubeDataMapper
     /// <summary>
     /// Map Tartube media object (playlist type) to Make-It-Offline playlist entity
     /// </summary>
-    public Playlist MapPlaylist(TartubeMediaObject source, string? tartubeDownloadsPath = null)
+    public Playlist MapPlaylist(TartubeMediaObject source, string? tartubeDownloadsPath = null, IReadOnlyList<string>? parentFolders = null)
     {
         var playlist = new Playlist
         {
@@ -61,7 +61,7 @@ public class TartubeDataMapper
             IsSubscribed = true, // All imported playlists marked as subscribed
             AutoDownload = source.AutoDownload == true && source.DownloadDisabled != true,
             LastChecked = ParseDateTime(source.LastChecked),
-            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath),
+            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath, parentFolders),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -69,16 +69,19 @@ public class TartubeDataMapper
     }
 
     /// <summary>
-    /// The folder Tartube keeps a channel or playlist in: its downloads directory plus the container's
-    /// name (Tartube's folder name, not the nickname shown in its window). Null when the downloads
-    /// directory is unknown, so downloads fall back to the app's own folder.
+    /// The folder Tartube keeps a channel or playlist in: its downloads directory, the Tartube folders it sits in
+    /// (Tartube nests a container's folder inside its parent's), and the container's name (Tartube's folder name,
+    /// not the nickname shown in its window). Null when the downloads directory is unknown, so downloads fall back
+    /// to the app's own folder.
     /// </summary>
-    public static string? GetContainerFolder(TartubeMediaObject source, string? tartubeDownloadsPath)
+    /// <param name="parentFolders">The Tartube folders above the container, outermost first; none at the top.</param>
+    public static string? GetContainerFolder(TartubeMediaObject source, string? tartubeDownloadsPath, IReadOnlyList<string>? parentFolders = null)
     {
         var name = string.IsNullOrWhiteSpace(source.Name) ? source.Nickname : source.Name;
         if (string.IsNullOrWhiteSpace(tartubeDownloadsPath) || string.IsNullOrWhiteSpace(name))
             return null;
-        return Path.Combine(tartubeDownloadsPath, name);
+        var parents = (parentFolders ?? []).Where(p => !string.IsNullOrWhiteSpace(p));
+        return Path.Combine([tartubeDownloadsPath, .. parents, name]);
     }
 
     /// <summary>
@@ -89,6 +92,15 @@ public class TartubeDataMapper
     /// <param name="tartubeDownloadsPath">Path to Tartube downloads directory</param>
     /// <param name="parent">Parent container (Channel/Playlist/Folder) - used to build relative path</param>
     /// <param name="idMapping">Mapping of Tartube IDs to Make-It-Offline IDs</param>
+    /// <summary>Tartube's live mode (0 not live, 1 upcoming, 2 live, 3 was live) as a live status.</summary>
+    public static VideoLiveStatus MapLiveStatus(int? liveMode) => (TartubeLiveStatus)(liveMode ?? 0) switch
+    {
+        TartubeLiveStatus.Upcoming => VideoLiveStatus.Upcoming,
+        TartubeLiveStatus.Live => VideoLiveStatus.Live,
+        TartubeLiveStatus.WasLive => VideoLiveStatus.WasLive,
+        _ => VideoLiveStatus.NotLive
+    };
+
     public Video MapVideo(TartubeMediaObject source, string? tartubeDownloadsPath, TartubeMediaObject? parent = null, TartubeIdMapping? idMapping = null)
     {
         // Log ALL properties from the Tartube database for this video
@@ -315,38 +327,17 @@ public class TartubeDataMapper
             video.Status = DownloadStatus.Failed;
             video.ErrorMessage = "Video was blocked or unavailable in Tartube";
         }
-        else if (source.WaitingFlag == true)
-        {
-            video.FilePath = null;
-            video.Status = DownloadStatus.Queued;
-        }
         else
         {
             video.FilePath = null;
             video.Status = DownloadStatus.Queued;
         }
 
-        // Handle livestream status
-        if (source.LiveMode > 0)
-        {
-            var liveStatus = (TartubeLiveStatus)(source.LiveMode ?? 0);
-            switch (liveStatus)
-            {
-                case TartubeLiveStatus.Upcoming:
-                    video.ErrorMessage = "Livestream upcoming";
-                    break;
-                case TartubeLiveStatus.Live:
-                    video.ErrorMessage = "Livestream currently live";
-                    break;
-                case TartubeLiveStatus.WasLive:
-                    video.ErrorMessage = "Was livestream";
-                    break;
-            }
-        }
+        // Livestream status: watched and recorded by the livestream watcher, not an error
+        video.LiveStatus = MapLiveStatus(source.LiveMode);
 
-        // Note: User flags (bookmarks, favorites, archive) would be mapped to separate tables
-        // in the Make-It-Offline database, as they're not part of the Video entity
-        // This would require additional repositories and tables
+        // Waiting (watch later), bookmark, favourite, archive and new marks are applied by ApplyUserMarks,
+        // so that the import option can leave them out and existing videos get them too
 
         // Log final mapping result
         _logger?.LogInformation(
@@ -373,6 +364,70 @@ public class TartubeDataMapper
 
         return video;
     }
+
+    /// <summary>
+    /// Turns on the marks that Tartube has on <paramref name="source"/>: fav_flag (favourite), bookmark_flag,
+    /// waiting_flag (watch later), archive_flag and, with <paramref name="includeNew"/>, new_flag. Marks are only
+    /// turned on; a mark already on keeps its time. Returns every mark the source carries, whether it was on already or not.
+    /// </summary>
+    public static ImportedMarks ApplyUserMarks(Video target, TartubeMediaObject source, DateTime utcNow, bool includeNew)
+    {
+        var kept = ImportedMarks.None;
+
+        if (source.FavFlag == true)
+        {
+            if (!target.IsFavorite)
+            {
+                target.IsFavorite = true;
+                target.FavoriteChangedAt = utcNow;
+            }
+
+            kept |= ImportedMarks.Favorite;
+        }
+
+        if (source.ArchiveFlag == true)
+        {
+            if (!target.IsArchived)
+            {
+                target.IsArchived = true;
+                target.ArchivedAt = utcNow;
+            }
+
+            kept |= ImportedMarks.Archived;
+        }
+
+        if (source.BookmarkFlag == true)
+        {
+            VideoMarks.SetBookmarked(target, true, utcNow);
+            kept |= ImportedMarks.Bookmark;
+        }
+
+        if (source.WaitingFlag == true)
+        {
+            VideoMarks.SetWatchLater(target, true, utcNow);
+            kept |= ImportedMarks.WatchLater;
+        }
+
+        if (includeNew && source.NewFlag == true)
+        {
+            VideoMarks.SetNew(target, true, utcNow);
+            kept |= ImportedMarks.New;
+        }
+
+        return kept;
+    }
+
+    /// <summary>Every mark Tartube has on the video, new included.</summary>
+    public static ImportedMarks MarksOf(TartubeMediaObject source) =>
+        (source.FavFlag == true ? ImportedMarks.Favorite : ImportedMarks.None)
+        | (source.BookmarkFlag == true ? ImportedMarks.Bookmark : ImportedMarks.None)
+        | (source.WaitingFlag == true ? ImportedMarks.WatchLater : ImportedMarks.None)
+        | (source.ArchiveFlag == true ? ImportedMarks.Archived : ImportedMarks.None)
+        | (source.NewFlag == true ? ImportedMarks.New : ImportedMarks.None);
+
+    /// <summary>Whether Tartube has any mark on the video that <see cref="ApplyUserMarks"/> keeps for an existing video.</summary>
+    public static bool HasUserMarks(TartubeMediaObject source) =>
+        source.FavFlag == true || source.ArchiveFlag == true || source.BookmarkFlag == true || source.WaitingFlag == true;
 
     /// <summary>
     /// Get Make-It-Offline Channel ID from Tartube parent if it's a channel

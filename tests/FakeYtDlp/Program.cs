@@ -5,7 +5,9 @@ namespace FakeYtDlp;
 /// <summary>
 /// Stands in for yt-dlp in tests, so that they are fast and need no network.
 /// What it does depends on the URL: "fail" fails, "slow" takes its time, "list=", "/@" and "/channel/UC…" are
-/// playlists and channels.
+/// playlists and channels. Video IDs starting with "upcoming", "livenow", "waslive" and "postlive" are livestreams
+/// (FAKE_YTDLP_LIVE_STATE_FILE moves them on), "/@livech…" channels list such streams, and "renamed…" videos get
+/// a new title each time they are asked for.
 /// </summary>
 internal static class Program
 {
@@ -57,6 +59,13 @@ internal static class Program
         {
             error = "ERROR: [youtube] Unable to download video data: HTTP Error 403: Forbidden";
         }
+        // Videos whose ID starts with "login" need a site login, given in a config file (--config-locations)
+        if (error == null && GetId(url).StartsWith("login", StringComparison.Ordinal) && !HasLogin(args))
+        {
+            error = "ERROR: [vimeo] This video is only available for registered users. " +
+                    "Use --cookies, --username and --password, or --netrc to provide account credentials";
+        }
+
         if (error != null)
         {
             await Console.Error.WriteLineAsync(error);
@@ -67,6 +76,17 @@ internal static class Program
         {
             Console.WriteLine(Describe(url));
             return 0;
+        }
+
+        if (args.Contains("--skip-download"))
+        {
+            return WriteSideFiles(args, url);
+        }
+
+        var live = LiveStatus(GetId(url));
+        if (live is "is_upcoming" or "is_live")
+        {
+            return await RecordAsync(args, url);
         }
 
         return await DownloadAsync(args, url);
@@ -83,7 +103,9 @@ internal static class Program
         // Names of fake channels and playlists start their video IDs; a /channel/UC… channel uses the end of its ID
         var name = channelId ?? url.Split("/@").Last().Split("list=").Last().Split('/')[0].Split('&')[0];
         var prefix = channelId == null ? name : channelId[^9..];
-        var entries = Enumerable.Range(1, EntriesPerChannel).Select(i => Video($"{prefix}{i}".PadLeft(11, '0')[..11]));
+        var entries = name.StartsWith("livech", StringComparison.Ordinal)
+            ? LiveChannelEntries(name["livech".Length..])
+            : Enumerable.Range(1, EntriesPerChannel).Select(i => Video($"{prefix}{i}".PadLeft(11, '0')[..11]));
         return JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["_type"] = "playlist",
@@ -112,19 +134,184 @@ internal static class Program
 
     private static Dictionary<string, object?> Video(string id)
     {
-        return new Dictionary<string, object?>
+        // A "renamed…" video has a new title (and more views) each time it is described
+        var renames = id.StartsWith("renamed", StringComparison.Ordinal) ? RenameCount(id) : 0;
+        var video = new Dictionary<string, object?>
         {
             ["_type"] = "video",
             ["id"] = id,
-            ["title"] = $"Fake video {id}",
+            ["title"] = renames > 0 ? $"Fake video {id} v{renames}" : $"Fake video {id}",
             ["ext"] = "mp4",
             ["format"] = "1080p",
             ["duration"] = 10800,
             ["uploader"] = "Fake uploader",
             ["webpage_url"] = $"https://www.youtube.com/watch?v={id}",
-            ["view_count"] = 1000,
+            ["thumbnail"] = $"https://i.ytimg.com/vi/{id}/hqdefault.jpg",
+            ["view_count"] = 1000 + renames,
             ["like_count"] = 10
         };
+
+        var live = LiveStatus(id);
+        if (live != null)
+        {
+            video["live_status"] = live;
+            video["is_live"] = live == "is_live";
+            video["was_live"] = live is "was_live" or "post_live";
+            if (live == "is_upcoming")
+            {
+                video["release_timestamp"] = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
+                video.Remove("duration");
+            }
+            else if (live == "is_live")
+            {
+                video.Remove("duration");
+            }
+        }
+
+        return video;
+    }
+
+    /// <summary>
+    /// The entries of a "/@livech…" channel: an upcoming, a live and a finished stream, and an ordinary video. The
+    /// rest of the channel's name goes into their IDs, so that tests do not share streams.
+    /// </summary>
+    private static IEnumerable<Dictionary<string, object?>> LiveChannelEntries(string tag)
+    {
+        yield return Video($"upcoming{tag}".PadRight(11, '0')[..11]);
+        yield return Video($"livenow{tag}".PadRight(11, '0')[..11]);
+        yield return Video($"waslive{tag}".PadRight(11, '0')[..11]);
+        yield return Video($"{tag}normal".PadRight(11, '0')[..11]);
+    }
+
+    /// <summary>
+    /// The live status of a video: from FAKE_YTDLP_LIVE_STATE_FILE (lines like "upcoming001=is_live"), else from
+    /// how its ID starts. Null for an ordinary video.
+    /// </summary>
+    private static string? LiveStatus(string id)
+    {
+        var file = Environment.GetEnvironmentVariable("FAKE_YTDLP_LIVE_STATE_FILE");
+        if (!string.IsNullOrEmpty(file) && File.Exists(file))
+        {
+            foreach (var line in ReadShared(file).Split('\n'))
+            {
+                var parts = line.Trim().Split('=', 2);
+                if (parts.Length == 2 && parts[0] == id)
+                    return parts[1];
+            }
+        }
+
+        return id switch
+        {
+            _ when id.StartsWith("upcoming", StringComparison.Ordinal) => "is_upcoming",
+            _ when id.StartsWith("livenow", StringComparison.Ordinal) => "is_live",
+            _ when id.StartsWith("waslive", StringComparison.Ordinal) => "was_live",
+            _ when id.StartsWith("postlive", StringComparison.Ordinal) => "post_live",
+            _ => null
+        };
+    }
+
+    private static string ReadShared(string file)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    private static int RenameCount(string id)
+    {
+        var log = Environment.GetEnvironmentVariable("FAKE_YTDLP_LOG");
+        var file = string.IsNullOrEmpty(log)
+            ? Path.Combine(Path.GetTempPath(), $"fake-yt-dlp-{id}.count")
+            : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(log))!, $"fake-yt-dlp-{id}.count");
+        var count = File.Exists(file) && int.TryParse(File.ReadAllText(file), out var read) ? read + 1 : 1;
+        File.WriteAllText(file, count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return count;
+    }
+
+    /// <summary>
+    /// Like yt-dlp with --skip-download: only the side files, named by the -o template with their own endings.
+    /// </summary>
+    private static int WriteSideFiles(string[] args, string url)
+    {
+        var id = GetId(url);
+        var template = (GetOption(args, "-o") ?? GetOption(args, "--output") ?? "%(title)s.%(ext)s")
+            .Replace("%(title)s", $"Fake video {id}", StringComparison.Ordinal)
+            .Replace("%(id)s", id, StringComparison.Ordinal);
+        string PathFor(string ext) => Path.GetFullPath(template.Replace("%(ext)s", ext, StringComparison.Ordinal).Replace("%%", "%", StringComparison.Ordinal));
+
+        var described = Video(id);
+        Directory.CreateDirectory(Path.GetDirectoryName(PathFor("info.json"))!);
+        if (args.Contains("--write-info-json"))
+        {
+            File.WriteAllText(PathFor("info.json"), JsonSerializer.Serialize(described));
+            Console.WriteLine($"[info] Writing video metadata as JSON to: {PathFor("info.json")}");
+        }
+
+        if (args.Contains("--write-thumbnail"))
+        {
+            File.WriteAllBytes(PathFor("jpg"), [0xFF, 0xD8, 0xFF, 0xD9]);
+            Console.WriteLine($"[info] Writing video thumbnail to: {PathFor("jpg")}");
+        }
+
+        if (args.Contains("--write-description"))
+        {
+            File.WriteAllText(PathFor("description"), $"Description of {described["title"]}");
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Like yt-dlp on a stream: an upcoming one fails unless --wait-for-video waits for it to go live; a live one
+    /// is recorded until the state file says it has ended (then the file is finished) or the process is ended
+    /// (then the unfinished file stays, playable as MPEG-TS).
+    /// </summary>
+    private static async Task<int> RecordAsync(string[] args, string url)
+    {
+        var id = GetId(url);
+        if (LiveStatus(id) == "is_upcoming")
+        {
+            if (GetOption(args, "--wait-for-video") == null)
+            {
+                await Console.Error.WriteLineAsync($"ERROR: [youtube] {id}: This live event will begin in 60 minutes");
+                return 1;
+            }
+
+            Console.WriteLine($"[wait] Waiting for 01:00:00 - Press Ctrl+C to try now");
+            while (LiveStatus(id) == "is_upcoming")
+            {
+                await Task.Delay(200);
+            }
+        }
+
+        var template = GetOption(args, "-o") ?? GetOption(args, "--output") ?? "%(title)s.%(ext)s";
+        var path = Path.GetFullPath(template
+            .Replace("%(title)s", $"Fake video {id}", StringComparison.Ordinal)
+            .Replace("%(ext)s", "mp4", StringComparison.Ordinal)
+            .Replace("%(id)s", id, StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Console.WriteLine($"[download] Destination: {path}");
+
+        var partial = path + ".part";
+        var seconds = 0;
+        await using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        {
+            var block = new byte[16 * 1024];
+            while (LiveStatus(id) is "is_live")
+            {
+                await stream.WriteAsync(block);
+                await stream.FlushAsync();
+                seconds++;
+                Console.WriteLine($"[download] {stream.Length / 1048576.0:0.00}MiB at 1.00MiB/s (00:00:{seconds % 60:00})");
+                await Task.Delay(200);
+            }
+        }
+
+        // The stream has ended: the recording is finished
+        File.Move(partial, path, overwrite: true);
+        WriteFinalPath(args, path);
+        Console.WriteLine($"outfile: {path}");
+        return 0;
     }
 
     private static async Task<int> DownloadAsync(string[] args, string url)
@@ -246,6 +433,20 @@ internal static class Program
     {
         var index = Array.IndexOf(args, name);
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    /// <summary>A config file named by --config-locations holds a username and a password.</summary>
+    private static bool HasLogin(string[] args)
+    {
+        var config = GetOption(args, "--config-locations");
+        if (string.IsNullOrEmpty(config) || !File.Exists(config))
+        {
+            return false;
+        }
+
+        var lines = File.ReadAllLines(config);
+        return lines.Any(l => l.StartsWith("--username ", StringComparison.Ordinal))
+            && lines.Any(l => l.StartsWith("--password ", StringComparison.Ordinal));
     }
 
     private static void Log(string[] args)

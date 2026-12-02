@@ -28,6 +28,8 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
             .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
+            .Include(s => s.Targets).ThenInclude(t => t.Channel)
+            .Include(s => s.Targets).ThenInclude(t => t.Playlist)
             .FirstOrDefaultAsync(s => s.Id == id);
     }
 
@@ -38,6 +40,8 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
             .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
+            .Include(s => s.Targets).ThenInclude(t => t.Channel)
+            .Include(s => s.Targets).ThenInclude(t => t.Playlist)
             .OrderBy(s => s.NextRunTime)
             .ToListAsync();
     }
@@ -49,6 +53,8 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
             .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
+            .Include(s => s.Targets).ThenInclude(t => t.Channel)
+            .Include(s => s.Targets).ThenInclude(t => t.Playlist)
             .Where(s => s.IsEnabled)
             .OrderBy(s => s.NextRunTime)
             .ToListAsync();
@@ -62,7 +68,9 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
             .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
-            .Where(s => s.IsEnabled && s.NextRunTime <= now)
+            .Include(s => s.Targets).ThenInclude(t => t.Channel)
+            .Include(s => s.Targets).ThenInclude(t => t.Playlist)
+            .Where(s => s.IsEnabled && s.ScheduleType != ScheduleType.AtStartup && s.NextRunTime <= now)
             .OrderBy(s => s.NextRunTime)
             .ToListAsync();
     }
@@ -74,6 +82,8 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
             .AsNoTracking()
             .Include(s => s.Channel)
             .Include(s => s.DownloadProfile)
+            .Include(s => s.Targets).ThenInclude(t => t.Channel)
+            .Include(s => s.Targets).ThenInclude(t => t.Playlist)
             .Where(s => s.ChannelId == channelId)
             .OrderBy(s => s.NextRunTime)
             .ToListAsync();
@@ -82,9 +92,44 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
     public async Task<ScheduledDownload> AddAsync(ScheduledDownload schedule)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
+        // Targets are saved by their ids: the channels and playlists loaded for display are not added again
+        var targets = TakeTargets(schedule);
         context.ScheduledDownloads.Add(schedule);
         await context.SaveChangesAsync();
+        await SaveTargetsAsync(context, schedule, targets);
         return schedule;
+    }
+
+    private static List<ScheduledDownloadTarget> TakeTargets(ScheduledDownload schedule)
+    {
+        var targets = schedule.Targets
+            .Where(t => t.ChannelId.HasValue || t.PlaylistId.HasValue)
+            .GroupBy(t => (t.ChannelId, t.PlaylistId))
+            .Select(g => g.First())
+            .ToList();
+        schedule.Targets = new List<ScheduledDownloadTarget>();
+        return targets;
+    }
+
+    /// <summary>Replaces the schedule's targets with these, and gives them back to it for display.</summary>
+    private static async Task SaveTargetsAsync(MakeItOfflineDbContext context, ScheduledDownload schedule, List<ScheduledDownloadTarget> targets)
+    {
+        await context.ScheduledDownloadTargets.Where(t => t.ScheduledDownloadId == schedule.Id).ExecuteDeleteAsync();
+        var rows = targets.Select(t => new ScheduledDownloadTarget
+        {
+            ScheduledDownloadId = schedule.Id,
+            ChannelId = t.ChannelId,
+            PlaylistId = t.PlaylistId
+        }).ToList();
+        context.ScheduledDownloadTargets.AddRange(rows);
+        await context.SaveChangesAsync();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            targets[i].Id = rows[i].Id;
+            targets[i].ScheduledDownloadId = schedule.Id;
+        }
+
+        schedule.Targets = targets;
     }
 
     public async Task<ScheduledDownload> UpdateAsync(ScheduledDownload schedule)
@@ -95,17 +140,20 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
         // Only the schedule: its channel and profile, loaded for display, must not overwrite their newer data
         var channel = schedule.Channel;
         var profile = schedule.DownloadProfile;
+        var targets = TakeTargets(schedule);
         schedule.Channel = null;
         schedule.DownloadProfile = null;
         try
         {
             context.Entry(schedule).State = EntityState.Modified;
             await context.SaveChangesAsync();
+            await SaveTargetsAsync(context, schedule, targets);
         }
         finally
         {
             schedule.Channel = channel?.Id == schedule.ChannelId ? channel : null;
             schedule.DownloadProfile = profile?.Id == schedule.DownloadProfileId ? profile : null;
+            schedule.Targets = targets;
         }
 
         return schedule;
@@ -144,6 +192,41 @@ public class ScheduledDownloadRepository : IScheduledDownloadRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.ScheduledDownloads.CountAsync();
+    }
+
+    public async Task UpdateLastResultAsync(int id, string lastResult)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        await context.ScheduledDownloads.Where(s => s.Id == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.LastResult, lastResult));
+    }
+
+    public async Task<int> MigrateOldSchedulesAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var schedules = await context.ScheduledDownloads.Include(s => s.Targets)
+            .Where(s => (s.ChannelId != null && s.TargetKind == ScheduleTargetKind.Chosen) ||
+                        (s.Url != null && s.Url != "" && s.TargetKind != ScheduleTargetKind.Url))
+            .ToListAsync();
+        var changed = 0;
+        foreach (var schedule in schedules)
+        {
+            if (!string.IsNullOrWhiteSpace(schedule.Url))
+            {
+                schedule.TargetKind = ScheduleTargetKind.Url;
+            }
+            else if (schedule.ChannelId is int channelId)
+            {
+                if (schedule.Targets.All(t => t.ChannelId != channelId))
+                    schedule.Targets.Add(new ScheduledDownloadTarget { ChannelId = channelId });
+                schedule.ChannelId = null;
+            }
+
+            changed++;
+        }
+
+        await context.SaveChangesAsync();
+        return changed;
     }
 
     public async Task<int> GetEnabledCountAsync()

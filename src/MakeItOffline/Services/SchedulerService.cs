@@ -21,6 +21,9 @@ public class SchedulerService : IDisposable
     private readonly FoundVideoQueuer _foundVideoQueuer;
     private readonly Func<bool> _isUpdatingYtDlp;
     private readonly Func<DateTime> _utcNow;
+    private readonly ISubscriptionService? _subscriptions;
+    private readonly AppSettings? _settings;
+    private int _startupSchedulesRan;
     private readonly ILoggerService _logger;
     private Timer? _timer;
     private bool _isProcessing;
@@ -36,14 +39,20 @@ public class SchedulerService : IDisposable
     /// <param name="isUpdatingYtDlp">Whether yt-dlp is being replaced right now; schedules wait until it is done.</param>
     /// <param name="utcNow">The current time; the clock by default.</param>
     /// <param name="onUi">Changes what the screen shows; on the UI thread by default.</param>
+    /// <param name="subscriptions">The subscribed channels and playlists, for schedules that check all of them.</param>
+    /// <param name="settings">The default batch limits; without settings, batches have no limits.</param>
     public SchedulerService(
         IScheduledDownloadRepository repository,
         IDownloadQueueManager queueManager,
         IChannelCheckRunner checkRunner,
         Func<bool>? isUpdatingYtDlp = null,
         Func<DateTime>? utcNow = null,
-        Func<Action, Task>? onUi = null)
+        Func<Action, Task>? onUi = null,
+        ISubscriptionService? subscriptions = null,
+        AppSettings? settings = null)
     {
+        _subscriptions = subscriptions;
+        _settings = settings;
         _repository = repository;
         _queueManager = queueManager;
         _checkRunner = checkRunner;
@@ -60,9 +69,21 @@ public class SchedulerService : IDisposable
     /// <summary>
     /// Start the scheduler background service
     /// </summary>
-    public Task StartAsync(CancellationToken cancellationToken = default)
+    public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("SchedulerService starting...");
+
+        try
+        {
+            var migrated = await _repository.MigrateOldSchedulesAsync();
+            if (migrated > 0)
+                _logger.LogInformation("Moved {Count} schedule(s) to the form with several channels and playlists", migrated);
+        }
+        catch (Exception ex)
+        {
+            // Old schedules still run from their channel; only the form shows them differently
+            _logger.LogError(ex, "Could not move old schedules to the form with several channels and playlists");
+        }
 
         // Start timer to check schedules periodically
         _timer = new Timer(
@@ -72,7 +93,38 @@ public class SchedulerService : IDisposable
             TimeSpan.FromSeconds(CheckIntervalSeconds));
 
         _logger.LogInformation("SchedulerService started successfully");
-        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Runs the enabled At-startup schedules, once per launch, one after another. Call it in the background after
+    /// the library is loaded.
+    /// </summary>
+    /// <returns>How many ran.</returns>
+    public async Task<int> RunStartupSchedulesAsync()
+    {
+        if (Interlocked.Exchange(ref _startupSchedulesRan, 1) == 1)
+        {
+            _logger.LogDebug("At-startup schedules already ran in this launch");
+            return 0;
+        }
+
+        var schedules = (await _repository.GetEnabledAsync()).Where(s => s.ScheduleType == ScheduleType.AtStartup).ToList();
+        _logger.LogInformation("Running {Count} At-startup schedule(s)", schedules.Count);
+        var ran = 0;
+        foreach (var schedule in schedules)
+        {
+            try
+            {
+                if (await ExecuteScheduleAsync(schedule.Id, trigger: CheckTrigger.Startup) != null)
+                    ran++;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "At-startup schedule failed: {ScheduleName} (ID: {ScheduleId})", schedule.Name, schedule.Id);
+            }
+        }
+
+        return ran;
     }
 
     /// <summary>
@@ -204,8 +256,9 @@ public class SchedulerService : IDisposable
     /// schedule missed while the app was closed runs once.
     /// </summary>
     /// <param name="runNow">The user asked for it: it runs even when switched off, and its next run stays as it is.</param>
+    /// <param name="trigger">Shown in its checks' titles; a schedule by default.</param>
     /// <returns>What happened, as saved in the schedule's last result; null when it did not run.</returns>
-    public async Task<string?> ExecuteScheduleAsync(int scheduleId, bool runNow = false)
+    public async Task<string?> ExecuteScheduleAsync(int scheduleId, bool runNow = false, CheckTrigger trigger = CheckTrigger.Schedule)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("ExecuteScheduleAsync started: ScheduleId={ScheduleId}, RunNow={RunNow}", scheduleId, runNow);
@@ -238,29 +291,32 @@ public class SchedulerService : IDisposable
                 schedule.Name, scheduleId, schedule.ScheduleType, runNow);
 
             string result;
-            if (!string.IsNullOrWhiteSpace(schedule.Url))
+            var stops = new ScheduleStops(this, schedule);
+            if (schedule.EffectiveTargetKind == ScheduleTargetKind.Url)
             {
-                await _queueManager.AddToQueueAsync(schedule.Url, Models.DownloadPriority.Normal);
+                await _queueManager.AddToQueueAsync(schedule.Url!, Models.DownloadPriority.Normal);
                 result = $"Queued {schedule.Url}";
-                _logger.LogInformation("Queued download for schedule: {ScheduleName}, URL: {Url}", schedule.Name, schedule.Url);
-            }
-            else if (schedule.ChannelId is int channelId && schedule.Channel != null)
-            {
-                result = await CheckChannelAndQueueAsync(schedule, channelId);
+                _logger.LogInformation("Queued download for schedule: {ScheduleName}, URL: {Url}", schedule.Name, schedule.Url ?? "");
             }
             else
             {
-                // Removing a channel clears the schedule's channel; checking nothing every minute helps no one
-                schedule.IsEnabled = false;
-                schedule.LastResult = ChannelGone;
-                await _repository.UpdateAsync(schedule);
-                _logger.LogWarning("Schedule {ScheduleName} (ID: {ScheduleId}) switched off: {Result}", schedule.Name, scheduleId, ChannelGone);
-                return ChannelGone;
+                var targets = await ResolveTargetsAsync(schedule);
+                if (targets.Count == 0 && schedule.EffectiveTargetKind == ScheduleTargetKind.Chosen)
+                {
+                    // Removing a channel removes it from its schedules; checking nothing every minute helps no one
+                    schedule.IsEnabled = false;
+                    schedule.LastResult = ChannelGone;
+                    await _repository.UpdateAsync(schedule);
+                    _logger.LogWarning("Schedule {ScheduleName} (ID: {ScheduleId}) switched off: {Result}", schedule.Name, scheduleId, ChannelGone);
+                    return ChannelGone;
+                }
+
+                result = await CheckTargetsAsync(schedule, targets, trigger, stops);
             }
 
             var now = _utcNow();
             schedule.LastRunTime = now;
-            schedule.LastResult = result;
+            schedule.LastResult = stops.Saved(result);
             if (!runNow)
             {
                 SetNextRun(schedule, now);
@@ -291,30 +347,163 @@ public class SchedulerService : IDisposable
         }
     }
 
+    /// <summary>One channel or playlist a run checks.</summary>
+    private sealed record Target(int? ChannelId, int? PlaylistId, string Name);
+
     /// <summary>
-    /// Checks the channel as its own operation, then queues the videos it found on the channel's route, as the
-    /// operation's Download All button does.
+    /// What the schedule checks now: every subscribed channel and playlist for "all", else its chosen ones that
+    /// still exist.
     /// </summary>
-    private async Task<string> CheckChannelAndQueueAsync(ScheduledDownload schedule, int channelId)
+    private async Task<IReadOnlyList<Target>> ResolveTargetsAsync(ScheduledDownload schedule)
     {
-        _logger.LogInformation("Schedule {ScheduleName} checks channel {ChannelName} (ID: {ChannelId})",
-            schedule.Name, schedule.Channel?.Name ?? "", channelId);
-        var run = await _checkRunner.CheckChannelAsync(channelId, CheckTrigger.Schedule);
-        if (!run.Result.Success)
+        if (schedule.EffectiveTargetKind == ScheduleTargetKind.All)
         {
-            return $"Check failed: {run.Result.ErrorMessage}";
+            if (_subscriptions == null)
+                return [];
+            var channels = await _subscriptions.GetAllChannelSubscriptionsAsync();
+            var playlists = await _subscriptions.GetAllPlaylistSubscriptionsAsync();
+            return channels.Where(c => c.IsSubscribed).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(c => new Target(c.Id, null, c.Name))
+                .Concat(playlists.Where(p => p.IsSubscribed).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .Select(p => new Target(null, p.Id, p.Name)))
+                .ToList();
         }
 
-        var found = run.Result.NewVideos.Count;
-        if (found == 0)
+        if (schedule.Targets.Count > 0)
         {
-            return "No new videos";
+            // A target whose channel or playlist was removed is skipped
+            return schedule.Targets.Where(t => t.Channel != null || t.Playlist != null)
+                .Select(t => new Target(t.ChannelId, t.PlaylistId, t.Name))
+                .ToList();
         }
 
-        var queued = await _foundVideoQueuer.QueueAsync(run.Operation);
-        _logger.LogInformation("Schedule {ScheduleName} queued {Queued} of {Found} video(s) of channel {ChannelId}",
-            schedule.Name, queued, found, channelId);
-        return $"Queued {queued} of {found} videos";
+        return schedule.ChannelId is int channelId && schedule.Channel != null
+            ? [new Target(channelId, null, schedule.Channel.Name)]
+            : [];
+    }
+
+    /// <summary>The batch limits of the schedule's downloads: its own, over the Settings default.</summary>
+    public BatchLimits LimitsFor(ScheduledDownload schedule) =>
+        (_settings == null ? BatchLimits.None : BatchLimits.FromSettings(_settings))
+        .With(schedule.LimitVideos, schedule.LimitMegabytes, schedule.LimitMinutes);
+
+    /// <summary>
+    /// Checks each channel and playlist as its own operation, one after another, never at once. Check and download
+    /// queues what each found as one batch on its route, as its Download All button does; check only leaves the
+    /// videos on the operations.
+    /// </summary>
+    private async Task<string> CheckTargetsAsync(ScheduledDownload schedule, IReadOnlyList<Target> targets, CheckTrigger trigger, ScheduleStops stops)
+    {
+        if (targets.Count == 0)
+        {
+            _logger.LogInformation("Schedule {ScheduleName} has nothing to check: no subscriptions", schedule.Name);
+            return "Nothing to check: no subscriptions";
+        }
+
+        var limits = LimitsFor(schedule);
+        var checkOnly = schedule.Mode == ScheduleMode.CheckOnly;
+        _logger.LogInformation("Schedule {ScheduleName} checks {Count} channel(s) and playlist(s), {Mode}, limits {Limits}",
+            schedule.Name, targets.Count, schedule.Mode, limits.Describe());
+
+        int found = 0, queued = 0, failed = 0;
+        string? lastError = null;
+        foreach (var target in targets)
+        {
+            if (_disposed)
+                break;
+
+            var run = target.ChannelId is int channelId
+                ? await _checkRunner.CheckChannelAsync(channelId, trigger)
+                : await _checkRunner.CheckPlaylistAsync(target.PlaylistId!.Value, trigger);
+            if (!run.Result.Success)
+            {
+                failed++;
+                lastError = run.Result.ErrorMessage;
+                continue;
+            }
+
+            var newVideos = run.Operation.FoundVideos.Count;
+            found += newVideos;
+            if (checkOnly || newVideos == 0)
+                continue;
+
+            var result = await _foundVideoQueuer.QueueFoundAsync(run.Operation, limits);
+            queued += result.Added;
+            if (result.Batch != null)
+                stops.Watch(result.Batch);
+            _logger.LogInformation("Schedule {ScheduleName} queued {Queued} of {Found} video(s) of {Target}",
+                schedule.Name, result.Added, newVideos, target.Name);
+        }
+
+        if (targets.Count == 1)
+        {
+            if (failed == 1)
+                return $"Check failed: {lastError}";
+            if (found == 0)
+                return "No new videos";
+            return checkOnly
+                ? $"Found {found} new videos: Download All on its check"
+                : $"Queued {queued} of {found} videos";
+        }
+
+        var summary = $"Checked {targets.Count - failed} of {targets.Count}: " + (found == 0
+            ? "no new videos"
+            : checkOnly ? $"{found} new videos wait for Download All on their checks" : $"queued {queued} of {found} videos");
+        return failed > 0 ? $"{summary}; {failed} failed ({lastError})" : summary;
+    }
+
+    /// <summary>
+    /// The batches of one run. A batch that stops at its limit adds "stopped at limit" to the schedule's last result:
+    /// in the result saved after the run, or later in the saved result.
+    /// </summary>
+    private sealed class ScheduleStops(SchedulerService owner, ScheduledDownload schedule)
+    {
+        private readonly object _lock = new();
+        private readonly List<string> _reasons = new();
+        private string? _saved;
+
+        public void Watch(DownloadBatch batch)
+        {
+            batch.Stopped += stop => _ = OnStoppedAsync(stop);
+            if (batch.Stop is { } stopped)
+                _ = OnStoppedAsync(stopped);
+        }
+
+        /// <summary>The result to save now, with the stops so far; later stops update it.</summary>
+        public string Saved(string result)
+        {
+            lock (_lock)
+            {
+                _saved = result;
+                return Describe(result, _reasons);
+            }
+        }
+
+        private static string Describe(string result, List<string> reasons) =>
+            reasons.Count == 0 ? result : $"{result}; stopped at limit ({string.Join(", ", reasons.Distinct())})";
+
+        private async Task OnStoppedAsync(BatchStop stop)
+        {
+            string? update;
+            lock (_lock)
+            {
+                _reasons.Add(stop.Reason);
+                update = _saved == null ? null : Describe(_saved, _reasons);
+            }
+
+            owner._logger.LogInformation("Schedule {ScheduleName}: a batch {Message}", schedule.Name, stop.Message);
+            if (update == null)
+                return;
+
+            try
+            {
+                await owner._repository.UpdateLastResultAsync(schedule.Id, update);
+            }
+            catch (Exception ex)
+            {
+                owner._logger.LogError(ex, "Could not save that schedule {ScheduleName} stopped at its limit", schedule.Name);
+            }
+        }
     }
 
     private void SetNextRun(ScheduledDownload schedule, DateTime now)
@@ -327,6 +516,13 @@ public class SchedulerService : IDisposable
             return;
         }
 
+        if (schedule.ScheduleType == ScheduleType.AtStartup)
+        {
+            // It runs at the next start, not by the clock
+            schedule.NextRunTime = ScheduledDownload.NotByTheClock;
+            return;
+        }
+
         if (schedule.ScheduleType == ScheduleType.Custom && !string.IsNullOrWhiteSpace(schedule.CronExpression))
         {
             // Cron times are the user's local times
@@ -335,7 +531,7 @@ public class SchedulerService : IDisposable
         }
         else
         {
-            schedule.NextRunTime = NextOccurrenceAfter(schedule.ScheduleType, schedule.NextRunTime, now);
+            schedule.NextRunTime = NextRunAfter(schedule, now);
         }
 
         _logger.LogDebug("Next run calculated: {NextRunTime} (Type: {ScheduleType})", schedule.NextRunTime, schedule.ScheduleType);
@@ -377,6 +573,54 @@ public class SchedulerService : IDisposable
 
             n++;
         }
+    }
+
+    /// <summary>
+    /// The first run of the schedule after <paramref name="now"/>, from its last due time: every N minutes counts
+    /// elapsed time; weekly on chosen days keeps its local time of day; the others as <see cref="NextOccurrenceAfter"/>.
+    /// </summary>
+    public static DateTime NextRunAfter(ScheduledDownload schedule, DateTime now, TimeZoneInfo? zone = null) => schedule.ScheduleType switch
+    {
+        ScheduleType.Interval => NextIntervalAfter(schedule.NextRunTime, schedule.IntervalMinutes, now),
+        ScheduleType.Weekly when schedule.Weekdays != ScheduleWeekdays.None => NextWeekdayAfter(schedule.NextRunTime, schedule.Weekdays, now, zone),
+        ScheduleType.AtStartup => ScheduledDownload.NotByTheClock,
+        _ => NextOccurrenceAfter(schedule.ScheduleType, schedule.NextRunTime, now, zone)
+    };
+
+    /// <summary>The first time after <paramref name="now"/> that is a whole number of intervals after <paramref name="anchor"/>, in UTC.</summary>
+    public static DateTime NextIntervalAfter(DateTime anchor, int intervalMinutes, DateTime now)
+    {
+        var start = AsUtc(anchor);
+        var nowUtc = AsUtc(now);
+        var interval = TimeSpan.FromMinutes(Math.Max(1, intervalMinutes));
+        if (start > nowUtc)
+            return start;
+        var periods = (long)((nowUtc - start).Ticks / interval.Ticks) + 1;
+        return start + TimeSpan.FromTicks(interval.Ticks * periods);
+    }
+
+    /// <summary>
+    /// The first chosen weekday after <paramref name="now"/> at the local time of day of <paramref name="anchor"/>,
+    /// in UTC; today counts when that time is still to come.
+    /// </summary>
+    public static DateTime NextWeekdayAfter(DateTime anchor, ScheduleWeekdays days, DateTime now, TimeZoneInfo? zone = null)
+    {
+        zone ??= TimeZoneInfo.Local;
+        var timeOfDay = TimeZoneInfo.ConvertTimeFromUtc(AsUtc(anchor), zone).TimeOfDay;
+        var nowUtc = AsUtc(now);
+        var today = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, zone).Date;
+        for (var day = 0; day <= 7; day++)
+        {
+            var date = today.AddDays(day);
+            if (!days.HasFlag(ScheduledDownload.ToFlag(date.DayOfWeek)))
+                continue;
+            var utc = ToUtc(date + timeOfDay, zone);
+            if (utc > nowUtc)
+                return utc;
+        }
+
+        // No day chosen: as a plain weekly schedule
+        return NextOccurrenceAfter(ScheduleType.Weekly, anchor, now, zone);
     }
 
     private static DateTime AsUtc(DateTime time) => time.Kind switch

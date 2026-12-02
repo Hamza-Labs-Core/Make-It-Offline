@@ -17,6 +17,8 @@ public static class ModuleInitializer
         var root = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", $"data-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         Environment.SetEnvironmentVariable(AppPaths.DataRootVariable, root);
+        // Downloads in tests never depend on how full the test machine's disk is
+        Environment.SetEnvironmentVariable(SystemDriveInfoProvider.FakeFreeSpaceVariable, "100000");
 
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {

@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:models="using:MakeItOffline.Avalonia.Models"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              mc:Ignorable="d" d:DesignWidth="350" d:DesignHeight="100"
              x:Class="MakeItOffline.Avalonia.Views.NotificationToastView"
              x:DataType="models:AppNotification">
@@ -40,7 +41,7 @@
                 </Border.Styles>
             </Border>
 
-            <Grid Grid.Column="1" Margin="12" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto">
+            <Grid Grid.Column="1" Margin="12" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
 
                 <!-- Icon -->
                 <Border Grid.Row="0" Grid.Column="0" Grid.RowSpan="2"
@@ -132,17 +133,33 @@
                            TextTrimming="CharacterEllipsis"
                            Margin="0,4,0,0"/>
 
-                <!-- Action Button (if present) -->
-                <Button Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
-                        Content="{Binding ActionText}"
-                        Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteActionCommand}"
-                        CommandParameter="{Binding}"
-                        IsVisible="{Binding HasAction}"
-                        Classes="PrimaryButton"
-                        HorizontalAlignment="Right"
-                        Padding="12,6"
-                        FontSize="12"
-                        Margin="0,8,0,0"/>
+                <!-- Action Buttons (if present) -->
+                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="8"
+                            Margin="0,8,0,0">
+                    <Button Content="{Binding SecondaryActionText}"
+                            Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteSecondaryActionCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding HasSecondaryAction}"
+                            Padding="12,6"
+                            FontSize="12"/>
+                    <Button Content="{Binding ActionText}"
+                            Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteActionCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding HasAction}"
+                            Classes="PrimaryButton"
+                            Padding="12,6"
+                            FontSize="12"/>
+                </StackPanel>
+
+                <!-- Errors and warnings: copy what happened, copy the log, open the log folder -->
+                <controls:LogActions Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                     Text="{Binding LogText}"
+                                     IsVisible="{Binding HasLogActions}"
+                                     HorizontalAlignment="Left"
+                                     Margin="0,8,0,0"/>
             </Grid>
         </Grid>
     </Border>

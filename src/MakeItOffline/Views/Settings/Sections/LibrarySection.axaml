@@ -1,0 +1,238 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             xmlns:settingsvm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+             xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             xmlns:services="using:MakeItOffline.Avalonia.Services"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.LibrarySection"
+             x:DataType="vm:MainWindowViewModel">
+
+    <!-- Library & storage: the library's data: export and import, the data folder, the search index, backups, and
+         the "Storage" group: drives, the free-space limit and auto-delete of old downloads. -->
+    <StackPanel>
+        <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="Your library"/>
+        <StackPanel DataContext="{Binding DataTransfer}" x:DataType="settingsvm:DataTransferViewModel">
+            <settings:SettingRow Title="Export the library"
+                                 Description="One file with your channels (with their folders and addresses), playlists, videos and their marks, tags, collections, library folders, rules and schedules. Never site logins."
+                                 Keywords="export save json data backup move computer">
+                <Button Content="Export Data" Classes="SecondaryButton"
+                        Command="{Binding ExportDataCommand}"
+                        ToolTip.Tip="Choose where to save the export"/>
+            </settings:SettingRow>
+            <settings:SettingRow Title="Import a library"
+                                 Description="Brings back an export, here or on another computer. The library is backed up first."
+                                 Keywords="import restore json data move computer">
+                <Button Content="Import Data…" Classes="SecondaryButton"
+                        Command="{Binding ImportDataCommand}"
+                        ToolTip.Tip="Bring back a library from an export file"/>
+            </settings:SettingRow>
+            <StackPanel Spacing="6" IsVisible="{Binding HasStatus}">
+                <TextBlock Classes="SettingsNote" Text="{Binding StatusText}"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy export result"/>
+            </StackPanel>
+        </StackPanel>
+        <settings:SettingRow Title="Data folder"
+                             Description="Where the library database, logs and backups are kept. Videos are in the download folder."
+                             Keywords="database data folder logs open">
+            <Button Content="Open Folder" Classes="SecondaryButton" Click="OpenDataFolder_Click"
+                    AutomationProperties.Name="Open data folder"
+                    ToolTip.Tip="Show the data folder in the file manager"/>
+        </settings:SettingRow>
+
+        <StackPanel DataContext="{Binding SearchIndex}" x:DataType="settingsvm:SearchIndexSettingsViewModel">
+            <settings:SettingRow Title="Search index"
+                                 Description="Indexes every video's title, description and uploader again. Use it when the Library search misses videos."
+                                 Keywords="search index rebuild fts find missing">
+                <Button Content="Rebuild search index" Classes="SecondaryButton"
+                        Command="{Binding RebuildSearchIndexCommand}"
+                        ToolTip.Tip="Index every video again"/>
+            </settings:SettingRow>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4"/>
+            <StackPanel Spacing="6"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock x:Name="SearchIndexStatus" Text="{Binding StatusText}" Classes="SettingsNote"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"
+                                     IsVisible="{Binding IsError}"/>
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="Backups"/>
+        <StackPanel DataContext="{Binding Backups}" x:DataType="settingsvm:BackupSettingsViewModel">
+            <settings:SettingRow Title="Back up the library"
+                                 Description="Copies of the library database, kept in the backups folder."
+                                 Keywords="backup copy database automatic">
+                <ComboBox AutomationProperties.Name="Backup mode" Width="200"
+                          ItemsSource="{Binding Modes}"
+                          SelectedItem="{Binding SelectedMode}"
+                          ToolTip.Tip="Off: none. Keep one: a copy at every start, replacing the last. Daily: one a day. Every start: a copy at every start.">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="settingsvm:BackupModeOption">
+                            <TextBlock Text="{Binding Label}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Backups to keep"
+                                 Description="Older ones are deleted."
+                                 Keywords="backup count keep"
+                                 IsVisible="{Binding ShowKeepCount}">
+                <NumericUpDown AutomationProperties.Name="Backups to keep" Width="120"
+                               Minimum="1" Maximum="100" Increment="1" FormatString="0"
+                               Value="{Binding Settings.Backup.KeepCount}"/>
+            </settings:SettingRow>
+            <TextBlock Classes="SettingsNote" Margin="0,8,0,0" Text="{Binding SummaryText}"/>
+            <WrapPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="Back up now" Classes="SecondaryButton" Margin="0,0,8,6"
+                        Command="{Binding BackUpNowCommand}"
+                        ToolTip.Tip="Make a copy of the library database now"/>
+                <Button Content="Open backups folder" Classes="SecondaryButton" Margin="0,0,8,6"
+                        Command="{Binding OpenBackupsFolderCommand}"
+                        ToolTip.Tip="{Binding BackupsFolder}"/>
+                <Button Content="Restore from backup…" Classes="SecondaryButton" Margin="0,0,8,6"
+                        Command="{Binding RestoreFromBackupCommand}"
+                        ToolTip.Tip="Replace the library with a backup; the app restarts"/>
+            </WrapPanel>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4"/>
+            <StackPanel Spacing="6"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding StatusText}" Classes="SettingsNote"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"/>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Storage: drives, Analyze, the free-space limit and auto-delete -->
+        <TextBlock Classes="SettingsGroupTitle" Text="Storage"/>
+        <StackPanel x:Name="StoragePart" DataContext="{Binding Storage}" x:DataType="settingsvm:StorageSettingsViewModel">
+            <settings:SettingRow Title="Drives"
+                                 Description="{Binding DrivesText}"
+                                 Keywords="drives disk free space storage">
+                <Button Content="Refresh drives" Classes="SecondaryButton"
+                        Command="{Binding RefreshDrivesCommand}"
+                        ToolTip.Tip="Read the free space of every drive again"/>
+            </settings:SettingRow>
+            <ItemsControl ItemsSource="{Binding Drives}" AutomationProperties.Name="Drives" Margin="0,0,0,8">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="services:DriveUsage">
+                        <Grid ColumnDefinitions="90,*" Margin="0,2" ToolTip.Tip="{Binding FoldersText}">
+                            <TextBlock Text="{Binding Root}" FontWeight="SemiBold" Classes="SettingsNote"/>
+                            <TextBlock Grid.Column="1" Text="{Binding SpaceText}" Classes="SettingsNote"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <settings:SettingRow Title="Pause downloads below"
+                                 Description="When the drive a video goes to has less free space than this (0 = off). Resume all checks again."
+                                 Keywords="disk space free low pause gigabytes storage">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown AutomationProperties.Name="Pause below free GB" Width="120"
+                                   Minimum="0" Maximum="100000" Increment="1" FormatString="0.##"
+                                   Value="{Binding Settings.PauseDownloadsBelowFreeGb}"/>
+                    <TextBlock Text="GB free" Classes="Meta"/>
+                </StackPanel>
+            </settings:SettingRow>
+            <settings:SettingRow Title="Library size"
+                                 Description="Counts the downloaded videos and the space they take: the largest videos and the size per channel."
+                                 Keywords="analyze size space largest channel storage totals">
+                <Button Content="Analyze" Classes="SecondaryButton"
+                        Command="{Binding AnalyzeCommand}"
+                        ToolTip.Tip="Count the downloaded videos and the space they take"/>
+            </settings:SettingRow>
+            <StackPanel Spacing="4" IsVisible="{Binding HasTotals}" Margin="0,0,0,8">
+                <TextBlock Text="{Binding Totals.Summary, FallbackValue={x:Null}}" FontWeight="SemiBold"
+                           Classes="SettingsNote" AutomationProperties.Name="Library totals"/>
+                <TextBlock Text="Largest videos" Classes="SettingsNote"/>
+                <ItemsControl ItemsSource="{Binding Totals.Largest, FallbackValue={x:Null}}" AutomationProperties.Name="Largest videos">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="services:StorageVideo">
+                            <TextBlock Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="Size per channel" Classes="SettingsNote"/>
+                <ItemsControl ItemsSource="{Binding Totals.ByChannel, FallbackValue={x:Null}}" AutomationProperties.Name="Size per channel">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="services:StorageChannel">
+                            <TextBlock Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <settings:SettingRow Title="Auto-delete"
+                                 Description="The master switch. Every day it deletes old downloaded video files of the channels, playlists and library folders whose menu has Auto-delete… on; nothing else is deleted, and while this is off nothing is deleted anywhere. Turning it on asks first. Archived videos are never deleted; videos on a drive that is not connected are skipped. The video stays in the library as removed; Download again brings it back."
+                                 Keywords="auto-delete delete old downloads clean free space storage master channel playlist folder">
+                <ToggleSwitch AutomationProperties.Name="Auto-delete old downloads" OnContent="" OffContent=""
+                              IsChecked="{Binding AutoDeleteSwitch}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Older than"
+                                 Description="Days since the download. The default; a channel, playlist or folder can have its own. When a video is in several, the longest applies."
+                                 Keywords="auto-delete days age old">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown AutomationProperties.Name="Auto-delete after days" Width="120"
+                                   Minimum="1" Maximum="36500" Increment="1" FormatString="0"
+                                   Value="{Binding Settings.AutoDeleteOlderThanDays}"/>
+                    <TextBlock Text="days" Classes="Meta"/>
+                </StackPanel>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Only if watched"
+                                 Keywords="auto-delete watched">
+                <ToggleSwitch AutomationProperties.Name="Auto-delete only watched" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.AutoDeleteOnlyWatched}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Keep favourites"
+                                 Keywords="auto-delete favourites favorites keep">
+                <ToggleSwitch AutomationProperties.Name="Auto-delete keeps favourites" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.AutoDeleteKeepFavorites}"/>
+            </settings:SettingRow>
+            <WrapPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="Preview auto-delete" Classes="SecondaryButton" Margin="0,0,8,6"
+                        Command="{Binding PreviewDeleteCommand}"
+                        ToolTip.Tip="List what these settings would delete, without deleting anything"/>
+                <Button Content="Delete now" Classes="SecondaryButton" Margin="0,0,8,6"
+                        Command="{Binding DeleteNowCommand}"
+                        ToolTip.Tip="Delete what Preview lists, after you confirm"/>
+            </WrapPanel>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4"/>
+            <TextBlock Text="{Binding PreviewText}" Classes="SettingsNote"
+                       IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       AutomationProperties.Name="Auto-delete preview"/>
+            <ItemsControl ItemsSource="{Binding PreviewGroups}" AutomationProperties.Name="Auto-delete per item">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ScrollViewer MaxHeight="180" IsVisible="{Binding HasCandidates}">
+                <ItemsControl ItemsSource="{Binding Candidates}" AutomationProperties.Name="Videos to delete">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="services:AutoDeleteCandidate">
+                            <TextBlock Text="{Binding Text}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding FilePath}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <Border Classes="Card" Padding="8" Margin="0,6,0,0" IsVisible="{Binding IsConfirmingDelete}">
+                <StackPanel Spacing="6">
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                               Text="Delete the files of the videos listed above? This cannot be undone. Their library entries are kept."/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Confirm delete" Command="{Binding ConfirmDeleteCommand}" Classes="SecondaryButton"/>
+                        <Button Content="Cancel delete" Command="{Binding CancelDeleteCommand}" Classes="SecondaryButton"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <StackPanel Spacing="6" Margin="0,6,0,0"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding StatusText}" Classes="SettingsNote" AutomationProperties.Name="Storage result"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy storage result"/>
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

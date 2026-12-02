@@ -1,0 +1,142 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:views="using:MakeItOffline.Avalonia.Views"
+             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="260"
+             x:Class="MakeItOffline.Avalonia.Views.Controls.LibraryFiltersPanel"
+             x:DataType="vm:LibraryFiltersViewModel">
+
+  <Design.DataContext>
+    <vm:LibraryFiltersViewModel />
+  </Design.DataContext>
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.FilterLabel">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel x:Name="LibraryFilters" Spacing="12">
+    <WrapPanel Orientation="Horizontal">
+      <!-- Uploader -->
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Uploader" />
+        <TextBox AutomationProperties.Name="Uploader"
+                 Text="{Binding Uploader}"
+                 Watermark="Part of the name"
+                 Width="200" />
+      </StackPanel>
+
+      <!-- Length -->
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Length (minutes)" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <NumericUpDown AutomationProperties.Name="Shortest (minutes)"
+                         Value="{Binding MinDurationMinutes}"
+                         Watermark="Min"
+                         Minimum="0"
+                         FormatString="0.##"
+                         Width="110" />
+          <TextBlock Text="to" VerticalAlignment="Center" />
+          <NumericUpDown AutomationProperties.Name="Longest (minutes)"
+                         Value="{Binding MaxDurationMinutes}"
+                         Watermark="Max"
+                         Minimum="0"
+                         FormatString="0.##"
+                         Width="110" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- File size -->
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="File size (MB)" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <NumericUpDown AutomationProperties.Name="Smallest (MB)"
+                         Value="{Binding MinFileSizeMB}"
+                         Watermark="Min"
+                         Minimum="0"
+                         FormatString="0.##"
+                         Width="110" />
+          <TextBlock Text="to" VerticalAlignment="Center" />
+          <NumericUpDown AutomationProperties.Name="Largest (MB)"
+                         Value="{Binding MaxFileSizeMB}"
+                         Watermark="Max"
+                         Minimum="0"
+                         FormatString="0.##"
+                         Width="110" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Quality and format -->
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Quality" />
+        <TextBox AutomationProperties.Name="Quality"
+                 Text="{Binding Quality}"
+                 Watermark="e.g. 1080p"
+                 Width="120" />
+      </StackPanel>
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Format" />
+        <TextBox AutomationProperties.Name="Format"
+                 Text="{Binding Format}"
+                 Watermark="e.g. mp4"
+                 Width="120" />
+      </StackPanel>
+
+      <!-- Tag: the same filter as the Tags section of the sidebar; it applies at once -->
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Tag" />
+        <ComboBox AutomationProperties.Name="Filter by tag"
+                  PlaceholderText="Any tag"
+                  Width="180"
+                  ItemsSource="{Binding $parent[views:LibraryView].((vm:LibraryViewModel)DataContext).AllTags, FallbackValue={x:Null}}"
+                  SelectedItem="{Binding $parent[views:LibraryView].((vm:LibraryViewModel)DataContext).SelectedTagFilter, FallbackValue={x:Null}}"
+                  ToolTip.Tip="Only videos with this tag. Reset filters clears it.">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:TagViewModel">
+              <TextBlock Text="{Binding Name}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+      </StackPanel>
+    </WrapPanel>
+
+    <WrapPanel Orientation="Horizontal">
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Downloaded after" />
+        <DatePicker AutomationProperties.Name="Downloaded after"
+                    SelectedDate="{Binding DownloadedAfter}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Downloaded before" />
+        <DatePicker AutomationProperties.Name="Downloaded before"
+                    SelectedDate="{Binding DownloadedBefore}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Uploaded after" />
+        <DatePicker AutomationProperties.Name="Uploaded after"
+                    SelectedDate="{Binding UploadedAfter}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,16,8">
+        <TextBlock Classes="FilterLabel" Text="Uploaded before" />
+        <DatePicker AutomationProperties.Name="Uploaded before"
+                    SelectedDate="{Binding UploadedBefore}" />
+      </StackPanel>
+    </WrapPanel>
+
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button Content="Save search…"
+              Command="{Binding RequestSaveCommand}"
+              ToolTip.Tip="Keep this search, Show and these filters under a name in the sidebar" />
+      <Button Content="Reset filters"
+              Command="{Binding ResetCommand}" />
+      <Button Content="Apply"
+              Classes="PrimaryButton"
+              Command="{Binding ApplyCommand}" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

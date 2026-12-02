@@ -403,6 +403,37 @@ public class DownloadQueueManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AFullDrive_ShouldPauseTheQueueOnce_AndResumeAllShouldCheckThoseDownloadsAgain()
+    {
+        await _queueManager.AddToQueueAsync("https://example.com/full-1");
+        await _queueManager.AddToQueueAsync("https://example.com/full-2");
+        await _queueManager.StartQueueAsync();
+        var messages = new System.Collections.Generic.List<string>();
+        _queueManager.PausedForDiskSpace += (_, message) => messages.Add(message);
+        foreach (var item in _queueManager.QueueItems)
+        {
+            item.Status = DownloadStatus.Failed;
+            item.ErrorType = YtDlpErrorType.InsufficientDiskSpace;
+            item.ErrorMessage = "Not enough free space on D:";
+        }
+
+        // Two downloads hit the full drive at the same time: one message
+        _queueManager.PauseForDiskSpace(_queueManager.QueueItems[0]);
+        _queueManager.PauseForDiskSpace(_queueManager.QueueItems[1]);
+
+        Assert.Equal(["Not enough free space on D:"], messages);
+        Assert.True(_queueManager.IsPausedForDiskSpace);
+        Assert.True(_queueManager.IsPausedByUser);
+
+        await _queueManager.ResumeAllAsync();
+
+        Assert.False(_queueManager.IsPausedForDiskSpace);
+        Assert.False(_queueManager.IsPausedByUser);
+        Assert.DoesNotContain(_queueManager.QueueItems, q => q.Status == DownloadStatus.Failed);
+        await _queueManager.StopQueueAsync();
+    }
+
+    [Fact]
     public async Task CancelDownloadAsync_ShouldNotWaitForTheProcessToEnd()
     {
         var (item, stopped) = await AddRunningItemAsync(TimeSpan.FromSeconds(5));

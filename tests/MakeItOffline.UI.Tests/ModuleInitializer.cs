@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using DiffEngine;
 using MakeItOffline.Avalonia.Services;
@@ -8,6 +9,9 @@ namespace MakeItOffline.UI.Tests;
 
 public static class ModuleInitializer
 {
+    // CA2255 is for libraries that others load; this test assembly must redirect app data before any test runs
+    [SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries",
+        Justification = "Test assembly: app data must be redirected before the first test touches it")]
     [ModuleInitializer]
     public static void Init()
     {

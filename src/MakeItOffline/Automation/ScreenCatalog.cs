@@ -39,7 +39,7 @@ public sealed class ScreenCatalog
             new("library", "Video library", true, () => Navigate(m => m.NavigateToLibraryCommand)),
             new("queue", "Download queue, operations and terminals", true, () => Navigate(m => m.NavigateToQueueCommand)),
             new("subscriptions", "Channels and playlists", true, () => Navigate(m => m.NavigateToSubscriptionsCommand)),
-            new("settings", "Settings panel", true, () => Run(m => m.NavigateToSettingsCommand)),
+            new("settings", "Settings panel, with the name of a page to show it (General, Downloads, Quality, Subtitles, Subscriptions, Network, Library, Tools, Advanced)", true, OpenSettingsAsync),
             new("add-download", "Add Download form", true, () => Run(m => m.ShowAddDownloadDialogCommand)),
             new("add-url", "Add URL form of the queue", true, () => OpenIn(m => m.NavigateToQueueCommand, "#AddUrlButton")),
             new("add-urls", "Add Multiple URLs form of the queue", true, () => OpenIn(m => m.NavigateToQueueCommand, "Add multiple URLs")),
@@ -54,7 +54,17 @@ public sealed class ScreenCatalog
 
             new("notification", "Notification, with an example", true, () =>
             {
-                Get<INotificationService>().ShowUpdate("Example", "This is an example notification.", () => { }, "Do it");
+                // Two actions, like a livestream that went live: "Record" beside "Open in browser"
+                Get<INotificationService>().Show(new AppNotification
+                {
+                    Type = NotificationType.Update,
+                    Title = "Example",
+                    Message = "This is an example notification.",
+                    ActionText = "Do it",
+                    OnAction = () => { },
+                    SecondaryActionText = "Later",
+                    OnSecondaryAction = () => { }
+                });
                 return Task.CompletedTask;
             }),
             new("job", "Background job in the status bar, with an example", true, () =>
@@ -63,29 +73,12 @@ public sealed class ScreenCatalog
                 return Task.CompletedTask;
             }),
 
-            new("settings-window", "Detailed settings window", false, () =>
-                Show(new SettingsWindow { DataContext = Main })),
-            new("search", "Search with filters and saved searches", false, () =>
-                Host("Search", new SearchView { DataContext = new SearchViewModel(Get<IVideoRepository>()) })),
             new("player", "Video player, with the title of a video to play it", false, OpenPlayerAsync),
-            new("tags", "Tag selection", false, () =>
-                Host("Tags", new TagInputControl
-                {
-                    DataContext = new TagSelectionViewModel(Get<ITagRepository>(), Get<IVideoRepository>())
-                })),
-            new("bandwidth-settings", "Bandwidth limits and schedule", false, () =>
-                Host("Bandwidth", new BandwidthSettingsPanel { DataContext = Create<BandwidthSettingsViewModel>() })),
-            new("subtitle-settings", "Subtitle languages and formats", false, () =>
-                Host("Subtitles", new SubtitleSettingsPanel { DataContext = Create<SubtitleSettingsViewModel>() })),
-            new("clipboard-settings", "Clipboard monitoring", false, () =>
-                Host("Clipboard", new ClipboardMonitorSettingsPanel { DataContext = Get<AppSettings>().ClipboardMonitor })),
             new("translation-settings", "Subtitle translation account", false, () =>
                 Host("Translation", new TranslationSettingsPanel
                 {
                     DataContext = new TranslationSettingsViewModel(Get<ISettingsService>())
-                })),
-            new("update-settings", "yt-dlp updates", false, () =>
-                Host("Updates", new UpdateSettingsPanel { DataContext = Create<UpdateSettingsViewModel>() }))
+                }))
         ];
     }
 
@@ -128,12 +121,18 @@ public sealed class ScreenCatalog
             subscriptions.CloseAddSubscriptionDialogCommand.Execute(null);
             subscriptions.CloseChannelDetailsCommand.Execute(null);
             subscriptions.Import.CloseCommand.Execute(null);
+            subscriptions.LibraryFolders?.CancelCommand.Execute(null);
         }
 
         if (viewModels.Resolve("Library") is LibraryViewModel library)
         {
             library.CancelDeleteVideoCommand.Execute(null);
             library.CancelAddToLibraryFolderCommand.Execute(null);
+            library.CloseTagEditorCommand.Execute(null);
+            library.CloseTagManagerCommand.Execute(null);
+            library.CancelCollectionEditorCommand.Execute(null);
+            library.CancelAddToCollectionCommand.Execute(null);
+            library.CancelDeleteCollectionCommand.Execute(null);
             library.DismissActionResultCommand.Execute(null);
             library.IsSelectionMode = false;
             if (library.FolderTreeViewModel is { } folders)
@@ -170,6 +169,24 @@ public sealed class ScreenCatalog
         where T : notnull => _services.GetRequiredService<T>();
 
     private T Create<T>() => ActivatorUtilities.CreateInstance<T>(_services);
+
+    /// <summary>Open Settings, on the page the argument names.</summary>
+    private Task OpenSettingsAsync()
+    {
+        var main = Main;
+        main.NavigateToSettingsCommand.Execute(null);
+        if (!string.IsNullOrWhiteSpace(_argument))
+        {
+            var section = Enum.TryParse<SettingsSection>(_argument.Trim(), ignoreCase: true, out var parsed)
+                ? parsed
+                : main.SettingsScreen.Categories.FirstOrDefault(c => string.Equals(c.Title, _argument.Trim(), StringComparison.OrdinalIgnoreCase))?.Section
+                  ?? throw new AutomationException(
+                      $"There is no Settings page '{_argument}'. Pages: {string.Join(", ", Enum.GetNames<SettingsSection>())}");
+            main.SettingsScreen.ShowSection(section);
+        }
+
+        return Task.CompletedTask;
+    }
 
     private Task Run(Func<MainWindowViewModel, IRelayCommand> getCommand)
     {

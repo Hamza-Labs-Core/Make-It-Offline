@@ -47,14 +47,19 @@ public enum YtDlpErrorType
     /// <summary>FFmpeg could not merge or convert the downloaded files ("Conversion failed!")</summary>
     ConversionFailed,
     /// <summary>yt-dlp does not know an option the app asks for ("no such option"): it needs an update</summary>
-    OutdatedYtDlp
+    OutdatedYtDlp,
+    /// <summary>The drive the video goes to is (nearly) full: the queue pauses until the user resumes it</summary>
+    InsufficientDiskSpace
 }
 
 /// <summary>
 /// Service for downloading videos using yt-dlp with database persistence and comprehensive telemetry
 /// </summary>
-public class DownloadService
+public partial class DownloadService
 {
+    /// <summary>Reads the free space of the drive a download goes to (tests use fake drives).</summary>
+    public IDriveInfoProvider DriveSpace { get; set; } = SystemDriveInfoProvider.Instance;
+
     private readonly IYtDlpRunner _ytdl;
     private readonly SemaphoreSlim _throttle;
     private readonly object _throttleSync = new();
@@ -76,7 +81,7 @@ public class DownloadService
 
     /// <summary>The app's own download folder: the one set in Settings, or Videos\Make-It-Offline.</summary>
     public static string AppDownloadFolder(AppSettings? settings) => string.IsNullOrWhiteSpace(settings?.DownloadFolder)
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Make-It-Offline")
+        ? AppPaths.DefaultDownloadFolder
         : settings.DownloadFolder;
 
     public DownloadService(
@@ -435,6 +440,12 @@ public class DownloadService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (attempt + 1 >= attempts || !ShouldCycleRoute(item.Url, item.ErrorType))
                     return false;
+                // Another server would start the recording again from nothing
+                if (item.IsLiveRecording && item.DownloadedBytes > 0)
+                {
+                    _logger.LogWarning("Not switching VPN server for a recording that has started: {Url}", item.Url);
+                    return false;
+                }
 
                 previousRoute = route.Name;
                 item.Status = Models.DownloadStatus.Downloading;
@@ -474,11 +485,15 @@ public class DownloadService
             downloadId, item.Url, profile?.Name ?? "Default", activeRoute ?? VpnRoutes.Direct);
 
         SyncThrottleCapacity();
-        await _throttle.WaitAsync(cancellationToken);
+        // Recordings have their own limit in the queue, so one long stream does not hold a download slot
+        var throttled = !item.IsLiveRecording;
+        if (throttled)
+            await _throttle.WaitAsync(cancellationToken);
         _logger.LogDebug("Throttle acquired: DownloadId={DownloadId}, AvailableSlots={Available}",
             downloadId, _throttle.CurrentCount);
 
         Video? videoEntity = null;
+        AppliedLogin? login = null;
         var output = new DownloadOutput(terminal);
         var outputCapture = new OutputCaptureProgress(output);
         long? fileSizeBytes = null;
@@ -647,6 +662,9 @@ public class DownloadService
             SyncRunnerSettings();
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
             var options = BuildOptionsFromProfile(profile, item.Url);
+            login = await ApplyAuthenticationOptions(item.Url, options);
+            output.Secret = login?.Secret;
+            LiveRecording.ApplyOptions(options, item, _settings.Livestreams);
             var vpnGateways = _settings.VpnGateways;
             VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
@@ -690,6 +708,17 @@ public class DownloadService
                     $"({ownFolder}) is on a drive that is not available. Connect the drive and retry.");
             }
 
+            // A drive below the free-space limit (Settings > Storage) stops the download before yt-dlp runs
+            var lowSpace = DiskSpace.BelowLimit(options.Output ?? currentOutput, _settings.PauseDownloadsBelowFreeGb, DriveSpace);
+            if (lowSpace != null)
+            {
+                _logger.LogWarning("Not starting {Url}: drive {Drive} has {Free} free, below the limit of {Limit} GB",
+                    item.Url, lowSpace.Root, DiskSpace.Format(lowSpace.FreeBytes), _settings.PauseDownloadsBelowFreeGb);
+                throw Exceptions.DownloadException.InsufficientDiskSpace(
+                    item.Url, DiskSpace.GbToBytes(_settings.PauseDownloadsBelowFreeGb),
+                    DiskSpace.LowSpaceMessage(lowSpace, _settings.PauseDownloadsBelowFreeGb));
+            }
+
             // yt-dlp writes the final path into this file as UTF-8. Console output can lose non-Latin
             // characters (Arabic titles came back blank), so it is not trusted for the saved path.
             var finalPathFile = Path.Combine(Path.GetTempPath(), $"mio-final-path-{downloadId:N}.txt");
@@ -712,6 +741,7 @@ public class DownloadService
             var fetchOptions = BuildFetchOptions();
             VpnRoutes.Apply(fetchOptions, vpnGateways, activeRoute);
             fetchOptions.Format = options.Format;
+            login?.ApplyTo(fetchOptions);
             var metadataResult = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
             VideoData? videoData = metadataResult?.Data;
 
@@ -748,10 +778,11 @@ public class DownloadService
                 downloadId, videoData?.Title ?? item.Title, DownloadFolder);
 
             var downloadStartUtc = DateTime.UtcNow;
+            IProgress<string> lineOutput = item.IsLiveRecording ? new LiveRecording.ProgressOutput(item, outputCapture) : outputCapture;
             var result = await _ytdl.RunVideoDownloadAsync(
                 item.Url,
                 progress: progressReporter,
-                output: outputCapture,
+                output: lineOutput,
                 ct: cancellationToken,
                 overrideOptions: options);
 
@@ -777,7 +808,7 @@ public class DownloadService
                 result = await _ytdl.RunVideoDownloadAsync(
                     item.Url,
                     progress: progressReporter,
-                    output: outputCapture,
+                    output: lineOutput,
                     ct: cancellationToken,
                     overrideOptions: options);
             }
@@ -791,7 +822,7 @@ public class DownloadService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, ReusedParts={ReusedParts}, Error={Error}",
-                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" | ", reusedParts), string.Join(" ", result.ErrorOutput ?? []));
+                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" | ", reusedParts), LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret));
                 if (reusedParts.Count > 0)
                 {
                     terminal.AppendLine("FFmpeg could not merge the video and audio. Parts left by an earlier, unfinished download were reused and may be damaged; downloading them again:");
@@ -820,7 +851,7 @@ public class DownloadService
                 result = await _ytdl.RunVideoDownloadAsync(
                     item.Url,
                     progress: progressReporter,
-                    output: outputCapture,
+                    output: lineOutput,
                     ct: cancellationToken,
                     overrideOptions: options);
             }
@@ -843,7 +874,7 @@ public class DownloadService
 
                 DiscoverSidecarFiles(videoEntity, outputPath);
                 if (_settings.Download?.DownloadDubs ?? true)
-                    await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken);
+                    await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken, login);
 
                 // Use metadata if available
                 if (videoData != null)
@@ -863,6 +894,9 @@ public class DownloadService
 
                 videoEntity.Status = Models.Data.DownloadStatus.Complete;
                 videoEntity.DownloadedAt = DateTime.UtcNow;
+                VideoMarks.MarkNew(videoEntity, videoEntity.DownloadedAt.Value);
+                MarkRecordingFinished(videoEntity, item);
+                videoEntity.FileRemovedAt = null;
 
                 // Cleanup partial file on successful download
                 if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))
@@ -905,14 +939,20 @@ public class DownloadService
 
                 return true;
             }
+            else if (item.IsLiveRecording && item.StopRecordingRequested && videoEntity != null)
+            {
+                return await KeepStoppedRecordingAsync(videoEntity, output, item, terminal);
+            }
             else
             {
                 stopwatch.Stop();
+                if (videoEntity != null)
+                    MarkRecordingInterrupted(videoEntity, item);
 
                 // Update video entity with failure
                 var errorLines = YtDlpOutput.GetErrors(result.ErrorOutput);
                 var errorMessage = errorLines.Length > 0
-                    ? string.Join("\n", errorLines)
+                    ? LoginConfigFiles.Redact(string.Join("\n", errorLines), login?.Secret)
                     : "Download failed";
 
                 // Parse and classify the error type
@@ -943,7 +983,7 @@ public class DownloadService
                 await _videoRepository.UpdateAsync(videoEntity);
 
                 _logger.LogError("Download failed: DownloadId={DownloadId}, URL={Url}, Duration={Duration}s, Error={ErrorMessage}",
-                    downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, string.Join("\n", result.ErrorOutput ?? []));
+                    downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, LoginConfigFiles.Redact(string.Join("\n", result.ErrorOutput ?? []), login?.Secret));
 
                 item.Status = Models.DownloadStatus.Failed;
                 item.ErrorMessage = errorMessage;
@@ -956,9 +996,15 @@ public class DownloadService
                 return false;
             }
         }
+        catch (OperationCanceledException) when (item.IsLiveRecording && item.StopRecordingRequested && videoEntity != null)
+        {
+            return await KeepStoppedRecordingAsync(videoEntity, output, item, terminal);
+        }
         catch (OperationCanceledException)
         {
             stopwatch.Stop();
+            if (videoEntity != null)
+                MarkRecordingInterrupted(videoEntity, item);
 
             _logger.LogWarning("Download cancelled: DownloadId={DownloadId}, URL={Url}, VideoId={VideoId}, Duration={Duration}s",
                 downloadId, item.Url, videoEntity?.Id, stopwatch.Elapsed.TotalSeconds);
@@ -1036,7 +1082,9 @@ public class DownloadService
 
             item.Status = Models.DownloadStatus.Failed;
             item.ErrorMessage = ex.Message;
-            item.ErrorType = ParseYtDlpError([ex.Message], item.Url);
+            item.ErrorType = ex is Exceptions.DownloadException { ErrorType: Exceptions.DownloadErrorType.InsufficientDiskSpace }
+                ? YtDlpErrorType.InsufficientDiskSpace
+                : ParseYtDlpError([ex.Message], item.Url);
             item.ProgressInfo = "Failed";
 
             terminal.AppendLine(new string('-', 50));
@@ -1047,7 +1095,10 @@ public class DownloadService
         }
         finally
         {
-            _throttle.Release();
+            // Also after a failure or a cancel; a crash leaves it for RemoveLeftovers at the next start
+            LoginConfigFiles.Delete(login?.ConfigFile);
+            if (throttled)
+                _throttle.Release();
             _logger.LogDebug("Throttle released: DownloadId={DownloadId}, AvailableSlots={Available}",
                 downloadId, _throttle.CurrentCount);
         }
@@ -1062,6 +1113,7 @@ public class DownloadService
 
         options.AddCustomOption("--encoding", "utf-8");
         ApplyCookieAuthenticationFromSettings(options);
+        ApplyNetworkSettings(options, limitSpeed: false);
         ApplyJavaScriptRuntime(options);
 
         return options;
@@ -1105,12 +1157,7 @@ public class DownloadService
             options.WriteDescription = true;
         }
 
-        var subtitleArgs = GetSubtitleOptionsFromSettings(profile);
-        if (subtitleArgs.Count == 0 && (_settings.Download?.WriteSubtitles ?? true))
-        {
-            subtitleArgs = [.. AllCreatorSubtitles];
-        }
-        ApplySubtitleArgs(options, subtitleArgs);
+        ApplySubtitleArgs(options, GetSubtitleOptionsFromSettings(profile));
         ApplySponsorBlock(options, profile);
 
         if (profile == null)
@@ -1125,6 +1172,7 @@ public class DownloadService
 
         // Apply cookie authentication from settings (for YouTube bot detection bypass)
         ApplyCookieAuthenticationFromSettings(options);
+        ApplyNetworkSettings(options, limitSpeed: true);
         ApplyJavaScriptRuntime(options);
 
         // YoutubeDLSharp asks for the name of the file, which makes yt-dlp silent, and for files without ".part"
@@ -1133,12 +1181,7 @@ public class DownloadService
         options.AddCustomOption("--progress-delta", "1");
         options.AddCustomOption("--part", true);
 
-        // Apply authentication credentials if available
-        if (!string.IsNullOrEmpty(url) && _credentialService != null)
-        {
-            ApplyAuthenticationOptions(url, options).GetAwaiter().GetResult();
-        }
-
+        // A site login is added by the download itself (ApplyAuthenticationOptions), which also removes its file
         return options;
     }
 
@@ -1150,8 +1193,9 @@ public class DownloadService
         (App.ServiceProvider?.GetService(typeof(INotificationService)) as INotificationService)?.ShowWarning(title, message, 10);
 
     /// <summary>
-    /// Marks or removes SponsorBlock segments as chosen in Settings. A profile's own --sponsorblock-* arguments
-    /// win over the setting. Skipped, with a warning, when FFmpeg cannot be found, since both need it.
+    /// Marks or removes SponsorBlock segments as chosen in Settings, or in the profile (e.g. a channel's profile).
+    /// A profile's own --sponsorblock-* arguments win over both. The categories always come from Settings.
+    /// Skipped, with a warning, when FFmpeg cannot be found, since both need it.
     /// </summary>
     private void ApplySponsorBlock(OptionSet options, DownloadProfile? profile)
     {
@@ -1165,16 +1209,19 @@ public class DownloadService
         }
 
         var download = _settings.Download;
-        if (download == null || download.SponsorBlockMode == SponsorBlockMode.Off)
+        var mode = profile?.SponsorBlockMode ?? download?.SponsorBlockMode ?? SponsorBlockMode.Off;
+        if (profile?.SponsorBlockMode != null)
+            _logger.LogInformation("SponsorBlock from profile {Profile}: {Mode}", profile.Name, mode);
+        if (mode == SponsorBlockMode.Off)
             return;
 
         var categories = SponsorBlockCategory.All
-            .Where(c => download.SponsorBlockCategories?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true)
+            .Where(c => (download?.SponsorBlockCategories ?? [.. SponsorBlockCategory.Defaults]).Contains(c.Id, StringComparer.OrdinalIgnoreCase))
             .Select(c => c.Id)
             .ToList();
         if (categories.Count == 0)
         {
-            _logger.LogWarning("SponsorBlock is {Mode} but no category is ticked; nothing to do", download.SponsorBlockMode);
+            _logger.LogWarning("SponsorBlock is {Mode} but no category is ticked; nothing to do", mode);
             return;
         }
 
@@ -1187,9 +1234,9 @@ public class DownloadService
             return;
         }
 
-        var modeOption = download.SponsorBlockMode == SponsorBlockMode.Remove ? "--sponsorblock-remove" : "--sponsorblock-mark";
+        var modeOption = mode == SponsorBlockMode.Remove ? "--sponsorblock-remove" : "--sponsorblock-mark";
         options.AddCustomOption(modeOption, string.Join(",", categories));
-        if (!string.IsNullOrWhiteSpace(download.SponsorBlockApiUrl))
+        if (!string.IsNullOrWhiteSpace(download?.SponsorBlockApiUrl))
             options.AddCustomOption("--sponsorblock-api", download.SponsorBlockApiUrl.Trim());
         _logger.LogDebug("SponsorBlock: {Option} {Categories}", modeOption, string.Join(",", categories));
     }
@@ -1512,12 +1559,7 @@ public class DownloadService
             }
         }
 
-        // Embedding options
-        if (profile.EmbedSubtitles)
-        {
-            options.EmbedSubs = true;
-        }
-
+        // Embedding subtitles is part of the profile's subtitle choice (GetSubtitleOptionsFromSettings)
         if (profile.EmbedThumbnail)
         {
             options.EmbedThumbnail = true;
@@ -1544,20 +1586,6 @@ public class DownloadService
         }
 
         ApplyCustomArguments(profile, options);
-
-        // Apply bandwidth limiting options
-        var bandwidthOptions = GetBandwidthOptionsFromSettings();
-        if (bandwidthOptions.Count > 0)
-        {
-            _logger.LogDebug("Applying bandwidth limiting: {BandwidthOptions}", string.Join(" ", bandwidthOptions));
-        }
-
-        // Apply proxy settings
-        var proxyOptions = GetProxyOptionsFromSettings();
-        if (proxyOptions.Count > 0)
-        {
-            _logger.LogDebug("Applying proxy settings: {ProxyOptions}", string.Join(" ", proxyOptions));
-        }
 
         // Apply cookie authentication settings
         var cookieOptions = GetCookieOptionsFromSettings();
@@ -1634,76 +1662,92 @@ public class DownloadService
         int.TryParse(quality?.Trim().TrimEnd('k', 'K'), out kbps) && kbps > 0;
 
     /// <summary>
-    /// Apply authentication options to OptionSet based on URL domain
+    /// A site login applied to a download: the config file holding it (deleted when the download ends), the
+    /// password to mask in what yt-dlp prints, or a cookies file.
     /// </summary>
-    private async Task ApplyAuthenticationOptions(string url, OptionSet options)
+    internal sealed record AppliedLogin(string Domain, string? ConfigFile, string? Secret, string? CookiesFile)
     {
-        if (_credentialService == null)
+        /// <summary>Adds the login to other yt-dlp runs of the same download (metadata, dubbed audio).</summary>
+        public void ApplyTo(OptionSet options)
         {
-            return;
+            if (ConfigFile != null)
+                options.AddCustomOption("--config-locations", ConfigFile);
+            if (CookiesFile != null)
+            {
+                options.Cookies = CookiesFile;
+                options.CookiesFromBrowser = null;
+            }
+        }
+    }
+
+    /// <summary>Domains whose saved password could not be read; the user is told once per session.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _unreadableLogins = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Adds the site login saved for the URL's domain, if any. A password goes into a config file of its own,
+    /// never on the command line; a cookies file wins over the browser-cookies setting for this site only.
+    /// </summary>
+    internal async Task<AppliedLogin?> ApplyAuthenticationOptions(string url, OptionSet options)
+    {
+        if (_credentialService == null || string.IsNullOrEmpty(url))
+        {
+            return null;
         }
 
+        string? domain = null;
         try
         {
-            // Extract domain from URL
-            var domain = _credentialService.ExtractDomain(url);
+            domain = _credentialService.ExtractDomain(url);
             if (string.IsNullOrEmpty(domain))
             {
-                _logger.LogDebug("Could not extract domain from URL: {URL}", url);
-                return;
+                return null;
             }
 
-            // Get credentials for domain
             var credential = await _credentialService.GetCredentialForDomainAsync(domain);
             if (credential == null)
             {
-                _logger.LogDebug("No credentials found for domain: {Domain}", domain);
-                return;
+                _logger.LogDebug("No login saved for {Domain}", domain);
+                return null;
             }
 
-            _logger.LogInformation("Applying authentication for domain: {Domain}, UseCookies={UseCookies}",
-                domain, credential.UseCookies);
-
-            if (credential.UseCookies && !string.IsNullOrEmpty(credential.CookiesFilePath))
+            if (credential.UseCookies)
             {
-                // Use cookies file for authentication
-                if (File.Exists(credential.CookiesFilePath))
+                if (string.IsNullOrEmpty(credential.CookiesFilePath) || !File.Exists(credential.CookiesFilePath))
                 {
-                    _logger.LogInformation("Using cookies file for authentication: {CookiesFilePath}",
-                        credential.CookiesFilePath);
-
-                    // YoutubeDLSharp OptionSet has a Cookies property for cookie file path
-                    options.Cookies = credential.CookiesFilePath;
-
-                    _logger.LogDebug("Cookie file authentication configured: Path={CookiesFilePath}",
-                        credential.CookiesFilePath);
+                    _logger.LogWarning("Cookies file of the login for {Domain} not found: {CookiesFilePath}. Downloading without it",
+                        domain, credential.CookiesFilePath ?? "");
+                    return null;
                 }
-                else
-                {
-                    _logger.LogWarning("Cookies file not found: {CookiesFilePath}. Skipping cookie authentication.",
-                        credential.CookiesFilePath);
-                }
+
+                var cookies = new AppliedLogin(domain, null, null, credential.CookiesFilePath);
+                cookies.ApplyTo(options);
+                _logger.LogInformation("Using login for {Domain}: cookies file {CookiesFilePath}", domain, credential.CookiesFilePath);
+                return cookies;
             }
-            else
+
+            string password;
+            try
             {
-                // Use username/password authentication
-                var plainPassword = _credentialService.DecryptPassword(credential.EncryptedPassword);
-
-                _logger.LogInformation("Using username/password authentication for domain: {Domain}, Username={Username}",
-                    domain, credential.Username);
-
-                // YoutubeDLSharp OptionSet has Username and Password properties
-                options.Username = credential.Username;
-                options.Password = plainPassword;
-
-                _logger.LogDebug("Username/password authentication configured: Username={Username}",
-                    credential.Username);
+                password = _credentialService.DecryptPassword(credential.EncryptedPassword);
             }
+            catch (Secrets.SecretUnavailableException)
+            {
+                _logger.LogWarning("The saved password for {Domain} cannot be read on this computer; downloading without the login", domain);
+                if (_unreadableLogins.TryAdd(domain, 0))
+                    ShowNotice($"Re-enter the password for {domain}",
+                        "The saved password cannot be read on this computer or by this user. Enter it again in Settings → Site logins.");
+                return null;
+            }
+
+            var login = new AppliedLogin(domain, LoginConfigFiles.Create(credential.Username, password), password, null);
+            login.ApplyTo(options);
+            _logger.LogInformation("Using login for {Domain} (user {Username})", domain, credential.Username);
+            return login;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Failed to apply authentication options for URL: {URL}, Error={ErrorType}",
-                url, ex.GetType().Name);
+            _logger.LogError("Could not apply the login for {Domain}: {ErrorType}", domain ?? url, ex.GetType().Name);
+            return null;
         }
     }
 
@@ -1740,7 +1784,8 @@ public class DownloadService
         OptionSet mainOptions,
         string? videoPath,
         TerminalInstance terminal,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AppliedLogin? login = null)
     {
         var languages = FindDubLanguages(videoData?.Formats);
         if (languages.Count == 0 || string.IsNullOrWhiteSpace(videoPath))
@@ -1756,6 +1801,7 @@ public class DownloadService
             cancellationToken.ThrowIfCancellationRequested();
             var options = BuildDubOptions(mainOptions, language, Path.Combine(folder, $"{stem}.{language}.%(ext)s"));
             ApplyJavaScriptRuntime(options);
+            login?.ApplyTo(options);
             var result = await _ytdl.RunVideoDownloadAsync(url, ct: cancellationToken, overrideOptions: options);
             if (result.Success)
             {
@@ -1764,7 +1810,7 @@ public class DownloadService
             }
             else
             {
-                var error = string.Join(" ", result.ErrorOutput ?? []);
+                var error = LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret);
                 _logger.LogWarning("Could not save dubbed audio: Language={Language}, URL={Url}, Error={Error}", language, url, error);
                 terminal.AppendLine($"Could not save {language} audio: {error}");
             }
@@ -1808,9 +1854,6 @@ public class DownloadService
         return options;
     }
 
-    /// <summary>Every creator-made subtitle in any language; no auto-generated or live-chat tracks.</summary>
-    internal static readonly string[] AllCreatorSubtitles = ["--write-subs", "--sub-langs", "all,-live_chat"];
-
     /// <summary>
     /// Turns subtitle arguments (as built from settings or a profile) into yt-dlp options.
     /// </summary>
@@ -1847,52 +1890,21 @@ public class DownloadService
     }
 
     /// <summary>
-    /// Get subtitle options from settings (global or profile-specific)
+    /// The subtitle arguments: the profile's own when it has a choice (its languages, or none), otherwise
+    /// Settings → Subtitles.
     /// </summary>
     private List<string> GetSubtitleOptionsFromSettings(DownloadProfile? profile)
     {
-        var options = new List<string>();
-
-        // Check if profile has subtitle settings
-        bool hasProfileSubtitleSettings = profile != null &&
-            (!string.IsNullOrEmpty(profile.SubtitleLanguages) || profile.DownloadAllSubtitles);
-
-        if (hasProfileSubtitleSettings)
+        if (profile?.BuildSubtitleOptions() is { } fromProfile)
         {
-            // Use profile-specific subtitle settings
-            options.Add("--write-subs");
-
-            if (profile!.IncludeAutoGeneratedSubtitles)
-            {
-                options.Add("--write-auto-subs");
-            }
-
-            if (profile.DownloadAllSubtitles)
-            {
-                options.Add("--sub-langs");
-                options.Add("all");
-            }
-            else if (!string.IsNullOrEmpty(profile.SubtitleLanguages))
-            {
-                options.Add("--sub-langs");
-                options.Add(profile.SubtitleLanguages);
-            }
-
-            if (profile.EmbedSubtitles)
-            {
-                options.Add("--embed-subs");
-            }
-        }
-        else if (_settings.Subtitle != null && _settings.Subtitle.AutoDownload)
-        {
-            // Use global subtitle settings from AppSettings
-            var globalOptions = _settings.Subtitle.ToYtDlpOptions();
-            options.AddRange(globalOptions);
-
-            _logger.LogDebug("Applying global subtitle settings: {SubtitleOptions}", string.Join(" ", globalOptions));
+            _logger.LogDebug("Subtitles from profile {ProfileName} ({Mode}): {SubtitleOptions}",
+                profile.Name, profile.SubtitleMode, fromProfile.Count == 0 ? "none" : string.Join(" ", fromProfile));
+            return fromProfile;
         }
 
-        return options;
+        var fromSettings = _settings.Subtitle?.ToYtDlpOptions() ?? [];
+        _logger.LogDebug("Subtitles from Settings: {SubtitleOptions}", fromSettings.Count == 0 ? "none" : string.Join(" ", fromSettings));
+        return fromSettings;
     }
 
     /// <summary>
@@ -1906,6 +1918,26 @@ public class DownloadService
         }
 
         return _settings.Bandwidth.ToYtDlpOptions();
+    }
+
+    /// <summary>
+    /// The speed limit and proxy of Settings → Network. A VPN route chosen for the download replaces the proxy later.
+    /// </summary>
+    private void ApplyNetworkSettings(OptionSet options, bool limitSpeed)
+    {
+        var bandwidthOptions = limitSpeed ? GetBandwidthOptionsFromSettings() : [];
+        if (bandwidthOptions.Count == 2)
+        {
+            options.AddCustomOption(bandwidthOptions[0], bandwidthOptions[1]);
+            _logger.LogDebug("Applying bandwidth limiting: {BandwidthOptions}", string.Join(" ", bandwidthOptions));
+        }
+
+        var proxyOptions = GetProxyOptionsFromSettings();
+        if (proxyOptions.Count == 2)
+        {
+            options.Proxy = proxyOptions[1];
+            _logger.LogDebug("Applying proxy settings: {ProxyDescription}", _settings.Proxy.GetDescription());
+        }
     }
 
     /// <summary>
@@ -2037,6 +2069,11 @@ public class DownloadService
         // An option this yt-dlp does not know yet, e.g. SponsorBlock's on a very old one
         if (combined.Contains("no such option"))
             return YtDlpErrorType.OutdatedYtDlp;
+
+        // The disk filled up while downloading (Linux/macOS "No space left on device", Windows "not enough space on the disk")
+        if (combined.Contains("no space left on device") || combined.Contains("not enough space on the disk") ||
+            combined.Contains("not enough free space on"))
+            return YtDlpErrorType.InsufficientDiskSpace;
 
         // Bot detection / sign-in required
         if ((combined.Contains("sign in") && combined.Contains("bot")) ||
@@ -2184,6 +2221,7 @@ public class DownloadService
             YtDlpErrorType.ExtractorError => false,  // URL not supported
             YtDlpErrorType.ConversionFailed => false, // The same files fail the same way
             YtDlpErrorType.OutdatedYtDlp => false,   // Needs an update first
+            YtDlpErrorType.InsufficientDiskSpace => false, // Needs free space; the queue pauses
             _ => false
         };
     }

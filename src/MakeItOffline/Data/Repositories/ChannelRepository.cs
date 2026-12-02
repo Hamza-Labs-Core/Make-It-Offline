@@ -91,9 +91,24 @@ public class ChannelRepository : IChannelRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Channels
             .AsNoTracking()
+            .Include(c => c.DownloadProfile)
             .Where(c => c.IsSubscribed)
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync();
+    }
+
+    public async Task SetDownloadProfileAsync(int channelId, int? profileId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        if (profileId is int id && !await context.DownloadProfiles.AnyAsync(profile => profile.Id == id))
+            throw new ArgumentException($"The download profile {id} does not exist; it may have been deleted.", nameof(profileId));
+
+        // Only this column: the folder, addresses and route are never touched
+        var changed = await context.Channels
+            .Where(item => item.Id == channelId)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.DownloadProfileId, profileId));
+        if (changed == 0)
+            throw new InvalidOperationException($"Channel not found: ID {channelId}");
     }
 
     public async Task<IEnumerable<Channel>> GetDueForCheckAsync(int maxIntervalMinutes)
@@ -121,6 +136,9 @@ public class ChannelRepository : IChannelRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
         context.Entry(channel).State = EntityState.Modified;
+        // The profile is changed only by SetDownloadProfileAsync: a channel read before it was chosen (e.g. by the
+        // background fetch of its name) must not put the old one back
+        context.Entry(channel).Property(item => item.DownloadProfileId).IsModified = false;
         await context.SaveChangesAsync();
         return channel;
     }

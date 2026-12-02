@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MakeItOffline.Avalonia.Models.Data;
 using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
+using LibraryShow = MakeItOffline.Avalonia.Models.LibraryShow;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,11 +21,23 @@ public partial class LibraryView : UserControl
     private ScrollViewer? _scrollViewer;
     private ScrollViewer? _galleryScrollViewer;
     private bool _isShowingFilters;
+    private LibraryViewModel? _watched;
 
     public LibraryView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => ShowFilters();
+        DataContextChanged += (_, _) =>
+        {
+            WatchShowChoice();
+            ShowFilters();
+            if (DataContext is LibraryViewModel viewModel)
+            {
+                // A saved search puts back Show; the list shows it
+                viewModel.FiltersRestored -= OnFiltersRestored;
+                viewModel.FiltersRestored += OnFiltersRestored;
+            }
+        };
+        SetupDragAndDrop();
 
         // Subscribe to loaded event to hook up virtualization events
         this.AttachedToLogicalTree += OnAttachedToLogicalTree;
@@ -108,6 +121,25 @@ public partial class LibraryView : UserControl
     }
 
     /// <summary>
+    /// A system view in the sidebar changes "Show" too: keep the combo in step.
+    /// </summary>
+    private void WatchShowChoice()
+    {
+        if (_watched != null)
+            _watched.PropertyChanged -= OnViewModelPropertyChanged;
+
+        _watched = DataContext as LibraryViewModel;
+        if (_watched != null)
+            _watched.PropertyChanged += OnViewModelPropertyChanged;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LibraryViewModel.Show))
+            ShowFilters();
+    }
+
+    /// <summary>
     /// The page is rebuilt on every visit, but the filters of the view model stay.
     /// </summary>
     private void ShowFilters()
@@ -117,10 +149,13 @@ public partial class LibraryView : UserControl
 
         var filter = viewModel switch
         {
+            { Show: not LibraryShow.All } => viewModel.Show.ToString(),
             { WatchFilter: not WatchStateFilter.Any } => viewModel.WatchFilter.ToString(),
             { IsFavoritesFilter: true } => "Favorites",
+            { IsArchivedFilter: true } => "Archived",
             { IsDownloadedFilter: true } => "Downloaded",
             { IsNotDownloadedFilter: true } => "NotDownloaded",
+            { IsLivestreamsFilter: true } => "Livestreams",
             { StatusFilter: { } status } => status.ToString(),
             _ => "All"
         };
@@ -129,6 +164,12 @@ public partial class LibraryView : UserControl
         SelectByTag(StatusFilterComboBox, filter);
         SelectByTag(PageSizeComboBox, viewModel.PageSize.ToString());
         _isShowingFilters = false;
+    }
+
+    private void OnFiltersRestored(object? sender, EventArgs e)
+    {
+        if (ReferenceEquals(sender, DataContext))
+            ShowFilters();
     }
 
     private static void SelectByTag(ComboBox comboBox, string tag)
@@ -147,41 +188,9 @@ public partial class LibraryView : UserControl
         if (comboBox.SelectedItem is not ComboBoxItem selectedItem)
             return;
 
-        var tag = selectedItem.Tag as string;
-
-        // Reset all filter flags first
-        viewModel.IsFavoritesFilter = false;
-        viewModel.IsDownloadedFilter = false;
-        viewModel.IsNotDownloadedFilter = false;
-        viewModel.StatusFilter = null;
-        viewModel.WatchFilter = WatchStateFilter.Any;
-
-        if (System.Enum.TryParse<WatchStateFilter>(tag, out var watchState) && watchState != WatchStateFilter.Any)
-        {
-            viewModel.WatchFilter = watchState;
-        }
-        else if (tag == "Favorites")
-        {
-            viewModel.IsFavoritesFilter = true;
-        }
-        else if (tag == "Downloaded")
-        {
-            viewModel.IsDownloadedFilter = true;
-        }
-        else if (tag == "NotDownloaded")
-        {
-            viewModel.IsNotDownloadedFilter = true;
-        }
-        else if (tag == "All")
-        {
-            // All filters already reset above
-        }
-        else if (!string.IsNullOrEmpty(tag) && System.Enum.TryParse<DownloadStatus>(tag, out var status))
-        {
-            viewModel.StatusFilter = status;
-        }
-
-        _ = viewModel.ApplyFilterCommand.ExecuteAsync(null);
+        // One choice for the combo and the sidebar's system views
+        if (System.Enum.TryParse<LibraryShow>(selectedItem.Tag as string, out var show))
+            viewModel.ChooseShow(show);
     }
 
     /// <summary>

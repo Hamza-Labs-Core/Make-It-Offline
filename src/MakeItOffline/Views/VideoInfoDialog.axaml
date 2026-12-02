@@ -3,6 +3,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+        xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
         mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="700"
         x:Class="MakeItOffline.Avalonia.Views.VideoInfoDialog"
         x:DataType="vm:VideoInfoDialogViewModel"
@@ -65,6 +66,15 @@
                                    FontSize="12"
                                    Foreground="{DynamicResource AccentBrush}"/>
                     </Border>
+                    <!-- Livestream: upcoming, live or finished -->
+                    <Border Background="{DynamicResource ErrorBrush}"
+                            CornerRadius="4"
+                            Padding="8,4"
+                            IsVisible="{Binding HasLiveStatus}">
+                        <TextBlock Text="{Binding LiveStatus}"
+                                   FontSize="12"
+                                   Foreground="White"/>
+                    </Border>
                     <!-- Favorite indicator -->
                     <PathIcon Data="M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z"
                               Width="14" Height="14"
@@ -77,6 +87,20 @@
         <!-- Scrollable content -->
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="16">
+                <!-- Tags: saved as they are added or removed -->
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        CornerRadius="8"
+                        Padding="16"
+                        IsVisible="{Binding HasTags}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Tags"
+                                   FontWeight="SemiBold"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <controls:TagInputControl DataContext="{Binding Tags}" />
+                    </StackPanel>
+                </Border>
+
                 <!-- Description -->
                 <Border Background="{DynamicResource SurfaceBrush}"
                         CornerRadius="8"

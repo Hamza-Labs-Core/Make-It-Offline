@@ -40,6 +40,12 @@ public partial class DownloadItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(VpnRouteDisplay))]
     private string? _activeVpnRoute;
 
+    /// <summary>
+    /// The batch it was queued with (Download All, a schedule run, a rule's downloads), whose limits can stop it;
+    /// null for a single download. Not kept across restarts.
+    /// </summary>
+    public Guid? BatchId { get; init; }
+
     /// <summary>The channel and playlists the video belongs to, e.g. "Channel: Speaker · Playlist: Lectures".</summary>
     [ObservableProperty]
     private string? _source;
@@ -97,7 +103,11 @@ public partial class DownloadItem : ObservableObject
     private string _thumbnailUrl = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NeedsLogin))]
     private DownloadStatus _status = DownloadStatus.Queued;
+
+    /// <summary>It failed because the site needs a login: the row offers Add login.</summary>
+    public bool NeedsLogin => Status == DownloadStatus.Failed && ErrorType == YtDlpErrorType.AuthRequired;
 
     [ObservableProperty]
     private double _progress = 0.0;
@@ -121,6 +131,7 @@ public partial class DownloadItem : ObservableObject
     /// What went wrong in the last attempt, which decides whether to try again
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NeedsLogin))]
     private YtDlpErrorType _errorType = YtDlpErrorType.Unknown;
 
     [ObservableProperty]

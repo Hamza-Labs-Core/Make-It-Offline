@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels.Settings;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -45,13 +49,49 @@ public partial class FolderViewModel : ViewModelBase
     [ObservableProperty]
     private FolderViewModel? _parent;
 
+    /// <summary>The channels and playlists grouped in this library folder.</summary>
+    public ObservableCollection<LibraryFolderSourceViewModel> Sources { get; } = new();
+
+    /// <summary>What the tree shows inside the folder: its subfolders, then its channels and playlists.</summary>
+    public ObservableCollection<object> Items { get; } = new();
+
+    private void RefreshItems()
+    {
+        Items.Clear();
+        foreach (var child in Children)
+        {
+            Items.Add(child);
+        }
+
+        foreach (var source in Sources)
+        {
+            Items.Add(source);
+        }
+    }
+
+    partial void OnChildrenChanged(ObservableCollection<FolderViewModel> value)
+    {
+        value.CollectionChanged += (_, _) => RefreshItems();
+        RefreshItems();
+    }
+
     /// <summary>Raised when the folder is opened or closed in the tree, so that it can be remembered.</summary>
     public event EventHandler? IsExpandedChanged;
 
     partial void OnIsExpandedChanged(bool value) => IsExpandedChanged?.Invoke(this, EventArgs.Empty);
 
     public int Id => _folder.Id;
+
+    /// <summary>Whether auto-delete is on for this library folder (the tree shows an icon).</summary>
+    public bool AutoDelete => _folder.AutoDelete;
+
+    /// <summary>"Auto-delete…" of the folder menu.</summary>
+    [RelayCommand]
+    private Task AutoDeleteAsync() => AutoDeleteItemViewModel.OpenAsync(AutoDeleteItemKind.Folder, Id, Name);
     public int? ParentFolderId => _folder.ParentFolderId;
+
+    /// <summary>The parent in the tree now, which may differ from the loaded <see cref="ParentFolderId"/> after a move.</summary>
+    public int? ParentFolderIdNow => Parent?.Id;
     public int SortOrder => _folder.SortOrder;
 
     public FolderViewModel(Folder folder)
@@ -62,6 +102,8 @@ public partial class FolderViewModel : ViewModelBase
         _color = folder.Color;
         _icon = folder.Icon;
         _isExpanded = folder.IsExpanded;
+        Children.CollectionChanged += (_, _) => RefreshItems();
+        Sources.CollectionChanged += (_, _) => RefreshItems();
 
         if (folder.ChildFolders != null && folder.ChildFolders.Count > 0)
         {

@@ -37,6 +37,13 @@ public interface IChannelRepository
     Task<int> GetSubscribedCountAsync();
 
     /// <summary>
+    /// Sets (or, with null, clears) the download profile of a channel, changing nothing else.
+    /// </summary>
+    /// <exception cref="ArgumentException">The profile does not exist.</exception>
+    /// <exception cref="InvalidOperationException">The channel does not exist.</exception>
+    Task SetDownloadProfileAsync(int channelId, int? profileId);
+
+    /// <summary>
     /// Number of videos per channel ID. Channels without videos are left out.
     /// </summary>
     Task<IReadOnlyDictionary<int, int>> GetVideoCountsAsync();

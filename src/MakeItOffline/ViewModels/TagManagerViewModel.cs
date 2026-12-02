@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -48,6 +49,51 @@ public partial class TagManagerViewModel : ViewModelBase
 
     private ObservableCollection<TagViewModel> _allTags = new();
 
+    /// <summary>The colours a tag can have, by name.</summary>
+    public static IReadOnlyList<TagColor> Colors { get; } =
+    [
+        new("Grey", "#94A3B8"),
+        new("Red", "#EF4444"),
+        new("Orange", "#F97316"),
+        new("Yellow", "#EAB308"),
+        new("Green", "#22C55E"),
+        new("Blue", "#3B82F6"),
+        new("Purple", "#A855F7"),
+        new("Pink", "#EC4899")
+    ];
+
+    /// <summary>The colour chosen for the tag being edited.</summary>
+    public TagColor? SelectedColor
+    {
+        get => Colors.FirstOrDefault(c => string.Equals(c.Hex, Color, StringComparison.OrdinalIgnoreCase));
+        set
+        {
+            if (value != null)
+                Color = value.Hex;
+        }
+    }
+
+    partial void OnColorChanged(string value) => OnPropertyChanged(nameof(SelectedColor));
+
+    /// <summary>The tag the user asked to delete, while the question is open.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDeleteConfirmOpen))]
+    [NotifyPropertyChangedFor(nameof(DeleteQuestion))]
+    private TagViewModel? _tagPendingDelete;
+
+    public bool IsDeleteConfirmOpen => TagPendingDelete != null;
+
+    public string DeleteQuestion => TagPendingDelete is { } tag
+        ? $"Delete the tag \"{tag.Name}\"? It is taken off {tag.VideoCount} videos; the videos stay in the library."
+        : string.Empty;
+
+    /// <summary>Raised after a tag was renamed, recoloured or deleted.</summary>
+    public event EventHandler? TagsChanged;
+
+    /// <summary>What the last save or delete did.</summary>
+    [ObservableProperty]
+    private string _statusMessage = string.Empty;
+
     public TagManagerViewModel() : this(null)
     {
     }
@@ -75,11 +121,12 @@ public partial class TagManagerViewModel : ViewModelBase
         try
         {
             var tags = await _tagRepository.GetAllAsync();
+            var counts = await _tagRepository.GetUsageCountsAsync();
 
             _allTags.Clear();
             foreach (var tag in tags.OrderBy(t => t.Name))
             {
-                _allTags.Add(new TagViewModel(tag));
+                _allTags.Add(new TagViewModel(tag) { VideoCount = counts.GetValueOrDefault(tag.Id) });
             }
 
             ApplySearchFilter();
@@ -154,15 +201,24 @@ public partial class TagManagerViewModel : ViewModelBase
                     return false;
                 }
 
-                tag.Name = TagName;
+                if (await _tagRepository.NameExistsAsync(TagName.Trim(), tag.Id))
+                {
+                    ValidationMessage = "A tag with this name already exists";
+                    HasValidationError = true;
+                    return false;
+                }
+
+                var oldName = tag.Name;
+                tag.Name = TagName.Trim();
                 tag.Color = Color;
 
                 await _tagRepository.UpdateAsync(tag);
-                _logger.LogInformation("Updated tag: {Name}", tag.Name);
+                _logger.LogInformation("Updated tag {TagId}: {OldName} -> {Name}, colour {Color}", tag.Id, oldName, tag.Name, tag.Color);
+                StatusMessage = $"Saved the tag \"{tag.Name}\".";
             }
             else
             {
-                var nameExists = await _tagRepository.NameExistsAsync(TagName);
+                var nameExists = await _tagRepository.NameExistsAsync(TagName.Trim());
 
                 if (nameExists)
                 {
@@ -173,17 +229,19 @@ public partial class TagManagerViewModel : ViewModelBase
 
                 var newTag = new Tag
                 {
-                    Name = TagName,
+                    Name = TagName.Trim(),
                     Color = Color,
                     CreatedAt = DateTime.UtcNow
                 };
 
                 await _tagRepository.AddAsync(newTag);
                 _logger.LogInformation("Created new tag: {Name}", newTag.Name);
+                StatusMessage = $"Made the tag \"{newTag.Name}\".";
             }
 
             await LoadTagsAsync();
             InitializeForCreate();
+            TagsChanged?.Invoke(this, EventArgs.Empty);
 
             return true;
         }
@@ -207,12 +265,15 @@ public partial class TagManagerViewModel : ViewModelBase
 
         try
         {
+            var name = TagName;
             await _tagRepository.DeleteAsync(EditingTagId.Value);
 
-            _logger.LogInformation("Deleted tag: {TagId}", EditingTagId.Value);
+            _logger.LogInformation("Deleted tag {TagId} {Name}; its videos are kept", EditingTagId.Value, name);
 
             await LoadTagsAsync();
             InitializeForCreate();
+            StatusMessage = $"Deleted the tag \"{name}\". Its videos stay in the library.";
+            TagsChanged?.Invoke(this, EventArgs.Empty);
 
             return true;
         }
@@ -233,6 +294,30 @@ public partial class TagManagerViewModel : ViewModelBase
     {
         await InitializeForEditAsync(tag);
         await DeleteAsync();
+    }
+
+    /// <summary>Ask before deleting the tag being edited.</summary>
+    [RelayCommand]
+    private void RequestDeleteTag()
+    {
+        TagPendingDelete = EditingTagId is { } id ? _allTags.FirstOrDefault(t => t.Id == id) : null;
+    }
+
+    [RelayCommand]
+    private void CancelDeleteTag() => TagPendingDelete = null;
+
+    /// <summary>Deletes the tag: it is taken off its videos; the videos stay.</summary>
+    [RelayCommand]
+    private async Task ConfirmDeleteTagAsync()
+    {
+        TagPendingDelete = null;
+        await DeleteAsync();
+    }
+
+    partial void OnSelectedTagChanged(TagViewModel? value)
+    {
+        if (value != null && value.Id != EditingTagId)
+            _ = InitializeForEditAsync(value);
     }
 
     private bool CanSave() => !string.IsNullOrWhiteSpace(TagName);
@@ -293,4 +378,10 @@ public partial class TagManagerViewModel : ViewModelBase
     {
         ApplySearchFilter();
     }
+}
+
+/// <summary>A colour a tag can have, with its name for the colour list.</summary>
+public sealed record TagColor(string Name, string Hex)
+{
+    public override string ToString() => Name;
 }

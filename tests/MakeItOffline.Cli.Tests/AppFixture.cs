@@ -19,6 +19,8 @@ public sealed class AppFixture : IAsyncLifetime
     public const int SeededVideos = 40;
     public const int SeededDownloads = 10;
     public const string SeededSchedule = "Seeded nightly";
+    public const string SeededRule = "Seeded rule";
+    public const int FakeFreeSpaceGb = 500;
 
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(150);
 
@@ -36,6 +38,9 @@ public sealed class AppFixture : IAsyncLifetime
 
     public string YtDlpLog { get; }
 
+    /// <summary>Lines like "upcoming001=is_live" that move the fake streams on (see FakeYtDlp).</summary>
+    public string LiveStateFile => Path.Combine(Root, "live-state.txt");
+
     public string SettingsPath => Path.Combine(Root, "Roaming", "Make-It-Offline", "settings.json");
 
     public async Task InitializeAsync()
@@ -43,8 +48,12 @@ public sealed class AppFixture : IAsyncLifetime
         // The test process only prepares the data. It uses the same folder as the application.
         Environment.SetEnvironmentVariable(AppPaths.DataRootVariable, Root);
         Environment.SetEnvironmentVariable("FAKE_YTDLP_LOG", YtDlpLog);
+        Environment.SetEnvironmentVariable("FAKE_YTDLP_LIVE_STATE_FILE", LiveStateFile);
 
         Environment.SetEnvironmentVariable(SystemShell.SuppressVariable, "1");
+        // Every drive reports 500 GB free, so downloads never depend on the test machine's disk; StorageTests raises
+        // the pause limit above it to see the queue pause
+        Environment.SetEnvironmentVariable(SystemDriveInfoProvider.FakeFreeSpaceVariable, FakeFreeSpaceGb.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         await SeedAsync();
         await StartAsync();
@@ -142,6 +151,16 @@ public sealed class AppFixture : IAsyncLifetime
     }
 
     public Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args) => TryRunWithEnvAsync(null, args);
+
+    /// <summary>
+    /// Closes the notices an earlier test left in the corner (they cover the controls under them until they time out).
+    /// </summary>
+    public async Task DismissNoticesAsync()
+    {
+        for (var i = 0; i < 10 && (await TryRunAsync("click", "button:Dismiss")).Code == 0; i++)
+        {
+        }
+    }
 
     private async Task<(int Code, string Output, string Error)> TryRunWithEnvAsync(
         IReadOnlyDictionary<string, string?>? environment,
@@ -381,6 +400,11 @@ public sealed class AppFixture : IAsyncLifetime
             NextRunTime = DateTime.UtcNow.AddDays(2),
             CreatedAt = DateTime.UtcNow
         });
+
+        // A rule that is switched off, so it changes no check of the other tests
+        var rule = new DownloadRule { Name = SeededRule, IsEnabled = false, ConditionsJson = "[]", ActionsJson = "{}" };
+        rule.SetConditions([new RuleCondition { Type = RuleConditionType.TitleContains, Value = "only the seeded rule" }]);
+        context.DownloadRules.Add(rule);
 
         for (var i = 1; i <= SeededVideos; i++)
         {

@@ -19,7 +19,7 @@ namespace MakeItOffline.Avalonia.Services;
 /// <summary>
 /// Manages the download queue with priority handling, persistence, and concurrent downloads
 /// </summary>
-public class DownloadQueueManager : IDownloadQueueManager
+public partial class DownloadQueueManager : IDownloadQueueManager
 {
     private readonly IDownloadQueueRepository _queueRepository;
     private readonly DownloadService _downloadService;
@@ -36,6 +36,9 @@ public class DownloadQueueManager : IDownloadQueueManager
     private bool _isProcessing;
 
     public ObservableCollection<DownloadItem> QueueItems { get; } = new();
+
+    /// <inheritdoc />
+    public event EventHandler<DownloadItem>? DownloadEnded;
     public int MaxConcurrentDownloads { get; set; }
     public int ActiveDownloadCount => _activeDownloads.Count;
 
@@ -159,7 +162,11 @@ public class DownloadQueueManager : IDownloadQueueManager
     public Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute)
         => AddToQueueAsync(url, priority, vpnRoute, null);
 
-    public async Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId)
+    public Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId)
+        => AddOneAsync(url, priority, vpnRoute, profileId, batchId: null);
+
+    /// <returns>Whether it was added; false when it is already queued.</returns>
+    private async Task<bool> AddOneAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, Guid? batchId)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("AddToQueueAsync started: URL={Url}, Priority={Priority}, ProfileId={ProfileId}", url, priority, profileId?.ToString() ?? "none");
@@ -171,7 +178,7 @@ public class DownloadQueueManager : IDownloadQueueManager
             if (QueueItems.Any(q => q.Url == url && q.Status != Models.DownloadStatus.Complete))
             {
                 _logger.LogWarning("URL already in queue: {Url}", url);
-                return;
+                return false;
             }
 
             var queueItem = new DownloadItem
@@ -179,6 +186,7 @@ public class DownloadQueueManager : IDownloadQueueManager
                 Url = url,
                 VpnRoute = vpnRoute,
                 ProfileId = profileId,
+                BatchId = batchId,
                 Domain = ExtractDomain(url),
                 Status = Models.DownloadStatus.Queued,
                 Priority = priority,
@@ -223,10 +231,109 @@ public class DownloadQueueManager : IDownloadQueueManager
                 _logger.LogDebug("Starting queue processor");
                 await StartQueueAsync();
             }
+
+            return true;
         }
         finally
         {
             _queueLock.Release();
+        }
+    }
+
+    // ===== Batches: videos queued together, stopped as a whole at a limit =====
+
+    private readonly ConcurrentDictionary<Guid, DownloadBatch> _batches = new();
+    private readonly SemaphoreSlim _batchCheck = new(1, 1);
+
+    /// <summary>The clock for batch time limits; tests set their own.</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    public async Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<string> urls, string? vpnRoute, BatchLimits limits)
+    {
+        var batch = new DownloadBatch(limits, UtcNow());
+        _batches[batch.Id] = batch;
+        _logger.LogInformation("Queueing a batch of {Count} videos: BatchId={BatchId}, Route={Route}, Limits={Limits}",
+            urls.Count, batch.Id, vpnRoute ?? "(app default)", limits.Describe());
+
+        // One at a time, because the queue's database work must not overlap
+        foreach (var url in urls)
+        {
+            try
+            {
+                if (await AddOneAsync(url, Models.DownloadPriority.Normal, vpnRoute, null, batch.Id))
+                    batch.Queued++;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Could not queue {Url} of batch {BatchId}: {Error}", url, batch.Id, ex.Message);
+            }
+        }
+
+        _logger.LogInformation("Batch {BatchId} queued: {Queued} of {Count} videos", batch.Id, batch.Queued, urls.Count);
+        await EnforceBatchLimitsAsync();
+        return batch;
+    }
+
+    private List<DownloadItem> ItemsOf(Guid batchId) => QueueItems.ToList().Where(q => q.BatchId == batchId).ToList();
+
+    /// <summary>Whether this queued item may start now: its batch's video limit counts running downloads too.</summary>
+    private bool BatchAllowsStart(DownloadItem item) =>
+        item.BatchId is not Guid batchId ||
+        !_batches.TryGetValue(batchId, out var batch) ||
+        BatchLimiter.MayStart(batch.Limits, ItemsOf(batchId));
+
+    /// <summary>
+    /// Stops every batch that reached a limit: its waiting videos are taken off the queue and its Stopped event fires
+    /// once. Batches with nothing left to do are forgotten. Called when a download ends and by the queue's loop.
+    /// </summary>
+    internal async Task EnforceBatchLimitsAsync()
+    {
+        if (_batches.IsEmpty || !await _batchCheck.WaitAsync(0))
+            return;
+
+        try
+        {
+            foreach (var batch in _batches.Values)
+            {
+                var items = ItemsOf(batch.Id);
+                var reason = BatchLimiter.Reached(batch.Limits, items, batch.StartedUtc, UtcNow());
+                if (reason == null)
+                {
+                    if (!items.Any(i => i.Status is Models.DownloadStatus.Queued or Models.DownloadStatus.Downloading or Models.DownloadStatus.Paused))
+                    {
+                        _batches.TryRemove(batch.Id, out _);
+                        _logger.LogDebug("Batch {BatchId} finished within its limits", batch.Id);
+                    }
+
+                    continue;
+                }
+
+                if (!batch.TryBeginStop())
+                    continue;
+
+                var waiting = BatchLimiter.Waiting(items);
+                foreach (var item in waiting)
+                {
+                    await RemoveFromQueueAsync(item.QueueId);
+                }
+
+                _batches.TryRemove(batch.Id, out _);
+                var stop = new BatchStop(reason, items.Count(i => i.Status == Models.DownloadStatus.Complete), waiting.Select(i => i.Url).ToList());
+                _logger.LogInformation("Batch {BatchId} stopped at its limit ({Reason}): {Downloaded} downloaded, {Removed} waiting videos taken off the queue",
+                    batch.Id, reason, stop.Downloaded, stop.RemovedUrls.Count);
+                try
+                {
+                    batch.MarkStopped(stop);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error telling batch {BatchId}'s operation that it stopped", batch.Id);
+                }
+            }
+        }
+        finally
+        {
+            _batchCheck.Release();
         }
     }
 
@@ -387,9 +494,35 @@ public class DownloadQueueManager : IDownloadQueueManager
 
     public bool IsPausedByUser => _pausedByUser;
 
+    private int _pausedForDiskSpace;
+
+    /// <inheritdoc/>
+    public bool IsPausedForDiskSpace => Volatile.Read(ref _pausedForDiskSpace) == 1;
+
+    /// <inheritdoc/>
+    public event EventHandler<string>? PausedForDiskSpace;
+
+    /// <summary>
+    /// A download found its drive below the free-space limit: hold the queue (running downloads finish) and tell the
+    /// user once, until Resume all or Start queue.
+    /// </summary>
+    internal void PauseForDiskSpace(DownloadItem item)
+    {
+        if (Interlocked.Exchange(ref _pausedForDiskSpace, 1) == 1)
+            return;
+
+        _pausedByUser = true;
+        _queueCts?.Cancel();
+        _isProcessing = false;
+        _logger.LogWarning("Queue paused for disk space: QueueId={QueueId}, Url={Url}, Reason={Reason}",
+            item.QueueId, item.Url, item.ErrorMessage);
+        PausedForDiskSpace?.Invoke(this, item.ErrorMessage);
+    }
+
     public async Task StartQueueAsync()
     {
         _pausedByUser = false;
+        Interlocked.Exchange(ref _pausedForDiskSpace, 0);
         if (_isProcessing)
         {
             _logger.LogDebug("Queue already processing");
@@ -531,6 +664,20 @@ public class DownloadQueueManager : IDownloadQueueManager
         }
 
         _logger.LogInformation("Resumed {Count} downloads", pausedItems.Count);
+
+        // Downloads stopped by a full drive try again: each one checks the free space before it starts
+        Interlocked.Exchange(ref _pausedForDiskSpace, 0);
+        var lowSpace = QueueItems
+            .Where(q => q.Status == Models.DownloadStatus.Failed && q.ErrorType == YtDlpErrorType.InsufficientDiskSpace)
+            .ToList();
+        if (lowSpace.Count > 0)
+        {
+            _logger.LogInformation("Resume all: checking {Count} downloads stopped for disk space again", lowSpace.Count);
+            foreach (var item in lowSpace)
+            {
+                await RetryDownloadAsync(item.QueueId);
+            }
+        }
 
         // Queued downloads held by Pause all start again too
         if (!_isProcessing && QueueItems.Any(q => q.Status == Models.DownloadStatus.Queued))
@@ -787,11 +934,17 @@ public class DownloadQueueManager : IDownloadQueueManager
             return;
         }
 
+        // A download that just ended, or the passing time, may have reached a batch's limit
+        await EnforceBatchLimitsAsync();
+
         // Stopped, paused or cleared: a download that ends does not start the next one
         if (!_isProcessing)
             return;
 
-        if (_activeDownloads.Count >= MaxConcurrentDownloads)
+        // Recordings run beside downloads, with their own limit
+        var maxRecordings = Math.Max(1, _settings.Livestreams?.MaxConcurrentRecordings ?? LivestreamSettings.DefaultMaxConcurrentRecordings);
+        var slots = DownloadSlots.Count(_activeDownloads.Values, MaxConcurrentDownloads, maxRecordings);
+        if (!slots.Download && !slots.Recording)
             return;
 
         await _queueLock.WaitAsync();
@@ -804,11 +957,28 @@ public class DownloadQueueManager : IDownloadQueueManager
                 .Where(q => q.Status == Models.DownloadStatus.Queued)
                 .Where(q => !_activeDownloads.ContainsKey(q.QueueId))
                 .Where(q => !q.NextRetryAt.HasValue || q.NextRetryAt.Value <= now)
+                .Where(BatchAllowsStart)
                 .OrderByDescending(q => q.Priority)
                 .ThenBy(q => q.QueuedDate)
                 .ToList();
 
             if (!queuedItems.Any())
+                return;
+
+            // A recording does not wait for a site's download slots: it would block the queue for hours
+            var recording = slots.Recording ? queuedItems.FirstOrDefault(q => q.IsLiveRecording) : null;
+            if (recording != null)
+            {
+                _logger.LogInformation("Starting recording: QueueId={QueueId}, URL={Url}, Waiting={Waiting}",
+                    recording.QueueId, recording.Url, recording.IsWaitingForStream);
+                recording.CancellationTokenSource = new CancellationTokenSource();
+                _activeDownloads[recording.QueueId] = recording;
+                _ = Task.Run(async () => await DownloadItemAsync(recording));
+                return;
+            }
+
+            queuedItems = queuedItems.Where(q => !q.IsLiveRecording).ToList();
+            if (!slots.Download || queuedItems.Count == 0)
                 return;
 
             // Try to find an item that can be started (respects per-domain limits)
@@ -873,7 +1043,8 @@ public class DownloadQueueManager : IDownloadQueueManager
             item.QueueId, item.Url, item.Priority);
 
         // Acquire terminal slot for this download
-        var terminal = await TerminalService.Instance.AcquireTerminalAsync(DownloadService.GetInitialTerminalTitle(item));
+        var terminal = await TerminalService.Instance.AcquireTerminalAsync(DownloadService.GetInitialTerminalTitle(item))
+                       ?? StandaloneRecordingTerminal(item);
         if (terminal == null)
         {
             // No terminal available - apply exponential backoff to prevent spam
@@ -1007,6 +1178,8 @@ public class DownloadQueueManager : IDownloadQueueManager
                             terminal.AppendLine($"\nError not retryable ({errorType}). Download failed.");
                             _logger.LogWarning("Download failed (not retryable): Title={Title}, QueueId={QueueId}, ErrorType={ErrorType}",
                                 item.Title, item.QueueId, errorType);
+                            if (errorType == YtDlpErrorType.InsufficientDiskSpace)
+                                PauseForDiskSpace(item);
                         }
                         else
                         {
@@ -1063,11 +1236,27 @@ public class DownloadQueueManager : IDownloadQueueManager
                 _activeDownloads.TryRemove(item.QueueId, out _);
                 _logger.LogDebug("Removed from active downloads: QueueId={QueueId}, RemainingActive={Count}",
                     item.QueueId, _activeDownloads.Count);
+                RaiseDownloadEnded(item);
             }
         }
 
         // Process next item
         _ = ProcessNextDownloadAsync();
+    }
+
+    private void RaiseDownloadEnded(DownloadItem item)
+    {
+        if (item.Status is not (Models.DownloadStatus.Complete or Models.DownloadStatus.Failed) || _isShuttingDown)
+            return;
+        try
+        {
+            DownloadEnded?.Invoke(this, item);
+        }
+        catch (Exception ex)
+        {
+            // Telling the user must never stop the queue
+            _logger.LogError(ex, "A download-ended handler failed: QueueId={QueueId}", item.QueueId);
+        }
     }
 
     private async Task<DownloadQueueItem> PersistQueueItemAsync(DownloadItem item)
@@ -1083,7 +1272,8 @@ public class DownloadQueueManager : IDownloadQueueManager
             Status = MapToDbStatus(item.Status),
             Priority = MapToDbPriority(item.Priority),
             QueuedDate = item.QueuedDate ?? DateTime.UtcNow,
-            QueuePosition = await _queueRepository.GetNextQueuePositionAsync()
+            QueuePosition = await _queueRepository.GetNextQueuePositionAsync(),
+            IsLiveRecording = item.IsLiveRecording
         };
 
         return await _queueRepository.AddAsync(dbItem);
@@ -1103,6 +1293,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         dbItem.Title = item.Title;
         dbItem.ThumbnailUrl = item.ThumbnailUrl;
         dbItem.FileSizeBytes = item.FileSizeBytes;
+        dbItem.IsLiveRecording = item.IsLiveRecording;
 
         await _queueRepository.UpdateAsync(dbItem);
     }
@@ -1148,7 +1339,10 @@ public class DownloadQueueManager : IDownloadQueueManager
             QueuedDate = dbItem.QueuedDate,
             StartedDate = dbItem.StartedDate,
             CompletedDate = dbItem.CompletedDate,
-            FileSizeBytes = dbItem.FileSizeBytes ?? 0
+            FileSizeBytes = dbItem.FileSizeBytes ?? 0,
+            // After a restart a recording waits for its stream again, whether it has started or not
+            IsLiveRecording = dbItem.IsLiveRecording,
+            IsWaitingForStream = dbItem.IsLiveRecording
         };
     }
 

@@ -23,6 +23,11 @@ public partial class VideoInfoDialogViewModel : ObservableObject
         _video = video;
     }
 
+    /// <summary>The video's tags, edited in place (each change is saved at once). Null when tags cannot be edited here.</summary>
+    public TagSelectionViewModel? Tags { get; init; }
+
+    public bool HasTags => Tags != null;
+
     // Computed properties for display
     public string Title => Video.Title;
     public string Url => Video.Url ?? string.Empty;
@@ -30,6 +35,9 @@ public partial class VideoInfoDialogViewModel : ObservableObject
     public string Uploader => Video.Uploader ?? "Unknown";
     public string ChannelName => Video.Channel?.Name ?? Video.Uploader ?? "Unknown";
     public string Status => Video.Status.ToString();
+    /// <summary>"Upcoming · starts Tue 18:00", "● Live" or "Was live".</summary>
+    public string? LiveStatus => Video.LiveBadge;
+    public bool HasLiveStatus => Video.LiveBadge != null;
     public string FilePath => Video.FilePath ?? "Not downloaded";
     public string ThumbnailPath => Video.ThumbnailFilePath ?? Video.ThumbnailUrl ?? string.Empty;
 

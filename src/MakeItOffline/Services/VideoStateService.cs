@@ -18,6 +18,18 @@ public interface IVideoStateService
     /// Returns how many videos changed; unknown ids are skipped.
     /// </summary>
     Task<int> SetWatchedAsync(IReadOnlyCollection<int> videoIds, bool watched);
+
+    /// <summary>Marks the videos new or not new. Returns how many changed.</summary>
+    Task<int> SetNewAsync(IReadOnlyCollection<int> videoIds, bool isNew);
+
+    /// <summary>"Mark all as not new": clears new on every video that <paramref name="filter"/> shows. Returns how many.</summary>
+    Task<int> ClearNewAsync(Models.LibraryFilter filter);
+
+    /// <summary>Puts the videos in the watch-later list or takes them out. Never queues a download. Returns how many changed.</summary>
+    Task<int> SetWatchLaterAsync(IReadOnlyCollection<int> videoIds, bool watchLater);
+
+    /// <summary>Bookmarks the videos or removes their bookmarks. Returns how many changed.</summary>
+    Task<int> SetBookmarkedAsync(IReadOnlyCollection<int> videoIds, bool bookmarked);
 }
 
 /// <inheritdoc />
@@ -40,7 +52,8 @@ public sealed class VideoStateService : IVideoStateService
             return 0;
 
         await using var context = await _contextFactory.CreateDbContextAsync();
-        var known = await context.Videos.Where(v => ids.Contains(v.Id)).Select(v => v.Id).ToListAsync();
+        var videos = await context.Videos.Where(v => ids.Contains(v.Id)).ToListAsync();
+        var known = videos.Select(v => v.Id).ToList();
         var histories = await context.WatchHistories.Where(w => ids.Contains(w.VideoId)).ToDictionaryAsync(w => w.VideoId);
         var now = DateTime.UtcNow;
         var changed = 0;
@@ -72,9 +85,65 @@ public sealed class VideoStateService : IVideoStateService
             }
         }
 
+        if (watched)
+        {
+            // Watching ends "new" and takes the video out of watch later
+            var cleared = videos.Count(v => VideoMarks.Watched(v, now));
+            _logger.LogInformation("Watching cleared new or watch later on {Cleared} videos", cleared);
+        }
+
         await context.SaveChangesAsync();
         _logger.LogInformation("Marked {Changed} of {Count} videos as {State} ({Unknown} not in the library)",
             changed, ids.Count, watched ? "watched" : "unwatched", ids.Count - known.Count);
+        return changed;
+    }
+
+    public Task<int> SetNewAsync(IReadOnlyCollection<int> videoIds, bool isNew) =>
+        SetMarkAsync(videoIds, isNew ? "new" : "not new", (video, now) => VideoMarks.SetNew(video, isNew, now));
+
+    public Task<int> SetWatchLaterAsync(IReadOnlyCollection<int> videoIds, bool watchLater) =>
+        SetMarkAsync(videoIds, watchLater ? "watch later" : "not watch later", (video, now) => VideoMarks.SetWatchLater(video, watchLater, now));
+
+    public Task<int> SetBookmarkedAsync(IReadOnlyCollection<int> videoIds, bool bookmarked) =>
+        SetMarkAsync(videoIds, bookmarked ? "bookmarked" : "not bookmarked", (video, now) => VideoMarks.SetBookmarked(video, bookmarked, now));
+
+    public async Task<int> ClearNewAsync(Models.LibraryFilter filter)
+    {
+        _logger.LogInformation("Marking all new videos of the view as not new: {Filter}", filter);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = await Data.Repositories.VideoRepository.QueryAsync(context, filter with { NewOnly = true });
+        var ids = await query.Select(v => v.Id).ToListAsync();
+        if (ids.Count == 0)
+        {
+            _logger.LogInformation("No new videos in the view");
+            return 0;
+        }
+
+        var cleared = await context.Videos
+            .Where(v => ids.Contains(v.Id))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(v => v.IsNew, false)
+                .SetProperty(v => v.NewSince, (DateTime?)null));
+        _logger.LogInformation("Marked {Count} videos as not new", cleared);
+        return cleared;
+    }
+
+    /// <summary>Changes one mark on the videos and saves; unknown ids are skipped.</summary>
+    private async Task<int> SetMarkAsync(IReadOnlyCollection<int> videoIds, string state, Func<Video, DateTime, bool> change)
+    {
+        var ids = videoIds.Distinct().ToList();
+        _logger.LogInformation("Marking {Count} videos as {State}: {Ids}", ids.Count, state, ids);
+        if (ids.Count == 0)
+            return 0;
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var videos = await context.Videos.Where(v => ids.Contains(v.Id)).ToListAsync();
+        var now = DateTime.UtcNow;
+        var changed = videos.Count(v => change(v, now));
+        await context.SaveChangesAsync();
+
+        _logger.LogInformation("Marked {Changed} of {Count} videos as {State} ({Unknown} not in the library)",
+            changed, ids.Count, state, ids.Count - videos.Count);
         return changed;
     }
 }

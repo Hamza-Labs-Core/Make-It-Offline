@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.SubtitlesSection"
+             x:DataType="vm:MainWindowViewModel">
+
+    <!-- Subtitles: which subtitles are saved with each video. The rows edit MainWindowViewModel.Subtitles, which
+         writes into the one AppSettings.Subtitle object; the page's Reset to defaults resets it. -->
+    <settings:SubtitleSettingsPanel DataContext="{Binding Subtitles}"/>
+</UserControl>

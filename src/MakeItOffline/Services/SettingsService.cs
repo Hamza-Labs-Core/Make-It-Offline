@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Models;
 
@@ -14,6 +15,9 @@ public class SettingsService : ISettingsService
     private readonly string _settingsPath;
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly ILoggerService _logger;
+
+    // Settings, the VPN manager, theme changes and update checks can save at the same moment
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
 
     /// <summary>
     /// Gets the current application settings instance
@@ -66,8 +70,7 @@ public class SettingsService : ISettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = File.ReadAllText(_settingsPath);
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions);
-                return settings ?? new AppSettings();
+                return Migrate(JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions) ?? new AppSettings());
             }
         }
         catch (Exception ex)
@@ -89,8 +92,7 @@ public class SettingsService : ISettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = await File.ReadAllTextAsync(_settingsPath);
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions);
-                return settings ?? new AppSettings();
+                return Migrate(JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions) ?? new AppSettings());
             }
         }
         catch (Exception ex)
@@ -108,21 +110,20 @@ public class SettingsService : ISettingsService
     /// </summary>
     public void SaveSettings()
     {
+        _writeGate.Wait();
         try
         {
-            var directory = Path.GetDirectoryName(_settingsPath);
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            var json = JsonSerializer.Serialize(Settings, _jsonOptions);
-            File.WriteAllText(_settingsPath, json);
+            Settings.CopySubtitleChoiceToOldSwitch();
+            WriteFile(JsonSerializer.Serialize(Settings, _jsonOptions));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error saving settings to: {SettingsPath}", _settingsPath);
             throw;
+        }
+        finally
+        {
+            _writeGate.Release();
         }
     }
 
@@ -131,16 +132,12 @@ public class SettingsService : ISettingsService
     /// </summary>
     public async Task SaveSettingsAsync(AppSettings settings)
     {
+        await _writeGate.WaitAsync();
         try
         {
-            var directory = Path.GetDirectoryName(_settingsPath);
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            var json = JsonSerializer.Serialize(settings, _jsonOptions);
-            await File.WriteAllTextAsync(_settingsPath, json);
+            // The old subtitle switch is written as a copy of the new one, for older builds
+            settings.CopySubtitleChoiceToOldSwitch();
+            WriteFile(JsonSerializer.Serialize(settings, _jsonOptions));
 
             // Keep the same object: other services hold on to it
             if (!ReferenceEquals(Settings, settings))
@@ -153,7 +150,42 @@ public class SettingsService : ISettingsService
             _logger.LogError(ex, "Error saving settings to: {SettingsPath}", _settingsPath);
             throw;
         }
+        finally
+        {
+            _writeGate.Release();
+        }
     }
+
+    /// <summary>
+    /// Write the whole file next to the old one and then swap them, so that a crash or a reader at the same
+    /// moment never sees half a file.
+    /// </summary>
+    private void WriteFile(string json)
+    {
+        var directory = Path.GetDirectoryName(_settingsPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var temporary = _settingsPath + ".tmp";
+        File.WriteAllText(temporary, json);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temporary, _settingsPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < MoveAttempts)
+            {
+                // Another program (a backup tool, an editor) is reading the file this moment
+                Thread.Sleep(50 * attempt);
+            }
+        }
+    }
+
+    private const int MoveAttempts = 5;
 
     /// <summary>
     /// Reset settings to defaults
@@ -162,6 +194,22 @@ public class SettingsService : ISettingsService
     {
         var defaults = new AppSettings();
         await SaveSettingsAsync(defaults);
+    }
+
+    /// <summary>
+    /// Settings read from an older file, with their old choices moved to where they are kept now.
+    /// </summary>
+    private AppSettings Migrate(AppSettings settings)
+    {
+        var wasSaving = settings.Download?.WriteSubtitles;
+        if (settings.MigrateSubtitleChoices())
+        {
+            _logger.LogInformation("Subtitle settings moved to Settings → Subtitles: Save={Save}, AllLanguages={All}, Languages={Languages}, OldSaveAll={OldSaveAll}",
+                settings.Subtitle.AutoDownload, settings.Subtitle.DownloadAllLanguages,
+                string.Join(",", settings.Subtitle.PreferredLanguages), wasSaving ?? false);
+        }
+
+        return settings;
     }
 
     /// <summary>

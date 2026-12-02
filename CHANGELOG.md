@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.19-beta] - 2026-12-02
+
+### Added
+- **Settings in nine pages** (General, Downloads, Quality & formats, Subtitles, Subscriptions, Network, Library & storage, Tools & updates, Advanced) with a page list, a search box that covers every page, automatic saving with a "saved" indicator, problems shown under the field, and "Reset to defaults" on each page. Narrow windows get a drop-down instead of the page list.
+- **Subtitles:** one Subtitles page replaces the two overlapping switches: save on or off, all or chosen languages, auto-generated captions, format (SRT, VTT, ASS), convert and embed. A download profile can follow Settings, have no subtitles, or choose its own.
+- **A download profile per channel or playlist,** picked from its row or when subscribing. A profile can also set SponsorBlock (off, mark, remove).
+- **New, Watch later and Bookmark marks,** with Library views (New, Continue watching, Watch later, Bookmarks, Favorites, Unwatched, Recent, Unsorted) and counts in the sidebar. Downloaded videos are New until watched.
+- **Tags and collections,** dragging videos onto library folders, and channels and playlists inside library folders.
+- **Search:** ranked full-text search with `"phrases"`, `-word`, `OR`, `title:`, `uploader:` and `tag:`; a Filters panel (uploader, length, size, dates, quality, format, tags); saved searches in the sidebar.
+- **Site logins** kept in the system's password store (Windows, macOS Keychain, Linux Secret Service). The password never appears in the terminal, the log or the yt-dlp command line. A download that needs a login offers **Add login**.
+- **Duplicates:** a warning before adding a video already in the library or the queue, and **Find duplicates** in the Library.
+- **Tray icon** (minimise or close to tray) and **system notifications** for finished and failed downloads, new videos, livestreams, low disk space and failed backups, each with its own switch.
+- **Livestreams:** checks tell upcoming, live and finished streams apart and keep them out of normal downloads; the app alerts when a stream starts or ends, can record it (from its start), and downloads the finished video afterwards.
+- **Refresh metadata** of downloaded videos without downloading them again.
+- **Schedules** for several channels and playlists (at startup, every N minutes/hours/days or on chosen weekdays, check only or download), with their own limits.
+- **Stop limits:** stop a channel check after N videos already in the library, and stop a batch after N videos, a size or a time.
+- **Rules** (Subscriptions → Rules) that skip or auto-download what a check finds, with a Test button.
+- **Disk space:** free space per drive, and downloads pause before a drive drops below a limit (2 GB by default).
+- **Archive** marks a video to keep. Auto-delete never removes it.
+- **Auto-delete** of old downloads, off by default. It works only when it is on in Settings and on the channel, playlist or library folder, and each switch asks before it turns on. Files are deleted permanently. Archived videos, favourites, files shared with another video and files on a disconnected drive are never deleted.
+- **Export and import of the library** (format 2.0) with folders, marks, tags, rules, schedules and auto-delete choices, but never logins. Import backs up the library first and can skip, update or replace.
+- Error messages have Copy, Copy log and Open log folder.
+- Proxy settings, speed-limit hours and the clipboard options now have controls in Settings.
+
+### Changed
+- Tartube import also brings over folders (as library folders) and video marks (favourite, bookmark, watch later, archive, new). Videos waiting in Tartube are no longer queued for download.
+- Archive no longer moves files into an archive folder.
+- The old Search screen is replaced by the Library's search and Filters panel.
+
+### Fixed
+- **The proxy and the download speed limit never reached yt-dlp.** They now apply to every download, and the proxy also to video details.
+- The Log detail and Splunk settings were read from a different file and had no effect.
+- Clipboard watching now turns on or off right away instead of at the next start.
+- The settings file is written to a temporary file first, so a crash cannot leave it half-written.
+
 ## [0.3.18-beta] - 2026-12-01
 
 ### Fixed

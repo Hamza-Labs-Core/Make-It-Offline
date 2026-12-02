@@ -23,6 +23,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
     private readonly IChannelCheckRunner _checkRunner;
     private readonly ILoggerService _logger;
     private readonly AppSettings? _settings;
+    private readonly ProfilesService? _profilesService;
 
     public List<string> AvailableVpnRoutes => VpnRoutes.Choices(_settings?.VpnGateways);
 
@@ -64,6 +65,11 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     public bool HasSchedules => Schedules != null;
 
+    /// <summary>The Rules tab; null where the app's services are not available (designer).</summary>
+    public DownloadRulesViewModel? Rules { get; }
+
+    public bool HasRules => Rules != null;
+
     [ObservableProperty]
     private SubscriptionStats? _stats;
 
@@ -99,14 +105,21 @@ public partial class SubscriptionsViewModel : ViewModelBase
         BackgroundPollingService pollingService,
         AppSettings? settings = null,
         IChannelCheckRunner? checkRunner = null,
-        ScheduledDownloadViewModel? schedules = null)
+        ScheduledDownloadViewModel? schedules = null,
+        ProfilesService? profilesService = null,
+        IFolderRepository? folderRepository = null,
+        DownloadRulesViewModel? rules = null)
     {
+        _profilesService = profilesService;
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         _subscriptionService = subscriptionService;
         _pollingService = pollingService;
         _settings = settings;
         _checkRunner = checkRunner ?? new ChannelCheckRunner(subscriptionService);
         Schedules = schedules;
+        _folderRepository = folderRepository;
+        LibraryFolders = folderRepository == null ? null : new LibraryFolderPickerViewModel(folderRepository);
+        Rules = rules;
 
         _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
         Import = new SubscriptionImportViewModel(_subscriptionService, settings, checkChannels: CheckImportedChannelsAsync, refresh: RefreshAsync);
@@ -260,6 +273,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         SelectedVpnRoute = VpnRoutes.Default;
         NewSubscriptionUrl = string.Empty;
         NewSubscriptionAutoDownload = false;
+        NewSubscriptionProfile = ProfileChoice.UseSettings;
+        ProfileChoicesLoaded = LoadProfileChoicesAsync();
         AddResultSummary = string.Empty;
         AddResultDetails = string.Empty;
         IsAddSubscriptionDialogOpen = true;
@@ -337,6 +352,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
                 ActiveTab = "Playlists";
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                     new { Type = "Playlist", Id = playlist.Id, Name = playlist.Name, AutoDownload = NewSubscriptionAutoDownload });
+                await ApplyNewSubscriptionProfileAsync(null, playlist.Id);
             }
             else
             {
@@ -347,6 +363,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
                 ActiveTab = "Channels";
                 _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
                     new { Type = "Channel", Id = channel.Id, Name = channel.Name, AutoDownload = NewSubscriptionAutoDownload });
+                await ApplyNewSubscriptionProfileAsync(channel.Id, null);
             }
 
             IsAddSubscriptionDialogOpen = false;
@@ -376,6 +393,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
             var candidates = Services.Import.SubscriptionListParser.FromUrls(urls);
             var result = await _subscriptionService.AddManyAsync(candidates, NewSubscriptionAutoDownload,
                 _settings == null ? null : SelectedVpnRoute, new Progress<int>(done => AddManyDone = done));
+            foreach (var line in result.Lines.Where(l => l.Outcome is Models.Import.AddOutcome.Added or Models.Import.AddOutcome.Resubscribed))
+                await ApplyNewSubscriptionProfileAsync(line.ChannelId, line.PlaylistId);
             AddResultDetails = result.Details;
             AddResultSummary = result.Summary;
             _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.SubscriptionAdded,
@@ -767,6 +786,132 @@ public partial class SubscriptionsViewModel : ViewModelBase
         MoveVideosResult = string.Empty;
     }
 
+    // ===== Download profile of a channel or playlist =====
+
+    /// <summary>"Use settings (no profile)" and every profile, for + Add and the profile dialog.</summary>
+    [ObservableProperty]
+    private List<ProfileChoice> _availableProfiles = [ProfileChoice.UseSettings];
+
+    /// <summary>The profile chosen in + Add.</summary>
+    [ObservableProperty]
+    private ProfileChoice? _newSubscriptionProfile = ProfileChoice.UseSettings;
+
+    /// <summary>Done when the profile pickers have their entries.</summary>
+    internal Task ProfileChoicesLoaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The channel or playlist whose profile is being chosen; the dialog is open while set.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditProfileOpen), nameof(EditingProfileName))]
+    private object? _editingProfileOf;
+
+    [ObservableProperty]
+    private ProfileChoice? _editingProfileChoice;
+
+    [ObservableProperty]
+    private string _editProfileError = string.Empty;
+
+    public bool IsEditProfileOpen => EditingProfileOf != null;
+
+    public string EditingProfileName => EditingProfileOf switch
+    {
+        Channel channel => channel.Name ?? channel.Url,
+        Playlist playlist => playlist.Name ?? playlist.Url,
+        _ => string.Empty
+    };
+
+    /// <summary>Profiles are read each time a picker opens, so profiles made in Settings show without a restart.</summary>
+    private async Task LoadProfileChoicesAsync()
+    {
+        AvailableProfiles = await ProfileChoice.LoadAsync(_profilesService, _logger);
+    }
+
+    /// <summary>Opens the profile dialog for a channel or a playlist, with its profile selected.</summary>
+    [RelayCommand]
+    private async Task EditProfileAsync(object? subscription)
+    {
+        var (id, name, profileId) = subscription switch
+        {
+            Channel channel => (channel.Id, channel.Name, channel.DownloadProfileId),
+            Playlist playlist => (playlist.Id, playlist.Name, playlist.DownloadProfileId),
+            _ => (0, null, null)
+        };
+        if (id == 0)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "EditDownloadProfile", Type = subscription!.GetType().Name, Id = id, Name = name, ProfileId = profileId });
+        await (ProfileChoicesLoaded = LoadProfileChoicesAsync());
+        EditingProfileChoice = AvailableProfiles.FirstOrDefault(c => c.Id == profileId) ?? ProfileChoice.UseSettings;
+        EditProfileError = profileId != null && EditingProfileChoice.Id == null
+            ? "Its profile no longer exists; it follows Settings until another is chosen."
+            : string.Empty;
+        EditingProfileOf = subscription;
+    }
+
+    [RelayCommand]
+    private void CancelEditProfile()
+    {
+        _logger.LogInformation("Download profile dialog closed without saving: {Name}", EditingProfileName);
+        EditingProfileOf = null;
+        EditProfileError = string.Empty;
+    }
+
+    /// <summary>
+    /// Saves the chosen profile. Videos queued from now on (by a check, Download All or auto-download) use it;
+    /// videos already in the queue keep what they had.
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveProfileAsync()
+    {
+        var subscription = EditingProfileOf;
+        if (subscription == null)
+            return;
+
+        var choice = EditingProfileChoice ?? ProfileChoice.UseSettings;
+        try
+        {
+            if (subscription is Channel channel)
+                await _subscriptionService.SetChannelDownloadProfileAsync(channel.Id, choice.Id);
+            else if (subscription is Playlist playlist)
+                await _subscriptionService.SetPlaylistDownloadProfileAsync(playlist.Id, choice.Id);
+
+            var name = EditingProfileName;
+            EditingProfileOf = null;
+            EditProfileError = string.Empty;
+            await LoadSubscriptionsAsync();
+            _ = ShowCheckStatusAsync($"{name}: {(choice.Id == null ? "follows Settings" : $"profile {choice.Name}")}");
+        }
+        catch (ArgumentException ex)
+        {
+            EditProfileError = ex.Message.Split(" (Parameter")[0];
+            _logger.LogWarning("Download profile not saved for {Name}: {Error}", EditingProfileName, EditProfileError);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the download profile of {Name}", EditingProfileName);
+            EditProfileError = $"Could not save: {ex.Message}";
+        }
+    }
+
+    /// <summary>The profile chosen in + Add, for a channel or playlist that was just added.</summary>
+    private async Task ApplyNewSubscriptionProfileAsync(int? channelId, int? playlistId)
+    {
+        if (NewSubscriptionProfile?.Id is not int profileId)
+            return;
+
+        try
+        {
+            if (channelId is int channel)
+                await _subscriptionService.SetChannelDownloadProfileAsync(channel, profileId);
+            else if (playlistId is int playlist)
+                await _subscriptionService.SetPlaylistDownloadProfileAsync(playlist, profileId);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _logger.LogWarning("The profile {Profile} was not set on the new subscription: {Error}", NewSubscriptionProfile.Name, ex.Message);
+        }
+    }
+
     // ===== Channel addresses =====
 
     /// <summary>The channel whose addresses are being edited; the dialog is open while set.</summary>
@@ -884,7 +1029,13 @@ public partial class SubscriptionsViewModel : ViewModelBase
     private bool _isChannelDetailsOpen = false;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DetailsProfile))]
     private Channel? _detailsChannel = null;
+
+    /// <summary>The details panel's "Profile: …" line.</summary>
+    public string DetailsProfile => DetailsChannel?.DownloadProfile is { } profile
+        ? $"Profile: {profile.Name}"
+        : "Profile: none (follows Settings)";
 
     [ObservableProperty]
     private ObservableCollection<Video> _channelVideos = new();

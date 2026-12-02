@@ -118,7 +118,8 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Download profiles section of Settings.</summary>
     public ViewModels.Settings.DownloadProfilesViewModel DownloadProfiles => _downloadProfiles;
 
-    public IReadOnlyList<ManagedVpnRoute> ManagedVpnRoutes => Settings.ManagedVpnRoutes;
+    // A new list each time: VpnGatewayManager changes the settings list in place, and a binding skips a list it already has
+    public IReadOnlyList<ManagedVpnRoute> ManagedVpnRoutes => Settings.ManagedVpnRoutes.ToList();
 
     public bool HasManagedVpnRoutes => Settings.ManagedVpnRoutes.Count > 0;
 
@@ -165,16 +166,48 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [ObservableProperty]
-    private bool _isSettingsSaveMessageVisible = false;
-
-    [ObservableProperty]
-    private string _settingsSaveMessage = string.Empty;
-
-    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
     [NotifyPropertyChangedFor(nameof(BandwidthDisplay))]
     [NotifyPropertyChangedFor(nameof(SponsorBlock))]
+    [NotifyPropertyChangedFor(nameof(Subtitles))]
+    [NotifyPropertyChangedFor(nameof(Livestreams))]
     private AppSettings _settings = new();
+
+    private ViewModels.Settings.SubtitleSettingsViewModel? _subtitles;
+
+    /// <summary>Settings → Subtitles, for the settings shown now.</summary>
+    public ViewModels.Settings.SubtitleSettingsViewModel Subtitles
+    {
+        get
+        {
+            if (_subtitles == null || !ReferenceEquals(_subtitles.Settings, Settings.Subtitle))
+            {
+                Settings.Subtitle ??= new SubtitleSettings();
+                _subtitles = new ViewModels.Settings.SubtitleSettingsViewModel(Settings.Subtitle);
+            }
+
+            return _subtitles;
+        }
+    }
+
+    private LivestreamOptions? _livestreams;
+    private LivestreamSettings? _livestreamsSource;
+
+    /// <summary>The combo boxes of Settings → Subscriptions → Livestreams, for the settings shown now.</summary>
+    public LivestreamOptions Livestreams
+    {
+        get
+        {
+            Settings.Livestreams ??= new LivestreamSettings();
+            if (_livestreams == null || !ReferenceEquals(_livestreamsSource, Settings.Livestreams))
+            {
+                _livestreamsSource = Settings.Livestreams;
+                _livestreams = new LivestreamOptions(Settings.Livestreams);
+            }
+
+            return _livestreams;
+        }
+    }
 
     private SponsorBlockOptions? _sponsorBlock;
     private DownloadSettings? _sponsorBlockSource;
@@ -211,6 +244,22 @@ public partial class MainWindowViewModel : ViewModelBase
                 OnPropertyChanged(nameof(SponsorBlock));
             else
                 Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(SponsorBlock)));
+        }
+
+        if (e.PropertyName is nameof(AppSettings.Subtitle) or null)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                OnPropertyChanged(nameof(Subtitles));
+            else
+                Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(Subtitles)));
+        }
+
+        if (e.PropertyName is nameof(AppSettings.Livestreams) or null)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                OnPropertyChanged(nameof(Livestreams));
+            else
+                Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(Livestreams)));
         }
     }
 
@@ -348,6 +397,82 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Backups part of Settings.</summary>
     public ViewModels.Settings.BackupSettingsViewModel Backups { get; }
 
+    /// <summary>The Settings panel: its pages, search, saving by itself and resetting.</summary>
+    public ViewModels.Settings.SettingsViewModel SettingsScreen { get; }
+
+    private ViewModels.Settings.SettingsViewModel CreateSettingsScreen()
+    {
+        var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync);
+        screen.WasReset += OnSettingsWereReset;
+        return screen;
+    }
+
+    /// <summary>Write the settings and give downloads the new values.</summary>
+    private async Task SaveAndApplySettingsAsync(AppSettings settings)
+    {
+        await _settingsService.SaveSettingsAsync(settings);
+        RecreateDownloadService();
+    }
+
+    /// <summary>A reset can change the theme; show and apply the one the settings now have.</summary>
+    private void OnSettingsWereReset(Models.SettingsSection? section)
+    {
+        if (section is null or Models.SettingsSection.General)
+        {
+            SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == Settings.Theme) ?? SelectedTheme;
+        }
+    }
+
+    /// <summary>Rebuild search index, in the Data Management part of Settings.</summary>
+    public ViewModels.Settings.SearchIndexSettingsViewModel SearchIndex { get; }
+
+    /// <summary>Show tray icon is on, but this desktop has no tray to put it in (Linux without a StatusNotifierItem host).</summary>
+    public bool IsTrayMissing => Settings.Window.ShowTrayIcon && !TrayViewModel.IsTrayAvailable && !SystemShell.IsSuppressed
+                                 && App.ServiceProvider != null;
+
+    /// <summary>The Site logins part of Settings.</summary>
+    public ViewModels.Settings.SiteLoginsViewModel SiteLogins { get; private set; } = null!;
+
+    /// <summary>Export Data and Import Data in Settings → Data Management.</summary>
+    public ViewModels.Settings.DataTransferViewModel DataTransfer { get; private set; } = null!;
+
+    private void InitializeDataTransfer(IDbContextFactory<MakeItOfflineDbContext> contextFactory, IBackupService backups)
+    {
+        var export = App.ServiceProvider?.GetService<ILibraryExportService>()
+                     ?? new LibraryExportService(_videoRepository, new ChannelRepository(contextFactory), new PlaylistRepository(contextFactory),
+                         new TagRepository(contextFactory), new CollectionRepository(contextFactory), new ProfileRepository(contextFactory),
+                         Settings, _logger, contextFactory);
+        DataTransfer = new ViewModels.Settings.DataTransferViewModel(export, backups);
+        DataTransfer.LibraryImported += () => Dispatcher.UIThread.Post(() =>
+        {
+            _logger.LogInformation("Library imported: reading it again");
+            _subscriptionsViewModel.RefreshCommand.Execute(null);
+            _libraryViewModel.RefreshCommand.Execute(null);
+        });
+    }
+
+    /// <summary>
+    /// The Site logins part of Settings, and the "Add login" of a download that needs one, which opens its form
+    /// with the site filled in.
+    /// </summary>
+    private void InitializeSiteLogins(IDbContextFactory<MakeItOfflineDbContext> contextFactory)
+    {
+        var credentials = App.ServiceProvider?.GetService<ICredentialService>()
+                          ?? new CredentialService(new SiteCredentialRepository(contextFactory), _logger);
+        SiteLogins = new ViewModels.Settings.SiteLoginsViewModel(credentials);
+        QueueViewModel.LoginRequested += url => Dispatcher.UIThread.Post(() =>
+        {
+            NavigateToSettings();
+            SettingsScreen.ShowSection(Models.SettingsSection.Network);
+            SiteLogins.StartAdd(credentials.ExtractDomain(url));
+        });
+    }
+
+    /// <summary>Settings > Storage: drives, Analyze, the free-space limit and auto-delete.</summary>
+    public ViewModels.Settings.StorageSettingsViewModel Storage { get; }
+
+    private readonly System.Threading.Timer? _diskSpaceTimer;
+
     partial void OnSettingsChanged(AppSettings value) => Backups?.Refresh();
 
     /// <summary>
@@ -426,8 +551,28 @@ public partial class MainWindowViewModel : ViewModelBase
         _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
 
         // Backups part of Settings
-        Backups = new ViewModels.Settings.BackupSettingsViewModel(
-            backupService ?? new BackupService(Settings, _logger), () => Settings, downloadQueueManager);
+        var backups = backupService ?? new BackupService(Settings, _logger);
+        Backups = new ViewModels.Settings.BackupSettingsViewModel(backups, () => Settings, downloadQueueManager);
+        SettingsScreen = CreateSettingsScreen();
+        SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
+        InitializeSiteLogins(contextFactory);
+        Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
+            App.ServiceProvider?.GetService<IAutoDeleteService>() ?? new AutoDeleteService(_contextFactory, () => Settings),
+            OperationsHistoryService.Instance);
+
+        // A drive below the free-space limit pauses the queue; say so once (Resume all starts it again), also as an
+        // OS notification when those are on
+        downloadQueueManager.PausedForDiskSpace += (_, message) => Dispatcher.UIThread.Post(() =>
+        {
+            _logger.LogWarning("Downloads paused for disk space: {Message}", message);
+            _notificationService?.ShowEvent(Services.DesktopNotifications.AppEvent.LowDiskSpace, new AppNotification
+            {
+                Type = NotificationType.Warning,
+                Title = "Downloads paused: low disk space",
+                Message = message,
+                AutoDismissSeconds = 20
+            }, screen: "Queue");
+        });
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -438,7 +583,14 @@ public partial class MainWindowViewModel : ViewModelBase
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _scheduledDownloadViewModel = schedules;
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules);
+        // Checks from the Subscriptions screen judge the download rules too
+        var checkRunner = new ChannelCheckRunner(subscriptionService, App.ServiceProvider?.GetService<IDownloadRuleService>(), downloadQueueManager, Settings);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules,
+            profilesService: _profilesService,
+            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
+            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>());
+        _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
+        HookAutoDelete();
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
@@ -447,9 +599,11 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize queue view model
         var batchImportService = new Services.BatchImportService(_logger);
         var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger, Settings);
-        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService, settings: Settings,
+        _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService,
+            duplicateDetectionService: App.ServiceProvider?.GetService<IDuplicateDetectionService>(), settings: Settings,
             profilesService: _profilesService);
         _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
+        InitializeDataTransfer(contextFactory, backups);
 
         // Initialize background import service
         var dbContext = _contextFactory.CreateDbContext();
@@ -461,7 +615,18 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize status bar
         _backgroundJobService = backgroundJobService;
         _backgroundJobService.TrackDownloads(downloadQueueManager, action => Dispatcher.UIThread.Post(action));
+        _libraryViewModel.WatchDownloads(downloadQueueManager);
         _statusBarViewModel = _backgroundJobService.StatusBarViewModel;
+
+        // The status bar shows the download drive's free space when it gets low (read off the UI thread every minute)
+        _diskSpaceTimer = new System.Threading.Timer(_ =>
+        {
+            var limit = Settings.PauseDownloadsBelowFreeGb;
+            var space = limit > 0 && SystemDriveInfoProvider.Instance.RootOf(Settings.DownloadFolder) is { } root
+                ? SystemDriveInfoProvider.Instance.Get(root)
+                : null;
+            Dispatcher.UIThread.Post(() => _statusBarViewModel.ShowDiskSpace(space, limit));
+        }, null, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1));
 
         // Clipboard monitoring will be initialized later
         _clipboardMonitorService = null;
@@ -493,6 +658,11 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
+        SettingsScreen = CreateSettingsScreen();
+        SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
+        InitializeSiteLogins(_contextFactory);
+        Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
+            new AutoDeleteService(_contextFactory, () => Settings));
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -504,11 +674,14 @@ public partial class MainWindowViewModel : ViewModelBase
         var playlistRepo = new Data.Repositories.PlaylistRepository(_contextFactory);
         var subscriptionService = new Services.SubscriptionService(channelRepo, playlistRepo, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService,
+            folderRepository: App.ServiceProvider?.GetService<IFolderRepository>());
+        _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
 
         // Wire up navigation events from subscriptions to library
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;
         _subscriptionsViewModel.NavigateToPlaylistVideos += OnNavigateToPlaylistVideos;
+        InitializeDataTransfer(_contextFactory, new BackupService(Settings, _logger));
 
         // Initialize queue view model (requires DownloadQueueManager)
         try
@@ -578,6 +751,24 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Subscribe to clipboard URL detection events
         clipboardService.UrlDetected += OnUrlDetected;
+
+        // Turning clipboard watching on or off in Settings takes effect right away
+        Settings.ClipboardMonitor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ClipboardMonitorSettings.Enabled))
+            {
+                return;
+            }
+
+            if (Settings.ClipboardMonitor.Enabled)
+            {
+                _ = clipboardService.StartMonitoringAsync();
+            }
+            else
+            {
+                clipboardService.StopMonitoring();
+            }
+        };
 
         // Subscribe to notification close event
         if (ClipboardNotificationViewModel != null)
@@ -757,6 +948,14 @@ public partial class MainWindowViewModel : ViewModelBase
             IsAddDownloadDialogOpen = false;
             NewDownloadUrl = string.Empty;
 
+            // Already in the library or queue: the queue's dialog asks Download anyway / Skip / Open folder
+            if (_queueViewModel != null && await _queueViewModel.WarnIfDuplicateAsync(url, SelectedVpnRoute, profile.Id))
+            {
+                _logger.LogInformation("Add download: {Url} is a duplicate; asking in the queue", url);
+                NavigateToQueue();
+                return;
+            }
+
             try
             {
                 if (profile.Id == null)
@@ -836,18 +1035,41 @@ public partial class MainWindowViewModel : ViewModelBase
         if (_queueViewModel == null)
             return;
 
-        IsSettingsOverlayVisible = false;
+        _ = CloseSettingsOverlayCommand.ExecuteAsync(null);
         NavigateToQueue();
         _queueViewModel.SelectedTabIndex = 2;
         if (_queueViewModel.TerminalState.Sessions.Contains(terminal))
             _queueViewModel.TerminalState.SelectedTerminal = terminal;
     }
 
+    /// <summary>Shows a screen by name, for the tray and a click on an OS notification ("Queue", "Subscriptions").</summary>
+    public void ShowScreen(string screen)
+    {
+        _logger.LogInformation("Showing screen {Screen}", screen);
+        IsSettingsOverlayVisible = false;
+        switch (screen)
+        {
+            case "Queue":
+                NavigateToQueue();
+                break;
+            case "Subscriptions":
+                NavigateToSubscriptions();
+                break;
+            default:
+                NavigateToLibrary();
+                break;
+        }
+    }
+
+    /// <summary>Check all subscriptions, each as its own operation, as the Subscriptions screen does (for the tray).</summary>
+    public Task CheckAllSubscriptionsAsync() => _subscriptionsViewModel.CheckAllNowCommand.ExecuteAsync(null);
+
     [RelayCommand]
     private void NavigateToLibrary()
     {
         CurrentView = "Library";
         CurrentContentViewModel = _libraryViewModel;
+        _ = _libraryViewModel.RefreshSystemViewCountsAsync();
     }
 
     /// <summary>Shows a finished download in the Library: all channels, searched by its title.</summary>
@@ -910,15 +1132,24 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         SyncStagedAppUpdateState();
         Backups.Refresh();
+        SettingsScreen.Open();
+        _ = SiteLogins.LoadAsync();
+        OnPropertyChanged(nameof(IsTrayMissing));
         IsSettingsOverlayVisible = true;
         _ = RefreshProtonServerSummaryAsync();
         _ = _downloadProfiles.LoadAsync();
     }
 
     [RelayCommand]
-    private void CloseSettingsOverlay()
+    private async Task CloseSettingsOverlay()
     {
+        if (!IsSettingsOverlayVisible)
+        {
+            return;
+        }
+
         IsSettingsOverlayVisible = false;
+        await SettingsScreen.CloseAsync();
     }
 
     /// <summary>Runs setup trying browsers in automatic order (Brave first).</summary>
@@ -1061,63 +1292,15 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Save Settings now instead of a moment later. Settings saves by itself; this is for code and commands that
+    /// need the file written before they go on.
+    /// </summary>
     [RelayCommand]
     private async Task SaveSettings()
     {
-        try
-        {
-            await _settingsService.SaveSettingsAsync(Settings);
-
-            // Recreate download service with new settings
-            RecreateDownloadService();
-
-            _logger.LogInformation("Settings saved successfully. yt-dlp: {YtDlpPath}, FFmpeg: {FFmpegPath}, Download folder: {DownloadFolder}, Max concurrent: {MaxConcurrent}",
-                Settings.YtDlpPath, Settings.FFmpegPath, Settings.DownloadFolder, Settings.MaxConcurrentDownloads);
-
-            // Show success confirmation
-            SettingsSaveMessage = "Settings saved successfully!";
-            IsSettingsSaveMessageVisible = true;
-
-            // Auto-hide after 3 seconds
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(3000);
-                IsSettingsSaveMessageVisible = false;
-            });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to save settings");
-
-            // Show error message
-            SettingsSaveMessage = "Failed to save settings. The log has the details: More options → View Logs.";
-            IsSettingsSaveMessageVisible = true;
-
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(5000);
-                IsSettingsSaveMessageVisible = false;
-            });
-        }
-    }
-
-    [RelayCommand]
-    private async Task ResetSettings()
-    {
-        try
-        {
-            await _settingsService.ResetToDefaultsAsync();
-            Settings = _settingsService.Settings;
-
-            // Recreate download service with default settings
-            RecreateDownloadService();
-
-            _logger.LogInformation("Settings reset to defaults");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to reset settings");
-        }
+        var result = await SettingsScreen.SaveNowAsync();
+        _logger.LogInformation("Settings saved on request: {State}", result.State);
     }
 
     [RelayCommand]

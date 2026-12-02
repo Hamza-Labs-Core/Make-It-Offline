@@ -1,0 +1,270 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform.Storage;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Logging;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.Views;
+
+namespace MakeItOffline.Avalonia.ViewModels.Settings;
+
+/// <summary>
+/// Settings → Data Management: Export Data (the library in one file, with folders and extra addresses, never site
+/// logins) and Import Data (the dialog that brings an export back).
+/// </summary>
+public partial class DataTransferViewModel : ViewModelBase
+{
+    private readonly ILibraryExportService _export;
+    private readonly IBackupService _backups;
+    private readonly ILoggerService _logger;
+
+    public DataTransferViewModel(ILibraryExportService export, IBackupService backups)
+    {
+        _export = export;
+        _backups = backups;
+        _logger = LoggerService.ForContext<DataTransferViewModel>();
+    }
+
+    /// <summary>What the last export did, or what went wrong; shown with the log buttons.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatus))]
+    private string? _statusText;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ExportDataCommand))]
+    private bool _isBusy;
+
+    public bool HasStatus => !string.IsNullOrEmpty(StatusText);
+
+    private bool IsNotBusy => !IsBusy;
+
+    /// <summary>Shows the import dialog; replaced in tests.</summary>
+    internal Func<ImportDataViewModel, Task>? ShowImportDialogOverride { get; set; }
+
+    /// <summary>Raised after an import changed the library, so the screens read it again.</summary>
+    public event Action? LibraryImported;
+
+    /// <summary>Writes the library to a file and says what was written, or what went wrong.</summary>
+    public static async Task<(bool Success, string Message)> ExportAsync(ILibraryExportService export, string path)
+    {
+        var logger = LoggerService.ForContext<DataTransferViewModel>();
+        try
+        {
+            logger.LogInformation("Exporting the library to {Path}", path);
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+            LibraryExport written;
+            await using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write))
+            {
+                // Settings stay out: they can hold API keys and tokens. Site logins are never part of an export.
+                written = await export.ExportLibraryToStreamAsync(stream, includeSettings: false);
+            }
+
+            var meta = written.Metadata;
+            var message = $"Exported {meta.VideoCount} videos, {meta.ChannelCount} channels, {meta.PlaylistCount} playlists, " +
+                          $"{meta.FolderCount} library folders, {meta.DownloadRuleCount} rules and {meta.ScheduledDownloadCount} schedules to {path}";
+            logger.LogInformation("Export finished: {Message}", message);
+            return (true, message);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Export to {Path} failed", path);
+            return (false, $"Could not export to {path}: {ex.Message}");
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(IsNotBusy))]
+    private async Task ExportDataAsync()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ExportData" });
+        if (global::Avalonia.Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
+            return;
+
+        var path = await FilePickers.PickSaveFileAsync(owner, new FilePickerSaveOptions
+        {
+            Title = "Export the library",
+            SuggestedFileName = LibraryExportService.GetDefaultExportFileName(),
+            DefaultExtension = "json",
+            FileTypeChoices =
+            [
+                new FilePickerFileType("Make-It-Offline export") { Patterns = ["*.json"] },
+                new FilePickerFileType("All files") { Patterns = ["*.*"] }
+            ]
+        });
+        if (string.IsNullOrEmpty(path))
+            return;
+
+        IsBusy = true;
+        StatusText = "Exporting…";
+        try
+        {
+            StatusText = (await ExportAsync(_export, path)).Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportDataAsync()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "OpenImportData" });
+        var dialog = new ImportDataViewModel(_export, _backups);
+        dialog.Imported += () => LibraryImported?.Invoke();
+        if (ShowImportDialogOverride != null)
+        {
+            await ShowImportDialogOverride(dialog);
+            return;
+        }
+
+        if (global::Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
+            await new ImportDataDialog(dialog).ShowDialog(owner);
+    }
+}
+
+/// <summary>A way to treat what is already in the library, as the import dialog offers it.</summary>
+public sealed record ImportStrategyOption(ImportMergeStrategy Strategy, string Label, string Description)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>
+/// The Import Data dialog: pick an export, see what is in it, choose how to treat what is already in the library,
+/// and import. The library is backed up first.
+/// </summary>
+public partial class ImportDataViewModel : ViewModelBase
+{
+    private readonly ILibraryExportService _export;
+    private readonly IBackupService _backups;
+    private readonly ILoggerService _logger;
+
+    public ImportDataViewModel(ILibraryExportService export, IBackupService backups)
+    {
+        _export = export;
+        _backups = backups;
+        _logger = LoggerService.ForContext<ImportDataViewModel>();
+        _selectedStrategy = Strategies[0];
+    }
+
+    public static ImportStrategyOption[] Strategies { get; } =
+    [
+        new(ImportMergeStrategy.Skip, "Skip existing", "Only add what is not in the library yet."),
+        new(ImportMergeStrategy.Merge, "Update existing", "Add what is new and fill in what is in both; nothing set is blanked."),
+        new(ImportMergeStrategy.Overwrite, "Replace", "Add what is new and replace what is in both with the file's version.")
+    ];
+
+    public event Action? CloseRequested;
+
+    public event Action? Imported;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ImportCommand))]
+    private string? _filePath;
+
+    /// <summary>What the file holds: when it was made, by which version, and how much of everything.</summary>
+    [ObservableProperty]
+    private string? _fileSummary;
+
+    [ObservableProperty]
+    private ImportStrategyOption _selectedStrategy;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ImportCommand))]
+    private bool _isBusy;
+
+    /// <summary>What the import did, or what went wrong; shown with the log buttons.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasResult))]
+    private string? _resultText;
+
+    public bool HasResult => !string.IsNullOrEmpty(ResultText);
+
+    private bool CanImport => !IsBusy && !string.IsNullOrEmpty(FilePath);
+
+    /// <summary>Reads what a file holds; refuses a file that is not an export.</summary>
+    public async Task UseFileAsync(string path)
+    {
+        _logger.LogInformation("Import file chosen: {Path}", path);
+        ResultText = null;
+        var metadata = await _export.GetExportMetadataAsync(path);
+        if (metadata == null)
+        {
+            FilePath = null;
+            FileSummary = null;
+            ResultText = $"{Path.GetFileName(path)} is not a Make-It-Offline export.";
+            _logger.LogWarning("Not an export file: {Path}", path);
+            return;
+        }
+
+        FilePath = path;
+        FileSummary = Describe(metadata);
+    }
+
+    internal static string Describe(ExportMetadata metadata) =>
+        $"Exported {metadata.ExportedAt.ToLocalTime():yyyy-MM-dd HH:mm}" +
+        (string.IsNullOrWhiteSpace(metadata.ApplicationVersion) ? "" : $" by version {metadata.ApplicationVersion}") +
+        $" (format {metadata.Version}): {metadata.VideoCount} videos, {metadata.ChannelCount} channels, " +
+        $"{metadata.PlaylistCount} playlists, {metadata.FolderCount} library folders, {metadata.TagCount} tags, " +
+        $"{metadata.CollectionCount} collections, {metadata.DownloadRuleCount} rules, {metadata.ScheduledDownloadCount} schedules.";
+
+    [RelayCommand(CanExecute = nameof(CanImport))]
+    private async Task ImportAsync()
+    {
+        var path = FilePath!;
+        var strategy = SelectedStrategy.Strategy;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ImportData", Path = path, Strategy = strategy });
+        IsBusy = true;
+        try
+        {
+            ResultText = "Backing up the library first…";
+            var backup = await _backups.BackUpNowAsync();
+            if (!backup.Success)
+            {
+                ResultText = $"Nothing was imported, because the library could not be backed up first: {backup.Message}";
+                _logger.LogWarning("Import stopped: backup failed: {Message}", backup.Message);
+                return;
+            }
+
+            ResultText = "Importing…";
+            var result = await _export.ImportLibraryAsync(path, strategy);
+            ResultText = Summarize(result, backup.Message);
+            _logger.LogInformation("Import finished: {Result}", ResultText);
+            if (result.Success)
+                Imported?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Import of {Path} failed", path);
+            ResultText = $"The import failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    internal static string Summarize(ImportResult result, string? backupMessage)
+    {
+        if (!result.Success)
+            return $"The import failed: {result.ErrorMessage}";
+        var s = result.Statistics;
+        var text = $"Imported {s.TotalImported}, skipped {s.TotalSkipped}, updated {s.TotalUpdated}, failed {s.Failed}. " +
+                   $"Channels: {s.ChannelsImported} new, {s.ChannelsUpdated} updated. Videos: {s.VideosImported} new, {s.VideosUpdated} updated. " +
+                   $"Playlists: {s.PlaylistsImported} new. Library folders: {s.FoldersImported} new. " +
+                   $"Rules: {s.DownloadRulesImported} new. Schedules: {s.SchedulesImported} new.";
+        if (result.Warnings.Count > 0)
+            text += "\n" + string.Join("\n", result.Warnings);
+        if (!string.IsNullOrWhiteSpace(backupMessage))
+            text += $"\n{backupMessage}";
+        return text;
+    }
+
+    [RelayCommand]
+    private void Close() => CloseRequested?.Invoke();
+}

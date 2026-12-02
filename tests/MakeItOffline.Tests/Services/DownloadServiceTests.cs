@@ -743,6 +743,39 @@ public class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadVideoAsync_WhenComplete_ShouldMarkTheVideoNew()
+    {
+        var outputFile = Path.Combine(_testDownloadFolder, "Fresh Video.mp4");
+        await File.WriteAllBytesAsync(outputFile, new byte[16]);
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(true, Array.Empty<string>(), outputFile))
+        };
+
+        (await CreateService(videoRepository: mockRepo.Object, runner: runner)
+            .DownloadVideoAsync(new DownloadItem { Url = "https://example.com/fresh" })).Should().BeTrue();
+
+        mockRepo.Verify(r => r.UpdateAsync(It.Is<Video>(v =>
+            v.Status == DataDownloadStatus.Complete && v.IsNew && v.NewSince != null)), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenItFails_ShouldNotMarkTheVideoNew()
+    {
+        var mockRepo = CreateDefaultVideoRepositoryMock();
+        var runner = new FakeYtDlpRunner
+        {
+            DownloadHandler = (_, _, _, _, _) => Task.FromResult(new RunResult<string>(false, ["ERROR: Video unavailable"], null!))
+        };
+
+        await CreateService(videoRepository: mockRepo.Object, runner: runner)
+            .DownloadVideoAsync(new DownloadItem { Url = "https://example.com/gone" });
+
+        mockRepo.Verify(r => r.UpdateAsync(It.Is<Video>(v => v.IsNew)), Times.Never);
+    }
+
+    [Fact]
     public async Task DownloadVideoAsync_WhenCancelledBeforeAcquire_ShouldThrowOrReturnFalse()
     {
         var service = CreateService();
@@ -1011,7 +1044,7 @@ public class DownloadServiceTests : IDisposable
         opts.EmbedSubs.Should().BeTrue();
         opts.EmbedThumbnail.Should().BeTrue();
         opts.EmbedMetadata.Should().BeTrue();
-        opts.CookiesFromBrowser.Should().Be("chrome:Default");
+        opts.CookiesFromBrowser.Should().BeNull("the login's cookies file wins over browser cookies for its site");
         opts.Cookies.Should().Be(cookieFile);
     }
 
@@ -1044,8 +1077,9 @@ public class DownloadServiceTests : IDisposable
 
         var opts = runner.DownloadCalls[0].Options!;
         opts.ExtractAudio.Should().BeTrue();
-        opts.Username.Should().Be("alice");
-        opts.Password.Should().Be("secret123");
+        opts.Username.Should().BeNull("the login goes in a config file, not on the command line");
+        opts.Password.Should().BeNull();
+        opts.ToString().Should().Contain("--config-locations").And.NotContain("secret123");
     }
 
     #endregion
@@ -1956,6 +1990,64 @@ public class DownloadServiceTests : IDisposable
         savedVideo.FileSizeBytes.Should().Be(4096);
         savedVideo.ThumbnailFilePath.Should().Be(realThumbPath);
         savedVideo.InfoJsonPath.Should().Be(realInfoJsonPath);
+    }
+
+    #endregion
+
+    #region Disk space (issue plan 02, story 10)
+
+    private sealed class LowDrive(long freeBytes) : IDriveInfoProvider
+    {
+        public List<string> Asked { get; } = new();
+
+        public DriveSpace? Get(string root)
+        {
+            Asked.Add(root);
+            return new DriveSpace(root, freeBytes, 100L * 1024 * 1024 * 1024);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenTheOutputDriveIsBelowTheLimit_ShouldFailWithDiskSpaceBeforeYtDlpRuns()
+    {
+        _testSettings.PauseDownloadsBelowFreeGb = 2;
+        var runner = new FakeYtDlpRunner();
+        var drive = new LowDrive(1024L * 1024 * 1024);
+        var service = CreateService(runner: runner);
+        service.DriveSpace = drive;
+        var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=lowspace1" };
+
+        (await service.DownloadVideoAsync(item)).Should().BeFalse();
+
+        item.ErrorType.Should().Be(YtDlpErrorType.InsufficientDiskSpace);
+        item.ErrorMessage.Should().Contain(Path.GetPathRoot(_testDownloadFolder)!).And.Contain("1.0 GB free");
+        runner.FetchCalls.Should().BeEmpty();
+        runner.DownloadCalls.Should().BeEmpty();
+        drive.Asked.Should().Equal(Path.GetPathRoot(_testDownloadFolder));
+        DownloadService.IsRetryableError(YtDlpErrorType.InsufficientDiskSpace).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DownloadVideoAsync_WhenTheLimitIsOff_ShouldNotLookAtTheDrive()
+    {
+        _testSettings.PauseDownloadsBelowFreeGb = 0;
+        var runner = new FakeYtDlpRunner();
+        var drive = new LowDrive(0);
+        var service = CreateService(runner: runner);
+        service.DriveSpace = drive;
+
+        await service.DownloadVideoAsync(new DownloadItem { Url = "https://www.youtube.com/watch?v=lowspace2" });
+
+        drive.Asked.Should().BeEmpty();
+        runner.DownloadCalls.Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("ERROR: unable to write data: [Errno 28] No space left on device")]
+    [InlineData("ERROR: There is not enough space on the disk")]
+    public void ParseYtDlpError_ShouldKnowAFullDisk(string line)
+    {
+        DownloadService.ParseYtDlpError([line]).Should().Be(YtDlpErrorType.InsufficientDiskSpace);
     }
 
     #endregion

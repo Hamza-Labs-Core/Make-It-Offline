@@ -1,10 +1,12 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace MakeItOffline.Avalonia.Automation;
@@ -59,6 +61,35 @@ public static class PointerInput
 
         Send(root, RawPointerEventType.LeftButtonUp, position);
     }
+
+    /// <summary>
+    /// Press the mouse on <paramref name="source"/>, move it onto <paramref name="target"/> step by step and let go there.
+    /// For a tree item, its own line is the target, not the items inside it. The target is found after the press, as a
+    /// person aims after it: pressing can move things (choosing a library folder shows "All Videos" above the tree).
+    /// </summary>
+    public static async Task DragToAsync(Visual source, Visual target)
+    {
+        var (root, start) = GetCenter(HeaderOf(source));
+        Send(root, RawPointerEventType.Move, start);
+        Send(root, RawPointerEventType.LeftButtonDown, start, RawInputModifiers.LeftMouseButton);
+        await Task.Delay(StepDelay);
+        Dispatcher.UIThread.RunJobs();
+        var (_, end) = GetCenter(HeaderOf(target));
+
+        for (var step = 1; step <= DragSteps; step++)
+        {
+            var position = start + (end - start) * step / DragSteps;
+            Send(root, RawPointerEventType.Move, position, RawInputModifiers.LeftMouseButton);
+            await Task.Delay(StepDelay);
+        }
+
+        Send(root, RawPointerEventType.LeftButtonUp, end);
+    }
+
+    private static Visual HeaderOf(Visual target) =>
+        target is TreeViewItem
+            ? target.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == "PART_HeaderPresenter") ?? target
+            : target;
 
     private static void Click(TopLevel root, Point position)
     {

@@ -68,6 +68,20 @@ public class DownloadException : MakeItOfflineException
         };
     }
 
+    /// <summary>The drive is below the free-space limit; <paramref name="message"/> names the drive and its free space.</summary>
+    public static DownloadException InsufficientDiskSpace(string url, long requiredBytes, string message)
+    {
+        return new DownloadException(
+            message,
+            message,
+            url,
+            DownloadErrorType.InsufficientDiskSpace,
+            isRetryable: false)
+        {
+            Context = new { Url = url, RequiredBytes = requiredBytes }
+        };
+    }
+
     public static DownloadException AuthenticationRequired(string url)
     {
         return new DownloadException(

@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Models.Import;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services.Import;
@@ -16,7 +17,7 @@ namespace MakeItOffline.Avalonia.Services.Import;
 /// <summary>
 /// Service for importing Tartube database exports (recursive db_dict format)
 /// </summary>
-public class TartubeImportService : ITartubeImportService
+public partial class TartubeImportService : ITartubeImportService
 {
     private readonly MakeItOfflineDbContext _dbContext;
     private readonly IChannelRepository _channelRepository;
@@ -179,6 +180,10 @@ public class TartubeImportService : ITartubeImportService
 
         // Offload CPU-intensive tree traversal to background thread to avoid blocking UI
         await Task.Run(() => CountMediaObjects(data.Export.DbDict, options, stats)).ConfigureAwait(false);
+        if (options.ImportFolders)
+        {
+            stats.TotalFolders = TartubeFolderTree.Build(data.Export.DbDict, options.SystemFoldersToSkip).Folders.Count;
+        }
 
         _logger?.LogInformation("Preview: {Videos} videos, {Channels} channels, {Playlists} playlists",
             stats.TotalVideos, stats.TotalChannels, stats.TotalPlaylists);
@@ -200,6 +205,11 @@ public class TartubeImportService : ITartubeImportService
             if (obj.IsVideo && options.ImportVideos)
             {
                 stats.TotalVideos++;
+
+                if (options.ImportUserMarks)
+                {
+                    stats.CountMarks(TartubeDataMapper.MarksOf(obj));
+                }
 
                 // Check if file exists
                 if (obj.DlFlag == true && !string.IsNullOrEmpty(options.TartubeDownloadsPath))
@@ -261,6 +271,7 @@ public class TartubeImportService : ITartubeImportService
 
             // Offload CPU-intensive tree collection to background thread to avoid blocking UI
             await Task.Run(() => CollectMediaObjects(data.Export.DbDict, allChannels, allPlaylists, allVideos, null)).ConfigureAwait(false);
+            var folderTree = await Task.Run(() => TartubeFolderTree.Build(data.Export.DbDict, options.SystemFoldersToSkip)).ConfigureAwait(false);
 
             // Deduplicate by URL to avoid tracking conflicts (same channel can appear multiple times in hierarchy)
             allChannels = allChannels
@@ -291,7 +302,13 @@ public class TartubeImportService : ITartubeImportService
                 Message = "Importing channels..."
             });
 
-            await ImportChannelsAsync(allChannels, options, stats, idMapping, progress);
+            // Tartube folders first, so channels can be put in them
+            if (options.ImportFolders)
+            {
+                await ImportFoldersAsync(folderTree, stats, idMapping);
+            }
+
+            await ImportChannelsAsync(allChannels, options, stats, idMapping, progress, folderTree);
 
             // Phase 3: Import Playlists
             if (options.ImportPlaylists)
@@ -304,7 +321,7 @@ public class TartubeImportService : ITartubeImportService
                     Message = "Importing playlists..."
                 });
 
-                await ImportPlaylistsAsync(allPlaylists, options, stats, idMapping, progress);
+                await ImportPlaylistsAsync(allPlaylists, options, stats, idMapping, progress, folderTree);
             }
 
             // Phase 4: Import Videos
@@ -319,6 +336,11 @@ public class TartubeImportService : ITartubeImportService
                 });
 
                 await ImportVideosAsync(allVideos, options, stats, idMapping, progress);
+            }
+
+            if (options.ImportFolders)
+            {
+                await PutInLibraryFoldersAsync(folderTree, allChannels, allPlaylists, allVideos, options, stats, idMapping);
             }
 
             // No transaction commit needed - each item commits immediately
@@ -407,7 +429,8 @@ public class TartubeImportService : ITartubeImportService
         ImportOptions options,
         ImportStatistics stats,
         TartubeIdMapping idMapping,
-        IProgress<ImportProgress>? progress)
+        IProgress<ImportProgress>? progress,
+        TartubeFolderTree? folders = null)
     {
         int current = 0;
 
@@ -444,7 +467,7 @@ public class TartubeImportService : ITartubeImportService
                         idMapping.AddChannelMapping(tartubeChannel.DbId, existing.Id);
                         // A channel imported before folders were stored still needs its Tartube folder
                         if (string.IsNullOrWhiteSpace(existing.DownloadFolder) &&
-                            TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath) is { } skippedFolder)
+                            TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubeChannel)) is { } skippedFolder)
                         {
                             existing.DownloadFolder = skippedFolder;
                             await _channelRepository.UpdateAsync(existing);
@@ -459,7 +482,7 @@ public class TartubeImportService : ITartubeImportService
                     existing.ChannelId = tartubeChannel.ChannelId ?? existing.ChannelId;
                     existing.Description = tartubeChannel.Description ?? existing.Description;
                     existing.ThumbnailUrl = tartubeChannel.ThumbnailUrl ?? existing.ThumbnailUrl;
-                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath);
+                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubeChannel));
                     if (options.MarkChannelsAsSubscribed)
                     {
                         existing.IsSubscribed = true;
@@ -477,7 +500,7 @@ public class TartubeImportService : ITartubeImportService
                 }
 
                 // Map and add new channel
-                var channel = _mapper.MapChannel(tartubeChannel, options.TartubeDownloadsPath);
+                var channel = _mapper.MapChannel(tartubeChannel, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubeChannel));
                 if (options.MarkChannelsAsSubscribed)
                 {
                     channel.IsSubscribed = true;
@@ -507,7 +530,8 @@ public class TartubeImportService : ITartubeImportService
         ImportOptions options,
         ImportStatistics stats,
         TartubeIdMapping idMapping,
-        IProgress<ImportProgress>? progress)
+        IProgress<ImportProgress>? progress,
+        TartubeFolderTree? folders = null)
     {
         int current = 0;
 
@@ -543,7 +567,7 @@ public class TartubeImportService : ITartubeImportService
                         stats.SkippedPlaylists++;
                         idMapping.AddPlaylistMapping(tartubePlaylist.DbId, existing.Id);
                         if (string.IsNullOrWhiteSpace(existing.DownloadFolder) &&
-                            TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath) is { } skippedFolder)
+                            TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubePlaylist)) is { } skippedFolder)
                         {
                             existing.DownloadFolder = skippedFolder;
                             await _playlistRepository.UpdateAsync(existing);
@@ -558,7 +582,7 @@ public class TartubeImportService : ITartubeImportService
                     existing.PlaylistId = tartubePlaylist.PlaylistId ?? existing.PlaylistId;
                     existing.Description = tartubePlaylist.Description ?? existing.Description;
                     existing.ThumbnailUrl = tartubePlaylist.ThumbnailUrl ?? existing.ThumbnailUrl;
-                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath);
+                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubePlaylist));
                     existing.IsSubscribed = true; // Re-imported playlists are subscribed
                     if (options.PreserveAutoDownloadSettings && tartubePlaylist.AutoDownload == true)
                     {
@@ -573,7 +597,7 @@ public class TartubeImportService : ITartubeImportService
                 }
 
                 // Map and add new playlist
-                var playlist = _mapper.MapPlaylist(tartubePlaylist, options.TartubeDownloadsPath);
+                var playlist = _mapper.MapPlaylist(tartubePlaylist, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubePlaylist));
 
                 if (!options.PreserveAutoDownloadSettings)
                 {
@@ -604,6 +628,16 @@ public class TartubeImportService : ITartubeImportService
     {
         const int BatchSize = 500;
         int current = 0;
+
+        // Marks: the same import time for every video; existing skipped videos get theirs in bulk at the end
+        var importTime = DateTime.UtcNow;
+        var pendingMarks = new List<TartubeMediaObject>();
+        var markedUrls = new HashSet<string>(StringComparer.Ordinal);
+        void CountMarksOnce(string url, ImportedMarks marks)
+        {
+            if (marks != ImportedMarks.None && markedUrls.Add(url))
+                stats.CountMarks(marks);
+        }
 
         // Load all existing URLs upfront for fast duplicate checking (single query)
         _logger?.LogInformation("Loading existing video URLs for duplicate checking...");
@@ -646,6 +680,10 @@ public class TartubeImportService : ITartubeImportService
                 {
                     if (options.SkipDuplicates && !options.RescanFilePaths)
                     {
+                        // Skipped, but a mark set in Tartube is still added
+                        if (options.ImportUserMarks && TartubeDataMapper.HasUserMarks(tartubeVideo))
+                            pendingMarks.Add(tartubeVideo);
+
                         stats.SkippedVideos++;
                         continue;
                     }
@@ -681,6 +719,11 @@ public class TartubeImportService : ITartubeImportService
                             existingVideo.ChannelId = mappedVideo.ChannelId ?? existingVideo.ChannelId;
                         }
 
+                        if (options.ImportUserMarks)
+                        {
+                            CountMarksOnce(tartubeVideo.Source, TartubeDataMapper.ApplyUserMarks(existingVideo, tartubeVideo, importTime, includeNew: false));
+                        }
+
                         updateBatch.Add(existingVideo);
                         stats.UpdatedVideos++;
 
@@ -708,6 +751,10 @@ public class TartubeImportService : ITartubeImportService
 
                 // Map video with parent context (new video)
                 var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, parent, idMapping);
+                if (options.ImportUserMarks)
+                {
+                    CountMarksOnce(tartubeVideo.Source, TartubeDataMapper.ApplyUserMarks(video, tartubeVideo, importTime, includeNew: true));
+                }
 
                 // Track file statistics
                 if (video.Status == DownloadStatus.Complete)
@@ -753,8 +800,15 @@ public class TartubeImportService : ITartubeImportService
             _logger?.LogInformation("Final update batch: {Count} videos updated", updateBatch.Count);
         }
 
+        if (pendingMarks.Count > 0)
+        {
+            await ApplyMarksToExistingVideosAsync(pendingMarks, importTime, CountMarksOnce, stats);
+        }
+
         _logger?.LogInformation("Imported {Imported} videos, updated {Updated}, skipped {Skipped}, failed {Failed}",
             stats.ImportedVideos, stats.UpdatedVideos, stats.SkippedVideos, stats.FailedVideos);
+        _logger?.LogInformation("Tartube marks kept: {Marks}; new in Tartube: {NewInTartube} (only newly imported videos become new)",
+            stats.MarkedVideosSummary, videos.Count(v => v.Video.NewFlag == true));
 
         if (stats.FilesRescanned > 0)
         {
@@ -763,6 +817,53 @@ public class TartubeImportService : ITartubeImportService
 
         _logger?.LogInformation("Files found: {Found}, missing: {Missing}",
             stats.FilesFound, stats.FilesMissing);
+    }
+
+    /// <summary>
+    /// Turns on Tartube's marks for videos that were in the library already, a batch at a time, with one query per batch.
+    /// Marks are only turned on, so a mark the user removed stays removed unless Tartube still has it.
+    /// </summary>
+    private async Task ApplyMarksToExistingVideosAsync(
+        List<TartubeMediaObject> pending,
+        DateTime importTime,
+        Action<string, ImportedMarks> countMarks,
+        ImportStatistics stats)
+    {
+        const int BatchSize = 500;
+        _logger?.LogInformation("Adding Tartube marks to {Count} videos already in the library", pending.Count);
+        var changedVideos = 0;
+
+        foreach (var batch in pending.Chunk(BatchSize))
+        {
+            try
+            {
+                var urls = batch.Select(v => v.Source!).Distinct().ToList();
+                var videos = await _dbContext.Videos.Where(v => urls.Contains(v.Url)).ToListAsync();
+                var byUrl = videos.GroupBy(v => v.Url).ToDictionary(g => g.Key, g => g.First());
+
+                foreach (var source in batch)
+                {
+                    if (!byUrl.TryGetValue(source.Source!, out var video))
+                        continue;
+
+                    countMarks(source.Source!, TartubeDataMapper.ApplyUserMarks(video, source, importTime, includeNew: false));
+                }
+
+                changedVideos += _dbContext.ChangeTracker.Entries<Video>().Count(e => e.State == EntityState.Modified);
+                await _dbContext.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                stats.Errors.Add($"Could not add Tartube marks to {batch.Length} videos: {ex.Message}");
+                _logger?.LogError(ex, "Failed to add Tartube marks to {Count} existing videos", batch.Length);
+            }
+            finally
+            {
+                _dbContext.ChangeTracker.Clear();
+            }
+        }
+
+        _logger?.LogInformation("Tartube marks added to {Changed} of {Count} existing videos", changedVideos, pending.Count);
     }
 
     public async Task<ImportResult<ImportStatistics>> ImportFromDirectoryAsync(
@@ -846,6 +947,11 @@ public class TartubeImportService : ITartubeImportService
                         allPlaylists,
                         allVideos,
                         null)).ConfigureAwait(false);
+                    var folderTree = TartubeFolderTree.Build(channelData.Export.DbDict, options.SystemFoldersToSkip);
+                    if (options.ImportFolders)
+                    {
+                        await ImportFoldersAsync(folderTree, stats, idMapping);
+                    }
 
                     // Deduplicate by URL to avoid tracking conflicts
                     allChannels = allChannels
@@ -868,19 +974,24 @@ public class TartubeImportService : ITartubeImportService
                     // Import channel
                     if (allChannels.Count > 0)
                     {
-                        await ImportChannelsAsync(allChannels, options, stats, idMapping, null);
+                        await ImportChannelsAsync(allChannels, options, stats, idMapping, null, folderTree);
                     }
 
                     // Import playlists
                     if (options.ImportPlaylists && allPlaylists.Count > 0)
                     {
-                        await ImportPlaylistsAsync(allPlaylists, options, stats, idMapping, null);
+                        await ImportPlaylistsAsync(allPlaylists, options, stats, idMapping, null, folderTree);
                     }
 
                     // Import videos
                     if (options.ImportVideos && allVideos.Count > 0)
                     {
                         await ImportVideosAsync(allVideos, options, stats, idMapping, null);
+                    }
+
+                    if (options.ImportFolders)
+                    {
+                        await PutInLibraryFoldersAsync(folderTree, allChannels, allPlaylists, allVideos, options, stats, idMapping);
                     }
 
                     // Free memory by clearing channel data

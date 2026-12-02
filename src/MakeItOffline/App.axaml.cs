@@ -96,6 +96,7 @@ public partial class App : Application
 
             // Transition from splash to main window
             await splashWindow.TransitionToMainWindowAsync(mainWindow);
+            StartTrayAndAlerts();
 
             // From now on the command line can control the windows
             var driver = new UiDriver(desktop, ServiceProvider!);
@@ -120,6 +121,30 @@ public partial class App : Application
             await errorDialog.ShowDialog(desktop.MainWindow!);
 
             Environment.Exit(1);
+        }
+    }
+
+    private Services.Tray.TrayIconController? _trayIcon;
+
+    /// <summary>
+    /// The tray icon (when Settings → Window says so), and notifications for finished and failed downloads and new
+    /// videos. A click on an OS notification shows the window on its screen.
+    /// </summary>
+    private void StartTrayAndAlerts()
+    {
+        try
+        {
+            var services = ServiceProvider!;
+            services.GetRequiredService<DownloadAlerts>();
+            var host = services.GetRequiredService<ITrayHost>();
+            services.GetRequiredService<Services.DesktopNotifications.DesktopNotificationGate>().Activated += screen => host.ShowWindow(screen);
+            _trayIcon = new Services.Tray.TrayIconController(this, services.GetRequiredService<TrayViewModel>(),
+                services.GetRequiredService<Models.AppSettings>());
+        }
+        catch (Exception ex)
+        {
+            // The app works without them
+            Log.Error(ex, "Could not start the tray icon and notifications");
         }
     }
 
@@ -200,6 +225,7 @@ public partial class App : Application
         services.AddSingleton<IDownloadRuleRepository, DownloadRuleRepository>();
         services.AddSingleton<IFolderRepository, FolderRepository>();
         services.AddSingleton<ITagRepository, TagRepository>();
+        services.AddSingleton<SavedSearchService>(sp => new SavedSearchService(sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>()));
         services.AddSingleton<IProfileRepository, ProfileRepository>();
         services.AddSingleton<ProfilesService>();
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();
@@ -217,14 +243,49 @@ public partial class App : Application
         services.AddSingleton<DatabaseService>();
         services.AddSingleton<IBackupService>(sp => new BackupService(
             sp.GetRequiredService<Models.AppSettings>(), sp.GetRequiredService<ILoggerService>()));
+        // Export Data / Import Data: one format with channel folders, extra addresses, library folders, rules and
+        // schedules; never site logins
+        services.AddSingleton<ILibraryExportService>(sp => new LibraryExportService(
+            sp.GetRequiredService<IVideoRepository>(),
+            sp.GetRequiredService<IChannelRepository>(),
+            sp.GetRequiredService<IPlaylistRepository>(),
+            sp.GetRequiredService<ITagRepository>(),
+            sp.GetRequiredService<ICollectionRepository>(),
+            sp.GetRequiredService<IProfileRepository>(),
+            sp.GetRequiredService<Models.AppSettings>(),
+            sp.GetRequiredService<ILoggerService>(),
+            sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>()));
         services.AddSingleton<IVpnServerRepository, VpnServerRepository>();
         services.AddSingleton<IVpnGatewayManager, VpnGatewayManager>();
         services.AddSingleton<IProtonVpnExportService, ProtonVpnExportService>();
-        services.AddSingleton<DownloadService>();
+        // Site logins (passwords in the OS secret store). DownloadService is built explicitly so that the login
+        // service, the VPN manager and the profiles all reach it.
+        services.AddSingleton<ICredentialService>(sp => new CredentialService(
+            sp.GetRequiredService<ISiteCredentialRepository>(), sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton(sp => new DownloadService(
+            sp.GetRequiredService<Models.AppSettings>(),
+            sp.GetRequiredService<IVideoRepository>(),
+            sp.GetRequiredService<ILoggerService>(),
+            sp.GetRequiredService<ICredentialService>(),
+            sp.GetRequiredService<IVpnGatewayManager>(),
+            sp.GetRequiredService<IProfileRepository>()));
         services.AddSingleton<IThemeService, ThemeService>();
+
+        // Duplicate warnings in Add Download: the library (by address and video ID), the queue and channel addresses
+        services.AddSingleton<IHashService, HashService>();
+        services.AddSingleton(sp => new LibraryDuplicateFinder(
+            sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), sp.GetRequiredService<IHashService>(), sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<IDuplicateDetectionService>(sp => new DuplicateDetectionService(
+            sp.GetRequiredService<IVideoRepository>(),
+            sp.GetRequiredService<IHashService>(),
+            sp.GetRequiredService<ILoggerService>(),
+            sp.GetRequiredService<IDownloadQueueManager>(),
+            sp.GetRequiredService<IChannelRepository>()));
         services.AddSingleton<IDownloadThrottleService, DownloadThrottleService>();
         services.AddSingleton<IBatchImportService, BatchImportService>();
         services.AddSingleton<IStorageService, StorageService>();
+        services.AddSingleton<IAutoDeleteService>(sp => new AutoDeleteService(
+            sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), () => sp.GetRequiredService<Models.AppSettings>()));
 
         // Register queue manager and subscription service with interfaces
         services.AddSingleton<DownloadQueueManager>();
@@ -243,13 +304,28 @@ public partial class App : Application
         // Register background/scheduler services
         services.AddSingleton<BackgroundPollingService>();
         services.AddSingleton<AutoDownloadService>();
+        services.AddSingleton<ILivestreamRecorder, LivestreamRecorder>();
+        services.AddSingleton<ILivestreamMonitorService, LivestreamMonitorService>();
+        services.AddSingleton<IMetadataRefreshService, MetadataRefreshService>();
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
-        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>()));
+        services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>(),
+            sp.GetService<IDownloadRuleService>(), sp.GetService<IDownloadQueueManager>(), sp.GetService<Models.AppSettings>()));
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<BackgroundJobService>();
 
-        // Register notification and update services
-        services.AddSingleton<INotificationService, NotificationService>();
+        // Register notification and update services. One place raises a notification: an in-app toast and, when
+        // Settings → Notifications allow it, an OS notification.
+        services.AddSingleton(sp => new Services.DesktopNotifications.DesktopNotificationGate(
+            () => sp.GetRequiredService<Models.AppSettings>(), Services.DesktopNotifications.DesktopNotifiers.CreateDefault())
+        {
+            IsInForeground = () => MainWindow.IsInForeground
+        });
+        services.AddSingleton<INotificationService>(sp => new NotificationService(sp.GetRequiredService<Services.DesktopNotifications.DesktopNotificationGate>()));
+        services.AddSingleton<DownloadAlerts>();
+
+        // The tray icon and its menu
+        services.AddSingleton<ITrayHost, Services.Tray.AppTrayHost>();
+        services.AddSingleton<TrayViewModel>();
         services.AddSingleton<IUpdateService, UpdateService>();
         services.AddSingleton<IAppUpdateService, AppUpdateService>();
         services.AddSingleton<IProxyTestService, ProxyTestService>();
@@ -259,6 +335,7 @@ public partial class App : Application
         // Register ViewModels
         services.AddTransient<MainWindowViewModel>();
         services.AddTransient<ScheduledDownloadViewModel>();
+        services.AddTransient<DownloadRulesViewModel>();
         services.AddTransient<ImportWizardViewModel>();
         services.AddTransient<ClipboardNotificationViewModel>();
 
@@ -279,6 +356,8 @@ public partial class App : Application
 
             _automationServer?.Dispose();
             _automationServer = null;
+            _trayIcon?.Dispose();
+            _trayIcon = null;
 
             // yt-dlp is a program of its own and would go on. This waits, because nothing runs after the windows are closed.
             var queueManager = ServiceProvider?.GetService<IDownloadQueueManager>();
@@ -295,6 +374,8 @@ public partial class App : Application
                 pollingService.Stop();
                 Log.Information("BackgroundPollingService stopped");
             }
+
+            ServiceProvider?.GetService<ILivestreamMonitorService>()?.Stop();
 
             var schedulerService = ServiceProvider?.GetService<SchedulerService>();
             if (schedulerService != null)

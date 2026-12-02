@@ -149,6 +149,7 @@ public partial class FolderTreeViewModel : ViewModelBase
                 folder.IsExpandedChanged += OnFolderExpandedChanged;
             }
 
+            await LoadSourcesAsync();
             await RefreshCountsAsync();
 
             SelectedFolder = selectedId is { } id ? FindFolder(id) : null;
@@ -172,23 +173,44 @@ public partial class FolderTreeViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Puts the channels and playlists of each library folder under it in the tree.</summary>
+    private async Task LoadSourcesAsync()
+    {
+        var sources = await _folderRepository.GetSourcesAsync();
+        foreach (var source in sources)
+        {
+            if (FindFolder(source.FolderId) is { } folder)
+            {
+                folder.Sources.Add(new LibraryFolderSourceViewModel(source, folder));
+            }
+        }
+
+        _logger.LogDebug("Library folders hold {Count} channels and playlists", sources.Count);
+    }
+
     /// <summary>
-    /// Counts the videos of every library folder, its subfolders included.
+    /// Counts the videos of every library folder, its subfolders included, and the videos of the channels and
+    /// playlists in them. A video found more than one way is counted once.
     /// </summary>
     public async Task RefreshCountsAsync()
     {
         try
         {
-            var direct = await _folderRepository.GetDirectVideoCountsAsync();
+            var direct = await _folderRepository.GetDirectVideoIdsAsync();
 
-            int Count(FolderViewModel folder)
+            HashSet<int> Count(FolderViewModel folder)
             {
-                var total = direct.GetValueOrDefault(folder.Id) + folder.Children.Sum(Count);
-                folder.VideoCount = total;
-                return total;
+                var ids = direct.TryGetValue(folder.Id, out var own) ? new HashSet<int>(own) : new HashSet<int>();
+                foreach (var child in folder.Children)
+                {
+                    ids.UnionWith(Count(child));
+                }
+
+                folder.VideoCount = ids.Count;
+                return ids;
             }
 
-            var all = RootFolders.Sum(Count);
+            var all = RootFolders.Sum(f => Count(f).Count);
             _logger.LogDebug("Counted {Count} videos in library folders", all);
         }
         catch (Exception ex)
@@ -374,6 +396,126 @@ public partial class FolderTreeViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Raised when the user chooses a channel or playlist inside a library folder, to show its videos.
+    /// </summary>
+    public event EventHandler<LibraryFolderSourceViewModel>? SourceChosen;
+
+    /// <summary>Raised when what a library folder holds changed here (a channel or playlist was taken out, a folder moved).</summary>
+    public event EventHandler? ContentChanged;
+
+    private bool _isSyncingNode;
+
+    /// <summary>What is chosen in the tree: a library folder, or a channel or playlist inside one.</summary>
+    [ObservableProperty]
+    private object? _selectedNode;
+
+    partial void OnSelectedNodeChanged(object? value)
+    {
+        if (_isSyncingNode)
+            return;
+
+        switch (value)
+        {
+            case FolderViewModel folder:
+                SelectedFolder = folder;
+                break;
+            case LibraryFolderSourceViewModel source:
+                _logger.LogInformation("{Kind} {Id} {Name} chosen in library folder {FolderId}",
+                    source.KindName, source.Id, source.Name, source.Folder.Id);
+                SourceChosen?.Invoke(this, source);
+                break;
+            case null:
+                SelectedFolder = null;
+                break;
+        }
+    }
+
+    /// <summary>Takes a channel or playlist out of its library folder. Its videos and files stay where they are.</summary>
+    [RelayCommand]
+    private async Task RemoveSourceAsync(LibraryFolderSourceViewModel? source)
+    {
+        if (source == null)
+            return;
+
+        try
+        {
+            if (source.IsChannel)
+                await _folderRepository.SetChannelLibraryFolderAsync(source.Id, null);
+            else
+                await _folderRepository.SetPlaylistLibraryFolderAsync(source.Id, null);
+            _logger.LogInformation("{Kind} {Id} {Name} taken out of library folder {FolderId}",
+                source.KindName, source.Id, source.Name, source.Folder.Id);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error taking {Kind} {Id} out of library folder {FolderId}", source.KindName, source.Id, source.Folder.Id);
+        }
+
+        await LoadFoldersAsync();
+        ContentChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Why <paramref name="folder"/> cannot be put inside <paramref name="target"/> (null: at the top), or null when it can.
+    /// A folder cannot go inside itself or one of its own subfolders.
+    /// </summary>
+    public static string? WhyFolderCannotMove(FolderViewModel folder, FolderViewModel? target)
+    {
+        if (target == null)
+            return null;
+
+        if (target.Id == folder.Id)
+            return $"\"{folder.Name}\" cannot be put inside itself.";
+
+        for (var parent = target.Parent; parent != null; parent = parent.Parent)
+        {
+            if (parent.Id == folder.Id)
+                return $"\"{folder.Name}\" cannot be put inside its own subfolder \"{target.Name}\".";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Puts a library folder inside another (null: at the top), as when it is dragged onto it. Returns what happened,
+    /// and whether it was refused. Nothing on disk is moved.
+    /// </summary>
+    public async Task<(string Message, bool Refused)> NestFolderAsync(FolderViewModel folder, FolderViewModel? target)
+    {
+        if (WhyFolderCannotMove(folder, target) is { } refusal)
+        {
+            _logger.LogInformation("Library folder {FolderId} not moved into {TargetId}: {Reason}",
+                folder.Id, target?.Id.ToString() ?? "top", refusal);
+            return (refusal, true);
+        }
+
+        if (folder.ParentFolderIdNow == target?.Id)
+            return ($"\"{folder.Name}\" is already there.", false);
+
+        try
+        {
+            if (target != null && await _folderRepository.NameExistsAsync(folder.Name, target.Id, folder.Id))
+                return ($"\"{target.Name}\" already has a library folder called \"{folder.Name}\".", true);
+
+            await _folderRepository.MoveAsync(folder.Id, target?.Id);
+            _logger.LogInformation("Library folder {FolderId} {Name} moved into {TargetId}", folder.Id, folder.Name, target?.Id.ToString() ?? "top");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error moving library folder {FolderId} into {TargetId}", folder.Id, target?.Id.ToString() ?? "top");
+            return ($"Could not move \"{folder.Name}\": {ex.Message}", true);
+        }
+
+        await LoadFoldersAsync();
+        if (target != null && FindFolder(target.Id) is { } newParent)
+            newParent.ExpandToRoot();
+        ContentChanged?.Invoke(this, EventArgs.Empty);
+        return (target == null
+            ? $"Moved library folder \"{folder.Name}\" to the top. Files on disk were not moved."
+            : $"Moved library folder \"{folder.Name}\" into \"{target.Name}\". Files on disk were not moved.", false);
+    }
+
+    /// <summary>
     /// Search folders by name
     /// </summary>
     [RelayCommand]
@@ -530,6 +672,13 @@ public partial class FolderTreeViewModel : ViewModelBase
     partial void OnSelectedFolderChanged(FolderViewModel? value)
     {
         RequestDeleteFolderCommand.NotifyCanExecuteChanged();
+
+        if (value != null || SelectedNode is FolderViewModel)
+        {
+            _isSyncingNode = true;
+            SelectedNode = value;
+            _isSyncingNode = false;
+        }
 
         if (_isReloading)
             return;

@@ -95,11 +95,11 @@ None of this changes where files go on disk (F1, F2).
 | 1.1 | Create the built-in profiles and apply every profile setting in downloads | S | — | #46 | ✅ Done (`feat/profiles`) |
 | 1.2 | Profile manager in Settings | M | 1.1 | #47 | ✅ Done (`feat/profiles`) |
 | 1.3 | Choose a profile when adding a download | S | 1.1 | #47 | ✅ Done (`feat/profiles`) |
-| 1.4 | Choose a profile for a channel or playlist | M | 1.1 | #47 | To do |
-| 1.5 | Subtitle languages and format in Settings | M | — | #53 | To do |
-| 1.6 | Subtitle languages and format in a profile | S | 1.2, 1.5 | #53, #46 | To do |
-| 1.7 | Import Tartube favourite, bookmark, waiting and archive marks | M | — | #15, #23 | To do |
-| 1.8 | Import Tartube folders | M | 1.7 (shared files) | #15, #23 | To do |
+| 1.4 | Choose a profile for a channel or playlist | M | 1.1 | #47 | ✅ Done (`feat/profiles-subtitles`) |
+| 1.5 | Subtitle languages and format in Settings | M | — | #53 | ✅ Done (`feat/profiles-subtitles`) |
+| 1.6 | Subtitle languages and format in a profile | S | 1.2, 1.5 | #53, #46 | ✅ Done (`feat/profiles-subtitles`) |
+| 1.7 | Import Tartube favourite, bookmark, waiting and archive marks | M | — | #15, #23 | ✅ Done (`feat/library-flags`) |
+| 1.8 | Import Tartube folders | M | 1.7 (shared files) | #15, #23 | ✅ Done (`feat/library-organize`) |
 
 **Order:** 1.1 → (1.2, 1.3, 1.4 in parallel) → 1.6. Then 1.5 and 1.7 → 1.8 can run alongside.
 
@@ -277,7 +277,13 @@ F6 (the row layout), F9.
 
 ---
 
-## Story 1.4: Choose a profile for a channel or playlist
+## Story 1.4: Choose a profile for a channel or playlist ✅ Done
+
+**Status: ✅ Done** on `feat/profiles-subtitles`. Notes from the implementation:
+- The row action (a "tune" icon, tooltip "Download profile: how its videos are downloaded", name "Download profile for {Name}") sits just before Open folder in all four row templates. It opens one dialog for channels and playlists (`EditProfileCommand`, `SaveProfileCommand`, `CancelEditProfileCommand`); its picker is named "Profile for downloads".
+- `IChannelRepository`/`IPlaylistRepository.SetDownloadProfileAsync` update only `DownloadProfileId` (`ExecuteUpdateAsync`), so the folder, addresses and route cannot be overwritten; an unknown profile is refused with `ArgumentException`. `SubscriptionService.SetChannelDownloadProfileAsync` / `SetPlaylistDownloadProfileAsync` log the change.
+- Rows and cards show "Profile: …" when one is set (`Channel/Playlist.ProfileDisplay`; the subscription lists now include the profile). The channel details panel shows "Profile: …" or "Profile: none (follows Settings)".
+- + Add has the picker too. With several URLs it is set on the channels and playlists that were added or subscribed again; ones already subscribed or merged keep their profile.
 
 **Size:** M. **Issue:** #47. **Depends on:** 1.1. **Labels:** `profiles`, `subscriptions`, `ui`
 
@@ -315,7 +321,13 @@ F1, F3, F4, F7, F9.
 
 ---
 
-## Story 1.5: Subtitle languages and format in Settings
+## Story 1.5: Subtitle languages and format in Settings ✅ Done
+
+**Status: ✅ Done** on `feat/profiles-subtitles`. Notes from the implementation:
+- `Views/Settings/SubtitleSettingsPanel.axaml` is now the compact Settings → Subtitles section (also placed in the detailed `SettingsWindow`); `SubtitleSettingsViewModel` edits `MainWindowViewModel.Settings.Subtitle` directly (`MainWindowViewModel.Subtitles`). The language list is `Views/Controls/SubtitleLanguagePicker.axaml` + `SubtitleLanguageListViewModel` (search by name, own name or code; the first match is picked, so Add is one click).
+- `Models/SubtitleArgs.cs` builds the arguments for Settings and profiles: All → `all,-live_chat`, a format → `--sub-format <fmt>/best`, Convert → `--convert-subs <fmt>` (srt, vtt, ass only). The formats offered are Best, SRT, VTT and ASS.
+- New `SubtitleSettings` defaults are the old behaviour: Save on, All languages, no auto-generated, Best. `SettingsService` runs `AppSettings.MigrateSubtitleChoices` when it reads a file; saving writes `Download.WriteSubtitles` as a copy of "Save subtitles" (`CopySubtitleChoiceToOldSwitch`), so the rule never fires twice and older builds read the same choice. Downloads no longer read `WriteSubtitles`. Real-shaped old files are in `tests/MakeItOffline.Tests/Fixtures/Settings`.
+- The hidden `subtitle-settings` screen is removed (`ScreenCatalog`, `Tour.HiddenScreensAsync`, `HiddenScreenTests`).
 
 **Size:** M. **Issue:** #53. **Labels:** `subtitles`, `settings`, `ui`
 
@@ -374,7 +386,13 @@ F2, F5 (the section is far from the Update yt-dlp area), F9.
 
 ---
 
-## Story 1.6: Subtitle languages and format in a profile
+## Story 1.6: Subtitle languages and format in a profile ✅ Done
+
+**Status: ✅ Done** on `feat/profiles-subtitles`. Notes from the implementation:
+- `DownloadProfile.SubtitleMode` (`ProfileSubtitleMode`: Settings = 0, None, Custom) and `SubtitleFormat` (stored as text, null = Best); `SchemaRepair` adds both to older databases as Settings / null. `Clone()` copies every subtitle field, and library export/import carries them.
+- The profile's `EmbedSubtitles` now applies only in Custom mode (it is part of the subtitle choice); before, a profile could embed subtitles that Settings did not save.
+- Custom has no Convert box: it asks for the format with the `/best` fallback.
+- The profile list's summary names the choice, e.g. "subtitles: es as VTT" or "no subtitles".
 
 **Size:** S. **Issue:** #53, #46. **Depends on:** 1.2, 1.5. **Labels:** `subtitles`, `profiles`, `ui`
 
@@ -413,7 +431,15 @@ F2, F9.
 
 ---
 
-## Story 1.7: Import Tartube favourite, bookmark, waiting and archive marks
+## Story 1.7: Import Tartube favourite, bookmark, waiting and archive marks ✅ Done
+
+> **Done** (`feat/library-flags`, together with plan 03 stories 3.14–3.17, one set of columns and one mapper change). Where the code differs from this story:
+> - Names follow plan 03: Tartube's `waiting_flag` is `Video.IsWatchLater` / `WatchLaterSince` (not `IsWaiting` / `WaitingSince`); bookmarks are `IsBookmarked` / `BookmarkedAt`; `new_flag` is `IsNew` / `NewSince`.
+> - **No EF migration**: the model snapshot is stale (plan 03, decision 1). `SchemaRepair` adds the columns (`NOT NULL DEFAULT 0`, so nothing is marked on upgrade) and `LibraryIndexSetup` adds `IX_Videos_IsNew_NewSince`, `IX_Videos_IsWatchLater_WatchLaterSince` and `IX_Videos_IsBookmarked_BookmarkedAt`.
+> - `new_flag` **is** mapped (plan 03 story 3.17), but only for videos the import adds; importing again never makes an existing video new.
+> - `TartubeDataMapper.ApplyUserMarks` sets the marks (only turns them on; a mark already on keeps its time). `MapVideo` sets none, so the option can leave them out. Existing videos that "Skip duplicates" skips get their marks at the end of the video phase in batches of 500 (one query per batch, no query per video). `waiting_flag` no longer has its own status branch.
+> - The counters are `ImportStatistics.MarkedFavorites`, `MarkedBookmarks`, `MarkedWatchLater`, `MarkedArchived`, `MarkedNew`, shown as "Marked videos: 1 favourite, 2 bookmarks, …" in step 2 (while the option is on) and step 4. The error area of the wizard already uses `<controls:LogActions/>`.
+> - The Library shows read-only icons for watch later, bookmark and archived, and a "New" badge. Filters for the marks were built too (plan 03 stories 3.14–3.16).
 
 **Size:** M. **Issues:** #15, #23. **Labels:** `import`, `tartube`, `library`
 
@@ -470,7 +496,13 @@ F1: the marks never touch `DownloadFolder` or file paths. F2. F8, F9.
 
 ---
 
-## Story 1.8: Import Tartube folders
+## Story 1.8: Import Tartube folders ✅ Done
+
+**Status: ✅ Done** on `feat/library-organize`, on top of plan 03 story 3.8. Notes from the implementation:
+- Channels and playlists use `LibraryFolderId` from 3.8 instead of a new `FolderId`; `SchemaRepair` adds the columns and no EF migration is added (the snapshot is stale).
+- Folder walking is in `Services/Import/TartubeFolderTree.cs` and `TartubeImportService.Folders.cs`; the system folder list is `ImportOptions.SystemFoldersToSkip`.
+- R-I2 held: Tartube nests a channel's directory inside its folder's directory, so criterion 6 was built (`GetContainerFolder` and the `LibraryFolderRepair` nested-folder rule).
+- Tartube's alternative download destination (`master_dbid` / `external_dir`) is still not imported.
 
 **Size:** M. **Issues:** #15, #23. **Depends on:** 1.7 (same files; merge 1.7 first to avoid conflicts). **Labels:** `import`, `tartube`, `folders`
 

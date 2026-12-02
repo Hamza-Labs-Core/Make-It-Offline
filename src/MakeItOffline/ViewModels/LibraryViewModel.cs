@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Common;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MakeItOffline.Avalonia.Models;
@@ -76,10 +77,22 @@ public partial class LibraryViewModel : ViewModelBase
     /// <summary>
     /// Whether only the videos of one channel, playlist or library folder are shown.
     /// </summary>
-    public bool IsFilteredBySource => SelectedChannel != null || PlaylistFilter != null || SelectedLibraryFolder != null;
+    public bool IsFilteredBySource => SelectedChannel != null || PlaylistFilter != null || SelectedLibraryFolder != null
+                                      || SelectedCollection != null || SelectedTagFilter != null;
 
-    /// <summary>The playlist or library folder shown, next to "All Videos".</summary>
-    public string? SourceName => PlaylistFilter?.Name ?? SelectedLibraryFolder?.Name;
+    /// <summary>The playlist, library folder or collection shown, and the tag filtered by, next to "All Videos".</summary>
+    public string? SourceName
+    {
+        get
+        {
+            var parts = new[]
+            {
+                PlaylistFilter?.Name ?? SelectedLibraryFolder?.Name ?? SelectedCollection?.Name,
+                SelectedTagFilter is { } tag ? $"#{tag.Name}" : null
+            }.Where(p => !string.IsNullOrEmpty(p)).ToList();
+            return parts.Count == 0 ? null : string.Join(" · ", parts);
+        }
+    }
 
     /// <summary>
     /// The library folder whose videos are shown, if any. Library folders group videos inside the app;
@@ -105,18 +118,22 @@ public partial class LibraryViewModel : ViewModelBase
     /// <summary>
     /// Everything the list is filtered by. Channel, playlist and library folder exclude each other; the rest combine with them.
     /// </summary>
-    public LibraryFilter CurrentFilter => new()
+    public LibraryFilter CurrentFilter => Filters.ApplyTo(WithShowOnlyParts(new()
     {
         PlaylistId = PlaylistFilter?.Id,
         ChannelId = PlaylistFilter == null ? SelectedChannel?.Id : null,
         LibraryFolderId = SelectedLibraryFolder?.Id,
         IncludeSubfolders = IncludeSubfolders,
+        TagId = SelectedTagFilter?.Id,
+        CollectionId = SelectedCollection?.Id,
         FavoritesOnly = IsFavoritesFilter,
+        LivestreamsOnly = IsLivestreamsFilter,
+        ArchivedOnly = IsArchivedFilter,
         Downloaded = IsDownloadedFilter ? true : IsNotDownloadedFilter ? false : null,
         Status = StatusFilter,
         SearchText = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery,
         WatchState = WatchFilter
-    };
+    }));
 
     /// <summary>What the last action on videos did, or why it failed; shown above the list until dismissed.</summary>
     [ObservableProperty]
@@ -202,6 +219,10 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isDownloadedFilter = false;
 
+    /// <summary>"Livestreams" in Show: only upcoming and live streams.</summary>
+    [ObservableProperty]
+    private bool _isLivestreamsFilter;
+
     [ObservableProperty]
     private bool _isNotDownloadedFilter = false;
 
@@ -243,7 +264,9 @@ public partial class LibraryViewModel : ViewModelBase
         IBatchOperationService? batchOperationService = null,
         AppSettings? settings = null,
         IFolderRepository? folderRepository = null,
-        IVideoStateService? videoStateService = null)
+        IVideoStateService? videoStateService = null,
+        ITagRepository? tagRepository = null,
+        ICollectionRepository? collectionRepository = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
         _contextFactory = contextFactory ?? new SimpleDbContextFactory();
@@ -253,18 +276,21 @@ public partial class LibraryViewModel : ViewModelBase
 
         // Library folders: the tree in the sidebar, which loads itself
         folderRepository ??= new FolderRepository(_contextFactory);
+        _folderRepository = folderRepository;
+        _tagRepository = tagRepository ?? new TagRepository(_contextFactory);
+        _collectionRepository = collectionRepository ?? new CollectionRepository(_contextFactory);
         FolderTreeViewModel = new FolderTreeViewModel(folderRepository);
         FolderTreeViewModel.SelectedFolderChanged += OnLibraryFolderChosen;
+        FolderTreeViewModel.SourceChosen += OnLibraryFolderSourceChosen;
+        FolderTreeViewModel.ContentChanged += (_, _) => _ = LoadPageAsync(CurrentPage);
 
         // Initialize batch operation service if not provided
         if (batchOperationService == null)
         {
-            var tagRepository = new TagRepository(_contextFactory);
-            var collectionRepository = new CollectionRepository(_contextFactory);
             _batchOperationService = new BatchOperationService(
                 _videoRepository,
-                tagRepository,
-                collectionRepository,
+                _tagRepository,
+                _collectionRepository,
                 folderRepository,
                 _logger);
         }
@@ -272,6 +298,8 @@ public partial class LibraryViewModel : ViewModelBase
         {
             _batchOperationService = batchOperationService;
         }
+
+        MarkSelectedSystemView();
 
         // Subscribe to SelectedVideos collection changes
         SelectedVideos.CollectionChanged += (s, e) =>
@@ -289,6 +317,11 @@ public partial class LibraryViewModel : ViewModelBase
         await LoadChannelsAsync();
 
         await LoadInitialDataAsync();
+        await LoadSavedSearchesAsync();
+
+        // Tags and collections: their sections start closed
+        await LoadTagsAsync();
+        await LoadCollectionsAsync();
     }
 
     private async Task LoadChannelsAsync()
@@ -351,11 +384,17 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Clears the library folder and collection shown: a channel or playlist replaces them.</summary>
     private void ClearLibraryFolder()
     {
         SelectedLibraryFolder = null;
+        SelectedCollection = null;
         if (FolderTreeViewModel != null)
+        {
             FolderTreeViewModel.SelectedFolder = null;
+            if (!_keepTreeNode && FolderTreeViewModel.SelectedNode is LibraryFolderSourceViewModel)
+                FolderTreeViewModel.SelectedNode = null;
+        }
     }
 
     private void OnLibraryFolderChosen(object? sender, FolderViewModel? folder)
@@ -370,6 +409,7 @@ public partial class LibraryViewModel : ViewModelBase
             {
                 PlaylistFilter = null;
                 SelectedChannel = null;
+                SelectedCollection = null;
             }
         });
 
@@ -469,13 +509,21 @@ public partial class LibraryViewModel : ViewModelBase
     /// </summary>
     private void ClearStatusAndSearch()
     {
-        ChangeSource(ClearLibraryFolder);
+        ChangeSource(() =>
+        {
+            ClearLibraryFolder();
+            Show = LibraryShow.All;
+            SelectedTagFilter = null;
+        });
         WatchFilter = WatchStateFilter.Any;
         IsFavoritesFilter = false;
+        IsArchivedFilter = false;
         IsDownloadedFilter = false;
         IsNotDownloadedFilter = false;
+        IsLivestreamsFilter = false;
         StatusFilter = null;
         SearchQuery = string.Empty;
+        Filters.Load(new LibraryFilter());
     }
 
     /// <summary>"All Videos": shows every channel, playlist and library folder again; "Show" and the search stay.</summary>
@@ -487,6 +535,7 @@ public partial class LibraryViewModel : ViewModelBase
             PlaylistFilter = null;
             SelectedChannel = null;
             ClearLibraryFolder();
+            SelectedTagFilter = null;
         });
 
         _logger.LogInformation("Library shows all videos");
@@ -532,6 +581,9 @@ public partial class LibraryViewModel : ViewModelBase
 
             _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} of {Total} videos ({Filter})",
                 page, TotalPages, Videos.Count, TotalCount, filter);
+
+            // Marks may have changed: count the system views again
+            await RefreshSystemViewCountsAsync();
         }
         catch (Exception ex)
         {
@@ -686,6 +738,8 @@ public partial class LibraryViewModel : ViewModelBase
     private async Task RefreshAsync()
     {
         await LoadInitialDataAsync();
+        await LoadTagsAsync();
+        await LoadCollectionsAsync();
     }
 
     [RelayCommand]
@@ -702,6 +756,32 @@ public partial class LibraryViewModel : ViewModelBase
 
         fileScannerWindow.Show();
         _logger.LogInformation("Opened file scanner from Library view");
+    }
+
+    /// <summary>Shows the Find duplicates window; replaced in tests.</summary>
+    internal Func<DuplicatesViewModel, Task>? ShowDuplicatesOverride { get; set; }
+
+    /// <summary>Library → Find duplicates: the same video more than once, by video ID or file contents.</summary>
+    [RelayCommand]
+    private async Task FindDuplicatesAsync()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", Logging.LogEvents.UserClick, new { Action = "OpenFindDuplicates" });
+        var finder = App.ServiceProvider?.GetService<LibraryDuplicateFinder>()
+                     ?? new LibraryDuplicateFinder(_contextFactory, new HashService(_logger), _logger);
+        var dialog = new DuplicatesViewModel(finder);
+        dialog.LibraryChanged += () => _ = RefreshAsync();
+        if (ShowDuplicatesOverride != null)
+        {
+            await ShowDuplicatesOverride(dialog);
+            return;
+        }
+
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
+        {
+            var window = new DuplicatesView(dialog);
+            window.Show(owner);
+            await dialog.FindCommand.ExecuteAsync(null);
+        }
     }
 
     // Video action commands
@@ -835,6 +915,10 @@ public partial class LibraryViewModel : ViewModelBase
             return;
         }
 
+        // An upcoming or live stream would fail or download unfinished: ask whether to record it instead
+        if (AskBeforeQueueingLivestream(video))
+            return;
+
         try
         {
             var queueManager = App.ServiceProvider?.GetService<IDownloadQueueManager>();
@@ -886,12 +970,22 @@ public partial class LibraryViewModel : ViewModelBase
 
         try
         {
-            var viewModel = new VideoInfoDialogViewModel(video);
+            var tags = new TagSelectionViewModel(_tagRepository, _videoRepository) { SaveImmediately = true };
+            await tags.InitializeForVideoAsync(video.Id);
+            var tagsChanged = false;
+            tags.TagsChanged += (_, _) => tagsChanged = true;
+            var viewModel = new VideoInfoDialogViewModel(video) { Tags = tags };
             var dialog = new VideoInfoDialog(viewModel);
 
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 await dialog.ShowDialog(desktop.MainWindow!);
+            }
+
+            if (tagsChanged)
+            {
+                await LoadTagsAsync();
+                await LoadPageAsync(CurrentPage);
             }
 
             _logger.LogDebug("Showed details dialog for video: {Title}", video.Title);
@@ -1024,7 +1118,8 @@ public partial class LibraryViewModel : ViewModelBase
 
     partial void OnSearchQueryChanged(string value)
     {
-        // Trigger search when query changes
+        // Trigger search when query changes; a search is ordered by relevance
+        UpdateSortForSearch(value);
         _ = SearchAsync();
     }
 
@@ -1033,13 +1128,6 @@ public partial class LibraryViewModel : ViewModelBase
     private void ToggleSidebar()
     {
         IsSidebarVisible = !IsSidebarVisible;
-    }
-
-    [RelayCommand]
-    private void ManageTags()
-    {
-        // Open tag manager dialog
-        _logger.LogInformation("Opening tag manager");
     }
 
     partial void OnAllTagsChanged(ObservableCollection<TagViewModel> value)
@@ -1059,9 +1147,11 @@ public partial class LibraryViewModel : ViewModelBase
 
     private void FilterTags()
     {
+        OnPropertyChanged(nameof(HasMoreTags));
         if (string.IsNullOrWhiteSpace(TagSearchQuery))
         {
-            FilteredTags = new ObservableCollection<TagViewModel>(AllTags);
+            // The most used ones first; all of them on request
+            FilteredTags = new ObservableCollection<TagViewModel>(ShowAllTags ? AllTags : AllTags.Take(TopTagCount));
         }
         else
         {
@@ -1270,6 +1360,7 @@ public partial class LibraryViewModel : ViewModelBase
         }
 
         _videosToFile = ids;
+        _channelToFile = null;
         PickedLibraryFolder = null;
         LibraryFolderPickerTitle = ids.Count == 1 ? $"Add \"{video?.Title ?? SelectedVideos[0].Title}\" to:" : $"Add {ids.Count} videos to:";
         IsLibraryFolderPickerOpen = true;
@@ -1284,6 +1375,13 @@ public partial class LibraryViewModel : ViewModelBase
             return;
 
         IsLibraryFolderPickerOpen = false;
+        if (_channelToFile is { } channel)
+        {
+            _channelToFile = null;
+            await FileChannelAsync(channel, folder.Id, folder.Name);
+            return;
+        }
+
         var fromSelection = _videosToFile.Count > 1 || SelectedVideos.Any(v => _videosToFile.Contains(v.Id));
         await FileInLibraryFolderAsync(_videosToFile, folder.Id, folder.Name);
         _videosToFile = [];
@@ -1298,6 +1396,7 @@ public partial class LibraryViewModel : ViewModelBase
     {
         IsLibraryFolderPickerOpen = false;
         _videosToFile = [];
+        _channelToFile = null;
         _logger.LogInformation("Add to library folder cancelled");
     }
 
@@ -1355,6 +1454,48 @@ public partial class LibraryViewModel : ViewModelBase
 
         if (FolderTreeViewModel != null)
             await FolderTreeViewModel.RefreshCountsAsync();
+        await LoadPageAsync(CurrentPage);
+    }
+
+    /// <summary>"Show: Archived": only archived (kept) videos.</summary>
+    [ObservableProperty]
+    private bool _isArchivedFilter;
+
+    /// <summary>Archives (keeps) one video (from its menu) or the selected videos (from the toolbar). Files do not move.</summary>
+    [RelayCommand]
+    private Task ArchiveAsync(Video? video) => SetArchivedAsync(video, true);
+
+    /// <summary>Unarchives one video (from its menu) or the selected videos (from the toolbar).</summary>
+    [RelayCommand]
+    private Task UnarchiveAsync(Video? video) => SetArchivedAsync(video, false);
+
+    private async Task SetArchivedAsync(Video? video, bool archived)
+    {
+        var ids = video != null ? [video.Id] : SelectedVideos.Select(v => v.Id).ToList();
+        if (ids.Count == 0)
+            return;
+
+        var state = archived ? "archived" : "unarchived";
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = archived ? "Archive" : "Unarchive", Count = ids.Count, FromMenu = video != null });
+        try
+        {
+            var changed = await _videoRepository.SetArchivedAsync(ids, archived);
+            if (video == null)
+                SelectedVideos.Clear();
+            ShowResult(ids.Count == 1 && video != null
+                ? archived
+                    ? $"Archived \"{video.Title}\": it is kept and never auto-deleted. Its file did not move."
+                    : $"Unarchived \"{video.Title}\"."
+                : $"{(archived ? "Archived" : "Unarchived")} {ids.Count} videos ({changed} changed). Files did not move.");
+            _logger.LogInformation("{State} {Changed} of {Count} videos", state, changed, ids.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting {Count} videos {State}", ids.Count, state);
+            ShowResult($"Could not change the archive state: {ex.Message}", isError: true);
+        }
+
         await LoadPageAsync(CurrentPage);
     }
 

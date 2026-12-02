@@ -1,0 +1,321 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Search;
+using MakeItOffline.Avalonia.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MakeItOffline.Avalonia.ViewModels;
+
+/// <summary>
+/// The Library's search: Relevance order while searching, the advanced filters panel and saved searches.
+/// </summary>
+public partial class LibraryViewModel
+{
+    private LibraryFiltersViewModel? _filters;
+    private SavedSearchService? _savedSearchService;
+
+    /// <summary>The sort chosen before a search switched to Relevance; it comes back when the search is cleared.</summary>
+    private VideoSortBy? _sortBeforeSearch;
+
+    /// <summary>The saved search being renamed in the name dialog; none when a new one is saved.</summary>
+    private SavedSearch? _savedSearchToRename;
+
+    /// <summary>The advanced filters panel above the list.</summary>
+    public LibraryFiltersViewModel Filters => _filters ??= CreateFilters();
+
+    /// <summary>Whether the search box has text: the sort list then offers Relevance.</summary>
+    public bool HasSearchText => !string.IsNullOrWhiteSpace(SearchQuery);
+
+    /// <summary>The saved searches in the sidebar: favourites first, then the most recently used.</summary>
+    public ObservableCollection<SavedSearch> SavedSearches { get; } = new();
+
+    public bool HasSavedSearches => SavedSearches.Count > 0;
+
+    /// <summary>Whether the Saved searches section of the sidebar is open.</summary>
+    [ObservableProperty]
+    private bool _isSavedSearchesSectionOpen = true;
+
+    /// <summary>Whether the dialog that asks for a saved search's name is shown.</summary>
+    [ObservableProperty]
+    private bool _isSavedSearchDialogOpen;
+
+    [ObservableProperty]
+    private string _savedSearchDialogTitle = "Save search";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSavedSearchNameError))]
+    private string? _savedSearchNameError;
+
+    [ObservableProperty]
+    private string _savedSearchName = string.Empty;
+
+    public bool HasSavedSearchNameError => !string.IsNullOrEmpty(SavedSearchNameError);
+
+    /// <summary>A saved search put back channel, Show and the other filters; the view shows them again.</summary>
+    public event EventHandler? FiltersRestored;
+
+    private SavedSearchService SavedSearchStore => _savedSearchService ??=
+        App.ServiceProvider?.GetService<SavedSearchService>() ?? new SavedSearchService(_contextFactory);
+
+    private LibraryFiltersViewModel CreateFilters()
+    {
+        var filters = new LibraryFiltersViewModel();
+        filters.FiltersChanged += (_, _) => _ = LoadInitialDataAsync();
+        filters.SaveRequested += (_, _) => RequestSaveSearch();
+        filters.Cleared += (_, _) => ChangeSource(() => SelectedTagFilter = null);
+        filters.HasTag = SelectedTagFilter != null;
+        return filters;
+    }
+
+    /// <summary>
+    /// A search switches the list to Relevance; clearing it brings back the sort chosen before, unless another was chosen
+    /// during the search.
+    /// </summary>
+    private void UpdateSortForSearch(string text)
+    {
+        OnPropertyChanged(nameof(HasSearchText));
+        var searching = !string.IsNullOrWhiteSpace(text);
+        if (searching && _sortBeforeSearch == null && SelectedSort != VideoSortBy.Relevance)
+        {
+            _sortBeforeSearch = SelectedSort;
+            SetSortQuietly(VideoSortBy.Relevance);
+            _logger.LogDebug("Search started: sorting by relevance instead of {Sort}", _sortBeforeSearch);
+        }
+        else if (!searching && _sortBeforeSearch is { } previous)
+        {
+            _sortBeforeSearch = null;
+            if (SelectedSort == VideoSortBy.Relevance)
+                SetSortQuietly(previous);
+            _logger.LogDebug("Search cleared: sorting by {Sort} again", SelectedSort);
+        }
+    }
+
+    /// <summary>Changes the sort without loading; the search that changed it loads the list.</summary>
+    private void SetSortQuietly(VideoSortBy sort)
+    {
+        var was = _isChangingSort;
+        _isChangingSort = true;
+        try
+        {
+            SelectedSort = sort;
+        }
+        finally
+        {
+            _isChangingSort = was;
+        }
+    }
+
+    private async Task LoadSavedSearchesAsync()
+    {
+        var searches = await SavedSearchStore.LoadAsync();
+        SavedSearches.Clear();
+        foreach (var search in searches)
+            SavedSearches.Add(search);
+        OnPropertyChanged(nameof(HasSavedSearches));
+    }
+
+    /// <summary>Opens the name dialog for saving what the Library shows now.</summary>
+    [RelayCommand]
+    private void RequestSaveSearch()
+    {
+        _savedSearchToRename = null;
+        SavedSearchDialogTitle = "Save search";
+        SavedSearchName = string.Empty;
+        SavedSearchNameError = null;
+        IsSavedSearchDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void RequestRenameSavedSearch(SavedSearch? search)
+    {
+        if (search == null)
+            return;
+
+        _savedSearchToRename = search;
+        SavedSearchDialogTitle = "Rename saved search";
+        SavedSearchName = search.Name ?? string.Empty;
+        SavedSearchNameError = null;
+        IsSavedSearchDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CancelSavedSearchName()
+    {
+        IsSavedSearchDialogOpen = false;
+        _savedSearchToRename = null;
+    }
+
+    /// <summary>Saves the search under the name typed, or renames the saved search.</summary>
+    [RelayCommand]
+    private async Task ConfirmSavedSearchNameAsync()
+    {
+        var name = SavedSearchName.Trim();
+        if (name.Length == 0)
+        {
+            SavedSearchNameError = "Type a name.";
+            return;
+        }
+
+        var renaming = _savedSearchToRename;
+        var sameName = renaming != null && string.Equals(renaming.Name, name, StringComparison.OrdinalIgnoreCase);
+        if (!sameName && SavedSearchStore.Exists(name))
+        {
+            SavedSearchNameError = $"A saved search called \"{name}\" already exists.";
+            return;
+        }
+
+        try
+        {
+            if (renaming != null)
+            {
+                await SavedSearchStore.RenameAsync(renaming.Id, name);
+            }
+            else
+            {
+                var filter = CurrentFilter;
+                var saved = await SavedSearchStore.AddAsync(SavedLibrarySearch.Create(name, filter));
+                _logger.LogInformation("Saved search {Id} {Name}: {Filter}", saved.Id, name, filter);
+            }
+
+            IsSavedSearchDialogOpen = false;
+            _savedSearchToRename = null;
+            IsSavedSearchesSectionOpen = true;
+            await LoadSavedSearchesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not save the search {Name}", name);
+            SavedSearchNameError = $"Could not save the search: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleSavedSearchFavoriteAsync(SavedSearch? search)
+    {
+        if (search == null)
+            return;
+
+        await SavedSearchStore.ToggleFavoriteAsync(search.Id);
+        _logger.LogInformation("Saved search {Id} {Name} {State}", search.Id, search.Name ?? string.Empty, search.IsFavorite ? "unpinned" : "pinned");
+        await LoadSavedSearchesAsync();
+    }
+
+    [RelayCommand]
+    private async Task DeleteSavedSearchAsync(SavedSearch? search)
+    {
+        if (search == null)
+            return;
+
+        try
+        {
+            await SavedSearchStore.DeleteAsync(search.Id);
+            await LoadSavedSearchesAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowResult($"Could not delete the saved search \"{search.Name}\": {ex.Message}", isError: true);
+        }
+    }
+
+    /// <summary>
+    /// Shows what a saved search found: its channel, playlist or library folder, Show, search text and advanced filters.
+    /// Parts that no longer exist are left out, and the Library says so.
+    /// </summary>
+    [RelayCommand]
+    private async Task ApplySavedSearchAsync(SavedSearch? search)
+    {
+        if (search == null)
+            return;
+
+        var filter = SavedLibrarySearch.ToFilter(search);
+        _logger.LogInformation("Applying saved search {Id} {Name}: {Filter}", search.Id, search.Name ?? string.Empty, filter);
+
+        var missing = new List<string>();
+        await using (var context = await _contextFactory.CreateDbContextAsync())
+        {
+            var channel = filter.ChannelId is { } channelId
+                ? await context.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == channelId)
+                : null;
+            if (filter.ChannelId != null && channel == null)
+                missing.Add("channel");
+
+            var playlist = filter.PlaylistId is { } playlistId
+                ? await context.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == playlistId)
+                : null;
+            if (filter.PlaylistId != null && playlist == null)
+                missing.Add("playlist");
+
+            var folder = filter.LibraryFolderId is { } folderId ? FolderTreeViewModel?.FindFolder(folderId) : null;
+            if (filter.LibraryFolderId != null && folder == null)
+                missing.Add("library folder");
+
+            if (filter.TagId is { } tagId && !await context.Tags.AnyAsync(t => t.Id == tagId))
+            {
+                missing.Add("tag");
+                filter = filter with { TagId = null };
+            }
+
+            if (filter.CollectionId is { } collectionId && !await context.Collections.AnyAsync(c => c.Id == collectionId))
+            {
+                missing.Add("collection");
+                filter = filter with { CollectionId = null };
+            }
+
+            // The tag and collection are chosen in the Library, as if clicked in the sidebar; one not listed yet
+            // (made since the sidebar loaded) stays in the filters until the next reset
+            if (filter.TagId is { } savedTagId && AllTags.All(t => t.Id != savedTagId))
+                await LoadTagsAsync();
+            if (filter.CollectionId is { } savedCollectionId && Collections.All(c => c.Id != savedCollectionId))
+                await LoadCollectionsAsync();
+            var tag = filter.TagId is { } chosenTagId ? AllTags.FirstOrDefault(t => t.Id == chosenTagId) : null;
+            var collection = filter.CollectionId is { } chosenCollectionId ? Collections.FirstOrDefault(c => c.Id == chosenCollectionId) : null;
+            filter = filter with
+            {
+                TagId = tag == null ? filter.TagId : null,
+                CollectionId = collection == null ? filter.CollectionId : null
+            };
+
+            ChangeSource(() =>
+            {
+                if (channel != null && !Channels.Any(c => c.Id == channel.Id))
+                    Channels.Add(channel);
+                SelectedChannel = channel == null ? null : Channels.First(c => c.Id == channel.Id);
+                PlaylistFilter = playlist;
+                SelectedLibraryFolder = folder;
+                if (FolderTreeViewModel != null)
+                    FolderTreeViewModel.SelectedFolder = folder;
+                SelectedCollection = collection;
+                SelectedTagFilter = tag;
+            });
+        }
+
+        IncludeSubfolders = filter.IncludeSubfolders;
+        IsFavoritesFilter = filter.FavoritesOnly;
+        IsLivestreamsFilter = filter.LivestreamsOnly;
+        IsArchivedFilter = filter.ArchivedOnly;
+        IsDownloadedFilter = filter.Downloaded == true;
+        IsNotDownloadedFilter = filter.Downloaded == false;
+        StatusFilter = filter.Status;
+        WatchFilter = filter.WatchState;
+        SearchQuery = filter.SearchText ?? string.Empty;
+        Filters.Load(filter);
+        FiltersRestored?.Invoke(this, EventArgs.Empty);
+
+        if (missing.Count > 0)
+        {
+            ShowResult($"Some parts of this search no longer exist ({string.Join(", ", missing)}); the rest is shown.", isError: false);
+            _logger.LogWarning("Saved search {Id} refers to parts that no longer exist: {Missing}", search.Id, string.Join(", ", missing));
+        }
+
+        await SavedSearchStore.MarkAsUsedAsync(search.Id);
+        await LoadInitialDataAsync();
+    }
+}

@@ -72,6 +72,15 @@ public class Folder
     public bool IsExpanded { get; set; }
 
     /// <summary>
+    /// Auto-delete removes old downloaded videos of this library folder (its own videos and those of its channels and playlists) (only while the switch in Settings → Library &amp; storage
+    /// is on). Off by default; never turned on by an import.
+    /// </summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own "older than" for auto-delete, in days; null uses the default in Settings.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
+
+    /// <summary>
     /// Gets the full path of the folder (e.g., "Music/Rock/Classic Rock")
     /// </summary>
     public string GetFullPath()

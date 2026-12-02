@@ -6,7 +6,7 @@
 
 Each story below is one PR and can be pasted into a GitHub issue as is.
 
-**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). See "Done" notes under each of them for where the code differs from the plan.
+**Progress:** ✅ 3.1, 3.2, 3.3 and 3.13 are done (branch `feat/library-folders`, built on `release/v0.3.16-beta`). ✅ 3.4, 3.5, 3.6, 3.7 and 3.8 are done (branch `feat/library-organize`). ✅ 3.14, 3.15, 3.16 and 3.17 are done (branch `feat/library-flags`, with plan 01 story 1.7). ✅ 3.9, 3.10, 3.11 and 3.12 are done (branch `feat/library-search`). See "Done" notes under each of them for where the code differs from the plan.
 
 ---
 
@@ -65,20 +65,20 @@ Each story below is one PR and can be pasted into a GitHub issue as is.
 | 3.1 ✅ | Combine Library filters, add `LibraryIndexSetup` | S | none | groundwork for #52, #45 |
 | 3.2 ✅ | Library folders in the Library sidebar | M | 3.1 | #52 |
 | 3.3 ✅ | Add videos to a library folder | S | 3.2 | #52 |
-| 3.4 | Drag videos onto a library folder | M | 3.3 | #52, U7 |
-| 3.5 | Tag videos | S | 3.1 | C25 |
-| 3.6 | Filter by tag and manage tags | S | 3.5 | C25 |
-| 3.7 | Collections | M | 3.1 | C25 |
-| 3.8 | Channels and playlists in library folders | M | 3.2 | C11, enables #15/#23 folder import |
-| 3.9 | Full-text search index (FTS5) | M | 3.1 | #44 |
-| 3.10 | Library search uses the index, with ranking and syntax | S | 3.9 | #44 |
-| 3.11 | Advanced filters in the Library | M | 3.1, 3.10 | #45 |
-| 3.12 | Saved searches in the Library | S | 3.11 | #45 |
+| 3.4 ✅ | Drag videos onto a library folder | M | 3.3 | #52, U7 |
+| 3.5 ✅ | Tag videos | S | 3.1 | C25 |
+| 3.6 ✅ | Filter by tag and manage tags | S | 3.5 | C25 |
+| 3.7 ✅ | Collections | M | 3.1 | C25 |
+| 3.8 ✅ | Channels and playlists in library folders | M | 3.2 | C11, enables #15/#23 folder import |
+| 3.9 ✅ | Full-text search index (FTS5) | M | 3.1 | #44 |
+| 3.10 ✅ | Library search uses the index, with ranking and syntax | S | 3.9 | #44 |
+| 3.11 ✅ | Advanced filters in the Library | M | 3.1, 3.10 | #45 |
+| 3.12 ✅ | Saved searches in the Library | S | 3.11 | #45 |
 | 3.13 ✅ | Watched and unwatched in the Library | S | 3.1 | C17 |
-| 3.14 | New videos | M | 3.13 | C13, C17 |
-| 3.15 | Watch later and bookmarks | S | 3.13 | C13, C16 |
-| 3.16 | System views in the sidebar | S | 3.14, 3.15 (3.2 for layout) | C13 |
-| 3.17 | Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import | S | 3.14, 3.15 | #15, #23, I1 |
+| 3.14 ✅ | New videos | M | 3.13 | C13, C17 |
+| 3.15 ✅ | Watch later and bookmarks | S | 3.13 | C13, C16 |
+| 3.16 ✅ | System views in the sidebar | S | 3.14, 3.15 (3.2 for layout) | C13 |
+| 3.17 ✅ | Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import | S | 3.14, 3.15 | #15, #23, I1 |
 
 Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.9–3.12), states (3.13–3.17). They all edit `LibraryView.axaml` and `LibraryViewModel.cs`, so merge in story order within a track and rebase often. Total: roughly 9 S + 5 M ≈ 6–8 weeks for one developer.
 
@@ -175,7 +175,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.4 Drag videos onto a library folder — M (#52, U7)
+## 3.4 Drag videos onto a library folder — M (#52, U7) ✅ Done
+
+**Done:** the drag uses the Library's own pointer events (`Views/LibraryView.DragDrop.cs`) instead of Avalonia's system `DragDrop`, so it behaves the same on every platform and the CLI `drag <from> <to>` command (`PointerInput.DragToAsync`) drives it with real pointer events. The drop logic lives in `FolderTreeViewModel` and `LibraryViewModel` and is unit tested.
 
 **Problem:** Tartube lets me drag videos into folders; doing it through a menu for each batch is slow.
 
@@ -196,7 +198,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.5 Tag videos — S (C25)
+## 3.5 Tag videos — S (C25) ✅ Done
+
+**Done:** the tag editor is a dialog in the Library (`LibraryOrganizeDialogs.axaml`) opened from the video menu, the selection toolbar and video info; the hidden `tags` screen is gone and its steps moved into the Library tour.
 
 **Problem:** I want to tag videos ("tutorial", "to keep") across channels and see a video's tags.
 
@@ -220,7 +224,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.6 Filter by tag and manage tags — S (C25)
+## 3.6 Filter by tag and manage tags — S (C25) ✅ Done
+
+**Done:** the Tags section (`LibraryTagsSection.axaml`) is collapsed by default; the tag manager is a dialog inside the Library rather than a separate window.
 
 **Problem:** Tagging is only useful if I can show all videos with a tag, and rename or delete tags.
 
@@ -243,7 +249,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.7 Collections — M (C25)
+## 3.7 Collections — M (C25) ✅ Done
+
+**Done:** collections section in `LibraryCollectionsSection.axaml`; the collection editor and picker are dialogs inside the Library.
 
 **Problem:** I want hand-picked lists ("Watch with kids", "Best talks") that mix videos from any channel, separate from folders (a video can be in many collections).
 
@@ -267,7 +275,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.8 Channels and playlists in library folders — M (C11)
+## 3.8 Channels and playlists in library folders — M (C11) ✅ Done
+
+**Done:** `Channels.LibraryFolderId` and `Playlists.LibraryFolderId` are added by `SchemaRepair`, indexed by `LibraryIndexSetup`. No `DownloadFolder` use was added; library folders never move files.
 
 **Problem:** In Tartube I keep channels in folders ("Music", "Science"). Here only single videos can go in library folders, so a folder of channels has to be rebuilt video by video and goes stale when new videos arrive.
 
@@ -296,7 +306,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.9 Full-text search index (FTS5) — M (#44)
+## 3.9 Full-text search index (FTS5) — M (#44) ✅ Done
+
+> **Done:** `LibraryIndexSetup` owns `videos_fts` (the DDL in the plan) and the triggers `videos_fts_ai`, `videos_fts_ad` and `videos_fts_au` (`AFTER UPDATE OF Title, Description, Uploader` with a `WHEN` that skips unchanged text). A library of up to 2,000 videos is indexed on start (well under a second); a larger one is indexed after the splash by `InitializationService` as the status-bar job "Building search index" (`DatabaseService.SearchIndexPending`, `LibraryIndexSetup.BuildSearchIndexAsync`). The table and triggers are made in one transaction, so a search uses the index only when it is complete, and a table made by an older or different definition (or with a trigger missing) is dropped and rebuilt. "Search index ready" = the table exists (`LibraryIndexSetup.IsSearchIndexReadyAsync`). Settings → Data Management → **Rebuild search index** (`ViewModels/Settings/SearchIndexSettingsViewModel.cs`) shows the result, and a failure with `LogActions`. `SearchService` uses the Library's query (`VideoRepository.QueryAsync`) instead of its own `MATCH` on the test-only `video_id` column; its duration filter now runs in SQL on `DurationSeconds`. CI-safe plan test: `Data/SearchQueryPlanTests` (20k rows). Benchmark `Search_100k_FirstPage_Under100ms`: page + count medians 19–80 ms on 100k videos.
 
 **Problem:** Searching my library scans every row with `LIKE`, which gets slow on large libraries, and the app's search service already expects a full-text index that is never created, so it logs a warning and falls back on every search.
 
@@ -331,7 +343,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.10 Library search uses the index, with ranking and syntax — S (#44)
+## 3.10 Library search uses the index, with ranking and syntax — S (#44) ✅ Done
+
+> **Done:** `Services/Search/LibrarySearchQuery.cs` replaces `SearchQueryParser` (deleted; nothing else used it). Every term is emitted as a quoted FTS token (`"word"*`, `"exact phrase"`, `Title : "word"*`), so no input can break `MATCH`; `AND`, `OR`, `NOT`, `-word`, `title:`, `description:`/`desc:`, `uploader:`/`channel:` and `tag:` work. The search is composed into the Library query as `Id IN (SELECT rowid FROM videos_fts WHERE videos_fts MATCH @q)` through `SqlQuery<int>`; exclusions are a second `NOT IN`. Relevance joins `bm25(videos_fts, 10.0, 1.0, 5.0)` (title 10, description 1, uploader 5) and reads the page's ids first, then loads those rows. `LIKE` is used before the index is ready, for Chinese/Japanese, and if the index fails (the `SqliteException` is logged, then the search runs again without it); without the index, Relevance puts title matches first, then uploader. The "?" button beside the search box shows the syntax. `Relevance` appears in Sort by only while searching. `SearchPagedAsync` / `GetSearchCountAsync` now call the same path. Code: `Data/Repositories/VideoRepository.Search.cs` (partial class), `ViewModels/LibraryViewModel.Search.cs`.
 
 **Problem:** The Library search box should be instant on big libraries, find partial words, put the best matches first, and let me search for phrases or one field.
 
@@ -357,7 +371,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.11 Advanced filters in the Library — M (#45)
+## 3.11 Advanced filters in the Library — M (#45) ✅ Done
+
+> **Done:** New `ViewModels/LibraryFiltersViewModel.cs` and `Views/Controls/LibraryFiltersPanel.axaml` (uploader, length min/max in minutes, file size min/max in MB, downloaded after/before, uploaded after/before, quality, format; Apply, Reset filters, Save search…). `SearchViewModel`, `SearchView` and its hidden `search` screen are removed, with `SearchViewModelTests`; the CLI test became `LibraryTests.AdvancedFilters_ShouldNarrowTheList` / `ResetFilters_ShouldShowAll`. Differences from the plan: the panel has no Status field (the `Show` list already filters by status, and two status controls would disagree) and no Tags field (tags are being wired by stories 3.5/3.6; `tag:` works in the search box). The Filters button reads "Filters (n)". `Video.DurationSeconds` is set by the `Duration` setter, so every writer keeps it in step; `LibraryIndexSetup` backfills old rows with one SQL `UPDATE` that parses `[d.]hh:mm:ss[.fffffff]` and adds `IX_Videos_DurationSeconds`, `IX_Videos_FileSizeBytes`, `IX_Videos_UploadDate`. "Before" dates include the day chosen.
 
 **Problem:** I want to narrow the Library by upload or download date, duration, file size, format, quality and uploader. A search screen with these filters exists, but nothing opens it and it does not show results.
 
@@ -386,7 +402,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.12 Saved searches in the Library — S (#45, L8)
+## 3.12 Saved searches in the Library — S (#45, L8) ✅ Done
+
+> **Done:** `SavedSearchService` takes `IDbContextFactory` (one short-lived context per call) and is registered in DI; it gained `RenameAsync`. `Models/Search/SavedLibrarySearch.cs` stores the whole `LibraryFilter` in `FiltersJson` as `{"Version":2,"Filter":{...}}`; rows of the old search screen (`SearchFilter` JSON, or only a query) still load, and their comma-separated tags become `tag:"…"` terms. The sidebar has a **Saved searches** section (click applies; menu: Rename…, Pin to top / Unpin, Delete) and a name dialog that refuses empty or taken names. Applying restores channel, playlist or library folder, Show, search text and advanced filters (and keeps tag and collection ids for when their filters land); missing parts are left out with "Some parts of this search no longer exist (…)". "Favourite" is labelled **Pin to top**, since favourites already mean videos in this app.
 
 **Problem:** I repeat the same searches and filter sets ("long talks not watched"). I want to save and re-run them in one click.
 
@@ -435,7 +453,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.14 New videos — M (C13, C17)
+## 3.14 New videos — M (C13, C17) ✅ Done
+
+> **Done:** `Video.IsNew` / `NewSince` (`SchemaRepair`, index in `LibraryIndexSetup`). `DownloadService` marks a video new at its one completion point (`VideoMarks.MarkNew`), so every route is covered. The rules live in `Models/Data/VideoMarks.cs`: watching clears new, in `VideoStateService.SetWatchedAsync` (Library) and in `WatchHistoryRepository.SetWatchedAsync` (the player, at 90 % or by hand); marking unwatched does not bring it back. **Mark as not new** is in the video menu and in the selection toolbar's **More marks…** menu; **Mark all as not new** appears under the sidebar's Library section while the New view shows videos (it clears every new video of the current filter, on all pages). `Show` → **New**; rows and cards show a "New" badge; channel rows in the sidebar show their number of new videos. Existing videos are not new after the upgrade.
 
 **Problem:** After a check downloads twenty videos across my channels I cannot tell which ones arrived since I last looked. Tartube marks them "new" until watched.
 
@@ -463,7 +483,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.15 Watch later and bookmarks — S (C13, C16)
+## 3.15 Watch later and bookmarks — S (C13, C16) ✅ Done
+
+> **Done:** `Video.IsWatchLater` / `WatchLaterSince`, `IsBookmarked` / `BookmarkedAt` and two indexes. Video menu: **Add to watch later** / **Remove from watch later** (the tooltip says Tartube calls it Waiting), **Bookmark** / **Remove bookmark**; the same four in the selection toolbar's **More marks…** menu. `Show` → **Watch later** (oldest added first) and **Bookmarks**. Rows and cards show small read-only icons (also for archived). Watching removes a video from watch later and keeps its bookmark. The marks never touch the download status.
 
 **Problem:** Tartube lets me put videos in "Waiting" (watch later) and "Bookmarks". I want the same: a queue of things to watch next, and a list of videos I want to find again.
 
@@ -486,7 +508,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.16 System views in the sidebar — S (C13)
+## 3.16 System views in the sidebar — S (C13) ✅ Done
+
+> **Done:** a collapsible **Library** section above Channels (open by default; open/closed is saved as `AppSettings.LibrarySystemViewsOpen`) with All videos, New, Continue watching, Watch later, Bookmarks, Favorites, Unwatched, Recent (downloaded in the last 7 days) and Unsorted (no channel and no library folder), each with its count. One source of truth: `LibraryViewModel.Show` (a `LibraryShow` enum; `LibraryShowFilter.Apply` turns it into `LibraryFilter` parts), set by the `Show` combo and by the sidebar, and the combo follows. A system view shows the whole library, like Tartube's system folders: it clears the chosen channel, playlist or library folder (the search stays); the combo keeps them. Counts come from one `SELECT SUM(CASE …)` (`VideoRepository.GetSystemViewCountsAsync`) after every page load, when the Library is opened, and when a download finishes. The automation names are "<view> view" (for example `button:New view`) and the existing "All Videos" button got `AutomationProperties.Name="All Videos"`, so the selectors stay apart. `Performance/SystemViewCountsBenchmarks` measures the counts on 100k videos at about 60 ms (performance tests do not run in CI).
 
 **Problem:** The new views are buried in the `Show` list. Tartube shows them as system folders at the top of the tree with counts, so I can see at a glance that I have 12 new and 5 waiting videos.
 
@@ -510,7 +534,9 @@ Three tracks can run in parallel after 3.1: organisation (3.2–3.8), search (3.
 
 ---
 
-## 3.17 Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import — S (#15, #23, I1)
+## 3.17 Keep Tartube's new, watch-later, bookmark, favourite and archive flags on import — S (#15, #23, I1) ✅ Done
+
+> **Done** with plan 01 story 1.7 (see its notes): `fav_flag` → `IsFavorite`, `bookmark_flag` → `IsBookmarked`, `waiting_flag` → `IsWatchLater` (no longer its own status branch), `new_flag` → `IsNew` (new videos only), `archive_flag` → `IsArchived`. The wizard has "Import favourites, bookmarks, watch-later and archive marks" (on), and steps 2 and 4 list the marks kept.
 
 **Problem:** When I import my Tartube database, my favourites, bookmarks, "waiting" videos and new markers are lost, and "waiting" videos are wrongly queued for download.
 
@@ -552,7 +578,7 @@ What each story reuses or must not break, from `main` v0.3.10–v0.3.15 and `rel
 
 | Story | Change | Route |
 |---|---|---|
-| 3.8 | `Channels.LibraryFolderId`, `Playlists.LibraryFolderId` + indexes | `SchemaRepair` columns, `LibraryIndexSetup` indexes |
+| 3.8 ✅ | `Channels.LibraryFolderId`, `Playlists.LibraryFolderId` + indexes | `SchemaRepair` columns, `LibraryIndexSetup` indexes |
 | 3.9 | `videos_fts` virtual table + 3 triggers, background rebuild | `LibraryIndexSetup` |
 | 3.11 | `Videos.DurationSeconds` + backfill; indexes on `DurationSeconds`, `FileSizeBytes`, `UploadDate` | `SchemaRepair` column, `LibraryIndexSetup` backfill and indexes |
 | 3.14 | `Videos.IsNew`, `NewSince` + index | `SchemaRepair`, `LibraryIndexSetup` |

@@ -8,33 +8,80 @@ namespace MakeItOffline.Cli.Tests;
 internal static class Workflows
 {
     /// <summary>
-    /// An export of Tartube with one channel and one video.
+    /// A Tartube import makes the app download into Tartube's downloads folder when it exists (as it does for users
+    /// moving over). Tests that import put the test's download folder back, so later downloads land where they look.
     /// </summary>
-    public static async Task<string> WriteTartubeExportAsync(AppFixture app, string name)
+    public static async Task RestoreDownloadFolderAsync(AppFixture app)
     {
-        var video = new
+        await app.RunAsync("vm", "set", "MainWindow.Settings.DownloadFolder", app.Downloads);
+        await app.RunAsync("vm", "run", "MainWindow.SaveSettings");
+    }
+
+    /// <summary>
+    /// An export of Tartube with one channel and one video, and one more video for each Tartube flag given
+    /// (such as "fav_flag" or "waiting_flag"), titled "Video of {name} {flag}".
+    /// </summary>
+    public static Task<string> WriteTartubeExportAsync(AppFixture app, string name, params string[] flags) =>
+        WriteTartubeExportAsync(app, name, null, flags);
+
+    /// <summary>
+    /// An export of Tartube with one channel and one video; with <paramref name="folder"/>, the channel sits in a
+    /// Tartube folder of that name, next to the system folder "All Videos".
+    /// </summary>
+    public static Task<string> WriteTartubeExportAsync(AppFixture app, string name, string folder) =>
+        WriteTartubeExportAsync(app, name, folder, []);
+
+    private static async Task<string> WriteTartubeExportAsync(AppFixture app, string name, string? folder, string[] flags)
+    {
+        var videos = new Dictionary<string, object>
         {
-            type = "video",
-            dbid = 2,
-            name = $"Video of {name}",
-            source = $"https://www.youtube.com/watch?v={name.PadRight(11, '0')}",
-            vid = name.PadRight(11, '0'),
-            dl_flag = false
+            ["2"] = new Dictionary<string, object>
+            {
+                ["type"] = "video",
+                ["dbid"] = 2,
+                ["name"] = $"Video of {name}",
+                ["source"] = $"https://www.youtube.com/watch?v={name.PadRight(11, '0')}",
+                ["vid"] = name.PadRight(11, '0'),
+                ["dl_flag"] = false
+            }
         };
+        for (var i = 0; i < flags.Length; i++)
+        {
+            var dbId = i + 3;
+            var id = $"{name}{dbId}".PadRight(11, '0');
+            videos[dbId.ToString()] = new Dictionary<string, object>
+            {
+                ["type"] = "video",
+                ["dbid"] = dbId,
+                ["name"] = $"Video of {name} {flags[i]}",
+                ["source"] = $"https://www.youtube.com/watch?v={id}",
+                ["vid"] = id,
+                ["dl_flag"] = false,
+                [flags[i]] = true
+            };
+        }
+
         var channel = new
         {
             type = "channel",
             dbid = 1,
             name = $"Channel of {name}",
             source = $"https://www.youtube.com/@{name}",
-            db_dict = new Dictionary<string, object> { ["2"] = video }
+            db_dict = videos
         };
+        var top = folder == null
+            ? new Dictionary<string, object> { ["1"] = channel }
+            : new Dictionary<string, object>
+            {
+                ["1000"] = new { type = "folder", dbid = 1000, name = "All Videos", fixed_flag = true, db_dict = new Dictionary<string, object>() },
+                ["1001"] = new { type = "folder", dbid = 1001, name = folder, db_dict = new Dictionary<string, object> { ["1"] = channel } }
+            };
         var export = new
         {
             script_name = "tartube",
             script_version = "2.5.0",
             file_type = "db_export",
-            db_dict = new Dictionary<string, object> { ["1"] = channel }
+            db_dict = top
         };
 
         var path = Path.Combine(app.Root, $"{name}.json");

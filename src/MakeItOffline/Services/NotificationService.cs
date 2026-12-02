@@ -16,6 +16,18 @@ public class NotificationService : INotificationService
 {
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _dismissTimers = new();
 
+    public NotificationService()
+    {
+    }
+
+    public NotificationService(DesktopNotifications.DesktopNotificationGate? desktop)
+    {
+        Desktop = desktop;
+    }
+
+    /// <summary>Operating-system notifications; none in unit tests.</summary>
+    public DesktopNotifications.DesktopNotificationGate? Desktop { get; }
+
     /// <inheritdoc />
     public event EventHandler<AppNotification>? NotificationReceived;
 
@@ -68,6 +80,49 @@ public class NotificationService : INotificationService
             Message = message,
             AutoDismissSeconds = autoDismissSeconds
         });
+    }
+
+    /// <inheritdoc />
+    public void ShowWarning(string title, string message, string? details, int autoDismissSeconds = 8)
+    {
+        Show(new AppNotification
+        {
+            Type = NotificationType.Warning,
+            Title = title,
+            Message = message,
+            Details = details,
+            AutoDismissSeconds = autoDismissSeconds
+        });
+    }
+
+    /// <inheritdoc />
+    public void ShowError(string title, string message, string? details, int autoDismissSeconds = 0)
+    {
+        Show(new AppNotification
+        {
+            Type = NotificationType.Error,
+            Title = title,
+            Message = message,
+            Details = details,
+            AutoDismissSeconds = autoDismissSeconds
+        });
+    }
+
+    /// <summary>Details for a toast about an exception: its type, message and when it happened.</summary>
+    public static string DescribeException(Exception ex) => $"{ex.GetType().Name}: {ex.Message}\nAt {DateTime.Now:yyyy-MM-dd HH:mm:ss}";
+
+    /// <inheritdoc />
+    public void ShowEvent(DesktopNotifications.AppEvent appEvent, AppNotification notification, bool showToast = true, string? screen = null)
+    {
+        Log.Information("App event {Event}: {Title} - {Message}", appEvent, notification.Title, notification.Message);
+        if (showToast)
+            Show(notification);
+
+        // A failure's OS notification says where the details are; the toast carries them with the log buttons
+        var body = notification.Type == NotificationType.Error
+            ? $"{notification.Message} Open Make-It-Offline for details."
+            : notification.Message;
+        Desktop?.Offer(new DesktopNotifications.DesktopNotification(appEvent, notification.Title, body, screen));
     }
 
     /// <inheritdoc />

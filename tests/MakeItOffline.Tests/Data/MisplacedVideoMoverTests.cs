@@ -59,6 +59,18 @@ public sealed class MisplacedVideoMoverTests : IDisposable
     }
 
     [Fact]
+    public async Task Find_ShouldNeverListAnArchivedVideo()
+    {
+        var speaker = AddChannel("Archived speaker", Path.Combine(_library, "Archived speaker"));
+        var archived = AddVideo(speaker, File(_appFolder, "Archived speaker", "kept.webm"));
+        archived.IsArchived = true;
+        archived.ArchivedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        (await Mover().FindAsync(_appFolder, null)).Should().BeEmpty("archived videos stay where they are");
+    }
+
+    [Fact]
     public async Task Find_ForOneChannel_ShouldListOnlyItsVideos()
     {
         var first = AddChannel("First", Path.Combine(_library, "First"));

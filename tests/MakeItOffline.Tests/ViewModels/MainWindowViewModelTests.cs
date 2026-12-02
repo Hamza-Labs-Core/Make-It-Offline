@@ -95,6 +95,20 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public void ManagedVpnRoutes_ShouldBeANewListAfterAChange_SoTheSettingsListShowsImportsAfterARemove()
+    {
+        var viewModel = CreateViewModel();
+        var empty = viewModel.ManagedVpnRoutes;
+
+        // The gateway manager adds to the settings list in place, as an import does after the last one was removed
+        viewModel.Settings.ManagedVpnRoutes.Add(new ManagedVpnRoute { Name = "one" });
+
+        viewModel.ManagedVpnRoutes.Should().NotBeSameAs(empty, "a binding skips a list it already has");
+        viewModel.ManagedVpnRoutes.Select(r => r.Name).Should().Equal("one");
+        empty.Should().BeEmpty();
+    }
+
+    [Fact]
     public void SponsorBlock_AfterSettingsAreCopiedIn_ShouldWriteIntoTheCurrentDownloadSettings()
     {
         var viewModel = CreateViewModel();
@@ -432,24 +446,28 @@ public class MainWindowViewModelTests : IDisposable
         var loaded = await verifier.LoadSettingsAsync();
         loaded.MaxConcurrentDownloads.Should().Be(5);
         loaded.PreferredQuality.Should().Be("1080p");
-        viewModel.SettingsSaveMessage.Should().Contain("saved");
+        viewModel.SettingsScreen.SaveState.Should().Be(SettingsSaveState.Saved);
+        viewModel.SettingsScreen.SaveStatusText.Should().Be(MakeItOffline.Avalonia.ViewModels.Settings.SettingsViewModel.SavedText);
     }
 
     [Fact]
-    public async Task ResetSettingsCommand_ShouldResetToDefaultsInIsolatedFile()
+    public async Task ResetAll_ShouldResetToDefaultsInIsolatedFile()
     {
         // Arrange
         var viewModel = CreateViewModel();
         viewModel.Settings.MaxConcurrentDownloads = 10;
         viewModel.Settings.DarkMode = false;
+        viewModel.Settings.DownloadFolder = _downloadDir;
         await viewModel.SaveSettingsCommand.ExecuteAsync(null);
 
         // Act
-        await viewModel.ResetSettingsCommand.ExecuteAsync(null);
+        viewModel.SettingsScreen.ResetAllCommand.Execute(null);
+        await viewModel.SaveSettingsCommand.ExecuteAsync(null);
 
         // Assert
         viewModel.Settings.MaxConcurrentDownloads.Should().Be(3);
         viewModel.Settings.DarkMode.Should().BeTrue();
+        (await new SettingsService(_settingsPath).LoadSettingsAsync()).MaxConcurrentDownloads.Should().Be(3);
     }
 
     [Fact]

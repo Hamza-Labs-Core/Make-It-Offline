@@ -273,16 +273,13 @@ class Program
     }
 
     /// <summary>
-    /// Get log level from environment variable or default to Information
+    /// How much to log: MAKEITOFFLINE_LOG_LEVEL when set, otherwise Settings → Advanced → Log detail
     /// </summary>
     private static LogEventLevel GetLogLevel()
     {
-        var logLevelEnv = Environment.GetEnvironmentVariable("MAKEITOFFLINE_LOG_LEVEL");
-
-        if (string.IsNullOrEmpty(logLevelEnv))
-            return LogEventLevel.Information;
-
-        return ParseLogLevel(logLevelEnv);
+        var saved = Services.StartupSettings.Read(Services.StartupSettings.SettingsPath);
+        return ParseLogLevel(Services.StartupSettings.LogLevel(
+            Environment.GetEnvironmentVariable(Services.StartupSettings.LogLevelVariable), saved));
     }
 
     /// <summary>
@@ -303,16 +300,15 @@ class Program
     }
 
     /// <summary>
-    /// Load Splunk settings from appsettings.json
+    /// Splunk as set in Settings → Advanced, or in the older appsettings.json, or in environment variables
     /// </summary>
     private static SplunkSettings? LoadSplunkSettings()
     {
         try
         {
-            var appDataPath = Services.AppPaths.LocalRoot;
-            var settingsPath = Path.Combine(appDataPath, "Make-It-Offline", "appsettings.json");
-
-            if (!File.Exists(settingsPath))
+            var saved = Services.StartupSettings.Read(Services.StartupSettings.SettingsPath);
+            var legacy = Services.StartupSettings.Read(Services.StartupSettings.LegacySettingsPath);
+            if (saved?.Splunk is not { Enabled: true } && legacy == null)
             {
                 // Try environment variables as fallback
                 var envEnabled = Environment.GetEnvironmentVariable("MAKEITOFFLINE_SPLUNK_ENABLED");
@@ -333,14 +329,7 @@ class Program
                 return null;
             }
 
-            var json = File.ReadAllText(settingsPath);
-            var settings = JsonSerializer.Deserialize<AppSettings>(json, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-                ReadCommentHandling = JsonCommentHandling.Skip
-            });
-
-            return settings?.Splunk;
+            return Services.StartupSettings.Splunk(saved, legacy);
         }
         catch (Exception ex)
         {

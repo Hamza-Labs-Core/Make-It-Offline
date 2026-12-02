@@ -9,6 +9,7 @@ using MakeItOffline.Avalonia.Models.Search;
 using MakeItOffline.Avalonia.Services;
 using Microsoft.EntityFrameworkCore;
 using Moq;
+using MakeItOffline.Tests.Fixtures;
 using Xunit;
 
 namespace MakeItOffline.Tests.Services;
@@ -16,6 +17,7 @@ namespace MakeItOffline.Tests.Services;
 public class SavedSearchServiceTests : IDisposable
 {
     private readonly MakeItOfflineDbContext _dbContext;
+    private readonly DbContextOptions<MakeItOfflineDbContext> _options;
     private readonly SavedSearchService _service;
     private readonly Mock<ILoggerService> _mockLogger;
 
@@ -27,8 +29,9 @@ public class SavedSearchServiceTests : IDisposable
             .UseInMemoryDatabase(databaseName: $"SavedSearchServiceTestDb_{Guid.NewGuid()}")
             .Options;
 
+        _options = options;
         _dbContext = new MakeItOfflineDbContext(options);
-        _service = new SavedSearchService(_dbContext, _mockLogger.Object);
+        _service = new SavedSearchService(new TestDbContextFactory(options), _mockLogger.Object);
     }
 
     [Fact]
@@ -181,6 +184,101 @@ public class SavedSearchServiceTests : IDisposable
 
         // Assert
         exists.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task FullLibraryFilter_ShouldRoundTrip()
+    {
+        var filter = new LibraryFilter
+        {
+            ChannelId = 3,
+            LibraryFolderId = 7,
+            IncludeSubfolders = false,
+            TagId = 11,
+            CollectionId = 13,
+            FavoritesOnly = true,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Failed,
+            WatchState = WatchStateFilter.Unwatched,
+            SearchText = "title:\"long talk\" -music",
+            Uploader = "Even",
+            MinDurationSeconds = 600,
+            MaxDurationSeconds = 90_000,
+            MinFileSizeBytes = 1024,
+            MaxFileSizeBytes = 1L << 40,
+            DownloadedAfter = new DateTime(2026, 1, 31),
+            DownloadedBefore = new DateTime(2026, 2, 28),
+            UploadedAfter = new DateTime(2020, 5, 1),
+            UploadedBefore = new DateTime(2021, 5, 1),
+            Quality = "1080p",
+            Format = "mp4"
+        };
+
+        var added = await _service.AddAsync(SavedLibrarySearch.Create("Long talks not watched", filter));
+        var loaded = await _service.GetByIdAsync(added.Id);
+
+        SavedLibrarySearch.ToFilter(loaded!).Should().Be(filter);
+        loaded!.Query.Should().Be(filter.SearchText);
+    }
+
+    [Fact]
+    public async Task OldFormatRow_ShouldStillLoad()
+    {
+        var old = new SearchFilter
+        {
+            Query = "python",
+            Uploader = "Even uploader",
+            MinDuration = 120,
+            MaxFileSize = 5L * 1024 * 1024,
+            DownloadedAfter = new DateTime(2026, 1, 31),
+            Tags = "lecture, deep dive",
+            Format = "webm"
+        };
+        var added = await _service.AddAsync(new SavedSearch { Name = "Old", Query = "python", FiltersJson = JsonSerializer.Serialize(old) });
+
+        var filter = SavedLibrarySearch.ToFilter((await _service.GetByIdAsync(added.Id))!);
+
+        filter.SearchText.Should().Be("python tag:\"lecture\" tag:\"deep dive\"");
+        filter.Uploader.Should().Be("Even uploader");
+        filter.MinDurationSeconds.Should().Be(120);
+        filter.MaxFileSizeBytes.Should().Be(5L * 1024 * 1024);
+        filter.DownloadedAfter.Should().Be(new DateTime(2026, 1, 31));
+        filter.Format.Should().Be("webm");
+    }
+
+    [Theory]
+    [InlineData(null, "only a query")]
+    [InlineData("not json", "only a query")]
+    [InlineData("", "only a query")]
+    public void QueryOnlyOrBrokenRow_ShouldSearchForTheQuery(string? json, string query)
+    {
+        var filter = SavedLibrarySearch.ToFilter(new SavedSearch { Name = "x", Query = query, FiltersJson = json });
+
+        filter.Should().Be(new LibraryFilter { SearchText = query });
+    }
+
+    [Fact]
+    public async Task TwoUsersAtOnce_ShouldBothWork()
+    {
+        var other = new SavedSearchService(new TestDbContextFactory(_options), _mockLogger.Object);
+
+        await Task.WhenAll(
+            Enumerable.Range(0, 10).Select(i => (i % 2 == 0 ? _service : other)
+                .AddAsync(SavedLibrarySearch.Create($"Search {i}", new LibraryFilter { SearchText = $"word{i}" }))));
+
+        (await _service.LoadAsync()).Should().HaveCount(10);
+        (await other.LoadAsync()).Should().HaveCount(10);
+    }
+
+    [Fact]
+    public async Task Rename_ShouldChangeOnlyTheName()
+    {
+        var added = await _service.AddAsync(SavedLibrarySearch.Create("Before", new LibraryFilter { SearchText = "cats" }));
+
+        await _service.RenameAsync(added.Id, "  After ");
+
+        var loaded = await _service.GetByIdAsync(added.Id);
+        loaded!.Name.Should().Be("After");
+        SavedLibrarySearch.ToFilter(loaded).SearchText.Should().Be("cats");
     }
 
     public void Dispose()

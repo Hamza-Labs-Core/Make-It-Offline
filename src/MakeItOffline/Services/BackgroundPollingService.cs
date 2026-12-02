@@ -134,6 +134,8 @@ public class BackgroundPollingService : IDisposable
 
             _logger.LogInformation("Background polling completed: Found {Count} new videos, queued {QueuedCount} for download in {Duration}s",
                 count, queuedCount, stopwatch.Elapsed.TotalSeconds);
+            if (count > 0)
+                ChannelCheckRunner.RaiseNewVideosFound("your subscriptions", count);
         }
         catch (Exception ex)
         {

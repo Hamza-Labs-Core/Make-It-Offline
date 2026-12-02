@@ -51,6 +51,23 @@ public interface INotificationService
     void ShowError(string title, string message, int autoDismissSeconds = 0);
 
     /// <summary>
+    /// Shows a warning with details for its Copy button (e.g. the exception message and when it happened)
+    /// </summary>
+    void ShowWarning(string title, string message, string? details, int autoDismissSeconds = 8);
+
+    /// <summary>
+    /// Shows an error with details for its Copy button (e.g. the exception message and when it happened)
+    /// </summary>
+    void ShowError(string title, string message, string? details, int autoDismissSeconds = 0);
+
+    /// <summary>
+    /// Tells the user about an app event in one place: an in-app toast (unless <paramref name="showToast"/> is false)
+    /// and, when Settings → Notifications allow it, an operating-system notification. A click on that shows the
+    /// window on <paramref name="screen"/> ("Queue", "Subscriptions").
+    /// </summary>
+    void ShowEvent(DesktopNotifications.AppEvent appEvent, AppNotification notification, bool showToast = true, string? screen = null);
+
+    /// <summary>
     /// Shows an update notification with an action button
     /// </summary>
     /// <param name="title">Notification title</param>

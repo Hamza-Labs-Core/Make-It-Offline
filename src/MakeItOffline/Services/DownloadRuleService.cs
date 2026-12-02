@@ -323,6 +323,88 @@ public class DownloadRuleService : IDownloadRuleService
         }
     }
 
+    /// <summary>The clock for "uploaded in the last N days"; tests set their own.</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    public async Task<FoundVideoRules> ApplyToFoundVideosAsync(IReadOnlyList<Video> videos, int? channelId, int? playlistId)
+    {
+        var outcome = new FoundVideoRules();
+        if (videos.Count == 0)
+            return outcome;
+
+        var rules = (await _repository.GetEnabledAsync()).ToList();
+        if (rules.Count == 0)
+        {
+            outcome.Unmatched.AddRange(videos);
+            return outcome;
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+        var context = new RuleContext(channelId, playlistId, UtcNow(), FoundByCheck: true);
+        var unknown = new Dictionary<(int RuleId, string Field), (DownloadRule Rule, int Count)>();
+        foreach (var video in videos)
+        {
+            DownloadRule? winner = null;
+            foreach (var rule in rules)
+            {
+                var result = RuleEvaluator.Evaluate(rule, video, context);
+                if (result.Matches)
+                {
+                    winner = rule;
+                    break;
+                }
+
+                if (result.Unknown != null)
+                {
+                    var key = (rule.Id, result.Unknown);
+                    unknown[key] = (rule, unknown.TryGetValue(key, out var seen) ? seen.Count + 1 : 1);
+                }
+            }
+
+            if (winner == null)
+            {
+                outcome.Unmatched.Add(video);
+                continue;
+            }
+
+            if (winner.GetActions().Effect == RuleEffect.Skip)
+            {
+                outcome.Skipped.Add(new RuleMatch(video, winner));
+                outcome.Notes.Add($"Skipped by rule '{winner.Name}': {video.Title}");
+            }
+            else
+            {
+                outcome.ToDownload.Add(new RuleMatch(video, winner));
+                outcome.Notes.Add($"Queued by rule '{winner.Name}': {video.Title}");
+            }
+        }
+
+        foreach (var ((_, field), (rule, count)) in unknown)
+        {
+            outcome.Notes.Add(count == 1
+                ? $"Rule '{rule.Name}': {field} unknown, not applied"
+                : $"Rule '{rule.Name}': {field} unknown for {count} videos, not applied");
+        }
+
+        foreach (var match in outcome.Skipped.Concat(outcome.ToDownload))
+        {
+            try
+            {
+                await _repository.UpdateMatchStatisticsAsync(match.Rule.Id);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Could not count a match of rule {RuleName}: {Error}", match.Rule.Name, ex.Message);
+            }
+        }
+
+        stopwatch.Stop();
+        _logger.LogInformation("Rules judged {Videos} found videos with {Rules} rules in {Elapsed} ms: {Skipped} skipped, {Download} to download, {Unknown} not judged (ChannelId: {ChannelId}, PlaylistId: {PlaylistId})",
+            videos.Count, rules.Count, stopwatch.ElapsedMilliseconds, outcome.Skipped.Count, outcome.ToDownload.Count, unknown.Count,
+            channelId?.ToString() ?? "-", playlistId?.ToString() ?? "-");
+        return outcome;
+    }
+
     #endregion
 
     #region Rule Actions
@@ -330,7 +412,7 @@ public class DownloadRuleService : IDownloadRuleService
     /// <summary>
     /// Execute actions for a matching rule (queue download with specified settings)
     /// </summary>
-    public async Task ExecuteRuleActionsAsync(DownloadRule rule, Video video)
+    public async Task ExecuteRuleActionsAsync(DownloadRule rule, Video video, string? vpnRoute = null)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogInformation("Executing rule actions: {RuleName} (ID: {RuleId}) for video: {VideoTitle}",
@@ -343,10 +425,13 @@ public class DownloadRuleService : IDownloadRuleService
             // Queue the download with specified priority
             // Cast from Data.DownloadPriority to Models.DownloadPriority (they have the same values)
             var priority = (Models.DownloadPriority)(int)actions.Priority;
-            await _queueManager.AddToQueueAsync(video.Url, priority);
+            if (vpnRoute == null)
+                await _queueManager.AddToQueueAsync(video.Url, priority);
+            else
+                await _queueManager.AddToQueueAsync(video.Url, priority, vpnRoute);
 
-            _logger.LogInformation("Queued download from rule: {RuleName}, URL: {Url}, Priority: {Priority}",
-                rule.Name, video.Url, actions.Priority);
+            _logger.LogInformation("Queued download from rule: {RuleName}, URL: {Url}, Priority: {Priority}, Route: {Route}",
+                rule.Name, video.Url, actions.Priority, vpnRoute ?? "(app default)");
 
             // Update match statistics
             await _repository.UpdateMatchStatisticsAsync(rule.Id);

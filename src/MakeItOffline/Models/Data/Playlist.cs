@@ -23,6 +23,21 @@ public partial class Playlist : ObservableObject
     /// </summary>
     public string? DownloadFolder { get; set; }
 
+    /// <summary>
+    /// The library folder this playlist is grouped in, inside the app only: the folder shows all of the playlist's videos.
+    /// Nothing on disk is moved; <see cref="DownloadFolder"/> is a different thing.
+    /// </summary>
+    public int? LibraryFolderId { get; set; }
+
+    /// <summary>
+    /// Auto-delete removes old downloaded videos of this playlist (only while the switch in Settings → Library &amp; storage
+    /// is on). Off by default; never turned on by an import.
+    /// </summary>
+    public bool AutoDelete { get; set; }
+
+    /// <summary>Its own "older than" for auto-delete, in days; null uses the default in Settings.</summary>
+    public int? AutoDeleteOlderThanDays { get; set; }
+
     // Subscription settings
     public bool IsSubscribed { get; set; }
 
@@ -39,6 +54,10 @@ public partial class Playlist : ObservableObject
     /// </summary>
     [NotMapped]
     public int VideoCount { get; set; }
+
+    /// <summary>"Profile: 720p" when downloads use a profile (needs <see cref="DownloadProfile"/> loaded), else empty.</summary>
+    [NotMapped]
+    public string ProfileDisplay => DownloadProfile == null ? string.Empty : $"Profile: {DownloadProfile.Name}";
 
     [NotMapped]
     public string VpnRouteDisplay => string.IsNullOrWhiteSpace(VpnRoute)

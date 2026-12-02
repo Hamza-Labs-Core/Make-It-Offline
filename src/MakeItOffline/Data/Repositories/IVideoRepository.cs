@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
@@ -17,7 +18,10 @@ public enum VideoSortBy
     FileSize,
     Duration,
     Uploader,
-    HasThumbnail
+    HasThumbnail,
+
+    /// <summary>Best search matches first; without a search, the same as <see cref="DateDownloaded"/>.</summary>
+    Relevance
 }
 
 /// <summary>
@@ -60,6 +64,12 @@ public interface IVideoRepository
     /// (for example "Channel: Speaker · Playlist: Lectures"), or null when it belongs to none or is not in the library.
     /// </summary>
     Task<string?> GetSourceAsync(string url);
+
+    /// <summary>
+    /// Library videos whose address contains this video ID (at most 50), each with its channel and playlists as
+    /// the downloads list shows them, for the "already in your library" warning.
+    /// </summary>
+    Task<IReadOnlyList<LibraryMatch>> FindByVideoIdAsync(string videoId);
     /// <summary>
     /// Check if a video with the given video ID is downloaded (status = Complete).
     /// Searches for URLs containing the video ID.
@@ -103,6 +113,12 @@ public interface IVideoRepository
     /// <summary>How many videos match <paramref name="filter"/>.</summary>
     Task<int> CountAsync(LibraryFilter filter);
 
+    /// <summary>How many videos each system view of the Library sidebar shows, in one query.</summary>
+    Task<Models.SystemViewCounts> GetSystemViewCountsAsync();
+
+    /// <summary>How many new videos each channel has, for channels with at least one.</summary>
+    Task<IReadOnlyDictionary<int, int>> GetNewCountsByChannelAsync();
+
     Task<int> GetTotalCountAsync(DownloadStatus? statusFilter = null);
     Task<int> GetSearchCountAsync(string searchQuery, DownloadStatus? statusFilter = null);
 
@@ -114,4 +130,61 @@ public interface IVideoRepository
     Task<IEnumerable<Video>> GetFavoritesAsync(int skip, int take);
     Task<int> GetFavoritesCountAsync();
     Task ToggleFavoriteAsync(int videoId);
+
+    // Livestreams
+
+    /// <summary>
+    /// Saves what a check or the livestream watcher saw of a video's stream. Only the live columns are written, so a
+    /// check and the watcher updating the same video at once do not undo each other's other changes (the last
+    /// status wins). An upcoming stream without a start time keeps the one it had.
+    /// </summary>
+    /// <returns>Whether the status changed.</returns>
+    Task<bool> UpdateLiveStatusAsync(int videoId, VideoLiveStatus status, DateTime? startsAt);
+
+    /// <summary>Saves what became of recording a video's stream.</summary>
+    Task SetLiveRecordingAsync(int videoId, LiveRecordingState state);
+
+    /// <summary>
+    /// The upcoming, live and still-processing streams to watch, the nearest start first, with their channel.
+    /// </summary>
+    Task<IReadOnlyList<Video>> GetWatchedLivestreamsAsync(int limit);
+
+    // Metadata refresh
+
+    /// <summary>
+    /// Writes refreshed metadata into a video: only the metadata columns and its companion files. The file, its
+    /// status and its folder are left as they are.
+    /// </summary>
+    /// <returns>The updated video, or null when it is no longer in the library.</returns>
+    Task<Video?> UpdateMetadataAsync(int videoId, VideoMetadataUpdate update);
+
+    /// <summary>
+    /// Archives (keeps) or unarchives videos: sets or clears <see cref="Video.IsArchived"/> and its date. Archived
+    /// videos are never auto-deleted or moved. Files do not move. Returns how many changed.
+    /// </summary>
+    Task<int> SetArchivedAsync(IReadOnlyCollection<int> videoIds, bool archived);
 }
+
+/// <summary>
+/// Refreshed metadata of a video. Null fields keep what is stored. <see cref="CompanionFiles"/> replace the recorded
+/// thumbnail and info file.
+/// </summary>
+public sealed record VideoMetadataUpdate
+{
+    public string? Title { get; init; }
+    public string? Description { get; init; }
+    public string? Uploader { get; init; }
+    public DateTime? UploadDate { get; init; }
+    public TimeSpan? Duration { get; init; }
+    public long? ViewCount { get; init; }
+    public long? LikeCount { get; init; }
+    public string? ThumbnailUrl { get; init; }
+    public string? ThumbnailFilePath { get; init; }
+    public IReadOnlyList<string> CompanionFiles { get; init; } = [];
+
+    /// <summary>A note on the video (e.g. "No longer available on the site"); an empty text clears it.</summary>
+    public string? Note { get; init; }
+}
+
+/// <summary>A library video found by its video ID or address.</summary>
+public sealed record LibraryMatch(int Id, string Title, string Url, string? FilePath, string? Source, DownloadStatus Status);

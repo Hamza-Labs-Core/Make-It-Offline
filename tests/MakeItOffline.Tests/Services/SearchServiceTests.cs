@@ -1,3 +1,4 @@
+using FluentAssertions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -40,46 +41,8 @@ public class SearchServiceTests : IDisposable
 
     private void InitializeFts5Tables()
     {
-        // Create FTS5 virtual table for full-text search
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE VIRTUAL TABLE IF NOT EXISTS videos_fts USING fts5(
-                video_id UNINDEXED,
-                title,
-                description,
-                uploader,
-                tags,
-                content=videos,
-                content_rowid=id,
-                tokenize='porter unicode61'
-            )
-        ");
-
-        // Create triggers to keep FTS table in sync
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE TRIGGER IF NOT EXISTS videos_fts_insert AFTER INSERT ON Videos
-            BEGIN
-                INSERT INTO videos_fts(video_id, title, description, uploader, tags)
-                VALUES (new.Id, new.Title, new.Description, new.Uploader, '');
-            END
-        ");
-
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE TRIGGER IF NOT EXISTS videos_fts_update AFTER UPDATE ON Videos
-            BEGIN
-                UPDATE videos_fts
-                SET title = new.Title,
-                    description = new.Description,
-                    uploader = new.Uploader
-                WHERE video_id = new.Id;
-            END
-        ");
-
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE TRIGGER IF NOT EXISTS videos_fts_delete AFTER DELETE ON Videos
-            BEGIN
-                DELETE FROM videos_fts WHERE video_id = old.Id;
-            END
-        ");
+        // The same index, triggers and indexes as the application makes on start
+        new LibraryIndexSetup(_context).RunAsync().GetAwaiter().GetResult();
     }
 
     #region Basic Search Tests
@@ -170,7 +133,7 @@ public class SearchServiceTests : IDisposable
         Assert.Contains("C# programming", results.First().Video.Title);
     }
 
-    [Fact(Skip = "FTS5 boolean operators need investigation - basic search works, advanced operators are edge case feature for v0.3.0")]
+    [Fact]
     public async Task SearchAsync_WithAndOperator_ReturnsIntersection()
     {
         // Arrange
@@ -187,7 +150,7 @@ public class SearchServiceTests : IDisposable
         Assert.Contains("tutorial", video.Title.ToLower());
     }
 
-    [Fact(Skip = "FTS5 boolean operators need investigation - basic search works, advanced operators are edge case feature for v0.3.0")]
+    [Fact]
     public async Task SearchAsync_WithOrOperator_ReturnsUnion()
     {
         // Arrange
@@ -197,14 +160,14 @@ public class SearchServiceTests : IDisposable
         // Act
         var results = await _searchService.SearchAsync(query);
 
-        // Assert
-        Assert.Equal(2, results.Count());
+        // Assert: the two titles, and the web tutorial whose description names JavaScript
+        Assert.Equal(3, results.Count());
         Assert.All(results, r =>
             Assert.Contains(new[] { "python", "javascript" },
-                keyword => r.Video.Title.ToLower().Contains(keyword)));
+                keyword => (r.Video.Title + " " + r.Video.Description).ToLower().Contains(keyword)));
     }
 
-    [Fact(Skip = "FTS5 boolean operators need investigation - basic search works, advanced operators are edge case feature for v0.3.0")]
+    [Fact]
     public async Task SearchAsync_WithNotOperator_ExcludesResults()
     {
         // Arrange
@@ -569,6 +532,10 @@ public class SearchServiceTests : IDisposable
         await SeedLargeDataset(1000);
         var query = "video";
 
+        // The first search compiles the query and opens the search index, which is not what is measured (the app
+        // has done both long before the user searches). The warm-up uses another word, so nothing is cached for it.
+        await _searchService.SearchAsync("warm-up");
+
         // Act & Assert - Should complete within 100ms
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var results = await _searchService.SearchAsync(query);
@@ -597,6 +564,34 @@ public class SearchServiceTests : IDisposable
         Assert.NotNull(suggestions);
         Assert.True(stopwatch.ElapsedMilliseconds < 50,
             $"Suggestions took {stopwatch.ElapsedMilliseconds}ms, expected < 50ms");
+    }
+
+    #endregion
+
+    #region Index Tests
+
+    [Fact]
+    public async Task SearchAsync_WithTheIndex_ShouldNotFallBack()
+    {
+        await SeedTestData();
+        (await LibraryIndexSetup.IsSearchIndexReadyAsync(_context)).Should().BeTrue();
+
+        var results = await _searchService.SearchAsync("programming");
+
+        results.Should().NotBeEmpty();
+        _loggerMock.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RebuildSearchIndexAsync_ShouldKeepResults()
+    {
+        await SeedTestData();
+        var before = (await _searchService.SearchAsync("programming")).Count();
+
+        await _searchService.RebuildSearchIndexAsync();
+
+        (await _searchService.SearchAsync("programming")).Should().HaveCount(before);
     }
 
     #endregion
