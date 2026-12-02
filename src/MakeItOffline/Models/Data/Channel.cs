@@ -73,6 +73,10 @@ public partial class Channel : ObservableObject
     [NotMapped]
     public string ProfileDisplay => DownloadProfile == null ? string.Empty : $"Profile: {DownloadProfile.Name}";
 
+    /// <summary>Number of new videos of this channel. Filled in for the Library sidebar.</summary>
+    [NotMapped]
+    public int NewVideoCount { get; set; }
+
     [NotMapped]
     public string VpnRouteDisplay => string.IsNullOrWhiteSpace(VpnRoute)
         ? "VPN: Automatic"

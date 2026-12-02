@@ -863,6 +863,7 @@ public class DownloadService
 
                 videoEntity.Status = Models.Data.DownloadStatus.Complete;
                 videoEntity.DownloadedAt = DateTime.UtcNow;
+                VideoMarks.MarkNew(videoEntity, videoEntity.DownloadedAt.Value);
 
                 // Cleanup partial file on successful download
                 if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))

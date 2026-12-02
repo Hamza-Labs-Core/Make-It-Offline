@@ -98,7 +98,7 @@ None of this changes where files go on disk (F1, F2).
 | 1.4 | Choose a profile for a channel or playlist | M | 1.1 | #47 | ✅ Done (`feat/profiles-subtitles`) |
 | 1.5 | Subtitle languages and format in Settings | M | — | #53 | ✅ Done (`feat/profiles-subtitles`) |
 | 1.6 | Subtitle languages and format in a profile | S | 1.2, 1.5 | #53, #46 | ✅ Done (`feat/profiles-subtitles`) |
-| 1.7 | Import Tartube favourite, bookmark, waiting and archive marks | M | — | #15, #23 | To do |
+| 1.7 | Import Tartube favourite, bookmark, waiting and archive marks | M | — | #15, #23 | ✅ Done (`feat/library-flags`) |
 | 1.8 | Import Tartube folders | M | 1.7 (shared files) | #15, #23 | To do |
 
 **Order:** 1.1 → (1.2, 1.3, 1.4 in parallel) → 1.6. Then 1.5 and 1.7 → 1.8 can run alongside.
@@ -431,7 +431,15 @@ F2, F9.
 
 ---
 
-## Story 1.7: Import Tartube favourite, bookmark, waiting and archive marks
+## Story 1.7: Import Tartube favourite, bookmark, waiting and archive marks ✅ Done
+
+> **Done** (`feat/library-flags`, together with plan 03 stories 3.14–3.17, one set of columns and one mapper change). Where the code differs from this story:
+> - Names follow plan 03: Tartube's `waiting_flag` is `Video.IsWatchLater` / `WatchLaterSince` (not `IsWaiting` / `WaitingSince`); bookmarks are `IsBookmarked` / `BookmarkedAt`; `new_flag` is `IsNew` / `NewSince`.
+> - **No EF migration**: the model snapshot is stale (plan 03, decision 1). `SchemaRepair` adds the columns (`NOT NULL DEFAULT 0`, so nothing is marked on upgrade) and `LibraryIndexSetup` adds `IX_Videos_IsNew_NewSince`, `IX_Videos_IsWatchLater_WatchLaterSince` and `IX_Videos_IsBookmarked_BookmarkedAt`.
+> - `new_flag` **is** mapped (plan 03 story 3.17), but only for videos the import adds; importing again never makes an existing video new.
+> - `TartubeDataMapper.ApplyUserMarks` sets the marks (only turns them on; a mark already on keeps its time). `MapVideo` sets none, so the option can leave them out. Existing videos that "Skip duplicates" skips get their marks at the end of the video phase in batches of 500 (one query per batch, no query per video). `waiting_flag` no longer has its own status branch.
+> - The counters are `ImportStatistics.MarkedFavorites`, `MarkedBookmarks`, `MarkedWatchLater`, `MarkedArchived`, `MarkedNew`, shown as "Marked videos: 1 favourite, 2 bookmarks, …" in step 2 (while the option is on) and step 4. The error area of the wizard already uses `<controls:LogActions/>`.
+> - The Library shows read-only icons for watch later, bookmark and archived, and a "New" badge. Filters for the marks were built too (plan 03 stories 3.14–3.16).
 
 **Size:** M. **Issues:** #15, #23. **Labels:** `import`, `tartube`, `library`
 

@@ -180,6 +180,13 @@ public class WatchHistoryRepository : IWatchHistoryRepository
             _context.WatchHistories.Add(watchHistory);
         }
 
+        if (isWatched && await _context.Videos.FirstOrDefaultAsync(v => v.Id == videoId) is { } video
+            && VideoMarks.Watched(video, DateTime.UtcNow))
+        {
+            // Watching ends "new" and takes the video out of watch later; a bookmark stays
+            _logger?.LogInformation("Video {VideoId} is no longer new or in watch later", videoId);
+        }
+
         await _context.SaveChangesAsync();
     }
 

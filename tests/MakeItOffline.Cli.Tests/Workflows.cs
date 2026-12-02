@@ -8,26 +8,46 @@ namespace MakeItOffline.Cli.Tests;
 internal static class Workflows
 {
     /// <summary>
-    /// An export of Tartube with one channel and one video.
+    /// An export of Tartube with one channel and one video, and one more video for each Tartube flag given
+    /// (such as "fav_flag" or "waiting_flag"), titled "Video of {name} {flag}".
     /// </summary>
-    public static async Task<string> WriteTartubeExportAsync(AppFixture app, string name)
+    public static async Task<string> WriteTartubeExportAsync(AppFixture app, string name, params string[] flags)
     {
-        var video = new
+        var videos = new Dictionary<string, object>
         {
-            type = "video",
-            dbid = 2,
-            name = $"Video of {name}",
-            source = $"https://www.youtube.com/watch?v={name.PadRight(11, '0')}",
-            vid = name.PadRight(11, '0'),
-            dl_flag = false
+            ["2"] = new Dictionary<string, object>
+            {
+                ["type"] = "video",
+                ["dbid"] = 2,
+                ["name"] = $"Video of {name}",
+                ["source"] = $"https://www.youtube.com/watch?v={name.PadRight(11, '0')}",
+                ["vid"] = name.PadRight(11, '0'),
+                ["dl_flag"] = false
+            }
         };
+        for (var i = 0; i < flags.Length; i++)
+        {
+            var dbId = i + 3;
+            var id = $"{name}{dbId}".PadRight(11, '0');
+            videos[dbId.ToString()] = new Dictionary<string, object>
+            {
+                ["type"] = "video",
+                ["dbid"] = dbId,
+                ["name"] = $"Video of {name} {flags[i]}",
+                ["source"] = $"https://www.youtube.com/watch?v={id}",
+                ["vid"] = id,
+                ["dl_flag"] = false,
+                [flags[i]] = true
+            };
+        }
+
         var channel = new
         {
             type = "channel",
             dbid = 1,
             name = $"Channel of {name}",
             source = $"https://www.youtube.com/@{name}",
-            db_dict = new Dictionary<string, object> { ["2"] = video }
+            db_dict = videos
         };
         var export = new
         {

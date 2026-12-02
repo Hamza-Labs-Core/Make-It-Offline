@@ -315,11 +315,6 @@ public class TartubeDataMapper
             video.Status = DownloadStatus.Failed;
             video.ErrorMessage = "Video was blocked or unavailable in Tartube";
         }
-        else if (source.WaitingFlag == true)
-        {
-            video.FilePath = null;
-            video.Status = DownloadStatus.Queued;
-        }
         else
         {
             video.FilePath = null;
@@ -344,9 +339,8 @@ public class TartubeDataMapper
             }
         }
 
-        // Note: User flags (bookmarks, favorites, archive) would be mapped to separate tables
-        // in the Make-It-Offline database, as they're not part of the Video entity
-        // This would require additional repositories and tables
+        // Waiting (watch later), bookmark, favourite, archive and new marks are applied by ApplyUserMarks,
+        // so that the import option can leave them out and existing videos get them too
 
         // Log final mapping result
         _logger?.LogInformation(
@@ -373,6 +367,70 @@ public class TartubeDataMapper
 
         return video;
     }
+
+    /// <summary>
+    /// Turns on the marks that Tartube has on <paramref name="source"/>: fav_flag (favourite), bookmark_flag,
+    /// waiting_flag (watch later), archive_flag and, with <paramref name="includeNew"/>, new_flag. Marks are only
+    /// turned on; a mark already on keeps its time. Returns every mark the source carries, whether it was on already or not.
+    /// </summary>
+    public static ImportedMarks ApplyUserMarks(Video target, TartubeMediaObject source, DateTime utcNow, bool includeNew)
+    {
+        var kept = ImportedMarks.None;
+
+        if (source.FavFlag == true)
+        {
+            if (!target.IsFavorite)
+            {
+                target.IsFavorite = true;
+                target.FavoriteChangedAt = utcNow;
+            }
+
+            kept |= ImportedMarks.Favorite;
+        }
+
+        if (source.ArchiveFlag == true)
+        {
+            if (!target.IsArchived)
+            {
+                target.IsArchived = true;
+                target.ArchivedAt = utcNow;
+            }
+
+            kept |= ImportedMarks.Archived;
+        }
+
+        if (source.BookmarkFlag == true)
+        {
+            VideoMarks.SetBookmarked(target, true, utcNow);
+            kept |= ImportedMarks.Bookmark;
+        }
+
+        if (source.WaitingFlag == true)
+        {
+            VideoMarks.SetWatchLater(target, true, utcNow);
+            kept |= ImportedMarks.WatchLater;
+        }
+
+        if (includeNew && source.NewFlag == true)
+        {
+            VideoMarks.SetNew(target, true, utcNow);
+            kept |= ImportedMarks.New;
+        }
+
+        return kept;
+    }
+
+    /// <summary>Every mark Tartube has on the video, new included.</summary>
+    public static ImportedMarks MarksOf(TartubeMediaObject source) =>
+        (source.FavFlag == true ? ImportedMarks.Favorite : ImportedMarks.None)
+        | (source.BookmarkFlag == true ? ImportedMarks.Bookmark : ImportedMarks.None)
+        | (source.WaitingFlag == true ? ImportedMarks.WatchLater : ImportedMarks.None)
+        | (source.ArchiveFlag == true ? ImportedMarks.Archived : ImportedMarks.None)
+        | (source.NewFlag == true ? ImportedMarks.New : ImportedMarks.None);
+
+    /// <summary>Whether Tartube has any mark on the video that <see cref="ApplyUserMarks"/> keeps for an existing video.</summary>
+    public static bool HasUserMarks(TartubeMediaObject source) =>
+        source.FavFlag == true || source.ArchiveFlag == true || source.BookmarkFlag == true || source.WaitingFlag == true;
 
     /// <summary>
     /// Get Make-It-Offline Channel ID from Tartube parent if it's a channel

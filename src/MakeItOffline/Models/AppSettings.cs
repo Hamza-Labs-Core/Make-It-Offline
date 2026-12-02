@@ -217,4 +217,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private BackupSettings _backup = new BackupSettings();
+
+    /// <summary>
+    /// Whether the Library section (New, Watch later, Bookmarks…) at the top of the Library sidebar is open
+    /// </summary>
+    [ObservableProperty]
+    private bool _librarySystemViewsOpen = true;
 }
