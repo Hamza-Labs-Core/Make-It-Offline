@@ -13,7 +13,13 @@ public enum AppEvent
     /// <summary>A channel or playlist check found new videos (one summary per check).</summary>
     NewVideos,
 
-    BackupFailed
+    BackupFailed,
+
+    /// <summary>A watched upcoming stream went live.</summary>
+    LivestreamStarted,
+
+    /// <summary>A watched live stream ended.</summary>
+    LivestreamEnded
 }
 
 /// <summary>An operating-system notification: its text, and the screen a click on it shows.</summary>

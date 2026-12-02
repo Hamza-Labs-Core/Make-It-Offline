@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using MakeItOffline.Avalonia.Models;
+using YoutubeDLSharp.Options;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// What makes a download a livestream recording: its yt-dlp options, its progress (time and size recorded instead
+/// of a percentage), and keeping what was recorded when it is stopped.
+/// </summary>
+public static partial class LiveRecording
+{
+    /// <summary>How long yt-dlp waits between looks at a stream that has not started, in seconds.</summary>
+    public const string WaitForVideo = "60-300";
+
+    /// <summary>
+    /// The options of a recording: from the start of the stream when the setting says so, MPEG-TS so that an
+    /// interrupted recording stays playable, and waiting for an upcoming stream to start. Nothing for other downloads.
+    /// </summary>
+    public static void ApplyOptions(OptionSet options, DownloadItem item, LivestreamSettings? settings)
+    {
+        if (!item.IsLiveRecording)
+            return;
+
+        settings ??= new LivestreamSettings();
+        if (settings.RecordFromStart)
+            options.AddCustomOption("--live-from-start", true);
+        options.AddCustomOption("--hls-use-mpegts", true);
+        if (item.IsWaitingForStream)
+            options.AddCustomOption("--wait-for-video", WaitForVideo);
+    }
+
+    /// <summary>
+    /// Reads a progress line of a recording: yt-dlp's "[download] 1.50MiB at 1.00MiB/s (00:00:03)" or FFmpeg's
+    /// "size=  1536kB time=00:00:03.00 bitrate=...". There is no percentage: a stream has no known end.
+    /// </summary>
+    public static bool TryParseProgress(string line, out long bytes, out TimeSpan recorded, out long? bytesPerSecond)
+    {
+        bytes = 0;
+        recorded = TimeSpan.Zero;
+        bytesPerSecond = null;
+
+        var match = YtDlpProgressPattern().Match(line);
+        if (match.Success)
+        {
+            var size = YtDlpOutput.ParseSize(match.Groups["size"].Value);
+            var time = YtDlpOutput.ParseTime(match.Groups["time"].Value);
+            if (size == null || time == null)
+                return false;
+            bytes = size.Value;
+            recorded = time.Value;
+            bytesPerSecond = YtDlpOutput.ParseSize(match.Groups["speed"].Value);
+            return true;
+        }
+
+        match = FfmpegProgressPattern().Match(line);
+        if (match.Success &&
+            long.TryParse(match.Groups["kb"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var kilobytes) &&
+            TimeSpan.TryParse(match.Groups["time"].Value, CultureInfo.InvariantCulture, out var ffmpegTime))
+        {
+            bytes = kilobytes * 1024;
+            recorded = ffmpegTime;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Keeps what a stopped recording wrote: the largest unfinished file becomes the recording, without ".part" and
+    /// as ".ts" when it was written as MPEG-TS. Returns its path, or null when nothing was recorded.
+    /// </summary>
+    public static string? KeepStoppedRecording(IEnumerable<string> unfinishedFiles, bool mpegts)
+    {
+        var largest = unfinishedFiles
+            .Where(File.Exists)
+            .Select(f => new FileInfo(f))
+            .Where(f => f.Length > 0)
+            .OrderByDescending(f => f.Length)
+            .FirstOrDefault();
+        if (largest == null)
+            return null;
+
+        var path = largest.FullName;
+        var target = path.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ? path[..^".part".Length] : path;
+        if (mpegts)
+            target = Path.ChangeExtension(target, ".ts");
+        if (string.Equals(target, path, StringComparison.OrdinalIgnoreCase))
+            return path;
+
+        File.Move(path, target, overwrite: true);
+        return target;
+    }
+
+    /// <summary>
+    /// Shows a recording's progress on its row as yt-dlp prints it, then passes each line on.
+    /// </summary>
+    internal sealed class ProgressOutput(DownloadItem item, IProgress<string> inner) : IProgress<string>
+    {
+        public void Report(string value)
+        {
+            if (TryParseProgress(value, out var bytes, out var recorded, out var speed))
+            {
+                item.IsWaitingForStream = false;
+                item.RecordedDuration = recorded;
+                item.DownloadedBytes = bytes;
+                if (speed != null)
+                    item.DownloadSpeedBytesPerSecond = speed.Value;
+                item.ProgressInfo = item.RecordingText ?? "Recording";
+            }
+            else if (value.StartsWith("[wait]", StringComparison.Ordinal))
+            {
+                item.ProgressInfo = item.RecordingText ?? "Waiting for stream";
+            }
+
+            inner.Report(value);
+        }
+    }
+
+    [GeneratedRegex(@"^\[download\]\s+(?<size>~?\s*[\d.]+\s*[KMGT]?i?B)\s+at\s+(?<speed>\S+)\s+\((?<time>\d+(?::\d+)+)\)")]
+    private static partial Regex YtDlpProgressPattern();
+
+    [GeneratedRegex(@"size=\s*(?<kb>\d+)\s*[kK]i?B\s+time=(?<time>\d+:\d+:\d+(?:\.\d+)?)")]
+    private static partial Regex FfmpegProgressPattern();
+}

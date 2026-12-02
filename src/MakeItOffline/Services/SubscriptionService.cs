@@ -90,6 +90,8 @@ public class SubscriptionService : ISubscriptionService
             // Note: We don't use FlatPlaylist because we need full metadata
             // (title, description, thumbnail, duration) for new videos
         };
+        // Upcoming streams have no formats yet; without this yt-dlp drops them from the list with an error
+        options.AddCustomOption("--ignore-no-formats-error", true);
         VpnRoutes.Apply(options, _settings.VpnGateways, vpnRoute);
         return options;
     }
@@ -171,6 +173,22 @@ public class SubscriptionService : ISubscriptionService
         }
 
         return last ?? new RunResult<VideoData>(false, ["ERROR: No route available for the check."], null!);
+    }
+
+    /// <inheritdoc />
+    public async Task<RunResult<VideoData>> FetchVideoAsync(string url, string? vpnRoute)
+    {
+        _logger.LogInformation("Fetching one video: Url={Url}, Route={Route}", url, vpnRoute ?? "(app default)");
+        var result = await FetchThroughRouteAsync(url, vpnRoute, route =>
+        {
+            var options = CreateMetadataOptions(route);
+            // An upcoming stream has no formats yet; it must still report its live status and start time
+            options.AddCustomOption("--ignore-no-formats-error", true);
+            return options;
+        });
+        _logger.LogInformation("Fetched one video: Url={Url}, Success={Success}, LiveStatus={LiveStatus}",
+            url, result.Success, result.Data?.LiveStatus.ToString() ?? "(none)");
+        return result;
     }
 
     /// <summary>
@@ -1096,7 +1114,7 @@ public class SubscriptionService : ISubscriptionService
                     result.NewVideos.Add(video);
                 }
 
-                var label = isNew ? "NEW" : "KNOWN";
+                var label = LiveStatusText.CheckLabel(video.LiveStatus, video.LiveStartsAt) ?? (isNew ? "NEW" : "KNOWN");
                 var thumbStatus = video.ThumbnailFilePath != null ? "📷" : "";
                 result.ToolOutput.Add($"  [{processed}/{totalToProcess}] {label}{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
@@ -1227,7 +1245,7 @@ public class SubscriptionService : ISubscriptionService
                     result.NewVideos.Add(video);
                 }
 
-                var label = isNew ? "NEW" : "KNOWN";
+                var label = LiveStatusText.CheckLabel(video.LiveStatus, video.LiveStartsAt) ?? (isNew ? "NEW" : "KNOWN");
                 var thumbStatus = video.ThumbnailFilePath != null ? "📷" : "";
                 Log($"  [{processed}/{totalToProcess}] {label}{thumbStatus}: {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
             }
@@ -1316,6 +1334,8 @@ public class SubscriptionService : ISubscriptionService
                                 Uploader = entry.Uploader,
                                 ViewCount = entry.ViewCount,
                                 LikeCount = entry.LikeCount,
+                                LiveStatus = LiveStatusText.FromVideoData(entry),
+                                LiveStartsAt = LiveStatusText.StartsAt(entry, LiveStatusText.FromVideoData(entry)),
                                 ChannelId = playlist.ChannelId,
                                 Status = Models.Data.DownloadStatus.Queued,
                                 CreatedAt = DateTime.UtcNow
@@ -1325,7 +1345,7 @@ public class SubscriptionService : ISubscriptionService
                         }
                         else
                         {
-                            video = await GiveChannelIfMissingAsync(existingVideo, playlist.ChannelId);
+                            video = await ApplyLiveStatusAsync(await GiveChannelIfMissingAsync(existingVideo, playlist.ChannelId), entry);
                         }
 
                         playlistVideoIds.Add(video.Id);
@@ -1466,6 +1486,8 @@ public class SubscriptionService : ISubscriptionService
                         Uploader = entry.Uploader,
                         ViewCount = entry.ViewCount,
                         LikeCount = entry.LikeCount,
+                        LiveStatus = LiveStatusText.FromVideoData(entry),
+                        LiveStartsAt = LiveStatusText.StartsAt(entry, LiveStatusText.FromVideoData(entry)),
                         ChannelId = playlist.ChannelId,
                         Status = Models.Data.DownloadStatus.Queued,
                         CreatedAt = DateTime.UtcNow
@@ -1483,7 +1505,7 @@ public class SubscriptionService : ISubscriptionService
                 }
                 else
                 {
-                    video = await GiveChannelIfMissingAsync(existingVideo, playlist.ChannelId);
+                    video = await ApplyLiveStatusAsync(await GiveChannelIfMissingAsync(existingVideo, playlist.ChannelId), entry);
                     result.ToolOutput.Add($"  [{processed}/{totalToProcess}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
 
@@ -1635,6 +1657,8 @@ public class SubscriptionService : ISubscriptionService
                         Uploader = entry.Uploader,
                         ViewCount = entry.ViewCount,
                         LikeCount = entry.LikeCount,
+                        LiveStatus = LiveStatusText.FromVideoData(entry),
+                        LiveStartsAt = LiveStatusText.StartsAt(entry, LiveStatusText.FromVideoData(entry)),
                         ChannelId = playlist.ChannelId,
                         Status = Models.Data.DownloadStatus.Queued,
                         CreatedAt = DateTime.UtcNow
@@ -1642,7 +1666,7 @@ public class SubscriptionService : ISubscriptionService
 
                     video = await _videoRepository.AddAsync(video);
                     var thumbStatus = thumbnailPath != null ? "📷" : "";
-                    Log($"  [{processed}/{totalToProcess}] NEW{thumbStatus} (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    Log($"  [{processed}/{totalToProcess}] {LiveStatusText.CheckLabel(video.LiveStatus, video.LiveStartsAt) ?? "NEW"}{thumbStatus} (not in DB): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
                 else if (isDownloaded)
                 {
@@ -1652,8 +1676,8 @@ public class SubscriptionService : ISubscriptionService
                 }
                 else
                 {
-                    video = existingVideo;
-                    Log($"  [{processed}/{totalToProcess}] NEW (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
+                    video = await ApplyLiveStatusAsync(existingVideo, entry);
+                    Log($"  [{processed}/{totalToProcess}] {LiveStatusText.CheckLabel(video.LiveStatus, video.LiveStartsAt) ?? "NEW"} (queued/failed): {entry.ID} - {(entry.Title?.Length > 40 ? entry.Title[..40] : entry.Title ?? "Untitled")}...");
                 }
 
                 playlistVideoIds.Add(video.Id);
@@ -1793,6 +1817,27 @@ public class SubscriptionService : ISubscriptionService
     #region Thumbnail Download
 
     /// <summary>
+    /// Saves the live status a check saw for a video already in the library, when it changed (an upcoming stream
+    /// that went live or ended). Uses the same single-row update as the livestream watcher.
+    /// </summary>
+    private async Task<Video> ApplyLiveStatusAsync(Video video, VideoData entry)
+    {
+        var status = LiveStatusText.FromVideoData(entry);
+        var startsAt = LiveStatusText.StartsAt(entry, status);
+        // A stream the check no longer reports as one keeps what the watcher knows; only real statuses are written
+        if ((status == VideoLiveStatus.NotLive && video.LiveStatus == VideoLiveStatus.NotLive) ||
+            (status == video.LiveStatus && (startsAt == null || startsAt == video.LiveStartsAt)))
+            return video;
+
+        if (await _videoRepository.UpdateLiveStatusAsync(video.Id, status, startsAt))
+            _logger.LogInformation("Live status changed: VideoId={VideoId}, Url={Url}, From={From}, To={To}, StartsAt={StartsAt}",
+                video.Id, video.Url, video.LiveStatus, status, startsAt?.ToString("o") ?? "(none)");
+        video.LiveStatus = status;
+        video.LiveStartsAt = startsAt ?? video.LiveStartsAt;
+        return video;
+    }
+
+    /// <summary>
     /// Gives a known video without a channel the playlist's channel, so it downloads into that channel's folder.
     /// </summary>
     private async Task<Video> GiveChannelIfMissingAsync(Video video, int? channelId)
@@ -1826,6 +1871,7 @@ public class SubscriptionService : ISubscriptionService
             // A video added on its own (a pasted link, an earlier single download) has no channel, and a
             // download without a channel goes to the app's default folder instead of the channel's folder
             existing = await GiveChannelIfMissingAsync(existing, channel.Id);
+            existing = await ApplyLiveStatusAsync(existing, entry);
 
             if (downloadThumbnail && string.IsNullOrEmpty(existing.ThumbnailFilePath))
             {
@@ -1856,6 +1902,8 @@ public class SubscriptionService : ISubscriptionService
             Uploader = entry.Uploader ?? channel.Name,
             ViewCount = entry.ViewCount,
             LikeCount = entry.LikeCount,
+            LiveStatus = LiveStatusText.FromVideoData(entry),
+            LiveStartsAt = LiveStatusText.StartsAt(entry, LiveStatusText.FromVideoData(entry)),
             ChannelId = channel.Id,
             Status = Models.Data.DownloadStatus.Queued,
             CreatedAt = DateTime.UtcNow

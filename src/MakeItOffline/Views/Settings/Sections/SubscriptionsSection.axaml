@@ -18,5 +18,71 @@
                 <TextBlock Text="minutes" Classes="Meta"/>
             </StackPanel>
         </settings:SettingRow>
+
+        <!-- Livestreams: watching upcoming and live streams that checks find, telling you, and recording them -->
+        <TextBlock Classes="SettingsGroupTitle" Text="Livestreams"/>
+        <settings:SettingRow Title="Watch upcoming and live streams"
+                             Description="Streams that channel checks find are looked at again, so you are told when one starts or ends."
+                             Keywords="livestream live stream premiere upcoming watch monitor">
+            <ToggleSwitch AutomationProperties.Name="Watch upcoming and live streams" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Livestreams.Watch}"/>
+        </settings:SettingRow>
+        <StackPanel IsVisible="{Binding Settings.Livestreams.Watch}">
+            <settings:SettingRow Classes="Nested" Title="Check streams every"
+                                 Description="How often a watched stream is looked at (1 to 60 minutes)."
+                                 Keywords="livestream interval minutes check">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown AutomationProperties.Name="Livestream check interval" Width="120"
+                                   Minimum="1" Maximum="60" FormatString="0"
+                                   Value="{Binding Settings.Livestreams.CheckIntervalMinutes}"/>
+                    <TextBlock Text="minutes" Classes="Meta"/>
+                </StackPanel>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Notify me when a stream starts"
+                                 Description="With Open in browser and Record. Also an OS notification when those are on (General → Notifications)."
+                                 Keywords="livestream notify notification live started">
+                <ToggleSwitch AutomationProperties.Name="Notify me when a stream starts" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Livestreams.NotifyOnStart}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Notify me when a stream ends"
+                                 Keywords="livestream notify notification ended finished">
+                <ToggleSwitch AutomationProperties.Name="Notify me when a stream ends" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Livestreams.NotifyOnEnd}"/>
+            </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Stop watching a stream that has not started"
+                                 Description="This many hours after its scheduled time."
+                                 Keywords="livestream give up hours scheduled upcoming">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown AutomationProperties.Name="Stop watching after hours" Width="120"
+                                   Minimum="1" Maximum="720" FormatString="0"
+                                   Value="{Binding Settings.Livestreams.GiveUpHours}"/>
+                    <TextBlock Text="hours" Classes="Meta"/>
+                </StackPanel>
+            </settings:SettingRow>
+        </StackPanel>
+        <settings:SettingRow Title="Record automatically when a stream starts"
+                             Keywords="livestream record recording automatic auto-download">
+            <ComboBox AutomationProperties.Name="Record automatically when a stream starts" Width="300"
+                      ItemsSource="{Binding Livestreams.AutoRecordModes}" SelectedItem="{Binding Livestreams.SelectedAutoRecordMode}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Record from the beginning"
+                             Description="Records the stream from its start, not from now. Works on some sites (e.g. YouTube) and can use much disk space."
+                             Keywords="livestream record live from start beginning">
+            <ToggleSwitch AutomationProperties.Name="Record from the beginning" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Livestreams.RecordFromStart}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Recordings at once"
+                             Description="How many streams are recorded at the same time, beside downloads."
+                             Keywords="livestream simultaneous concurrent recordings max">
+            <NumericUpDown AutomationProperties.Name="Max simultaneous recordings" Width="120"
+                           Minimum="1" Maximum="10" FormatString="0"
+                           Value="{Binding Settings.Livestreams.MaxConcurrentRecordings}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="When a stream ends"
+                             Description="Whether to download the finished video once the site has processed it."
+                             Keywords="livestream ended download finished video">
+            <ComboBox AutomationProperties.Name="When a stream ends" Width="300"
+                      ItemsSource="{Binding Livestreams.EndActions}" SelectedItem="{Binding Livestreams.SelectedEndAction}"/>
+        </settings:SettingRow>
     </StackPanel>
 </UserControl>

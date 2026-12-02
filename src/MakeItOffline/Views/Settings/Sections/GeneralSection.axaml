@@ -77,6 +77,12 @@
                 <ToggleSwitch AutomationProperties.Name="Backup failed" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.BackupFailed}"/>
             </settings:SettingRow>
+            <settings:SettingRow Classes="Nested" Title="Livestream started or ended"
+                                 Description="When a watched stream goes live or ends, if Subscriptions → Livestreams notifies about it."
+                                 Keywords="notification livestream live stream started ended">
+                <ToggleSwitch AutomationProperties.Name="Livestream started or ended" OnContent="" OffContent=""
+                              IsChecked="{Binding Settings.Notifications.Livestreams}"/>
+            </settings:SettingRow>
             <settings:SettingRow Classes="Nested" Title="Only when the window is hidden or not focused"
                                  Description="While you are looking at the app, its own notices are enough."
                                  Keywords="notification background focus hidden quiet">

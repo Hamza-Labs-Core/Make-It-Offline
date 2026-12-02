@@ -92,6 +92,15 @@ public class TartubeDataMapper
     /// <param name="tartubeDownloadsPath">Path to Tartube downloads directory</param>
     /// <param name="parent">Parent container (Channel/Playlist/Folder) - used to build relative path</param>
     /// <param name="idMapping">Mapping of Tartube IDs to Make-It-Offline IDs</param>
+    /// <summary>Tartube's live mode (0 not live, 1 upcoming, 2 live, 3 was live) as a live status.</summary>
+    public static VideoLiveStatus MapLiveStatus(int? liveMode) => (TartubeLiveStatus)(liveMode ?? 0) switch
+    {
+        TartubeLiveStatus.Upcoming => VideoLiveStatus.Upcoming,
+        TartubeLiveStatus.Live => VideoLiveStatus.Live,
+        TartubeLiveStatus.WasLive => VideoLiveStatus.WasLive,
+        _ => VideoLiveStatus.NotLive
+    };
+
     public Video MapVideo(TartubeMediaObject source, string? tartubeDownloadsPath, TartubeMediaObject? parent = null, TartubeIdMapping? idMapping = null)
     {
         // Log ALL properties from the Tartube database for this video
@@ -324,23 +333,8 @@ public class TartubeDataMapper
             video.Status = DownloadStatus.Queued;
         }
 
-        // Handle livestream status
-        if (source.LiveMode > 0)
-        {
-            var liveStatus = (TartubeLiveStatus)(source.LiveMode ?? 0);
-            switch (liveStatus)
-            {
-                case TartubeLiveStatus.Upcoming:
-                    video.ErrorMessage = "Livestream upcoming";
-                    break;
-                case TartubeLiveStatus.Live:
-                    video.ErrorMessage = "Livestream currently live";
-                    break;
-                case TartubeLiveStatus.WasLive:
-                    video.ErrorMessage = "Was livestream";
-                    break;
-            }
-        }
+        // Livestream status: watched and recorded by the livestream watcher, not an error
+        video.LiveStatus = MapLiveStatus(source.LiveMode);
 
         // Waiting (watch later), bookmark, favourite, archive and new marks are applied by ApplyUserMarks,
         // so that the import option can leave them out and existing videos get them too

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
@@ -129,6 +130,54 @@ public interface IVideoRepository
     Task<IEnumerable<Video>> GetFavoritesAsync(int skip, int take);
     Task<int> GetFavoritesCountAsync();
     Task ToggleFavoriteAsync(int videoId);
+
+    // Livestreams
+
+    /// <summary>
+    /// Saves what a check or the livestream watcher saw of a video's stream. Only the live columns are written, so a
+    /// check and the watcher updating the same video at once do not undo each other's other changes (the last
+    /// status wins). An upcoming stream without a start time keeps the one it had.
+    /// </summary>
+    /// <returns>Whether the status changed.</returns>
+    Task<bool> UpdateLiveStatusAsync(int videoId, VideoLiveStatus status, DateTime? startsAt);
+
+    /// <summary>Saves what became of recording a video's stream.</summary>
+    Task SetLiveRecordingAsync(int videoId, LiveRecordingState state);
+
+    /// <summary>
+    /// The upcoming, live and still-processing streams to watch, the nearest start first, with their channel.
+    /// </summary>
+    Task<IReadOnlyList<Video>> GetWatchedLivestreamsAsync(int limit);
+
+    // Metadata refresh
+
+    /// <summary>
+    /// Writes refreshed metadata into a video: only the metadata columns and its companion files. The file, its
+    /// status and its folder are left as they are.
+    /// </summary>
+    /// <returns>The updated video, or null when it is no longer in the library.</returns>
+    Task<Video?> UpdateMetadataAsync(int videoId, VideoMetadataUpdate update);
+}
+
+/// <summary>
+/// Refreshed metadata of a video. Null fields keep what is stored. <see cref="CompanionFiles"/> replace the recorded
+/// thumbnail and info file.
+/// </summary>
+public sealed record VideoMetadataUpdate
+{
+    public string? Title { get; init; }
+    public string? Description { get; init; }
+    public string? Uploader { get; init; }
+    public DateTime? UploadDate { get; init; }
+    public TimeSpan? Duration { get; init; }
+    public long? ViewCount { get; init; }
+    public long? LikeCount { get; init; }
+    public string? ThumbnailUrl { get; init; }
+    public string? ThumbnailFilePath { get; init; }
+    public IReadOnlyList<string> CompanionFiles { get; init; } = [];
+
+    /// <summary>A note on the video (e.g. "No longer available on the site"); an empty text clears it.</summary>
+    public string? Note { get; init; }
 }
 
 /// <summary>A library video found by its video ID or address.</summary>

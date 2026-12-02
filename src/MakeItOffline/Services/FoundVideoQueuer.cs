@@ -31,17 +31,28 @@ public sealed class FoundVideoQueuer
     public async Task<int> QueueAsync(OperationHistoryEntry entry)
     {
         string[] urls = [];
+        var streams = 0;
         await _onUi(() =>
         {
-            urls = entry.FoundVideos.Where(v => !string.IsNullOrEmpty(v.Url)).Select(v => v.Url!).ToArray();
-            if (urls.Length == 0)
+            // Upcoming and live streams cannot be downloaded yet; the livestream watcher takes care of them
+            var found = entry.FoundVideos.Where(v => !string.IsNullOrEmpty(v.Url)).ToList();
+            streams = found.Count(v => v.IsWaitingLivestream);
+            urls = found.Where(v => !v.IsWaitingLivestream).Select(v => v.Url!).ToArray();
+            if (urls.Length == 0 && streams == 0)
                 return;
             entry.ClearFoundVideos();
             entry.Description = $"Queueing {urls.Length} videos...";
         }).ConfigureAwait(false);
 
+        if (streams > 0)
+            _logger.LogInformation("Download All leaves out {Streams} livestreams that have not ended: {Title}", streams, entry.Title);
+
         if (urls.Length == 0)
+        {
+            if (streams > 0)
+                await _onUi(() => entry.Description = $"Queued 0 of 0 videos{WaitingText(streams)}").ConfigureAwait(false);
             return 0;
+        }
 
         // One at a time, because the queue's database work must not overlap
         var added = 0;
@@ -61,9 +72,16 @@ public sealed class FoundVideoQueuer
             }
         }
 
-        await _onUi(() => entry.Description = $"Queued {added} of {urls.Length} videos").ConfigureAwait(false);
+        await _onUi(() => entry.Description = $"Queued {added} of {urls.Length} videos{WaitingText(streams)}").ConfigureAwait(false);
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.BatchDownload,
             new { AddedCount = added, TotalCount = urls.Length, Operation = entry.OperationType, entry.Title, entry.VpnRoute });
         return added;
     }
+
+    private static string WaitingText(int streams) => streams switch
+    {
+        0 => string.Empty,
+        1 => "; 1 livestream is waiting (see Library → Livestreams)",
+        _ => $"; {streams} livestreams are waiting (see Library → Livestreams)"
+    };
 }

@@ -66,6 +66,15 @@ public class AutoDownloadService
                 if (seen.Contains(video.Url))
                     continue;
 
+                // A stream that has not ended cannot be downloaded yet: the livestream watcher records it or
+                // downloads it once it has finished
+                if (video.IsWaitingLivestream)
+                {
+                    _logger.LogInformation("Not auto-downloading {Url}: it is a livestream ({LiveStatus}), left to the livestream watcher",
+                        video.Url, video.LiveStatus);
+                    continue;
+                }
+
                 var (enabled, route) = await GetDownloadRouteAsync(video);
                 if (enabled && seen.Add(video.Url))
                 {

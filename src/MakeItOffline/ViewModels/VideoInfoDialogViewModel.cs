@@ -35,6 +35,9 @@ public partial class VideoInfoDialogViewModel : ObservableObject
     public string Uploader => Video.Uploader ?? "Unknown";
     public string ChannelName => Video.Channel?.Name ?? Video.Uploader ?? "Unknown";
     public string Status => Video.Status.ToString();
+    /// <summary>"Upcoming · starts Tue 18:00", "● Live" or "Was live".</summary>
+    public string? LiveStatus => Video.LiveBadge;
+    public bool HasLiveStatus => Video.LiveBadge != null;
     public string FilePath => Video.FilePath ?? "Not downloaded";
     public string ThumbnailPath => Video.ThumbnailFilePath ?? Video.ThumbnailUrl ?? string.Empty;
 

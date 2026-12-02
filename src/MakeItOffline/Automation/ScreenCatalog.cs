@@ -54,7 +54,17 @@ public sealed class ScreenCatalog
 
             new("notification", "Notification, with an example", true, () =>
             {
-                Get<INotificationService>().ShowUpdate("Example", "This is an example notification.", () => { }, "Do it");
+                // Two actions, like a livestream that went live: "Record" beside "Open in browser"
+                Get<INotificationService>().Show(new AppNotification
+                {
+                    Type = NotificationType.Update,
+                    Title = "Example",
+                    Message = "This is an example notification.",
+                    ActionText = "Do it",
+                    OnAction = () => { },
+                    SecondaryActionText = "Later",
+                    OnSecondaryAction = () => { }
+                });
                 return Task.CompletedTask;
             }),
             new("job", "Background job in the status bar, with an example", true, () =>

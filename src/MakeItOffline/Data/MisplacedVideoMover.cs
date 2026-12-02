@@ -273,60 +273,21 @@ public sealed class MisplacedVideoMover
         return null;
     }
 
-    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
-
-    private static readonly HashSet<string> SubtitleExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".vtt", ".srt", ".ass", ".ssa", ".lrc", ".ttml", ".srv1", ".srv2", ".srv3", ".json3" };
-
     /// <summary>
     /// Records a video's thumbnail, info file and subtitles in the library: the thumbnail and info file when
     /// none is recorded (or the recorded one is gone), each subtitle file not recorded yet with its language
     /// from its name ("Talk.en.vtt" is English).
     /// </summary>
-    internal static void RecordCompanions(Models.Data.Video video, IEnumerable<string> files)
-    {
-        var name = string.IsNullOrEmpty(video.FilePath) ? null : Path.GetFileNameWithoutExtension(video.FilePath);
-        foreach (var file in files)
-        {
-            var fileName = Path.GetFileName(file);
-            var extension = Path.GetExtension(file);
-            if (ImageExtensions.Contains(extension))
-            {
-                if (string.IsNullOrEmpty(video.ThumbnailFilePath) || !File.Exists(video.ThumbnailFilePath))
-                    video.ThumbnailFilePath = file;
-            }
-            else if (fileName.EndsWith(".info.json", StringComparison.OrdinalIgnoreCase))
-            {
-                if (string.IsNullOrEmpty(video.InfoJsonPath) || !File.Exists(video.InfoJsonPath))
-                    video.InfoJsonPath = file;
-            }
-            else if (SubtitleExtensions.Contains(extension) &&
-                     !video.SubtitleFiles.Any(s => string.Equals(s.FilePath, file, StringComparison.OrdinalIgnoreCase)))
-            {
-                var stem = Path.GetFileNameWithoutExtension(fileName);
-                var language = name != null && stem.Length > name.Length + 1 &&
-                               stem.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)
-                    ? stem[(name.Length + 1)..]
-                    : "und";
-                video.SubtitleFiles.Add(new Models.Data.SubtitleFile
-                {
-                    LanguageCode = language,
-                    Format = extension.TrimStart('.').ToLowerInvariant(),
-                    FilePath = file,
-                    FileSizeBytes = File.Exists(file) ? new FileInfo(file).Length : 0,
-                    Source = "Downloaded",
-                    DownloadedAt = DateTime.UtcNow
-                });
-            }
-        }
-    }
+    internal static void RecordCompanions(Models.Data.Video video, IEnumerable<string> files) =>
+        global::MakeItOffline.Avalonia.Data.CompanionFiles.Record(video, files, replace: false);
 
     private static readonly HashSet<string> CompanionExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".jpg", ".jpeg", ".png", ".webp", ".gif",
         ".vtt", ".srt", ".ass", ".ssa", ".lrc", ".ttml", ".srv1", ".srv2", ".srv3", ".json3",
-        ".json", ".description", ".xml", ".part", ".ytdl"
+        ".json", ".description", ".xml", ".part", ".ytdl",
+        // A livestream recording kept beside the finished video
+        ".ts"
     };
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -348,6 +309,9 @@ public sealed class MisplacedVideoMover
         {
             if (isVideoName(name))
                 return name;
+            // A stream's recording kept beside its finished video: "Talk (live recording).ts" goes with "Talk"
+            if (Services.LiveRecordingFiles.OwnerName(name) is { } recorded && isVideoName(recorded))
+                return recorded;
             if (!Path.HasExtension(name))
                 return null;
             name = Path.GetFileNameWithoutExtension(name);

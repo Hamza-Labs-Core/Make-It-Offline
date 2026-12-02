@@ -106,4 +106,26 @@ public partial class NotificationHostViewModel : ObservableObject
         // Dismiss after action
         _notificationService.Dismiss(notification.Id);
     }
+
+    /// <summary>
+    /// Command to execute a notification's second action
+    /// </summary>
+    [RelayCommand]
+    private void ExecuteSecondaryAction(AppNotification? notification)
+    {
+        if (notification?.OnSecondaryAction == null) return;
+
+        Log.Debug("Executing notification second action: {Title}", notification.Title);
+
+        try
+        {
+            notification.OnSecondaryAction();
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Error executing notification second action: {Title}", notification.Title);
+        }
+
+        _notificationService.Dismiss(notification.Id);
+    }
 }

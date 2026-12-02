@@ -141,6 +141,31 @@ public sealed class LibraryViewModelStatesTests : IDisposable
     }
 
     [Fact]
+    public async Task ShowLivestreams_ShouldShowOnlyLivestreamsAndAnotherChoiceShouldClearIt()
+    {
+        await SeedAsync();
+        await using (var context = _factory.CreateDbContext())
+        {
+            var video = await context.Videos.SingleAsync(v => v.Title == "plain");
+            video.LiveStatus = VideoLiveStatus.Upcoming;
+            await context.SaveChangesAsync();
+        }
+
+        var library = await CreateAsync();
+
+        library.ChooseShow(LibraryShow.Livestreams);
+        await WaitAsync(library);
+        library.IsLivestreamsFilter.Should().BeTrue();
+        library.CurrentFilter.LivestreamsOnly.Should().BeTrue();
+        Shown(library).Should().Equal("plain");
+
+        library.ChooseShow(LibraryShow.Favorites);
+        await WaitAsync(library);
+        library.IsLivestreamsFilter.Should().BeFalse("one Show choice at a time");
+        library.CurrentFilter.LivestreamsOnly.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task OpeningAChannelFromSubscriptions_ShouldResetShow()
     {
         await SeedAsync();

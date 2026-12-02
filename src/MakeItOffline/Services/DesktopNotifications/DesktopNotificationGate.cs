@@ -55,6 +55,7 @@ public sealed class DesktopNotificationGate
         AppEvent.DownloadFailed => settings.DownloadFailed,
         AppEvent.NewVideos => settings.NewVideos,
         AppEvent.BackupFailed => settings.BackupFailed,
+        AppEvent.LivestreamStarted or AppEvent.LivestreamEnded => settings.Livestreams,
         _ => true
     };
 

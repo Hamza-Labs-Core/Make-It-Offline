@@ -22,15 +22,18 @@ public sealed class QueueOperationLog : IOperationLog
     private readonly OperationHistoryEntry _operation;
     private readonly TerminalInstance _terminal;
 
-    private QueueOperationLog(string title)
+    private QueueOperationLog(string title, OperationType type)
     {
-        _operation = OperationsHistoryService.Instance.AddOperation(OperationType.Import, title, "Starting...");
+        _operation = OperationsHistoryService.Instance.AddOperation(type, title, "Starting...");
 #pragma warning disable CS0618 // The checks use the same terminal; the pool reuses the oldest finished one
         _terminal = TerminalService.Instance.CreateTerminal(title);
 #pragma warning restore CS0618
     }
 
-    public static IOperationLog Start(string title) => new QueueOperationLog(title);
+    public static IOperationLog Start(string title) => new QueueOperationLog(title, OperationType.Import);
+
+    /// <summary>An operation of the given type, e.g. a livestream check.</summary>
+    public static IOperationLog Start(string title, OperationType type) => new QueueOperationLog(title, type);
 
     public void Line(string text)
     {

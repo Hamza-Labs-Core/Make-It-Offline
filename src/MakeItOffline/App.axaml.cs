@@ -302,6 +302,9 @@ public partial class App : Application
         // Register background/scheduler services
         services.AddSingleton<BackgroundPollingService>();
         services.AddSingleton<AutoDownloadService>();
+        services.AddSingleton<ILivestreamRecorder, LivestreamRecorder>();
+        services.AddSingleton<ILivestreamMonitorService, LivestreamMonitorService>();
+        services.AddSingleton<IMetadataRefreshService, MetadataRefreshService>();
         services.AddSingleton<IDownloadRuleService, DownloadRuleService>();
         services.AddSingleton<IChannelCheckRunner>(sp => new ChannelCheckRunner(sp.GetRequiredService<ISubscriptionService>()));
         services.AddSingleton<SchedulerService>();
@@ -367,6 +370,8 @@ public partial class App : Application
                 pollingService.Stop();
                 Log.Information("BackgroundPollingService stopped");
             }
+
+            ServiceProvider?.GetService<ILivestreamMonitorService>()?.Stop();
 
             var schedulerService = ServiceProvider?.GetService<SchedulerService>();
             if (schedulerService != null)

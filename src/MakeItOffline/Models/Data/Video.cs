@@ -61,6 +61,22 @@ public class Video
     public DateTime? DownloadedAt { get; set; }
     public string? ErrorMessage { get; set; }
 
+    // Livestreams: what the last check or the livestream watcher saw
+    public VideoLiveStatus LiveStatus { get; set; }
+    /// <summary>When an upcoming stream is scheduled to start (UTC).</summary>
+    public DateTime? LiveStartsAt { get; set; }
+    /// <summary>When <see cref="LiveStatus"/> last changed (UTC).</summary>
+    public DateTime? LiveStatusChangedAt { get; set; }
+    public LiveRecordingState LiveRecording { get; set; }
+
+    /// <summary>"Upcoming · starts Tue 18:00", "● Live" or "Was live"; null for an ordinary video.</summary>
+    [NotMapped]
+    public string? LiveBadge => Services.LiveStatusText.Badge(LiveStatus, LiveStartsAt);
+
+    /// <summary>An upcoming or live stream, which a normal download cannot save yet.</summary>
+    [NotMapped]
+    public bool IsWaitingLivestream => LiveStatus is VideoLiveStatus.Upcoming or VideoLiveStatus.Live;
+
     // Favorites
     public bool IsFavorite { get; set; } = false;
     public DateTime? FavoriteChangedAt { get; set; }

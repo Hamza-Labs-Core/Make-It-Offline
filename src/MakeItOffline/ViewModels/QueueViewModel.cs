@@ -125,9 +125,10 @@ public partial class QueueViewModel : ViewModelBase
 
     public bool HasDuplicateFolder => DuplicateFolder != null;
 
-    /// <summary>A different address is a new question.</summary>
+    /// <summary>A different address is a new question: for a duplicate and for a livestream.</summary>
     partial void OnNewUrlChanged(string value)
     {
+        PendingLivestream = null;
         if (HasDuplicateWarning)
         {
             HasDuplicateWarning = false;
@@ -453,6 +454,10 @@ public partial class QueueViewModel : ViewModelBase
                     _logger.LogWarning("Failed to fetch playlist info, treating as single URL: {Url}", trimmedUrl);
                 }
             }
+
+            // An upcoming or live stream would fail or download unfinished: ask whether to record it instead
+            if (await AskBeforeQueueingLivestreamAsync(trimmedUrl, route, profile.Id))
+                return;
 
             // Add as single URL
             await QueueOnRouteAsync(trimmedUrl, route, profile.Id);

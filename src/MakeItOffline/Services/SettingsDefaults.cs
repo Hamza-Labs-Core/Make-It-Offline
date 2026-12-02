@@ -60,6 +60,7 @@ public static class SettingsDefaults
 
             case SettingsSection.Subscriptions:
                 settings.SubscriptionPollingIntervalMinutes = defaults.SubscriptionPollingIntervalMinutes;
+                settings.Livestreams = defaults.Livestreams;
                 break;
 
             case SettingsSection.Network:
@@ -143,6 +144,7 @@ public static class SettingsDefaults
         target.DownloadFailed = defaults.DownloadFailed;
         target.NewVideos = defaults.NewVideos;
         target.BackupFailed = defaults.BackupFailed;
+        target.Livestreams = defaults.Livestreams;
         target.OnlyWhenInBackground = defaults.OnlyWhenInBackground;
     }
 

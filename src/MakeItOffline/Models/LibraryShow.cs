@@ -11,6 +11,7 @@ public enum LibraryShow
     Favorites,
     Downloaded,
     NotDownloaded,
+    Livestreams,
     Complete,
     Downloading,
     Failed,
@@ -42,6 +43,7 @@ public static class LibraryShowFilter
         var cleared = filter with
         {
             FavoritesOnly = false,
+            LivestreamsOnly = false,
             Downloaded = null,
             Status = null,
             WatchState = WatchStateFilter.Any,
@@ -57,6 +59,7 @@ public static class LibraryShowFilter
             LibraryShow.Favorites => cleared with { FavoritesOnly = true },
             LibraryShow.Downloaded => cleared with { Downloaded = true },
             LibraryShow.NotDownloaded => cleared with { Downloaded = false },
+            LibraryShow.Livestreams => cleared with { LivestreamsOnly = true },
             LibraryShow.Complete => cleared with { Status = Data.DownloadStatus.Complete },
             LibraryShow.Downloading => cleared with { Status = Data.DownloadStatus.Downloading },
             LibraryShow.Failed => cleared with { Status = Data.DownloadStatus.Failed },

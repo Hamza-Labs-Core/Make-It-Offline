@@ -36,6 +36,9 @@ public sealed class AppFixture : IAsyncLifetime
 
     public string YtDlpLog { get; }
 
+    /// <summary>Lines like "upcoming001=is_live" that move the fake streams on (see FakeYtDlp).</summary>
+    public string LiveStateFile => Path.Combine(Root, "live-state.txt");
+
     public string SettingsPath => Path.Combine(Root, "Roaming", "Make-It-Offline", "settings.json");
 
     public async Task InitializeAsync()
@@ -43,6 +46,7 @@ public sealed class AppFixture : IAsyncLifetime
         // The test process only prepares the data. It uses the same folder as the application.
         Environment.SetEnvironmentVariable(AppPaths.DataRootVariable, Root);
         Environment.SetEnvironmentVariable("FAKE_YTDLP_LOG", YtDlpLog);
+        Environment.SetEnvironmentVariable("FAKE_YTDLP_LIVE_STATE_FILE", LiveStateFile);
 
         Environment.SetEnvironmentVariable(SystemShell.SuppressVariable, "1");
 

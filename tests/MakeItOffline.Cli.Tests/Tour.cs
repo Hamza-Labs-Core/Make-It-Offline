@@ -18,6 +18,7 @@ internal sealed class Tour(AppFixture app)
         await SchedulesAsync();
         await DialogsAsync();
         await SettingsAsync();
+        await LivestreamsAndRefreshAsync();
         await HiddenScreensAsync();
         await app.RunAsync("home");
     }
@@ -767,6 +768,11 @@ internal sealed class Tour(AppFixture app)
 
         await DoAsync("click", "item:Subscriptions");
         await LookAsync();
+        // Livestreams: the rows under the watch switch hide with it
+        await DoAsync("set", "Watch upcoming and live streams", "off");
+        await DoAsync("wait", "Livestream check interval", "--gone");
+        await LookAsync();
+        await DoAsync("set", "Watch upcoming and live streams", "on");
 
         await DoAsync("click", "item:Network");
         await DoAsync("set", "Browser Cookies", "Brave");
@@ -960,6 +966,58 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close");
         await DoAsync("wait", "button:Choose export file…", "--gone");
+    }
+
+    /// <summary>
+    /// A live stream: the question before queueing it in the Library and in Add URL, its recording and Stop recording;
+    /// then refreshing the metadata of a channel's videos, asked and done.
+    /// </summary>
+    private async Task LivestreamsAndRefreshAsync()
+    {
+        const string live = "livenowtour";
+        await LiveSeeds.AddLivestreamAsync(app, live, MakeItOffline.Avalonia.Models.Data.VideoLiveStatus.Live);
+        await DoAsync("home");
+        await DoAsync("set", "Show", "All Videos");
+        await DoAsync("type", "Search videos...", live);
+        await DoAsync("wait", $"#VideoListBox >> row:{live}", "--timeout", "30");
+        await DoAsync("click", $"#VideoListBox >> row:{live} >> Add to download queue");
+        await DoAsync("wait", "#LivestreamQueueDialog >> button:Queue anyway");
+        await LookAsync();
+        await DoAsync("click", "#LivestreamQueueDialog >> button:Cancel");
+        await DoAsync("clear", "Search videos...");
+
+        await DoAsync("open", "queue");
+        await DoAsync("click", "tab:Downloads");
+        await DoAsync("click", "#AddUrlButton");
+        await DoAsync("type", "textbox:URL", $"https://www.youtube.com/watch?v={live}");
+        await DoAsync("click", "#AddUrlDialog >> button:Add");
+        await DoAsync("wait", "#AddUrlDialog >> button:Queue anyway");
+        await LookAsync();
+        await DoAsync("click", "#AddUrlDialog >> button:Record");
+        await DoAsync("wait", $"{Items} >> row:{live} >> Stop recording", "--timeout", "60");
+        await LookAsync();
+        await DoAsync("click", $"{Items} >> row:{live} >> Stop recording");
+        await DoAsync("wait", $"{Items} >> row:{live} >> Show in library", "--timeout", "60");
+        await DoAsync("vm", "run", "Queue.ClearAll");
+        await LiveSeeds.ForgetVideosAtAsync(app, live);
+
+        const string refreshed = "tourrefresh";
+        await LiveSeeds.AddChannelWithVideoAsync(app, "Tour refresh", refreshed);
+        await DoAsync("open", "subscriptions");
+        await DoAsync("click", "tab:Channels");
+        await DoAsync("vm", "run", "Subscriptions.Refresh");
+        await DoAsync("wait", "row:Tour refresh", "--timeout", "30");
+        await DoAsync("click", "row:Tour refresh >> Refresh metadata of all videos");
+        await DoAsync("wait", "#ChannelMetadataRefreshDialog >> button:Refresh");
+        await LookAsync();
+        await DoAsync("click", "#ChannelMetadataRefreshDialog >> button:Cancel");
+        await DoAsync("click", "row:Tour refresh >> Refresh metadata of all videos");
+        await DoAsync("click", "#ChannelMetadataRefreshDialog >> button:Refresh");
+        await DoAsync("wait", "#ChannelMetadataRefreshDialog >> button:Close", "--timeout", "60");
+        await LookAsync();
+        await DoAsync("click", "#ChannelMetadataRefreshDialog >> button:Close");
+        await app.ForgetChannelAsync("Tour refresh");
+        await DoAsync("vm", "run", "Subscriptions.Refresh");
     }
 
     private async Task HiddenScreensAsync()

@@ -97,6 +97,12 @@ public interface ISubscriptionService
 
     // Statistics
     Task<SubscriptionStats> GetSubscriptionStatsAsync();
+
+    /// <summary>
+    /// Fetches one video's metadata (<c>-J</c>) through a VPN route, the way a check does: the pinned route, or the
+    /// app's pool with a move to another server when YouTube blocks one. Upcoming streams answer too.
+    /// </summary>
+    Task<YoutubeDLSharp.RunResult<YoutubeDLSharp.Metadata.VideoData>> FetchVideoAsync(string url, string? vpnRoute);
 }
 
 /// <summary>

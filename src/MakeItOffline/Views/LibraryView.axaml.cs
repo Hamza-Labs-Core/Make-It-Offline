@@ -154,6 +154,7 @@ public partial class LibraryView : UserControl
             { IsFavoritesFilter: true } => "Favorites",
             { IsDownloadedFilter: true } => "Downloaded",
             { IsNotDownloadedFilter: true } => "NotDownloaded",
+            { IsLivestreamsFilter: true } => "Livestreams",
             { StatusFilter: { } status } => status.ToString(),
             _ => "All"
         };

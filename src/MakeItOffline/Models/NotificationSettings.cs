@@ -24,6 +24,10 @@ public partial class NotificationSettings : ObservableObject
     [ObservableProperty]
     private bool _backupFailed = true;
 
+    /// <summary>A watched livestream started or ended (only when Settings → Subscriptions → Livestreams notifies).</summary>
+    [ObservableProperty]
+    private bool _livestreams = true;
+
     /// <summary>Only while the window is hidden, minimised or not focused; otherwise the in-app toast is enough.</summary>
     [ObservableProperty]
     private bool _onlyWhenInBackground = true;

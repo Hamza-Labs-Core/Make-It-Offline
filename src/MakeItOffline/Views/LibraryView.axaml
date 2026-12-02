@@ -443,6 +443,7 @@
         <ComboBoxItem Content="Favorites" Tag="Favorites" />
         <ComboBoxItem Content="Downloaded" Tag="Downloaded" />
         <ComboBoxItem Content="Not Downloaded" Tag="NotDownloaded" />
+        <ComboBoxItem Content="Livestreams" Tag="Livestreams" />
         <ComboBoxItem Content="Complete" Tag="Complete" />
         <ComboBoxItem Content="Downloading" Tag="Downloading" />
         <ComboBoxItem Content="Failed" Tag="Failed" />
@@ -616,6 +617,11 @@
               </MenuFlyout>
             </Button.Flyout>
           </Button>
+          <Button Content="Refresh metadata"
+                  Command="{Binding RefreshMetadataCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  ToolTip.Tip="Fetch the title, description, counts and thumbnail of the selected videos again, without downloading them"
+                  Classes="OnAccentButton" />
         </StackPanel>
       </Grid>
     </Border>
@@ -732,6 +738,16 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveBookmarkCommand}"
                               CommandParameter="{Binding}"
                               IsVisible="{Binding IsBookmarked}" />
+                    <Separator />
+                    <MenuItem Header="Refresh metadata"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RefreshMetadataCommand}"
+                              CommandParameter="{Binding}"
+                              ToolTip.Tip="Fetch the title, description, counts and thumbnail again, without downloading the video" />
+                    <MenuItem Header="Record livestream"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RecordLivestreamCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsWaitingLivestream}"
+                              ToolTip.Tip="Record a live stream now, or an upcoming one when it starts" />
                   </ContextMenu>
                 </Border.ContextMenu>
                 <Grid ColumnDefinitions="Auto,128,*,Auto">
@@ -832,6 +848,16 @@
 
                     <!-- Metadata row -->
                     <StackPanel Orientation="Horizontal" Spacing="16">
+                      <!-- Upcoming, live or finished stream -->
+                      <Border Background="{DynamicResource ErrorBrush}"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding LiveBadge, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <TextBlock Text="{Binding LiveBadge}"
+                                   FontSize="12"
+                                   Foreground="White" />
+                      </Border>
                       <Border
                               Background="{DynamicResource AccentBrush}"
                               CornerRadius="4"
@@ -1078,6 +1104,16 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RemoveBookmarkCommand}"
                                 CommandParameter="{Binding}"
                                 IsVisible="{Binding IsBookmarked}" />
+                      <Separator />
+                      <MenuItem Header="Refresh metadata"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RefreshMetadataCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Fetch the title, description, counts and thumbnail again, without downloading the video" />
+                      <MenuItem Header="Record livestream"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RecordLivestreamCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsWaitingLivestream}"
+                                ToolTip.Tip="Record a live stream now, or an upcoming one when it starts" />
                     </ContextMenu>
                   </Border.ContextMenu>
                   <Grid RowDefinitions="126,*">
@@ -1426,6 +1462,40 @@
           </ComboBox>
         </StackPanel>
       </Grid>
+    </Border>
+
+    <!-- Add to queue on an upcoming or live stream: record it instead? -->
+    <Border Grid.Row="0" Grid.RowSpan="5"
+            x:Name="LivestreamQueueDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsLivestreamQueueConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="460"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="14">
+          <TextBlock Text="This is a livestream"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding LivestreamQueueQuestion}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8"
+                      Margin="0,6,0,0">
+            <Button Content="Cancel"
+                    Command="{Binding CancelLivestreamQueueCommand}" />
+            <Button Content="Queue anyway"
+                    Command="{Binding QueueLivestreamAnywayCommand}" />
+            <Button Content="{Binding RecordChoiceLabel}"
+                    AutomationProperties.Name="Record"
+                    Classes="PrimaryButton"
+                    Command="{Binding RecordLivestreamToQueueCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
     </Border>
 
     <!-- Remove Confirmation Dialog -->

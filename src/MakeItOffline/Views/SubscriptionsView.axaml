@@ -208,6 +208,12 @@
                                                         AutomationProperties.Name="{Binding Name, StringFormat='Move videos of {0} into its folder'}">
                                                     <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 12v-3h-4v-4h4V8l5 5-5 5z" Width="14" Height="14"/>
                                                 </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.RefreshChannelMetadataCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Refresh metadata of all videos"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Refresh metadata of all videos of {0}'}">
+                                                    <PathIcon Data="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z" Width="14" Height="14"/>
+                                                </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Edit channel URLs">
@@ -325,6 +331,12 @@
                                                         ToolTip.Tip="Move this channel's videos from the app's folder into its folder"
                                                         AutomationProperties.Name="{Binding Name, StringFormat='Move videos of {0} into its folder'}">
                                                     <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 12v-3h-4v-4h4V8l5 5-5 5z" Width="14" Height="14"/>
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.RefreshChannelMetadataCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Refresh metadata of all videos"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Refresh metadata of all videos of {0}'}">
+                                                    <PathIcon Data="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
                                                         CommandParameter="{Binding}"
@@ -842,6 +854,31 @@
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
                         <Button Content="Cancel" Command="{Binding CancelEditChannelUrlsCommand}" />
                         <Button Content="Save URLs" Classes="PrimaryButton" Command="{Binding SaveChannelUrlsCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+
+        <!-- Refresh metadata of all videos of a channel: asked, running, then the result -->
+        <Panel Grid.RowSpan="3" IsVisible="{Binding IsMetadataRefreshOpen}"
+               x:Name="ChannelMetadataRefreshDialog"
+               Background="{DynamicResource OverlayBackgroundBrush}">
+            <Border Classes="Dialog" Width="480" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Refresh metadata" FontSize="17" FontWeight="Bold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{Binding MetadataRefreshText}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsMetadataRefreshRunning}" />
+                    <controls:LogActions Text="{Binding MetadataRefreshResult}" CopyLabel="Copy result"
+                                         IsVisible="{Binding HasMetadataRefreshResult}" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button Content="Cancel" Command="{Binding CloseChannelMetadataRefreshCommand}"
+                                IsVisible="{Binding IsMetadataRefreshAsking}" />
+                        <Button Content="Refresh" Classes="PrimaryButton" Command="{Binding ConfirmChannelMetadataRefreshCommand}"
+                                IsVisible="{Binding IsMetadataRefreshAsking}" />
+                        <Button Content="Close" Command="{Binding CloseChannelMetadataRefreshCommand}"
+                                IsVisible="{Binding HasMetadataRefreshResult}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

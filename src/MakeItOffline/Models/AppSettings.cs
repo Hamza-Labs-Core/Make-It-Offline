@@ -235,4 +235,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private NotificationSettings _notifications = new NotificationSettings();
+
+    /// <summary>
+    /// Watching, notifying about and recording livestreams
+    /// </summary>
+    [ObservableProperty]
+    private LivestreamSettings _livestreams = new LivestreamSettings();
 }

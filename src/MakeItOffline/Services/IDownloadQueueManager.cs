@@ -55,6 +55,15 @@ public interface IDownloadQueueManager
     Task ReorderQueueAsync(Guid queueId, int newPosition);
 
     Task<DownloadQueueStatistics> GetStatisticsAsync();
+
+    /// <summary>
+    /// Queues a recording of a livestream. An upcoming stream is waited for (<c>--wait-for-video</c>). Recordings
+    /// do not count against the download limit; they have their own.
+    /// </summary>
+    Task AddRecordingAsync(string url, string? vpnRoute, bool waitForStream, DateTime? startsAt);
+
+    /// <summary>Ends a recording and keeps what was recorded as a playable file. Cancel discards it instead.</summary>
+    Task StopRecordingAsync(Guid queueId);
 }
 
 /// <summary>

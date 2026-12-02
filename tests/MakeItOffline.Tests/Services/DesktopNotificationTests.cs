@@ -71,8 +71,11 @@ public sealed class DesktopNotificationTests
     [InlineData(AppEvent.DownloadFailed)]
     [InlineData(AppEvent.NewVideos)]
     [InlineData(AppEvent.BackupFailed)]
+    [InlineData(AppEvent.LivestreamStarted)]
+    [InlineData(AppEvent.LivestreamEnded)]
     public void EachEvent_ShouldHaveItsOwnSwitch(AppEvent appEvent)
     {
+        _settings.Notifications.Livestreams = appEvent is not (AppEvent.LivestreamStarted or AppEvent.LivestreamEnded);
         _settings.Notifications.DownloadFinished = appEvent != AppEvent.DownloadFinished;
         _settings.Notifications.DownloadFailed = appEvent != AppEvent.DownloadFailed;
         _settings.Notifications.NewVideos = appEvent != AppEvent.NewVideos;

@@ -208,6 +208,11 @@
                                                           TextTrimming="CharacterEllipsis"
                                                           ToolTip.Tip="{Binding Source}"
                                                           IsVisible="{Binding Source, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <TextBlock Text="{Binding RecordingText}"
+                                                          FontSize="12"
+                                                          FontWeight="SemiBold"
+                                                          Foreground="{DynamicResource ErrorBrush}"
+                                                          IsVisible="{Binding IsLiveRecording}"/>
                                                 <TextBlock Text="{Binding ProfileDisplay}"
                                                           FontSize="12"
                                                           Foreground="{DynamicResource TextSecondaryBrush}"
@@ -283,6 +288,15 @@
                                                            ToolTip.Tip="Resume"
                                                            IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Paused}">
                                                            <PathIcon Data="{StaticResource IconPlay}" Width="16" Height="16"/>
+                                                </Button>
+                                                    <!-- Stop recording: keeps what was recorded -->
+                                                    <Button Classes="RowAction"
+                                                           Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).StopRecordingCommand}"
+                                                           CommandParameter="{Binding QueueId}"
+                                                           ToolTip.Tip="Stop recording"
+                                                           AutomationProperties.Name="Stop recording"
+                                                           IsVisible="{Binding CanStopRecording}">
+                                                           <PathIcon Data="M6 6h12v12H6z" Width="14" Height="14"/>
                                                 </Button>
                                                     <!-- Cancel -->
                                                     <Button Classes="RowAction"
@@ -742,6 +756,30 @@
                                                 ToolTip.Tip="{Binding DuplicateFolder}"
                                                 AutomationProperties.Name="Open folder of the duplicate"
                                                 Padding="12,6" FontSize="12"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- An upcoming or live stream: record it instead? -->
+                            <Border IsVisible="{Binding IsLivestreamWarningVisible}"
+                                   Background="{DynamicResource SecondaryBackgroundBrush}"
+                                   CornerRadius="4"
+                                   Padding="12"
+                                   Margin="0,0,0,12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="This is a livestream" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource ErrorBrush}"/>
+                                    <TextBlock Text="{Binding LivestreamWarning}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                        <Button Content="Queue anyway"
+                                               Command="{Binding QueuePendingLivestreamCommand}"
+                                               Padding="12,6"
+                                               FontSize="12"/>
+                                        <Button Content="{Binding RecordPendingLabel}"
+                                               AutomationProperties.Name="Record"
+                                               Command="{Binding RecordPendingLivestreamCommand}"
+                                               Classes="PrimaryButton"
+                                               Padding="12,6"
+                                               FontSize="12"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

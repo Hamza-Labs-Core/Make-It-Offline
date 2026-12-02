@@ -53,7 +53,7 @@ public enum YtDlpErrorType
 /// <summary>
 /// Service for downloading videos using yt-dlp with database persistence and comprehensive telemetry
 /// </summary>
-public class DownloadService
+public partial class DownloadService
 {
     private readonly IYtDlpRunner _ytdl;
     private readonly SemaphoreSlim _throttle;
@@ -435,6 +435,12 @@ public class DownloadService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (attempt + 1 >= attempts || !ShouldCycleRoute(item.Url, item.ErrorType))
                     return false;
+                // Another server would start the recording again from nothing
+                if (item.IsLiveRecording && item.DownloadedBytes > 0)
+                {
+                    _logger.LogWarning("Not switching VPN server for a recording that has started: {Url}", item.Url);
+                    return false;
+                }
 
                 previousRoute = route.Name;
                 item.Status = Models.DownloadStatus.Downloading;
@@ -474,7 +480,10 @@ public class DownloadService
             downloadId, item.Url, profile?.Name ?? "Default", activeRoute ?? VpnRoutes.Direct);
 
         SyncThrottleCapacity();
-        await _throttle.WaitAsync(cancellationToken);
+        // Recordings have their own limit in the queue, so one long stream does not hold a download slot
+        var throttled = !item.IsLiveRecording;
+        if (throttled)
+            await _throttle.WaitAsync(cancellationToken);
         _logger.LogDebug("Throttle acquired: DownloadId={DownloadId}, AvailableSlots={Available}",
             downloadId, _throttle.CurrentCount);
 
@@ -650,6 +659,7 @@ public class DownloadService
             var options = BuildOptionsFromProfile(profile, item.Url);
             login = await ApplyAuthenticationOptions(item.Url, options);
             output.Secret = login?.Secret;
+            LiveRecording.ApplyOptions(options, item, _settings.Livestreams);
             var vpnGateways = _settings.VpnGateways;
             VpnRoutes.ApplyToDownload(options, vpnGateways, activeRoute);
 
@@ -752,10 +762,11 @@ public class DownloadService
                 downloadId, videoData?.Title ?? item.Title, DownloadFolder);
 
             var downloadStartUtc = DateTime.UtcNow;
+            IProgress<string> lineOutput = item.IsLiveRecording ? new LiveRecording.ProgressOutput(item, outputCapture) : outputCapture;
             var result = await _ytdl.RunVideoDownloadAsync(
                 item.Url,
                 progress: progressReporter,
-                output: outputCapture,
+                output: lineOutput,
                 ct: cancellationToken,
                 overrideOptions: options);
 
@@ -781,7 +792,7 @@ public class DownloadService
                 result = await _ytdl.RunVideoDownloadAsync(
                     item.Url,
                     progress: progressReporter,
-                    output: outputCapture,
+                    output: lineOutput,
                     ct: cancellationToken,
                     overrideOptions: options);
             }
@@ -824,7 +835,7 @@ public class DownloadService
                 result = await _ytdl.RunVideoDownloadAsync(
                     item.Url,
                     progress: progressReporter,
-                    output: outputCapture,
+                    output: lineOutput,
                     ct: cancellationToken,
                     overrideOptions: options);
             }
@@ -868,6 +879,7 @@ public class DownloadService
                 videoEntity.Status = Models.Data.DownloadStatus.Complete;
                 videoEntity.DownloadedAt = DateTime.UtcNow;
                 VideoMarks.MarkNew(videoEntity, videoEntity.DownloadedAt.Value);
+                MarkRecordingFinished(videoEntity, item);
 
                 // Cleanup partial file on successful download
                 if (!string.IsNullOrEmpty(videoEntity.PartialFilePath))
@@ -910,9 +922,15 @@ public class DownloadService
 
                 return true;
             }
+            else if (item.IsLiveRecording && item.StopRecordingRequested && videoEntity != null)
+            {
+                return await KeepStoppedRecordingAsync(videoEntity, output, item, terminal);
+            }
             else
             {
                 stopwatch.Stop();
+                if (videoEntity != null)
+                    MarkRecordingInterrupted(videoEntity, item);
 
                 // Update video entity with failure
                 var errorLines = YtDlpOutput.GetErrors(result.ErrorOutput);
@@ -961,9 +979,15 @@ public class DownloadService
                 return false;
             }
         }
+        catch (OperationCanceledException) when (item.IsLiveRecording && item.StopRecordingRequested && videoEntity != null)
+        {
+            return await KeepStoppedRecordingAsync(videoEntity, output, item, terminal);
+        }
         catch (OperationCanceledException)
         {
             stopwatch.Stop();
+            if (videoEntity != null)
+                MarkRecordingInterrupted(videoEntity, item);
 
             _logger.LogWarning("Download cancelled: DownloadId={DownloadId}, URL={Url}, VideoId={VideoId}, Duration={Duration}s",
                 downloadId, item.Url, videoEntity?.Id, stopwatch.Elapsed.TotalSeconds);
@@ -1054,7 +1078,8 @@ public class DownloadService
         {
             // Also after a failure or a cancel; a crash leaves it for RemoveLeftovers at the next start
             LoginConfigFiles.Delete(login?.ConfigFile);
-            _throttle.Release();
+            if (throttled)
+                _throttle.Release();
             _logger.LogDebug("Throttle released: DownloadId={DownloadId}, AvailableSlots={Available}",
                 downloadId, _throttle.CurrentCount);
         }

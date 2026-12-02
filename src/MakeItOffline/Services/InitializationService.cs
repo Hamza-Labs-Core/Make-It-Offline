@@ -670,6 +670,14 @@ public class InitializationService
                 Log.Information("BackgroundPollingService started successfully");
             }
 
+            // Watch the upcoming and live streams the library knows of
+            var livestreamMonitor = _serviceProvider.GetService<ILivestreamMonitorService>();
+            if (livestreamMonitor != null)
+            {
+                livestreamMonitor.Start();
+                Log.Information("LivestreamMonitorService started successfully");
+            }
+
             // Start the scheduler service (processes scheduled downloads)
             var schedulerService = _serviceProvider.GetService<SchedulerService>();
             if (schedulerService != null)
