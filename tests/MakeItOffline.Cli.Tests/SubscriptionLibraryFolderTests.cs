@@ -31,7 +31,15 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
             await app.RunAsync("type", "New library folder name", "Subscribed music");
             await app.RunAsync("click", "#SourceFolderPicker >> button:Make folder");
             await app.RunAsync("click", "#SourceFolderPicker >> button:Put in folder");
-            await app.RunAsync("wait", "text:Subscribed music");
+            // The status line says so for a few seconds only, so wait for what was saved
+            await AppFixture.EventuallyAsync(
+                async () =>
+                {
+                    await using var context = app.OpenDatabase();
+                    return (await context.Channels.AsNoTracking().SingleAsync(c => c.Name == "Seeded channel")).LibraryFolderId != null;
+                },
+                "the channel is in the new folder",
+                explain: async () => app.ReadLog("ibrary folder"));
 
             await using (var context = app.OpenDatabase())
             {
