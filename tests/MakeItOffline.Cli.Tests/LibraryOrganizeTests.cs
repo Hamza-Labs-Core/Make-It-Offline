@@ -44,6 +44,12 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         return (await context.Videos.AsNoTracking().SingleAsync(v => v.Title == title)).FolderId;
     }
 
+    private async Task<int> CountVideosAsync()
+    {
+        await using var context = app.OpenDatabase();
+        return await context.Videos.CountAsync();
+    }
+
     private async Task<int> FolderIdAsync(string name)
     {
         await using var context = app.OpenDatabase();
@@ -73,7 +79,8 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("drag", $"{List} >> row:A seeded video 06", "treeitem:Drop folder");
             await AppFixture.EventuallyAsync(
                 async () => (await app.RunAsync("text", "#LibraryActionResult")).Contains("Added 2 videos"),
-                "both selected videos were dropped");
+                "both selected videos were dropped",
+                explain: async () => app.ReadLog("rag") + " | " + await app.RunAsync("text", "#LibraryActionResult"));
             (await FolderOfVideoAsync("A seeded video 04")).Should().Be(await FolderIdAsync("Drop folder"));
             await app.RunAsync("click", "toggle:Cancel");
         }
@@ -124,32 +131,32 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
     {
         try
         {
-            await app.RunAsync("menu", $"{List} >> row:A seeded video 07", "Tags…");
+            await app.RunAsync("menu", $"{List} >> row:A seeded video 05", "Tags…");
             await app.RunAsync("type", "textbox:Add tag...", "lecture");
             await app.RunAsync("press", "Enter", "textbox:Add tag...");
             await app.RunAsync("wait", "Remove tag");
             await app.RunAsync("click", "#TagEditorDialog >> button:Done");
-            await app.RunAsync("wait", $"{List} >> row:A seeded video 07 >> button:lecture");
+            await app.RunAsync("wait", $"{List} >> row:A seeded video 05 >> button:lecture");
 
             await using (var context = app.OpenDatabase())
             {
-                (await context.Videos.Include(v => v.Tags).SingleAsync(v => v.Title == "A seeded video 07")).Tags
+                (await context.Videos.Include(v => v.Tags).SingleAsync(v => v.Title == "A seeded video 05")).Tags
                     .Select(t => t.Name).Should().Equal("lecture");
             }
 
             // Clicking the chip shows the videos with that tag
-            await app.RunAsync("click", $"{List} >> row:A seeded video 07 >> button:lecture");
+            await app.RunAsync("click", $"{List} >> row:A seeded video 05 >> button:lecture");
             await AppFixture.EventuallyAsync(
-                async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 07"),
+                async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 05"),
                 "only the tagged video is shown");
             await app.RunAsync("click", "button:All Videos");
             await WaitForFirstAsync("A seeded video 01");
 
-            await app.RunAsync("menu", $"{List} >> row:A seeded video 07", "Tags…");
+            await app.RunAsync("menu", $"{List} >> row:A seeded video 05", "Tags…");
             await app.RunAsync("click", "Remove tag");
             await app.RunAsync("wait", "Remove tag", "--gone");
             await app.RunAsync("click", "#TagEditorDialog >> button:Done");
-            await app.RunAsync("wait", $"{List} >> row:A seeded video 07 >> button:lecture", "--gone");
+            await app.RunAsync("wait", $"{List} >> row:A seeded video 05 >> button:lecture", "--gone");
             await using var after = app.OpenDatabase();
             after.Tags.Should().ContainSingle(t => t.Name == "lecture", "removing a tag from a video keeps the tag");
         }
@@ -163,6 +170,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task TagFilter_ShouldShowTaggedVideos_AndManageTagsShouldRenameAndDelete()
     {
+        var videosBefore = await CountVideosAsync();
         await app.TagVideosAsync("filtertag", "A seeded video 02", "A seeded video 30");
         await app.RunAsync("click", "Refresh library");
         try
@@ -200,7 +208,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
 
             await using var after = app.OpenDatabase();
             after.Tags.Should().BeEmpty();
-            after.Videos.Count().Should().Be(AppFixture.SeededVideos, "deleting a tag keeps its videos");
+            after.Videos.Count().Should().Be(videosBefore, "deleting a tag keeps its videos");
         }
         finally
         {
@@ -213,11 +221,12 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task Collection_ShouldCollectAndShowVideos()
     {
+        var videosBefore = await CountVideosAsync();
         try
         {
             await app.RunAsync("click", "toggle:Select");
-            await app.RunAsync("click", $"{List} >> row:A seeded video 08 >> checkbox:*");
-            await app.RunAsync("click", $"{List} >> row:A seeded video 09 >> checkbox:*");
+            await app.RunAsync("click", $"{List} >> row:A seeded video 04 >> checkbox:*");
+            await app.RunAsync("click", $"{List} >> row:A seeded video 05 >> checkbox:*");
             await app.RunAsync("click", "button:Add to collection…");
             await app.RunAsync("click", "#CollectionPicker >> button:New collection…");
             await app.RunAsync("type", "Collection name", "Watch with kids");
@@ -230,6 +239,8 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("click", "toggle:Cancel");
 
             // Another video from its menu
+            await app.RunAsync("type", "Search videos...", "A seeded video 25");
+            await WaitForFirstAsync("A seeded video 25");
             await app.RunAsync("menu", $"{List} >> row:A seeded video 25", "Add to collection…");
             await app.RunAsync("click", "#CollectionPicker >> item:Watch with kids");
             await app.RunAsync("click", "#CollectionPicker >> button:Add");
@@ -237,6 +248,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
                 async () => (await app.RunAsync("text", "#LibraryActionResult")).Contains("Added 1 video"),
                 "the result is shown");
             await app.RunAsync("click", "button:Dismiss");
+            await app.RunAsync("clear", "Search videos...");
 
             await app.RunAsync("click", "#CollectionList >> item:Watch with kids");
             await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length == 3, "the collection shows its three videos");
@@ -252,7 +264,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("wait", "#CollectionList >> item:Watch with kids", "--gone");
             await using var context = app.OpenDatabase();
             context.Collections.Should().BeEmpty();
-            context.Videos.Count().Should().Be(AppFixture.SeededVideos, "deleting a collection keeps its videos");
+            context.Videos.Count().Should().Be(videosBefore, "deleting a collection keeps its videos");
         }
         finally
         {
@@ -277,12 +289,20 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
                 "the result is shown",
                 explain: async () => app.ReadLog("hannel") + " | " + await app.RunAsync("text", "#LibraryActionResult"));
 
+            // Other tests add videos to the seeded channel, so count them
+            int expected;
+            await using (var counting = app.OpenDatabase())
+            {
+                var channelId = (await counting.Channels.AsNoTracking().SingleAsync(c => c.Name == "Seeded channel")).Id;
+                expected = await counting.Videos.CountAsync(v => v.ChannelId == channelId) + 1;
+            }
+
             await app.RunAsync("click", "treeitem:Channel folder");
             await AppFixture.EventuallyAsync(
-                async () => (await app.RunAsync("text")).Contains("21 videos"),
-                "the folder shows its own video and the channel's 20",
+                async () => (await app.RunAsync("text")).Contains($"{expected} videos"),
+                "the folder shows its own video and every video of the channel",
                 explain: async () => app.ReadLog("older") + " | " + await app.RunAsync("text"));
-            (await app.RunAsync("text", "treeitem:Channel folder")).Should().Contain("21");
+            (await app.RunAsync("text", "treeitem:Channel folder")).Should().Contain(expected.ToString());
 
             await using (var context = app.OpenDatabase())
             {

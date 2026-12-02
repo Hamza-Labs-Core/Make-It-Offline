@@ -254,7 +254,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:Delete collection");
         await DoAsync("wait", "#CollectionList >> item:Tour collection", "--gone");
         await DoAsync("click", "expander:Collections");
-        await DoAsync("click", "button:All Videos");
+        await DoAsync("vm", "run", "Library.ClearChannelFilter");
     }
 
     private async Task QueueAsync()

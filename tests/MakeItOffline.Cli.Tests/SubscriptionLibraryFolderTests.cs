@@ -26,7 +26,7 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
         try
         {
             await app.RunAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
-            (await app.RunAsync("text", "#SourceFolderPicker")).Should().Contain("Files on disk are not moved");
+            (await app.RunAsync("text", "#SourceFolderPicker")).Should().Contain("files on disk are not moved");
             (await app.RunAsync("get", "#SourceFolderPicker >> button:Take out of library folder", "enabled")).Should().Be("no");
             await app.RunAsync("type", "New library folder name", "Subscribed music");
             await app.RunAsync("click", "#SourceFolderPicker >> button:Make folder");

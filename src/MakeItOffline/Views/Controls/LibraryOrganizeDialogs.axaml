@@ -139,51 +139,6 @@
       </Border>
     </Border>
 
-    <!-- Name, description and colour of a new or renamed collection -->
-    <Border x:Name="CollectionDialog"
-            Background="{DynamicResource OverlayBackgroundBrush}"
-            IsVisible="{Binding IsCollectionEditorOpen}">
-      <Border Classes="Dialog"
-              Width="440"
-              VerticalAlignment="Center"
-              HorizontalAlignment="Center">
-        <StackPanel Spacing="12">
-          <TextBlock Text="{Binding CollectionEditorTitle}"
-                     FontSize="17"
-                     FontWeight="Bold"
-                     Foreground="{DynamicResource TextPrimaryBrush}" />
-          <TextBlock Text="A collection is a hand-picked list of videos from any channel. A video can be in many collections."
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource TextSecondaryBrush}" />
-          <TextBox x:Name="CollectionNameBox"
-                   AutomationProperties.Name="Collection name"
-                   Watermark="Collection name"
-                   Text="{Binding CollectionEditor.Name, FallbackValue=''}" />
-          <TextBox AutomationProperties.Name="Collection description"
-                   Watermark="Description (optional)"
-                   Text="{Binding CollectionEditor.Description, FallbackValue=''}" />
-          <ComboBox AutomationProperties.Name="Collection colour"
-                    ItemsSource="{Binding CollectionColors}"
-                    SelectedItem="{Binding CollectionEditorColor}"
-                    HorizontalAlignment="Stretch" />
-          <TextBlock Text="{Binding CollectionEditorError}"
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource ErrorBrush}"
-                     IsVisible="{Binding HasCollectionEditorError}" />
-          <StackPanel Orientation="Horizontal"
-                      HorizontalAlignment="Right"
-                      Spacing="8">
-            <Button Content="Cancel"
-                    Command="{Binding CancelCollectionEditorCommand}" />
-            <Button Content="Save"
-                    Classes="PrimaryButton"
-                    IsDefault="True"
-                    Command="{Binding SaveCollectionEditorCommand}" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-    </Border>
-
     <!-- Choose a collection for videos -->
     <Border x:Name="CollectionPicker"
             Background="{DynamicResource OverlayBackgroundBrush}"
@@ -238,6 +193,51 @@
                     IsDefault="True"
                     Command="{Binding ConfirmAddToCollectionCommand}" />
           </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Name, description and colour of a new or renamed collection; after the picker so it shows above it when made from there -->
+    <Border x:Name="CollectionDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsCollectionEditorOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding CollectionEditorTitle}"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="A collection is a hand-picked list of videos from any channel. A video can be in many collections."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <TextBox x:Name="CollectionNameBox"
+                   AutomationProperties.Name="Collection name"
+                   Watermark="Collection name"
+                   Text="{Binding CollectionEditor.Name, FallbackValue=''}" />
+          <TextBox AutomationProperties.Name="Collection description"
+                   Watermark="Description (optional)"
+                   Text="{Binding CollectionEditor.Description, FallbackValue=''}" />
+          <ComboBox AutomationProperties.Name="Collection colour"
+                    ItemsSource="{Binding CollectionColors}"
+                    SelectedItem="{Binding CollectionEditorColor}"
+                    HorizontalAlignment="Stretch" />
+          <TextBlock Text="{Binding CollectionEditorError}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource ErrorBrush}"
+                     IsVisible="{Binding HasCollectionEditorError}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8">
+            <Button Content="Cancel"
+                    Command="{Binding CancelCollectionEditorCommand}" />
+            <Button Content="Save"
+                    Classes="PrimaryButton"
+                    IsDefault="True"
+                    Command="{Binding SaveCollectionEditorCommand}" />
+          </StackPanel>
         </StackPanel>
       </Border>
     </Border>
