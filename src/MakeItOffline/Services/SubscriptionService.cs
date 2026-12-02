@@ -243,6 +243,20 @@ public class SubscriptionService : ISubscriptionService
         return channel;
     }
 
+    public async Task SetChannelDownloadProfileAsync(int channelId, int? profileId)
+    {
+        await _channelRepository.SetDownloadProfileAsync(channelId, profileId);
+        _logger.LogInformation("Channel download profile set: ChannelId={ChannelId}, ProfileId={ProfileId}",
+            channelId, profileId?.ToString() ?? "none (Settings)");
+    }
+
+    public async Task SetPlaylistDownloadProfileAsync(int playlistId, int? profileId)
+    {
+        await _playlistRepository.SetDownloadProfileAsync(playlistId, profileId);
+        _logger.LogInformation("Playlist download profile set: PlaylistId={PlaylistId}, ProfileId={ProfileId}",
+            playlistId, profileId?.ToString() ?? "none (Settings)");
+    }
+
     #region Channel Operations
 
     public Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false)

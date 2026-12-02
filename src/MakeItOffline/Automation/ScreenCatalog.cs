@@ -71,8 +71,6 @@ public sealed class ScreenCatalog
                 {
                     DataContext = new TagSelectionViewModel(Get<ITagRepository>(), Get<IVideoRepository>())
                 })),
-            new("subtitle-settings", "Subtitle languages and formats", false, () =>
-                Host("Subtitles", new SubtitleSettingsPanel { DataContext = Create<SubtitleSettingsViewModel>() })),
             new("translation-settings", "Subtitle translation account", false, () =>
                 Host("Translation", new TranslationSettingsPanel
                 {

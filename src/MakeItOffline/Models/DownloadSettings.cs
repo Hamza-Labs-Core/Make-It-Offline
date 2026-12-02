@@ -74,9 +74,10 @@ public class DownloadSettings
     public bool WriteDescription { get; set; } = true;
 
     /// <summary>
-    /// Save every creator-made subtitle (any language, no auto-generated ones) as subtitle files
-    /// alongside downloaded videos. Subtitle settings or a profile with its own languages take precedence.
-    /// Default: true
+    /// The old "Save subtitles (all creator-made languages)" switch. Downloads no longer read it: Settings → Subtitles
+    /// (<see cref="AppSettings.Subtitle"/>) is the one choice. It is read once to move an old choice over
+    /// (<see cref="AppSettings.MigrateSubtitleChoices"/>) and is written as a copy of "Save subtitles", so older
+    /// builds that read it make the same choice.
     /// </summary>
     public bool WriteSubtitles { get; set; } = true;
 

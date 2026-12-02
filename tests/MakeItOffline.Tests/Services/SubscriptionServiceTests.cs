@@ -72,6 +72,132 @@ public class SubscriptionServiceTests : IDisposable
 
     #region Channel Subscription Tests
 
+    private async Task<DownloadProfile> AddProfileAsync(string name)
+    {
+        await using var context = _contextFactory.CreateDbContext();
+        var profile = new DownloadProfile { Name = name, AudioOnly = true, AudioFormat = "mp3" };
+        context.DownloadProfiles.Add(profile);
+        await context.SaveChangesAsync();
+        return profile;
+    }
+
+    [Fact]
+    public async Task ChannelProfile_SetAndClear_ShouldKeepTheFolderAddressesAndRoute()
+    {
+        var profile = await AddProfileAsync("Music MP3");
+        var channel = await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://www.youtube.com/@music",
+            ExtraUrls = "https://www.youtube.com/@music/streams",
+            Name = "Music",
+            DownloadFolder = "/library/Music",
+            VpnRoute = "Direct",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _service.SetChannelDownloadProfileAsync(channel.Id, profile.Id);
+
+        var listed = (await _service.GetAllChannelSubscriptionsAsync()).Single(c => c.Id == channel.Id);
+        listed.DownloadProfileId.Should().Be(profile.Id);
+        listed.ProfileDisplay.Should().Be("Profile: Music MP3");
+        listed.DownloadFolder.Should().Be("/library/Music");
+        listed.ExtraUrls.Should().Be("https://www.youtube.com/@music/streams");
+        listed.VpnRoute.Should().Be("Direct");
+
+        await _service.SetChannelDownloadProfileAsync(channel.Id, null);
+
+        var cleared = (await _channelRepository.GetByIdAsync(channel.Id))!;
+        cleared.DownloadProfileId.Should().BeNull();
+        cleared.DownloadFolder.Should().Be("/library/Music");
+        cleared.ExtraUrls.Should().Be("https://www.youtube.com/@music/streams");
+        (await _service.GetAllChannelSubscriptionsAsync()).Single(c => c.Id == channel.Id).ProfileDisplay.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ChannelProfile_ShouldSurviveASaveOfTheChannelReadBeforeIt()
+    {
+        var profile = await AddProfileAsync("Chosen while loading");
+        var stale = await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://www.youtube.com/@loading",
+            Name = "Loading...",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        var stalePlaylist = await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://www.youtube.com/playlist?list=loading",
+            Name = "Loading...",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _service.SetChannelDownloadProfileAsync(stale.Id, profile.Id);
+        await _service.SetPlaylistDownloadProfileAsync(stalePlaylist.Id, profile.Id);
+        stale.Name = "Real name";
+        stalePlaylist.Name = "Real name";
+        await _channelRepository.UpdateAsync(stale);
+        await _playlistRepository.UpdateAsync(stalePlaylist);
+
+        var channel = (await _channelRepository.GetByIdAsync(stale.Id))!;
+        channel.Name.Should().Be("Real name");
+        channel.DownloadProfileId.Should().Be(profile.Id, "the background fetch of its name must not undo the choice");
+        (await _playlistRepository.GetByIdAsync(stalePlaylist.Id))!.DownloadProfileId.Should().Be(profile.Id);
+    }
+
+    [Fact]
+    public async Task ChannelProfile_UnknownProfile_ShouldBeRefused()
+    {
+        var channel = await _channelRepository.AddAsync(new Channel
+        {
+            Url = "https://www.youtube.com/@noprofile",
+            Name = "No profile",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        var act = () => _service.SetChannelDownloadProfileAsync(channel.Id, 9999);
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*does not exist*");
+        (await _channelRepository.GetByIdAsync(channel.Id))!.DownloadProfileId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ChannelProfile_UnknownChannel_ShouldBeRefused()
+    {
+        var profile = await AddProfileAsync("Orphan");
+
+        var act = () => _service.SetChannelDownloadProfileAsync(424242, profile.Id);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task PlaylistProfile_SetAndClear_ShouldKeepTheFolder()
+    {
+        var profile = await AddProfileAsync("Playlist MP3");
+        var playlist = await _playlistRepository.AddAsync(new Playlist
+        {
+            Url = "https://www.youtube.com/playlist?list=profiled",
+            Name = "Profiled playlist",
+            DownloadFolder = "/library/Mix",
+            IsSubscribed = true,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _service.SetPlaylistDownloadProfileAsync(playlist.Id, profile.Id);
+        var listed = (await _service.GetAllPlaylistSubscriptionsAsync()).Single(p => p.Id == playlist.Id);
+        listed.ProfileDisplay.Should().Be("Profile: Playlist MP3");
+        listed.DownloadFolder.Should().Be("/library/Mix");
+
+        await _service.SetPlaylistDownloadProfileAsync(playlist.Id, null);
+        (await _playlistRepository.GetByIdAsync(playlist.Id))!.DownloadProfileId.Should().BeNull();
+
+        var act = () => _service.SetPlaylistDownloadProfileAsync(playlist.Id, 9999);
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
     [Fact]
     public async Task ChangingRoutes_ShouldPreserveAutoDownloadOnActiveSubscriptions()
     {

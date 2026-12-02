@@ -74,9 +74,24 @@ public class PlaylistRepository : IPlaylistRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         return await context.Playlists
             .AsNoTracking()
+            .Include(p => p.DownloadProfile)
             .Where(p => p.IsSubscribed)
             .OrderByDescending(p => p.CreatedAt)
             .ToListAsync();
+    }
+
+    public async Task SetDownloadProfileAsync(int playlistId, int? profileId)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        if (profileId is int id && !await context.DownloadProfiles.AnyAsync(profile => profile.Id == id))
+            throw new ArgumentException($"The download profile {id} does not exist; it may have been deleted.", nameof(profileId));
+
+        // Only this column: the folder, addresses and route are never touched
+        var changed = await context.Playlists
+            .Where(item => item.Id == playlistId)
+            .ExecuteUpdateAsync(update => update.SetProperty(item => item.DownloadProfileId, profileId));
+        if (changed == 0)
+            throw new InvalidOperationException($"Playlist not found: ID {playlistId}");
     }
 
     public async Task<IEnumerable<Playlist>> GetDueForCheckAsync(int maxIntervalMinutes)
@@ -115,6 +130,9 @@ public class PlaylistRepository : IPlaylistRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
         context.Entry(playlist).State = EntityState.Modified;
+        // The profile is changed only by SetDownloadProfileAsync: a playlist read before it was chosen (e.g. by the
+        // background fetch of its name) must not put the old one back
+        context.Entry(playlist).Property(item => item.DownloadProfileId).IsModified = false;
         await context.SaveChangesAsync();
         return playlist;
     }

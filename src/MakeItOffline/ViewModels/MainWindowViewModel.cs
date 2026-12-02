@@ -168,7 +168,25 @@ public partial class MainWindowViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
     [NotifyPropertyChangedFor(nameof(BandwidthDisplay))]
     [NotifyPropertyChangedFor(nameof(SponsorBlock))]
+    [NotifyPropertyChangedFor(nameof(Subtitles))]
     private AppSettings _settings = new();
+
+    private ViewModels.Settings.SubtitleSettingsViewModel? _subtitles;
+
+    /// <summary>Settings → Subtitles, for the settings shown now.</summary>
+    public ViewModels.Settings.SubtitleSettingsViewModel Subtitles
+    {
+        get
+        {
+            if (_subtitles == null || !ReferenceEquals(_subtitles.Settings, Settings.Subtitle))
+            {
+                Settings.Subtitle ??= new SubtitleSettings();
+                _subtitles = new ViewModels.Settings.SubtitleSettingsViewModel(Settings.Subtitle);
+            }
+
+            return _subtitles;
+        }
+    }
 
     private SponsorBlockOptions? _sponsorBlock;
     private DownloadSettings? _sponsorBlockSource;
@@ -205,6 +223,14 @@ public partial class MainWindowViewModel : ViewModelBase
                 OnPropertyChanged(nameof(SponsorBlock));
             else
                 Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(SponsorBlock)));
+        }
+
+        if (e.PropertyName is nameof(AppSettings.Subtitle) or null)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                OnPropertyChanged(nameof(Subtitles));
+            else
+                Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(Subtitles)));
         }
     }
 
@@ -459,7 +485,8 @@ public partial class MainWindowViewModel : ViewModelBase
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _scheduledDownloadViewModel = schedules;
-        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules);
+        _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, schedules: schedules,
+            profilesService: _profilesService);
 
         // Wire up navigation events
         _subscriptionsViewModel.NavigateToChannelVideos += OnNavigateToChannelVideos;

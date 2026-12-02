@@ -182,6 +182,8 @@
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
+                                                <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta"
+                                                           IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <TextBlock Text="{Binding DownloadFolder, StringFormat='Folder: {0}'}" Classes="Meta"
                                                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DownloadFolder}"
                                                            IsVisible="{Binding DownloadFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
@@ -226,6 +228,12 @@
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
+                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenChannelFolderCommand}"
                                                         CommandParameter="{Binding}"
@@ -291,6 +299,8 @@
                                             </TextBlock>
                                             <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
                                                        IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta" TextAlignment="Center"
+                                                       IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                             <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}" TextAlignment="Center"/>
                                             <!-- Actions -->
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
@@ -319,6 +329,12 @@
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
+                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenChannelFolderCommand}"
                                                         CommandParameter="{Binding}"
@@ -413,6 +429,8 @@
                                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
+                                                <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta"
+                                                           IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <TextBlock Text="{Binding DownloadFolder, StringFormat='Folder: {0}'}" Classes="Meta"
                                                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DownloadFolder}"
                                                            IsVisible="{Binding DownloadFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
@@ -440,6 +458,12 @@
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
+                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenPlaylistFolderCommand}"
                                                         CommandParameter="{Binding}"
@@ -499,6 +523,8 @@
                                             </TextBlock>
                                             <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
                                                        IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta" TextAlignment="Center"
+                                                       IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                             <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}" TextAlignment="Center"/>
                                             <!-- Actions -->
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
@@ -516,6 +542,12 @@
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Unsubscribe">
                                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
+                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
                                                 </Button>
                                                 <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenPlaylistFolderCommand}"
                                                         CommandParameter="{Binding}"
@@ -578,6 +610,12 @@
                         <ComboBox AutomationProperties.Name="VPN route"
                                   ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
                         <TextBlock Text="App default automatically cycles imported servers for queued downloads." Classes="Meta" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4" IsEnabled="{Binding CanAddSubscription}">
+                        <TextBlock Text="Download profile" Classes="SectionHeader"/>
+                        <ComboBox AutomationProperties.Name="Download profile"
+                                  ItemsSource="{Binding AvailableProfiles}" SelectedItem="{Binding NewSubscriptionProfile}"/>
+                        <TextBlock Text="Its videos are downloaded with this profile. Use settings follows Settings." Classes="Meta" TextWrapping="Wrap"/>
                     </StackPanel>
 
                     <!-- Several addresses: how far it got, then what happened to each -->
@@ -736,6 +774,28 @@
             </Border>
         </Panel>
 
+        <!-- Download profile of a channel or playlist -->
+        <Panel Grid.RowSpan="3" IsVisible="{Binding IsEditProfileOpen}"
+               Background="{DynamicResource OverlayBackgroundBrush}">
+            <Border Classes="Dialog" Width="480" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Download profile" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Text="{Binding EditingProfileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="Videos queued from now on (by a check, Download All or auto-download) use this profile. Videos already in the queue keep theirs. The folder does not change."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <ComboBox AutomationProperties.Name="Profile for downloads" HorizontalAlignment="Stretch"
+                              ItemsSource="{Binding AvailableProfiles}" SelectedItem="{Binding EditingProfileChoice}"/>
+                    <TextBlock Text="{Binding EditProfileError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                               IsVisible="{Binding EditProfileError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Button Content="Cancel" Command="{Binding CancelEditProfileCommand}" />
+                        <Button Content="Save profile" Classes="PrimaryButton" Command="{Binding SaveProfileCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
+
         <!-- Edit Channel URLs Dialog -->
         <Panel Grid.RowSpan="3" IsVisible="{Binding IsEditUrlsOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
@@ -796,6 +856,7 @@
                                     <Run Text="videos in library" />
                                 </TextBlock>
                             </StackPanel>
+                            <TextBlock Text="{Binding DetailsProfile}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
                         </StackPanel>
                     </StackPanel>
 

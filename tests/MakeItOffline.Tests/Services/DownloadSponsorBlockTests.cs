@@ -131,6 +131,38 @@ public sealed class DownloadSponsorBlockTests : IDisposable
         options.Split("--sponsorblock-mark").Length.Should().Be(2, "it is asked for once");
     }
 
+    [Theory]
+    [InlineData(SponsorBlockMode.Off, SponsorBlockMode.Remove, "--sponsorblock-remove")]
+    [InlineData(SponsorBlockMode.Remove, SponsorBlockMode.Mark, "--sponsorblock-mark")]
+    public async Task ProfileChoice_ShouldBeatTheSettingWithTheSettingsCategories(SponsorBlockMode setting, SponsorBlockMode chosen, string option)
+    {
+        var settings = Settings(setting);
+        settings.Download.SponsorBlockCategories = ["sponsor", "intro"];
+        var profile = new DownloadProfile { Name = "Podcasts", SponsorBlockMode = chosen };
+
+        var options = await MainOptionsAsync(settings, profile);
+
+        options.Should().Contain($"{option} \"sponsor,intro\"");
+        options.Split("--sponsorblock-").Should().HaveCount(2, "only one SponsorBlock option is sent");
+    }
+
+    [Fact]
+    public async Task ProfileChoiceOff_ShouldTurnSponsorBlockOffForItsVideos()
+    {
+        var profile = new DownloadProfile { Name = "Music", SponsorBlockMode = SponsorBlockMode.Off };
+
+        (await MainOptionsAsync(Settings(SponsorBlockMode.Remove), profile)).Should().NotContain("--sponsorblock");
+    }
+
+    [Fact]
+    public async Task ProfileWithoutAChoice_ShouldFollowTheSetting()
+    {
+        var profile = new DownloadProfile { Name = "Plain" };
+
+        (await MainOptionsAsync(Settings(SponsorBlockMode.Mark), profile))
+            .Should().Contain("--sponsorblock-mark \"sponsor,selfpromo,interaction\"");
+    }
+
     [Fact]
     public async Task MissingFFmpeg_ShouldDownloadWithoutSponsorBlockAndWarn()
     {

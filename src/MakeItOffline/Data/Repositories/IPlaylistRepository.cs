@@ -29,6 +29,13 @@ public interface IPlaylistRepository
     Task<bool> ExistsAsync(string url);
     Task<int> GetTotalCountAsync();
     Task<int> GetSubscribedCountAsync();
+
+    /// <summary>
+    /// Sets (or, with null, clears) the download profile of a playlist, changing nothing else.
+    /// </summary>
+    /// <exception cref="ArgumentException">The profile does not exist.</exception>
+    /// <exception cref="InvalidOperationException">The playlist does not exist.</exception>
+    Task SetDownloadProfileAsync(int playlistId, int? profileId);
     Task<Playlist?> GetAutoDownloadPlaylistForVideoAsync(int videoId);
 
     /// <summary>

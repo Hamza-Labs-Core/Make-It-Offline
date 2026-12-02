@@ -328,6 +328,22 @@ public class SettingsDefaultsTests
     }
 
     [Fact]
+    public void ResetSubtitles_ShouldSaveEveryLanguageAndKeepTheOldSwitchInStep()
+    {
+        var settings = new AppSettings();
+        settings.Subtitle.AutoDownload = false;
+        settings.Subtitle.DownloadAllLanguages = false;
+        settings.Subtitle.PreferredLanguages = ["ar"];
+        settings.Download.WriteSubtitles = false;
+
+        SettingsDefaults.Reset(settings, SettingsSection.Subtitles);
+
+        settings.Subtitle.AutoDownload.Should().Be(new SubtitleSettings().AutoDownload);
+        settings.Subtitle.DownloadAllLanguages.Should().BeTrue();
+        settings.Download.WriteSubtitles.Should().Be(settings.Subtitle.AutoDownload, "older builds read the same choice");
+    }
+
+    [Fact]
     public void ResetAll_ShouldKeepRecordsOfWhatHappened()
     {
         var settings = new AppSettings { HasShownWelcomeScreen = true, MaxConcurrentDownloads = 8 };

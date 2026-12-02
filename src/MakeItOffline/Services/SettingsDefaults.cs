@@ -53,7 +53,7 @@ public static class SettingsDefaults
 
             case SettingsSection.Subtitles:
                 settings.Subtitle = defaults.Subtitle;
-                settings.Download = Change(settings.Download, download => download.WriteSubtitles = defaults.Download.WriteSubtitles);
+                settings.Download = Change(settings.Download, download => download.WriteSubtitles = defaults.Subtitle.AutoDownload);
                 break;
 
             case SettingsSection.Subscriptions:
