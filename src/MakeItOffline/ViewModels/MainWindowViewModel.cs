@@ -118,7 +118,8 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Download profiles section of Settings.</summary>
     public ViewModels.Settings.DownloadProfilesViewModel DownloadProfiles => _downloadProfiles;
 
-    public IReadOnlyList<ManagedVpnRoute> ManagedVpnRoutes => Settings.ManagedVpnRoutes;
+    // A new list each time: VpnGatewayManager changes the settings list in place, and a binding skips a list it already has
+    public IReadOnlyList<ManagedVpnRoute> ManagedVpnRoutes => Settings.ManagedVpnRoutes.ToList();
 
     public bool HasManagedVpnRoutes => Settings.ManagedVpnRoutes.Count > 0;
 

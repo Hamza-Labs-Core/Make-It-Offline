@@ -95,6 +95,20 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public void ManagedVpnRoutes_ShouldBeANewListAfterAChange_SoTheSettingsListShowsImportsAfterARemove()
+    {
+        var viewModel = CreateViewModel();
+        var empty = viewModel.ManagedVpnRoutes;
+
+        // The gateway manager adds to the settings list in place, as an import does after the last one was removed
+        viewModel.Settings.ManagedVpnRoutes.Add(new ManagedVpnRoute { Name = "one" });
+
+        viewModel.ManagedVpnRoutes.Should().NotBeSameAs(empty, "a binding skips a list it already has");
+        viewModel.ManagedVpnRoutes.Select(r => r.Name).Should().Equal("one");
+        empty.Should().BeEmpty();
+    }
+
+    [Fact]
     public void SponsorBlock_AfterSettingsAreCopiedIn_ShouldWriteIntoTheCurrentDownloadSettings()
     {
         var viewModel = CreateViewModel();

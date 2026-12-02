@@ -473,7 +473,10 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
 
         await app.RunAsync("open", "queue");
         await app.RunAsync("click", "tab:Terminal");
-        await app.RunAsync("wait", "text:Check: Fake checkall", "--timeout", "30");
+        // Each check writes to a terminal of the pool; with more channels than terminals a later check reuses the
+        // terminal of an earlier one, so which channel's name is still shown depends on how many channels there are
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RunAsync("text")).Contains("Check: ", StringComparison.Ordinal), "the checks wrote to a terminal");
 
         await app.RunAsync("click", "tab:Operations");
         var operations = await app.RunAsync("text");
