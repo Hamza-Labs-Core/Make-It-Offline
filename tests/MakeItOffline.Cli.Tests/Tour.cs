@@ -1,3 +1,6 @@
+using MakeItOffline.Avalonia.Models.Data;
+using Microsoft.EntityFrameworkCore;
+
 namespace MakeItOffline.Cli.Tests;
 
 /// <summary>
@@ -45,6 +48,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:All Videos");
 
         await LibraryFoldersAsync();
+        await DuplicatesAsync();
 
         await DoAsync("click", "toggle:Select");
         await LookAsync();
@@ -127,6 +131,41 @@ internal sealed class Tour(AppFixture app)
     }
 
     /// <summary>
+    /// Library → Find duplicates with one group: its buttons, the question before deleting files, and the Stop button.
+    /// </summary>
+    private async Task DuplicatesAsync()
+    {
+        await using (var context = app.OpenDatabase())
+        {
+            context.Videos.AddRange(
+                new Video { Url = "https://www.youtube.com/watch?v=tourtwin001", Title = "Tour twin one", FilePath = Path.Combine(app.Downloads, "A seeded video 01.mp4"), Status = DownloadStatus.Complete, CreatedAt = DateTime.UtcNow },
+                new Video { Url = "https://youtu.be/tourtwin001", Title = "Tour twin two", Status = DownloadStatus.Complete, CreatedAt = DateTime.UtcNow });
+            await context.SaveChangesAsync();
+        }
+
+        await DoAsync("click", "button:Find duplicates");
+        await DoAsync("wait", "text:Tour twin two", "--timeout", "30");
+        await LookAsync();
+        await DoAsync("set", "Also delete files", "on");
+        await DoAsync("click", "button:Remove Tour twin one from the library");
+        await DoAsync("wait", "button:Keep the files");
+        await LookAsync();
+        await DoAsync("click", "button:Keep the files");
+        await DoAsync("set", "Also delete files", "off");
+        await DoAsync("set", "Also compare file contents (slower)", "on");
+        await DoAsync("vm", "set", "Duplicates.IsBusy", "true");
+        await LookAsync();
+        await DoAsync("vm", "set", "Duplicates.IsBusy", "false");
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", "button:Keep the files", "--gone");
+
+        await using (var context = app.OpenDatabase())
+        {
+            await context.Videos.Where(v => v.Title.StartsWith("Tour twin")).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
     /// With a video selected: the library folder picker, the result of an action, and watched marks.
     /// </summary>
     private async Task FileAndMarkAsync()
@@ -171,13 +210,14 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "run", "Queue.ClearAll");
         await LookAsync();
 
-        await AddAsync("slow0000091", "fail0000091");
+        await AddAsync("slow0000091", "fail0000091", "login000091");
         await DoAsync("wait", $"{Items} >> row:slow0000091 >> Pause", "--timeout", "30");
         await LookAsync();
         await DoAsync("click", $"{Items} >> row:slow0000091 >> Pause");
         await DoAsync("wait", $"{Items} >> row:slow0000091 >> Resume", "--timeout", "30");
         await DoAsync("wait", $"{Items} >> row:fail0000091 >> Retry", "--timeout", "90");
         await LookAsync();
+        await NeedsLoginAsync();
 
         // Details of a failed download, and its page in the browser
         await DoAsync("click", $"{Items} >> row:fail0000091 >> Download details");
@@ -200,6 +240,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "Add multiple URLs");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
+        await DuplicateWarningAsync();
         await DoAsync("click", "#AddUrlButton");
         await LookAsync();
         await DoAsync("set", "Download profile", "720p");
@@ -230,6 +271,31 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("press", "Escape");
         await DoAsync("home");
         await DoAsync("vm", "run", "Queue.ClearAll");
+    }
+
+    /// <summary>A download that needs a login: its row's Add login opens the login form with the site filled in.</summary>
+    private async Task NeedsLoginAsync()
+    {
+        await DoAsync("wait", $"{Items} >> row:login000091 >> Add login", "--timeout", "90");
+        await LookAsync();
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("click", $"{Items} >> row:login000091 >> Add login");
+        await DoAsync("wait", "Login site", "--value", "youtube.com");
+        await DoAsync("click", "button:Cancel login");
+        await DoAsync("open", "queue");
+        await DoAsync("click", "tab:Downloads");
+    }
+
+    /// <summary>Adding a video that is already in the library: the warning with its three buttons.</summary>
+    private async Task DuplicateWarningAsync()
+    {
+        await DoAsync("click", "#AddUrlButton");
+        await DoAsync("type", "textbox:URL", "https://youtu.be/seed0000001");
+        await DoAsync("click", "button:Add");
+        await DoAsync("wait", "button:Download anyway");
+        await LookAsync();
+        await DoAsync("click", "button:Skip");
+        await DoAsync("wait", "button:Download anyway", "--gone");
     }
 
     private async Task AddAsync(params string[] ids)
@@ -447,6 +513,8 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await ProfilesAsync();
         await BackupsAsync();
+        await SiteLoginsAsync();
+        await ImportDataAsync();
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
         await DoAsync("click", "expander:Advanced: SponsorBlock server");
@@ -516,6 +584,52 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "set", "RestoreBackup.IsConfirming", "false");
         await DoAsync("click", "button:Close");
         await DoAsync("wait", "button:Choose a file…", "--gone");
+    }
+
+    /// <summary>Settings → Site logins: the form for a password and for a cookies file, and a saved login's row.</summary>
+    private async Task SiteLoginsAsync()
+    {
+        await DoAsync("click", "button:Add site login");
+        await DoAsync("type", "Login site", "https://tour-login.example/watch/1");
+        await DoAsync("type", "Login username", "tour");
+        await DoAsync("type", "Login password", "tour-password");
+        await DoAsync("set", "Show password", "on");
+        await LookAsync();
+        await DoAsync("set", "Use a cookies file instead of a password", "on");
+        var cookies = Path.Combine(app.Root, "tour-cookies.txt");
+        await File.WriteAllTextAsync(cookies, "# Netscape HTTP Cookie File");
+        await DoAsync("pick", cookies);
+        await DoAsync("click", "button:Choose cookies file");
+        await DoAsync("wait", "Cookies file", "--value", cookies);
+        await LookAsync();
+        await DoAsync("click", "button:Save login");
+        await DoAsync("wait", "#SiteLoginsList >> row:tour-login.example");
+        await LookAsync();
+        await DoAsync("set", "#SiteLoginsList >> row:tour-login.example >> Login enabled", "off");
+        await DoAsync("click", "#SiteLoginsList >> row:tour-login.example >> Edit");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel login");
+        await DoAsync("click", "#SiteLoginsList >> row:tour-login.example >> Remove");
+        await DoAsync("wait", "#SiteLoginsList >> row:tour-login.example", "--gone");
+    }
+
+    /// <summary>Settings → Data Management → Import Data…, closed without importing.</summary>
+    private async Task ImportDataAsync()
+    {
+        var file = Path.Combine(app.Root, "tour-export.json");
+        await File.WriteAllTextAsync(file, System.Text.Json.JsonSerializer.Serialize(new MakeItOffline.Avalonia.Models.LibraryExport
+        {
+            Metadata = new MakeItOffline.Avalonia.Models.ExportMetadata { Version = "2.0", ExportedAt = DateTime.UtcNow }
+        }));
+        await DoAsync("click", "button:Import Data…");
+        await DoAsync("wait", "button:Choose export file…");
+        await DoAsync("set", "Import strategy", "Update existing");
+        await DoAsync("pick", file);
+        await DoAsync("click", "button:Choose export file…");
+        await DoAsync("wait", "button:Import", "--enabled");
+        await LookAsync();
+        await DoAsync("click", "button:Close");
+        await DoAsync("wait", "button:Choose export file…", "--gone");
     }
 
     private async Task HiddenScreensAsync()
