@@ -10,7 +10,11 @@ using Xunit;
 using Xunit.Abstractions;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.Services.Search;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Tests.Fixtures;
+using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
 
 namespace MakeItOffline.Tests.Performance;
 
@@ -45,44 +49,60 @@ public class SearchPerformanceBenchmarks : IDisposable
 
     private void InitializeFts5Tables()
     {
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE VIRTUAL TABLE IF NOT EXISTS videos_fts USING fts5(
-                video_id UNINDEXED,
-                title,
-                description,
-                uploader,
-                tags,
-                content=Videos,
-                content_rowid=Id,
-                tokenize='porter unicode61'
-            )
-        ");
+        // The same index, triggers and indexes as the application makes on start
+        new LibraryIndexSetup(_context).RunAsync().GetAwaiter().GetResult();
+    }
 
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE TRIGGER IF NOT EXISTS videos_fts_insert AFTER INSERT ON Videos
-            BEGIN
-                INSERT INTO videos_fts(video_id, title, description, uploader, tags)
-                VALUES (new.Id, new.Title, COALESCE(new.Description, ''), COALESCE(new.Uploader, ''), '');
-            END
-        ");
+    /// <summary>
+    /// The Library search on 100,000 videos: the first page (rows and count) comes back in under 100 ms. The median of
+    /// five warm runs of each search is measured.
+    /// </summary>
+    [Fact]
+    public async Task Search_100k_FirstPage_Under100ms()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"search-100k-{Guid.NewGuid():N}.db");
+        try
+        {
+            await new DatabaseService(path).InitializeAsync();
+            await MakeItOffline.Tests.Data.LargeLibrary.FillAsync(path, 100_000);
+            var repository = new VideoRepository(new TestDbContextFactory(new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+                .UseSqlite($"Data Source={path}").Options));
 
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE TRIGGER IF NOT EXISTS videos_fts_update AFTER UPDATE ON Videos
-            BEGIN
-                UPDATE videos_fts
-                SET title = new.Title,
-                    description = COALESCE(new.Description, ''),
-                    uploader = COALESCE(new.Uploader, '')
-                WHERE video_id = new.Id;
-            END
-        ");
+            foreach (var (search, sort) in new[]
+                     {
+                         ("python", VideoSortBy.DateDownloaded),
+                         ("guide py", VideoSortBy.DateDownloaded),
+                         ("\"live stream\" -chess", VideoSortBy.Relevance),
+                         ("title:tutorial uploader:rust", VideoSortBy.Relevance)
+                     })
+            {
+                var filter = new LibraryFilter { SearchText = search };
+                await repository.GetPageAsync(filter, sort, true, 0, 25);
+                await repository.CountAsync(filter);
 
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE TRIGGER IF NOT EXISTS videos_fts_delete AFTER DELETE ON Videos
-            BEGIN
-                DELETE FROM videos_fts WHERE video_id = old.Id;
-            END
-        ");
+                var times = new List<long>();
+                for (var run = 0; run < 5; run++)
+                {
+                    var watch = Stopwatch.StartNew();
+                    var page = await repository.GetPageAsync(filter, sort, true, 0, 25);
+                    var count = await repository.CountAsync(filter);
+                    watch.Stop();
+                    times.Add(watch.ElapsedMilliseconds);
+                    Assert.NotEmpty(page);
+                    Assert.True(count >= page.Count);
+                }
+
+                var median = times.Order().ElementAt(times.Count / 2);
+                _output.WriteLine($"'{search}' ({sort}): median {median} ms, runs {string.Join(", ", times)}");
+                Assert.True(median < 100, $"'{search}' took {median} ms (median), over the 100 ms target");
+            }
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var file in new[] { path, path + "-wal", path + "-shm" })
+                System.IO.File.Delete(file);
+        }
     }
 
     [Fact]

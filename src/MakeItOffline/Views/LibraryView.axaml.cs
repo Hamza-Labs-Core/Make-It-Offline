@@ -24,7 +24,16 @@ public partial class LibraryView : UserControl
     public LibraryView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => ShowFilters();
+        DataContextChanged += (_, _) =>
+        {
+            ShowFilters();
+            if (DataContext is LibraryViewModel viewModel)
+            {
+                // A saved search puts back Show; the list shows it
+                viewModel.FiltersRestored -= OnFiltersRestored;
+                viewModel.FiltersRestored += OnFiltersRestored;
+            }
+        };
 
         // Subscribe to loaded event to hook up virtualization events
         this.AttachedToLogicalTree += OnAttachedToLogicalTree;
@@ -129,6 +138,12 @@ public partial class LibraryView : UserControl
         SelectByTag(StatusFilterComboBox, filter);
         SelectByTag(PageSizeComboBox, viewModel.PageSize.ToString());
         _isShowingFilters = false;
+    }
+
+    private void OnFiltersRestored(object? sender, EventArgs e)
+    {
+        if (ReferenceEquals(sender, DataContext))
+            ShowFilters();
     }
 
     private static void SelectByTag(ComboBox comboBox, string tag)

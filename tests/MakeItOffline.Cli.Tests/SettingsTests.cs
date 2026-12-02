@@ -21,6 +21,19 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
 
     private async Task SaveAsync() => await app.RunAsync("click", "button:Save");
 
+    [Fact]
+    public async Task RebuildSearchIndex_ShouldReportDone()
+    {
+        await app.RunAsync("click", "button:Rebuild search index");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("Search index rebuilt:"), "the rebuild is reported");
+
+        // The Library search still finds the seeded videos through the index
+        await app.RunAsync("home");
+        await app.RunAsync("type", "textbox:Search videos...", "seeded");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("A seeded video"), "the search finds videos");
+        await app.RunAsync("clear", "Search videos...");
+    }
+
     [Theory]
     [InlineData("Deep Ocean", "DeepOcean")]
     [InlineData("Forest Night", "ForestNight")]

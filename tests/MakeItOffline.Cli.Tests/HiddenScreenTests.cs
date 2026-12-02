@@ -16,34 +16,6 @@ public sealed class HiddenScreenTests(AppFixture app)
 
     private async Task CloseAsync() => await app.RunAsync("close");
 
-    /// <summary>
-    /// The screen suggests titles and collects filters, but does not show results yet.
-    /// </summary>
-    [Fact]
-    public async Task Search_ShouldSuggestFilterSaveAndReset()
-    {
-        await OpenAsync("search");
-        await app.RunAsync("type", "textbox:Search videos...", "A seeded video 03");
-        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("A seeded video 03"), "it is suggested");
-
-        await app.RunAsync("click", "button:Filters");
-        await app.RunAsync("type", "textbox:Uploader", "Even uploader");
-        await app.RunAsync("set", "number:Duration (minutes)", "2");
-        await app.RunAsync("set", "Downloaded After", "2026-01-31");
-        await app.RunAsync("click", "button:Apply Filters");
-        (await app.RunAsync("vm", "get", "Search.SearchResultsText")).Should().Contain("3 active filters");
-
-        await app.RunAsync("vm", "run", "Search.SaveSearch", "My search");
-        await app.RunAsync("wait", "button:Load");
-        await app.RunAsync("click", "button:Load");
-        await app.RunAsync("click", "button:Toggle Favorite");
-        await app.RunAsync("click", "button:Delete");
-        await app.RunAsync("wait", "button:Load", "--gone");
-        await app.RunAsync("click", "button:Reset Filters");
-        await app.RunAsync("click", "Search syntax help");
-        await CloseAsync();
-    }
-
     [Fact]
     public async Task Tags_ShouldBeCreatedAndRemoved()
     {

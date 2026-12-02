@@ -348,6 +348,9 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Backups part of Settings.</summary>
     public ViewModels.Settings.BackupSettingsViewModel Backups { get; }
 
+    /// <summary>Rebuild search index, in the Data Management part of Settings.</summary>
+    public ViewModels.Settings.SearchIndexSettingsViewModel SearchIndex { get; }
+
     partial void OnSettingsChanged(AppSettings value) => Backups?.Refresh();
 
     /// <summary>
@@ -428,6 +431,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(
             backupService ?? new BackupService(Settings, _logger), () => Settings, downloadQueueManager);
+        SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
@@ -493,6 +497,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
+        SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,

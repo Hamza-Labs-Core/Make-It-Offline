@@ -65,8 +65,6 @@ public sealed class ScreenCatalog
 
             new("settings-window", "Detailed settings window", false, () =>
                 Show(new SettingsWindow { DataContext = Main })),
-            new("search", "Search with filters and saved searches", false, () =>
-                Host("Search", new SearchView { DataContext = new SearchViewModel(Get<IVideoRepository>()) })),
             new("player", "Video player, with the title of a video to play it", false, OpenPlayerAsync),
             new("tags", "Tag selection", false, () =>
                 Host("Tags", new TagInputControl

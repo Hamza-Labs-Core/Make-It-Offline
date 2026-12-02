@@ -200,6 +200,7 @@ public partial class App : Application
         services.AddSingleton<IDownloadRuleRepository, DownloadRuleRepository>();
         services.AddSingleton<IFolderRepository, FolderRepository>();
         services.AddSingleton<ITagRepository, TagRepository>();
+        services.AddSingleton<SavedSearchService>(sp => new SavedSearchService(sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>()));
         services.AddSingleton<IProfileRepository, ProfileRepository>();
         services.AddSingleton<ProfilesService>();
         services.AddSingleton<ISiteCredentialRepository, SiteCredentialRepository>();

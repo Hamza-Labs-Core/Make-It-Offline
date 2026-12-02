@@ -159,6 +159,50 @@ public class InitializationService
         });
     }
 
+    /// <summary>
+    /// A large library is indexed for search after startup, as a job in the status bar, so that startup is not slower.
+    /// Until the job is done, searches use LIKE.
+    /// </summary>
+    private void StartSearchIndexBuild()
+    {
+        var jobs = _serviceProvider.GetService<IBackgroundJobService>();
+        var contextFactory = _serviceProvider.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<Data.MakeItOfflineDbContext>>();
+        if (contextFactory == null)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Models.BackgroundJob? job = null;
+            if (jobs != null)
+            {
+                job = await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => jobs.CreateDatabaseJob("Building search index"));
+            }
+
+            try
+            {
+                await using var context = await contextFactory.CreateDbContextAsync();
+                var result = await new Data.LibraryIndexSetup(context).BuildSearchIndexAsync();
+                Log.Information("Search index ready: {Videos} videos in {Elapsed} ms", result.Videos, result.ElapsedMilliseconds);
+                if (job != null)
+                {
+                    await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => jobs!.CompleteJob(job));
+                }
+            }
+            catch (Exception ex)
+            {
+                // Searches keep using LIKE; Settings > Rebuild search index tries again
+                Log.Error(ex, "Could not build the search index");
+                if (job != null)
+                {
+                    await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => jobs!.FailJob(job, ex.Message));
+                }
+            }
+        });
+    }
+
     private async Task LoadSettingsAsync()
     {
         await Task.Run(() =>
@@ -189,6 +233,10 @@ public class InitializationService
         {
             await dbService.InitializeAsync();
             Log.Information("Database initialized at: {Path}", dbService.GetDatabasePath());
+            if (dbService.SearchIndexPending)
+            {
+                StartSearchIndexBuild();
+            }
         }
 
         // Load the video player engine in the background once startup is done, so the first video opens instantly

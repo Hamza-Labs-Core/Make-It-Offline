@@ -35,7 +35,18 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
     {
         await AppFixture.EventuallyAsync(
             async () => (await app.RunAsync("text")).Contains($"{count} videos") || (await app.RunAsync("text")).Contains($"{count}videos"),
-            $"there are {count} videos");
+            $"there are {count} videos",
+            explain: async () => string.Join(" / ", (await app.RunAsync("text")).Split('\n').Where(l => l.Contains("videos"))));
+    }
+
+    /// <summary>The videos with a word that starts with the text in their title, description or uploader.</summary>
+    private async Task<int> CountMatchingAsync(string text)
+    {
+        await using var context = app.OpenDatabase();
+        var videos = context.Videos.Select(v => new { v.Title, v.Description, v.Uploader }).ToList();
+        return videos.Count(v => new[] { v.Title, v.Description, v.Uploader }
+            .SelectMany(field => System.Text.RegularExpressions.Regex.Split(field ?? string.Empty, @"[^\p{L}\p{N}]+"))
+            .Any(word => word.StartsWith(text, StringComparison.OrdinalIgnoreCase)));
     }
 
     private async Task<int> CountAsync()
@@ -53,6 +64,133 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
 
         await app.RunAsync("clear", "Search videos...");
         await WaitForFirstAsync("A seeded video 01");
+    }
+
+    [Fact]
+    public async Task Search_ShouldFindPartialWordsAndPhrases()
+    {
+        // A word finds longer words
+        await app.RunAsync("type", "Search videos...", "seed");
+        await WaitForCountAsync(await CountMatchingAsync("seed"));
+
+        // A phrase keeps its words together
+        await app.RunAsync("clear", "Search videos...");
+        await app.RunAsync("type", "Search videos...", "\"seeded video 07\"");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RowsAsync(List)) is [var only] && only.Contains("A seeded video 07"), "only the phrase is found");
+
+        // One field, and a word that leaves videos out
+        await app.RunAsync("clear", "Search videos...");
+        await app.RunAsync("type", "Search videos...", "uploader:even -\"video 02\"");
+        await using (var context = app.OpenDatabase())
+        {
+            await WaitForCountAsync(context.Videos.Count(v => v.Uploader != null && v.Uploader.ToLower().Contains("even")
+                                                             && !v.Title.Contains("video 02")));
+        }
+
+        await app.RunAsync("clear", "Search videos...");
+        await WaitForFirstAsync("A seeded video 01");
+    }
+
+    [Fact]
+    public async Task Search_ShouldSortByRelevance()
+    {
+        await app.RunAsync("type", "Search videos...", "seeded");
+        await AppFixture.EventuallyAsync(
+            async () => (await app.RunAsync("vm", "get", "Library.SelectedSort")).Trim() == "Relevance", "a search sorts by relevance");
+        await WaitForCountAsync(await CountMatchingAsync("seeded"));
+        (await app.RunAsync("get", "Sort by")).Should().Contain("Relevance");
+
+        await app.RunAsync("clear", "Search videos...");
+        (await app.RunAsync("vm", "get", "Library.SelectedSort")).Trim().Should().Be("Title", "the sort chosen before comes back");
+        await WaitForFirstAsync("A seeded video 01");
+    }
+
+    [Fact]
+    public async Task AdvancedFilters_ShouldNarrowTheList()
+    {
+        var after = DateTime.Today.AddDays(-5);
+        await app.RunAsync("click", "button:Filters");
+        try
+        {
+            await app.RunAsync("type", "textbox:Uploader", "Even uploader");
+            await app.RunAsync("set", "number:Longest (minutes)", "10");
+            await app.RunAsync("set", "Downloaded after", after.ToString("yyyy-MM-dd"));
+            await app.RunAsync("click", "button:Apply");
+
+            await using var context = app.OpenDatabase();
+            var expected = context.Videos.Count(v => v.Uploader == "Even uploader" && v.DurationSeconds <= 600 && v.DownloadedAt >= after);
+            expected.Should().BeGreaterThan(0);
+            await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length == expected, $"{expected} videos match");
+            (await app.RowsAsync(List)).Should().OnlyContain(r => r.Contains("Even uploader"));
+            (await app.RunAsync("vm", "get", "Library.Filters.ActiveCount")).Trim().Should().Be("3");
+        }
+        finally
+        {
+            await app.RunAsync("click", "button:Reset filters");
+            await app.RunAsync("click", "button:Filters");
+        }
+
+        await WaitForCountAsync(await CountAsync());
+    }
+
+    [Fact]
+    public async Task ResetFilters_ShouldShowAll()
+    {
+        await app.RunAsync("click", "button:Filters");
+        await app.RunAsync("type", "textbox:Uploader", "Odd uploader");
+        await app.RunAsync("set", "number:Longest (minutes)", "3");
+        await app.RunAsync("click", "button:Apply");
+        await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length == 2, "videos 01 and 03 match");
+
+        await app.RunAsync("click", "button:Reset filters");
+        await app.RunAsync("click", "button:Filters");
+
+        await WaitForCountAsync(await CountAsync());
+        (await app.RunAsync("vm", "get", "Library.Filters.ActiveCount")).Trim().Should().Be("0");
+    }
+
+    [Fact]
+    public async Task SavedSearch_ShouldReapplyFilters()
+    {
+        await app.RunAsync("type", "Search videos...", "seeded");
+        await app.RunAsync("click", "button:Filters");
+        await app.RunAsync("type", "textbox:Uploader", "Even uploader");
+        await app.RunAsync("click", "button:Save search…");
+        await app.RunAsync("type", "Saved search name", "Even seeded");
+        await app.RunAsync("click", "#SavedSearchDialog >> button:Save");
+        await app.RunAsync("wait", "button:Even seeded");
+        try
+        {
+            await using (var context = app.OpenDatabase())
+            {
+                context.SavedSearches.Should().ContainSingle(s => s.Name == "Even seeded" && s.FiltersJson!.Contains("Even uploader"));
+            }
+
+            await app.RunAsync("click", "button:Reset filters");
+            await app.RunAsync("clear", "Search videos...");
+            await WaitForCountAsync(await CountAsync());
+
+            await app.RunAsync("click", "button:Even seeded");
+
+            await using (var context = app.OpenDatabase())
+            {
+                await WaitForCountAsync(context.Videos.Count(v => v.Uploader == "Even uploader" && v.Title.ToLower().Contains("seeded")));
+            }
+
+            (await app.RunAsync("get", "Search videos...")).Should().Contain("seeded");
+            (await app.RunAsync("vm", "get", "Library.Filters.Uploader")).Should().Contain("Even uploader");
+        }
+        finally
+        {
+            await app.RunAsync("click", "button:Reset filters");
+            await app.RunAsync("click", "button:Filters");
+            await app.RunAsync("clear", "Search videos...");
+            await app.RunAsync("menu", "button:Even seeded", "Delete");
+            await app.RunAsync("wait", "button:Even seeded", "--gone");
+        }
+
+        await WaitForCountAsync(await CountAsync());
     }
 
     [Theory]

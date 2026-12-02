@@ -1,3 +1,5 @@
+using System;
+
 namespace MakeItOffline.Avalonia.Models;
 
 /// <summary>
@@ -58,8 +60,47 @@ public sealed record LibraryFilter
     /// <summary>Watched, unwatched or started videos.</summary>
     public WatchStateFilter WatchState { get; init; }
 
+    /// <summary>Advanced filter: part of the uploader's name.</summary>
+    public string? Uploader { get; init; }
+
+    /// <summary>Advanced filter: at least this long.</summary>
+    public int? MinDurationSeconds { get; init; }
+
+    /// <summary>Advanced filter: at most this long.</summary>
+    public int? MaxDurationSeconds { get; init; }
+
+    /// <summary>Advanced filter: a file at least this large.</summary>
+    public long? MinFileSizeBytes { get; init; }
+
+    /// <summary>Advanced filter: a file at most this large.</summary>
+    public long? MaxFileSizeBytes { get; init; }
+
+    /// <summary>Advanced filter: downloaded on this day or later.</summary>
+    public DateTime? DownloadedAfter { get; init; }
+
+    /// <summary>Advanced filter: downloaded on this day or earlier.</summary>
+    public DateTime? DownloadedBefore { get; init; }
+
+    /// <summary>Advanced filter: uploaded on this day or later.</summary>
+    public DateTime? UploadedAfter { get; init; }
+
+    /// <summary>Advanced filter: uploaded on this day or earlier.</summary>
+    public DateTime? UploadedBefore { get; init; }
+
+    /// <summary>Advanced filter: part of the quality, such as 1080p.</summary>
+    public string? Quality { get; init; }
+
+    /// <summary>Advanced filter: part of the format, such as mp4.</summary>
+    public string? Format { get; init; }
+
+    /// <summary>Whether any advanced filter is set.</summary>
+    public bool HasAdvancedFilters => !string.IsNullOrWhiteSpace(Uploader) || MinDurationSeconds != null || MaxDurationSeconds != null
+                                      || MinFileSizeBytes != null || MaxFileSizeBytes != null || DownloadedAfter != null
+                                      || DownloadedBefore != null || UploadedAfter != null || UploadedBefore != null
+                                      || !string.IsNullOrWhiteSpace(Quality) || !string.IsNullOrWhiteSpace(Format);
+
     /// <summary>Whether nothing is filtered.</summary>
     public bool IsEmpty => ChannelId == null && PlaylistId == null && !FavoritesOnly && Downloaded == null && Status == null
                            && string.IsNullOrWhiteSpace(SearchText) && LibraryFolderId == null && TagId == null
-                           && CollectionId == null && WatchState == WatchStateFilter.Any;
+                           && CollectionId == null && WatchState == WatchStateFilter.Any && !HasAdvancedFilters;
 }

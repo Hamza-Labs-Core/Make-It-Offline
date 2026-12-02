@@ -45,6 +45,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:All Videos");
 
         await LibraryFoldersAsync();
+        await SearchAndFiltersAsync();
 
         await DoAsync("click", "toggle:Select");
         await LookAsync();
@@ -85,6 +86,51 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("open", "notification");
         await LookAsync();
         await DoAsync("click", "button:Do it");
+    }
+
+    /// <summary>
+    /// The search help, the advanced filters, saving a search (with a refused name) and the saved search's menu.
+    /// </summary>
+    private async Task SearchAndFiltersAsync()
+    {
+        await DoAsync("type", "Search videos...", "seeded");
+        await DoAsync("click", "Search syntax help");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+
+        await DoAsync("click", "button:Filters");
+        await LookAsync();
+        await DoAsync("type", "textbox:Uploader", "Even uploader");
+        await DoAsync("click", "button:Apply");
+        await DoAsync("click", "button:Save search…");
+        await DoAsync("click", "#SavedSearchDialog >> button:Save");
+        await LookAsync();
+        await DoAsync("type", "Saved search name", "Tour search");
+        await DoAsync("click", "#SavedSearchDialog >> button:Save");
+        await DoAsync("wait", "button:Tour search");
+
+        await DoAsync("click", "button:Reset filters");
+        await DoAsync("clear", "Search videos...");
+        await DoAsync("click", "button:Tour search");
+        await DoAsync("contextmenu", "button:Tour search");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "button:Tour search", "Pin to top");
+        await DoAsync("contextmenu", "button:Tour search");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "button:Tour search", "Rename…");
+        await LookAsync();
+        await DoAsync("click", "#SavedSearchDialog >> button:Cancel");
+        await DoAsync("menu", "button:Tour search", "Delete");
+        await DoAsync("wait", "button:Tour search", "--gone");
+
+        await DoAsync("click", "expander:Saved searches");
+        await LookAsync();
+        await DoAsync("click", "expander:Saved searches");
+        await DoAsync("click", "button:Reset filters");
+        await DoAsync("click", "button:Filters");
+        await DoAsync("clear", "Search videos...");
     }
 
     /// <summary>
@@ -447,6 +493,9 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await ProfilesAsync();
         await BackupsAsync();
+        await DoAsync("click", "button:Rebuild search index");
+        await DoAsync("wait", "text:Search index rebuilt");
+        await LookAsync();
         await ImportVpnForCoverageAsync();
         await DoAsync("click", "expander:Advanced: manual external gateways");
         await DoAsync("click", "expander:Advanced: SponsorBlock server");
@@ -544,16 +593,6 @@ internal sealed class Tour(AppFixture app)
 
             await DoAsync("close");
         }
-
-        await DoAsync("open", "search");
-        await DoAsync("type", "textbox:Search videos...", "A seeded");
-        await DoAsync("sleep", "1");
-        await LookAsync();
-        await DoAsync("click", "button:Filters");
-        await DoAsync("vm", "run", "Search.SaveSearch", "Tour");
-        await LookAsync();
-        await DoAsync("click", "button:Delete");
-        await DoAsync("close");
 
         await DoAsync("open", "tags");
         await DoAsync("type", "textbox:Add tag...", "tour");

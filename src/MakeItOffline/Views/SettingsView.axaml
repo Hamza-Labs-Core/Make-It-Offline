@@ -461,6 +461,30 @@
                        Padding="12,4"/>
             </StackPanel>
 
+            <!-- Search index: written again from the videos when searches miss videos -->
+            <StackPanel Spacing="6"
+                        DataContext="{Binding SearchIndex}"
+                        x:DataType="settingsvm:SearchIndexSettingsViewModel">
+                <Button Content="Rebuild search index"
+                        Command="{Binding RebuildSearchIndexCommand}"
+                        ToolTip.Tip="Index every video's title, description and uploader again, for when the Library search misses videos"
+                        Classes="SecondaryButton"
+                        Padding="12,4"/>
+                <ProgressBar IsIndeterminate="True"
+                             IsVisible="{Binding IsBusy}"
+                             Height="4"/>
+                <StackPanel Spacing="6"
+                            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock x:Name="SearchIndexStatus"
+                               Text="{Binding StatusText}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"/>
+                    <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy result"
+                                         IsVisible="{Binding IsError}"/>
+                </StackPanel>
+            </StackPanel>
+
             <!-- Backups -->
             <StackPanel Spacing="8" Margin="0,8,0,0"
                         DataContext="{Binding Backups}"
