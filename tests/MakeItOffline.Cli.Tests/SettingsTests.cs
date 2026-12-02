@@ -492,6 +492,7 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         settings.ManagedVpnRoutes.Select(route => route.Port).Should().OnlyHaveUniqueItems();
         File.ReadAllText(app.SettingsPath).Should().NotContain("private-one").And.NotContain("public-one");
 
+        await app.RunAsync("wait", "button:Remove one VPN server", "--timeout", "30");
         await app.RunAsync("click", "button:Remove one VPN server");
         await AppFixture.EventuallyAsync(
             () => Task.FromResult(app.ReadSettings().ManagedVpnRoutes.Count == 1), "the first imported route is removed");

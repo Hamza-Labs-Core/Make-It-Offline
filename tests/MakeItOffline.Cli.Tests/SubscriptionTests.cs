@@ -11,6 +11,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await app.RunAsync("home");
+        await app.DismissNoticesAsync();
         await app.RunAsync("open", "subscriptions");
         await app.RunAsync("click", "tab:Channels");
         await app.RunAsync("clear", "textbox:Search channels and playlists...");

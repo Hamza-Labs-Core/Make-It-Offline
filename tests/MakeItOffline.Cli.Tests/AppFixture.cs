@@ -152,6 +152,16 @@ public sealed class AppFixture : IAsyncLifetime
 
     public Task<(int Code, string Output, string Error)> TryRunAsync(params string[] args) => TryRunWithEnvAsync(null, args);
 
+    /// <summary>
+    /// Closes the notices an earlier test left in the corner (they cover the controls under them until they time out).
+    /// </summary>
+    public async Task DismissNoticesAsync()
+    {
+        for (var i = 0; i < 10 && (await TryRunAsync("click", "button:Dismiss")).Code == 0; i++)
+        {
+        }
+    }
+
     private async Task<(int Code, string Output, string Error)> TryRunWithEnvAsync(
         IReadOnlyDictionary<string, string?>? environment,
         params string[] args)

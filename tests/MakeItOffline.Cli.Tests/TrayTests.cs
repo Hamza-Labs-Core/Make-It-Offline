@@ -14,12 +14,14 @@ public sealed class TrayTests(AppFixture app) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await app.RunAsync("home");
+        await app.DismissNoticesAsync();
     }
 
     public async Task DisposeAsync()
     {
         await app.RunAsync("vm", "run", "Tray.ShowWindow");
         await AppFixture.EventuallyAsync(async () => (await app.RunAsync("status")).StartsWith("ready"), "the window is shown");
+        await app.DismissNoticesAsync();
         await app.RunAsync("open", "settings", "General");
         await app.RunAsync("set", "Close to tray", "off");
         await app.RunAsync("set", "Download finished", "on");

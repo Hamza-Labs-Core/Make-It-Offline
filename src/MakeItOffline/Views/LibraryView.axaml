@@ -49,6 +49,8 @@
             MaxWidth="400"
             Margin="12,12,0,12"
             IsVisible="{Binding IsSidebarVisible}">
+      <!-- The whole sidebar scrolls when its sections hold more than the window; the channel list scrolls on its own -->
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <DockPanel Margin="10">
       <!-- Library section: system views like Tartube's system folders, with counts -->
       <Expander DockPanel.Dock="Top"
@@ -88,7 +90,7 @@
                   Margin="8,4,0,0" />
         </StackPanel>
       </Expander>
-      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
+      <Grid RowDefinitions="Auto,Auto,Auto,Auto">
         <!-- Header -->
         <TextBlock Grid.Row="0"
                    Text="Channels"
@@ -117,6 +119,7 @@
 
         <!-- Channel List -->
         <ListBox Grid.Row="2"
+                 MaxHeight="320"
                  ItemsSource="{Binding Channels}"
                  SelectedItem="{Binding SelectedChannel}"
                  Background="Transparent"
@@ -223,8 +226,9 @@
           </ListBox.Styles>
         </ListBox>
 
+        <StackPanel Grid.Row="3">
         <!-- Library folders: groups of videos inside the app, not folders on disk -->
-        <Expander Grid.Row="3"
+        <Expander
                   x:Name="LibraryFoldersSection"
                   Header="Library folders"
                   IsExpanded="{Binding IsLibraryFoldersSectionOpen}"
@@ -245,7 +249,7 @@
         </Expander>
 
         <!-- Saved searches: a click shows what they found -->
-        <Expander Grid.Row="4"
+        <Expander
                   x:Name="SavedSearchesSection"
                   Header="Saved searches"
                   IsExpanded="{Binding IsSavedSearchesSectionOpen}"
@@ -302,10 +306,12 @@
           </StackPanel>
         </Expander>
         <!-- Tags and collections: start closed -->
-        <controls:LibraryTagsSection Grid.Row="5" Margin="0,4,0,0" />
-        <controls:LibraryCollectionsSection Grid.Row="6" Margin="0,4,0,0" />
+        <controls:LibraryTagsSection Margin="0,4,0,0" />
+        <controls:LibraryCollectionsSection Margin="0,4,0,0" />
+        </StackPanel>
       </Grid>
       </DockPanel>
+      </ScrollViewer>
     </Border>
 
     <!-- Resizable Splitter -->
