@@ -341,55 +341,8 @@ public class SettingsDefaultsTests
     }
 }
 
-public class SettingsMigrationTests
+public class SettingsServiceWriteTests
 {
-    [Fact]
-    public void AllLanguagesUnderAutoDownload_ShouldBecomeEveryCreatorLanguage()
-    {
-        var settings = new AppSettings();
-        settings.Subtitle.AutoDownload = true;
-        settings.Subtitle.DownloadAllLanguages = true;
-        settings.Download.WriteSubtitles = false;
-
-        var changes = SettingsMigration.Apply(settings);
-
-        changes.Should().ContainSingle();
-        settings.Subtitle.AutoDownload.Should().BeFalse();
-        settings.Subtitle.DownloadAllLanguages.Should().BeFalse();
-        settings.Download.WriteSubtitles.Should().BeTrue();
-    }
-
-    [Fact]
-    public void ChosenLanguages_ShouldStayAsTheyAre()
-    {
-        var settings = new AppSettings();
-        settings.Subtitle.AutoDownload = true;
-        settings.Subtitle.PreferredLanguages = ["en", "de"];
-
-        SettingsMigration.Apply(settings).Should().BeEmpty();
-        settings.Subtitle.AutoDownload.Should().BeTrue();
-        settings.Subtitle.PreferredLanguages.Should().Equal("en", "de");
-    }
-
-    [Fact]
-    public void SettingsService_ShouldMigrateWhenLoading()
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"settings-migrate-{Guid.NewGuid():N}.json");
-        try
-        {
-            File.WriteAllText(path, """{"Subtitle":{"AutoDownload":true,"DownloadAllLanguages":true},"Download":{"WriteSubtitles":false}}""");
-
-            var settings = new SettingsService(path).Settings;
-
-            settings.Subtitle.AutoDownload.Should().BeFalse();
-            settings.Download.WriteSubtitles.Should().BeTrue();
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
     [Fact]
     public async Task SettingsService_ShouldReplaceTheFileWhole()
     {

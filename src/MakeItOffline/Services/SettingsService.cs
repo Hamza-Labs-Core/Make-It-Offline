@@ -70,7 +70,8 @@ public class SettingsService : ISettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = File.ReadAllText(_settingsPath);
-                return Migrate(JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions) ?? new AppSettings());
+                var settings = JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions);
+                return settings ?? new AppSettings();
             }
         }
         catch (Exception ex)
@@ -92,7 +93,8 @@ public class SettingsService : ISettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = await File.ReadAllTextAsync(_settingsPath);
-                return Migrate(JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions) ?? new AppSettings());
+                var settings = JsonSerializer.Deserialize<AppSettings>(json, _jsonOptions);
+                return settings ?? new AppSettings();
             }
         }
         catch (Exception ex)
@@ -183,16 +185,6 @@ public class SettingsService : ISettingsService
     }
 
     private const int MoveAttempts = 5;
-
-    private AppSettings Migrate(AppSettings settings)
-    {
-        foreach (var change in SettingsMigration.Apply(settings))
-        {
-            _logger.LogInformation("Settings brought up to date: {Change}", change);
-        }
-
-        return settings;
-    }
 
     /// <summary>
     /// Reset settings to defaults

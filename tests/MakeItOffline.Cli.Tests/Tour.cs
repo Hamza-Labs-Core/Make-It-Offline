@@ -462,16 +462,9 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("set", "SponsorBlock", "Off");
 
         await DoAsync("click", "item:Subtitles");
-        await DoAsync("set", "Subtitles to save", "Only the languages I choose");
-        await DoAsync("set", "Add a language", "French");
-        await DoAsync("click", "button:Add language");
-        await DoAsync("set", "Subtitle format", "SRT (SubRip, plays almost everywhere)");
+        await DoAsync("set", "Save only chosen subtitle languages", "on");
         await LookAsync();
-        await DoAsync("click", "button:Move French up");
-        await DoAsync("click", "button:Move French down");
-        await DoAsync("click", "button:Remove French");
-        await DoAsync("set", "Subtitle format", "Best available (no conversion)");
-        await DoAsync("set", "Subtitles to save", "Every language the creator uploaded");
+        await DoAsync("set", "Save only chosen subtitle languages", "off");
 
         await DoAsync("click", "item:Subscriptions");
         await LookAsync();
@@ -580,7 +573,7 @@ internal sealed class Tour(AppFixture app)
     {
         foreach (var screen in new[]
                  {
-                     "player", "translation-settings"
+                     "player", "subtitle-settings", "translation-settings"
                  })
         {
             await DoAsync("open", screen);

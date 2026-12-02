@@ -14,19 +14,18 @@
         <!-- Search -->
         <Border Grid.Row="0" Grid.ColumnSpan="2" Padding="16,10" BorderThickness="0,0,0,1"
                 BorderBrush="{DynamicResource BorderBrush}">
-            <TextBox Name="SearchBox"
-                     AutomationProperties.Name="Search settings"
-                     Watermark="Search settings, like &quot;proxy&quot; or &quot;subtitles&quot;"
-                     Text="{Binding SettingsScreen.SearchText}"
-                     KeyDown="SearchBox_KeyDown">
-                <TextBox.InnerRightContent>
-                    <Button Content="✕" Classes="RowAction" Padding="8,0" MinHeight="0"
-                            AutomationProperties.Name="Clear search"
-                            ToolTip.Tip="Clear the search (Esc)"
-                            IsVisible="{Binding SettingsScreen.IsSearching}"
-                            Command="{Binding SettingsScreen.ClearSearchCommand}"/>
-                </TextBox.InnerRightContent>
-            </TextBox>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Name="SearchBox" Grid.Column="0"
+                         AutomationProperties.Name="Search settings"
+                         Watermark="Search settings, like &quot;proxy&quot; or &quot;subtitles&quot;"
+                         Text="{Binding SettingsScreen.SearchText}"
+                         KeyDown="SearchBox_KeyDown"/>
+                <Button Grid.Column="1" Content="Clear" Classes="SecondaryButton"
+                        AutomationProperties.Name="Clear search"
+                        ToolTip.Tip="Show all settings again (Esc)"
+                        IsVisible="{Binding SettingsScreen.IsSearching}"
+                        Command="{Binding SettingsScreen.ClearSearchCommand}"/>
+            </Grid>
         </Border>
 
         <!-- Pages, on the left; a drop-down instead in a narrow window -->
@@ -41,7 +40,6 @@
             <ListBox.Styles>
                 <Style Selector="ListBoxItem" x:DataType="settingsvm:SettingsCategory">
                     <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
-                    <Setter Property="ToolTip.Tip" Value="{Binding Description}"/>
                 </Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>

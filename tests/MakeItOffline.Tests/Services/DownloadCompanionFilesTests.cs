@@ -45,6 +45,34 @@ public sealed class DownloadCompanionFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task Download_WithProxyAndSpeedLimitInSettings_ShouldPassThemToYtDlp()
+    {
+        var settings = new AppSettings { DownloadFolder = _folder };
+        settings.Proxy = new ProxySettings { IsEnabled = true, ProxyType = ProxyType.Socks5, Host = "proxy.invalid", Port = 1080 };
+        settings.Bandwidth.LimitEnabled = true;
+        settings.Bandwidth.LimitKbps = 2048;
+        var runner = new FakeYtDlpRunner { DownloadHandler = SucceedWithFile("Video.webm") };
+
+        await CreateService(settings, runner).DownloadVideoAsync(Item());
+
+        var options = runner.DownloadCalls.First().Options!;
+        options.Proxy.Should().Be("socks5://proxy.invalid:1080");
+        options.ToString().Should().Contain("--limit-rate \"2048K\"");
+    }
+
+    [Fact]
+    public async Task Download_WithAnUnfinishedProxy_ShouldNotUseIt()
+    {
+        var settings = new AppSettings { DownloadFolder = _folder };
+        settings.Proxy = new ProxySettings { IsEnabled = true, ProxyType = ProxyType.Http };
+        var runner = new FakeYtDlpRunner { DownloadHandler = SucceedWithFile("Video.webm") };
+
+        await CreateService(settings, runner).DownloadVideoAsync(Item());
+
+        runner.DownloadCalls.First().Options!.Proxy.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
     public async Task Download_WithCompanionFilesTurnedOff_ShouldSaveOnlyTheVideo()
     {
         var settings = new AppSettings { DownloadFolder = _folder };

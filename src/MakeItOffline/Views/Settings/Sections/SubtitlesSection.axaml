@@ -1,100 +1,38 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
-             xmlns:models="using:MakeItOffline.Avalonia.Models"
              xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
-             xmlns:settingsvm="using:MakeItOffline.Avalonia.ViewModels.Settings"
              x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.SubtitlesSection"
              x:DataType="vm:MainWindowViewModel">
 
-    <!-- Subtitles: one choice of which subtitles are saved, then the details of that choice.
-         Subtitle languages and format per channel belong here too. -->
-    <StackPanel DataContext="{Binding SettingsScreen.Subtitles}" x:DataType="settingsvm:SubtitleSettingsViewModel">
-        <settings:SettingRow Title="Subtitles to save"
-                             Description="Subtitles are saved as files next to each video."
-                             Keywords="captions cc languages srt vtt closed">
-            <ComboBox AutomationProperties.Name="Subtitles to save" Width="280"
-                      ItemsSource="{Binding Choices}" SelectedItem="{Binding SelectedChoice}"/>
+    <!-- Subtitles: which subtitles are saved with each video. These rows show the existing subtitle settings
+         as they are; the subtitle model of feat/profiles-subtitles (SubtitleSettingsPanel bound to
+         MainWindowViewModel.Subtitles) replaces them. Subtitle languages and format per channel belong here too. -->
+    <StackPanel>
+        <settings:SettingRow Title="Save subtitles in every language the creator uploaded"
+                             Description="Saved as files next to the video. Machine-made captions and live chat are left out."
+                             Keywords="captions cc languages all creator">
+            <ToggleSwitch AutomationProperties.Name="Save subtitles in every language" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Download.WriteSubtitles}"/>
         </settings:SettingRow>
-        <TextBlock Classes="SettingsNote" Margin="0,8,0,0" Text="{Binding Summary}"/>
-
-        <StackPanel IsVisible="{Binding IsChoosingLanguages}">
-            <TextBlock Classes="SettingsGroupTitle" Text="Languages"/>
-            <settings:SettingRow Classes="Stacked" Title="Languages to save"
-                                 Description="The first one is preferred when a video has several."
-                                 Keywords="language english preferred order">
-                <StackPanel Spacing="6">
-                    <ItemsControl Name="LanguageList" ItemsSource="{Binding PreferredLanguages}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="models:SubtitleLanguage">
-                                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" Margin="0,2">
-                                    <TextBlock Grid.Column="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                                        <Run Text="{Binding Name}"/>
-                                        <Run Text="{Binding Code, StringFormat=' ({0})'}" Foreground="{DynamicResource TextTertiaryBrush}"/>
-                                    </TextBlock>
-                                    <Button Grid.Column="1" Content="↑" Classes="RowAction"
-                                            AutomationProperties.Name="{Binding Name, StringFormat='Move {0} up'}"
-                                            ToolTip.Tip="Prefer this language more"
-                                            Command="{Binding $parent[ItemsControl].((settingsvm:SubtitleSettingsViewModel)DataContext).MoveLanguageUpCommand}"
-                                            CommandParameter="{Binding}"/>
-                                    <Button Grid.Column="2" Content="↓" Classes="RowAction"
-                                            AutomationProperties.Name="{Binding Name, StringFormat='Move {0} down'}"
-                                            ToolTip.Tip="Prefer this language less"
-                                            Command="{Binding $parent[ItemsControl].((settingsvm:SubtitleSettingsViewModel)DataContext).MoveLanguageDownCommand}"
-                                            CommandParameter="{Binding}"/>
-                                    <Button Grid.Column="3" Content="Remove" Classes="RowAction Danger"
-                                            AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}"
-                                            Command="{Binding $parent[ItemsControl].((settingsvm:SubtitleSettingsViewModel)DataContext).RemoveLanguageCommand}"
-                                            CommandParameter="{Binding}"/>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock Classes="SettingsNote" Text="No languages yet. Add one below."
-                               IsVisible="{Binding HasNoLanguages}"/>
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <ComboBox Grid.Column="0" AutomationProperties.Name="Add a language"
-                                  PlaceholderText="Choose a language" HorizontalAlignment="Stretch"
-                                  ItemsSource="{Binding AvailableLanguages}"
-                                  SelectedItem="{Binding SelectedLanguageToAdd}">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:SubtitleLanguage">
-                                    <TextBlock Text="{Binding Name}"/>
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <Button Grid.Column="1" Content="Add" Classes="SecondaryButton"
-                                AutomationProperties.Name="Add language"
-                                Command="{Binding AddLanguageCommand}"/>
-                    </Grid>
-                </StackPanel>
-            </settings:SettingRow>
-            <settings:SettingRow Title="Include machine-made captions"
+        <settings:SettingRow Title="Save only chosen languages instead"
+                             Description="Uses the preferred languages and format of the subtitle settings in place of the row above."
+                             Keywords="captions cc languages preferred chosen auto download">
+            <ToggleSwitch AutomationProperties.Name="Save only chosen subtitle languages" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Subtitle.AutoDownload}"/>
+        </settings:SettingRow>
+        <StackPanel IsVisible="{Binding Settings.Subtitle.AutoDownload}">
+            <settings:SettingRow Classes="Nested" Title="Include machine-made captions"
                                  Description="Captions the site made by itself when there are none written by a person. Often inaccurate."
                                  Keywords="automatic auto generated asr captions">
                 <ToggleSwitch AutomationProperties.Name="Include machine-made captions" OnContent="" OffContent=""
-                              IsChecked="{Binding IncludeAutoGenerated}"/>
+                              IsChecked="{Binding Settings.Subtitle.IncludeAutoGenerated}"/>
             </settings:SettingRow>
-            <settings:SettingRow Title="Also put them inside the video file"
+            <settings:SettingRow Classes="Nested" Title="Also put them inside the video file"
                                  Description="Players show them without a separate file. Needs FFmpeg."
                                  Keywords="embed mkv mp4 inside">
                 <ToggleSwitch AutomationProperties.Name="Also put subtitles inside the video file" OnContent="" OffContent=""
-                              IsChecked="{Binding EmbedInVideo}"/>
-            </settings:SettingRow>
-
-            <TextBlock Classes="SettingsGroupTitle" Text="File format"/>
-            <settings:SettingRow Title="Subtitle format"
-                                 Description="Which format to ask the site for first."
-                                 Keywords="srt vtt ass ssa ttml format">
-                <ComboBox AutomationProperties.Name="Subtitle format" Width="280"
-                          ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}"/>
-            </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Convert when the site doesn't have this format"
-                                 Description="Turns other formats into the chosen one with FFmpeg."
-                                 Keywords="convert ffmpeg"
-                                 IsVisible="{Binding CanConvert}">
-                <ToggleSwitch AutomationProperties.Name="Convert subtitles to the chosen format" OnContent="" OffContent=""
-                              IsChecked="{Binding ConvertToPreferredFormat}"/>
+                              IsChecked="{Binding Settings.Subtitle.EmbedInVideo}"/>
             </settings:SettingRow>
         </StackPanel>
     </StackPanel>

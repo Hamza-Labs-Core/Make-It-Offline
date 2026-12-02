@@ -71,9 +71,8 @@ public partial class SubtitleSettings : ObservableObject
         // Specify languages
         if (DownloadAllLanguages)
         {
-            // Live chat is a "subtitle" track too; it can be huge and is never wanted as a subtitle
             options.Add("--sub-langs");
-            options.Add("all,-live_chat");
+            options.Add("all");
         }
         else if (PreferredLanguages.Count > 0)
         {

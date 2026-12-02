@@ -50,7 +50,6 @@ public partial class SettingsViewModel : ViewModelBase
         _logger = logger ?? LoggerService.ForContext<SettingsViewModel>();
         _saver = new SettingsAutoSaver(getSettings, save, validator, _logger);
         _startTimer = startTimer ?? StartDispatcherTimer;
-        Subtitles = new SubtitleSettingsViewModel(getSettings);
         _selectedCategory = Categories[0];
         Problems.Update(_saver.Accept());
     }
@@ -76,9 +75,6 @@ public partial class SettingsViewModel : ViewModelBase
         new(SettingsSection.Advanced, "Advanced", "Logging, reset everything",
             "M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z")
     ];
-
-    /// <summary>The Subtitles page.</summary>
-    public SubtitleSettingsViewModel Subtitles { get; }
 
     /// <summary>The problem of each checked field.</summary>
     public SettingsProblems Problems { get; } = new();
@@ -307,7 +303,6 @@ public partial class SettingsViewModel : ViewModelBase
 
     private void AfterReset(SettingsSection? section)
     {
-        Subtitles.Refresh();
         OnPropertyChanged(nameof(DelayBetweenDownloadsSeconds));
         OnPropertyChanged(nameof(SelectedCookieBrowser));
         OnPropertyChanged(nameof(SelectedProxyType));

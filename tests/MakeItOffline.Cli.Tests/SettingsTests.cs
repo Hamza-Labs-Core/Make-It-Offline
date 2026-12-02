@@ -86,7 +86,7 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("set", "Maximum speed", "2048");
 
         await PageAsync("Subtitles");
-        await app.RunAsync("set", "Subtitles to save", "Only the languages I choose");
+        await app.RunAsync("check", "Save only chosen subtitle languages");
         await app.RunAsync("uncheck", "Include machine-made captions");
         await app.RunAsync("check", "Also put subtitles inside the video file");
 
@@ -127,7 +127,7 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("check", "Include beta releases");
         await app.RunAsync("uncheck", "Auto-update yt-dlp");
         await PageAsync("Subtitles");
-        await app.RunAsync("set", "Subtitles to save", "Every language the creator uploaded");
+        await app.RunAsync("uncheck", "Save only chosen subtitle languages");
         await PageAsync("Network");
         await app.RunAsync("set", "Browser Cookies", "Don't use cookies");
         await app.RunAsync("uncheck", "Limit download speed");
@@ -215,25 +215,17 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SubtitleLanguages_ShouldBeChosenAndSaved()
+    public async Task Subtitles_ShouldBeSavedAndReset()
     {
         await PageAsync("Subtitles");
-        await app.RunAsync("set", "Subtitles to save", "Only the languages I choose");
-        await app.RunAsync("set", "Add a language", "German");
-        await app.RunAsync("click", "button:Add language");
-        await app.RunAsync("set", "Subtitle format", "VTT (WebVTT)");
+        await app.RunAsync("uncheck", "Save subtitles in every language");
         await SaveAsync();
+        app.ReadSettings().Download.WriteSubtitles.Should().BeFalse();
 
-        var subtitle = app.ReadSettings().Subtitle;
-        subtitle.AutoDownload.Should().BeTrue();
-        subtitle.PreferredLanguages.Should().Contain("de");
-        subtitle.Format.ToString().Should().Be("VTT");
-
-        await app.RunAsync("click", "button:Remove German");
         await app.RunAsync("click", "button:Reset Subtitles to defaults");
         await SaveAsync();
-        app.ReadSettings().Subtitle.AutoDownload.Should().BeFalse();
         app.ReadSettings().Download.WriteSubtitles.Should().BeTrue();
+        app.ReadSettings().Subtitle.AutoDownload.Should().BeFalse();
     }
 
     [Fact]

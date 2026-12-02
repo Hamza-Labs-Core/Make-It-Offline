@@ -1062,6 +1062,7 @@ public class DownloadService
 
         options.AddCustomOption("--encoding", "utf-8");
         ApplyCookieAuthenticationFromSettings(options);
+        ApplyNetworkSettings(options, limitSpeed: false);
         ApplyJavaScriptRuntime(options);
 
         return options;
@@ -1125,6 +1126,7 @@ public class DownloadService
 
         // Apply cookie authentication from settings (for YouTube bot detection bypass)
         ApplyCookieAuthenticationFromSettings(options);
+        ApplyNetworkSettings(options, limitSpeed: true);
         ApplyJavaScriptRuntime(options);
 
         // YoutubeDLSharp asks for the name of the file, which makes yt-dlp silent, and for files without ".part"
@@ -1545,20 +1547,6 @@ public class DownloadService
 
         ApplyCustomArguments(profile, options);
 
-        // Apply bandwidth limiting options
-        var bandwidthOptions = GetBandwidthOptionsFromSettings();
-        if (bandwidthOptions.Count > 0)
-        {
-            _logger.LogDebug("Applying bandwidth limiting: {BandwidthOptions}", string.Join(" ", bandwidthOptions));
-        }
-
-        // Apply proxy settings
-        var proxyOptions = GetProxyOptionsFromSettings();
-        if (proxyOptions.Count > 0)
-        {
-            _logger.LogDebug("Applying proxy settings: {ProxyOptions}", string.Join(" ", proxyOptions));
-        }
-
         // Apply cookie authentication settings
         var cookieOptions = GetCookieOptionsFromSettings();
         if (cookieOptions.Count > 0)
@@ -1906,6 +1894,26 @@ public class DownloadService
         }
 
         return _settings.Bandwidth.ToYtDlpOptions();
+    }
+
+    /// <summary>
+    /// The speed limit and proxy of Settings → Network. A VPN route chosen for the download replaces the proxy later.
+    /// </summary>
+    private void ApplyNetworkSettings(OptionSet options, bool limitSpeed)
+    {
+        var bandwidthOptions = limitSpeed ? GetBandwidthOptionsFromSettings() : [];
+        if (bandwidthOptions.Count == 2)
+        {
+            options.AddCustomOption(bandwidthOptions[0], bandwidthOptions[1]);
+            _logger.LogDebug("Applying bandwidth limiting: {BandwidthOptions}", string.Join(" ", bandwidthOptions));
+        }
+
+        var proxyOptions = GetProxyOptionsFromSettings();
+        if (proxyOptions.Count == 2)
+        {
+            options.Proxy = proxyOptions[1];
+            _logger.LogDebug("Applying proxy settings: {ProxyDescription}", _settings.Proxy.GetDescription());
+        }
     }
 
     /// <summary>
