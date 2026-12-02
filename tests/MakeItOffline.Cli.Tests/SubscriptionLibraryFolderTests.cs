@@ -20,9 +20,16 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
 
     public Task DisposeAsync() => Task.CompletedTask;
 
+    private async Task<string?> DownloadFolderOfSeededChannelAsync()
+    {
+        await using var context = app.OpenDatabase();
+        return (await context.Channels.AsNoTracking().SingleAsync(c => c.Name == "Seeded channel")).DownloadFolder;
+    }
+
     [Fact]
     public async Task ChannelMenu_ShouldAddToLibraryFolder()
     {
+        var downloadFolderBefore = await DownloadFolderOfSeededChannelAsync();
         try
         {
             await app.RunAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
@@ -46,7 +53,7 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
                 var channel = await context.Channels.AsNoTracking().SingleAsync(c => c.Name == "Seeded channel");
                 var folder = await context.Folders.AsNoTracking().SingleAsync(f => f.Name == "Subscribed music");
                 channel.LibraryFolderId.Should().Be(folder.Id);
-                channel.DownloadFolder.Should().BeNull("library folders never change where files go");
+                channel.DownloadFolder.Should().Be(downloadFolderBefore, "library folders never change where files go");
             }
 
             // The Library's tree shows the channel inside the folder

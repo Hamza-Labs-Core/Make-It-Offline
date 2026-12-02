@@ -56,6 +56,12 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         return (await context.Folders.AsNoTracking().SingleAsync(f => f.Name == name)).Id;
     }
 
+    private async Task<string?> DownloadFolderOfSeededChannelAsync()
+    {
+        await using var context = app.OpenDatabase();
+        return (await context.Channels.AsNoTracking().SingleAsync(c => c.Name == "Seeded channel")).DownloadFolder;
+    }
+
     [Fact]
     public async Task DragVideo_ShouldAddItToTheFolder()
     {
@@ -277,6 +283,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task ChannelInLibraryFolder_ShouldShowItsVideos()
     {
+        var downloadFolderBefore = await DownloadFolderOfSeededChannelAsync();
         await app.SeedLibraryFolderVideoAsync("A seeded video 02", "Channel folder");
         await ReloadFoldersAsync();
         try
@@ -308,7 +315,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
             {
                 var channel = await context.Channels.AsNoTracking().SingleAsync(c => c.Name == "Seeded channel");
                 channel.LibraryFolderId.Should().Be(await FolderIdAsync("Channel folder"));
-                channel.DownloadFolder.Should().BeNull("library folders never change where files go");
+                channel.DownloadFolder.Should().Be(downloadFolderBefore, "library folders never change where files go");
             }
 
             await app.RunAsync("menu", "item:Seeded channel", "Remove channel from library folder");
