@@ -443,13 +443,16 @@ internal sealed class Tour(AppFixture app)
 
     private async Task SettingsAsync()
     {
-        await DoAsync("open", "settings");
+        await DoAsync("open", "settings", "General");
 
         // General: the clipboard options that depend on others
+        var watching = (await app.RunAsync("get", "Watch the clipboard for video links")).Trim();
+        await DoAsync("set", "Watch the clipboard for video links", "on");
         await LookAsync();
         await DoAsync("set", "Check the clipboard all the time", "on");
         await LookAsync();
         await DoAsync("set", "Check the clipboard all the time", "off");
+        await DoAsync("set", "Watch the clipboard for video links", watching);
 
         await DoAsync("click", "item:Downloads");
         await DoAsync("set", "expander:Advanced: unfinished files", "on");
