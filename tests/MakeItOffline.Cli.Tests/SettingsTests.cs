@@ -28,6 +28,7 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task RebuildSearchIndex_ShouldReportDone()
     {
+        await PageAsync("Library & storage");
         await app.RunAsync("click", "button:Rebuild search index");
         await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("Search index rebuilt:"), "the rebuild is reported");
 

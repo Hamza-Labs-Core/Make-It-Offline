@@ -361,6 +361,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
+            await Workflows.RestoreDownloadFolderAsync(app);
             await app.ForgetLibraryFoldersAsync("Imported Music");
             await app.ForgetChannelsAtAsync("@folderimp");
             await app.RunAsync("home");

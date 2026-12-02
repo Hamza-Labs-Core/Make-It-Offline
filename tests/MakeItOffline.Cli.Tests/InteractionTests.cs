@@ -222,6 +222,8 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "button:Start Import", "--timeout", "60");
         await app.RunAsync("wait", "text:Import Successful", "--timeout", "60");
         await app.RunAsync("click", "button:Close");
+        await Workflows.RestoreDownloadFolderAsync(app);
+        app.ReadSettings().DownloadFolder.Should().Be(app.Downloads);
 
         await using var context = app.OpenDatabase();
         context.Channels.Should().ContainSingle(c => c.Name == "Channel of imported" && c.IsSubscribed);

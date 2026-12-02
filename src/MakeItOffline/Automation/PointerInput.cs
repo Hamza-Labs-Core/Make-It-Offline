@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace MakeItOffline.Avalonia.Automation;
@@ -63,14 +64,17 @@ public static class PointerInput
 
     /// <summary>
     /// Press the mouse on <paramref name="source"/>, move it onto <paramref name="target"/> step by step and let go there.
-    /// For a tree item, its own line is the target, not the items inside it.
+    /// For a tree item, its own line is the target, not the items inside it. The target is found after the press, as a
+    /// person aims after it: pressing can move things (choosing a library folder shows "All Videos" above the tree).
     /// </summary>
     public static async Task DragToAsync(Visual source, Visual target)
     {
         var (root, start) = GetCenter(HeaderOf(source));
-        var (_, end) = GetCenter(HeaderOf(target));
         Send(root, RawPointerEventType.Move, start);
         Send(root, RawPointerEventType.LeftButtonDown, start, RawInputModifiers.LeftMouseButton);
+        await Task.Delay(StepDelay);
+        Dispatcher.UIThread.RunJobs();
+        var (_, end) = GetCenter(HeaderOf(target));
 
         for (var step = 1; step <= DragSteps; step++)
         {

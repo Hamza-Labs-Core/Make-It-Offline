@@ -266,6 +266,7 @@ public sealed class LibraryStateTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
+            await Workflows.RestoreDownloadFolderAsync(app);
             await app.ForgetChannelAsync("Channel of marks");
         }
     }

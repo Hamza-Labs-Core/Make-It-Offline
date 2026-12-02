@@ -8,6 +8,16 @@ namespace MakeItOffline.Cli.Tests;
 internal static class Workflows
 {
     /// <summary>
+    /// A Tartube import makes the app download into Tartube's downloads folder when it exists (as it does for users
+    /// moving over). Tests that import put the test's download folder back, so later downloads land where they look.
+    /// </summary>
+    public static async Task RestoreDownloadFolderAsync(AppFixture app)
+    {
+        await app.RunAsync("vm", "set", "MainWindow.Settings.DownloadFolder", app.Downloads);
+        await app.RunAsync("vm", "run", "MainWindow.SaveSettings");
+    }
+
+    /// <summary>
     /// An export of Tartube with one channel and one video, and one more video for each Tartube flag given
     /// (such as "fav_flag" or "waiting_flag"), titled "Video of {name} {flag}".
     /// </summary>
