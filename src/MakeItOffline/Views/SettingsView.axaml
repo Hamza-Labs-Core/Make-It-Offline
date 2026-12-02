@@ -321,6 +321,61 @@
 
         <Separator Background="{DynamicResource BorderBrush}"/>
 
+        <!-- Livestreams: watching upcoming and live streams, notifications and recording -->
+        <StackPanel Spacing="6">
+            <TextBlock Text="Livestreams" Classes="SectionHeader"/>
+            <TextBlock Text="Upcoming and live streams that channel checks find are watched: you are told when one starts or ends, and it can be recorded."
+                       Classes="SectionDesc" TextWrapping="Wrap"/>
+            <CheckBox Content="Watch upcoming and live streams"
+                      IsChecked="{Binding Settings.Livestreams.Watch}"
+                      FontSize="12"/>
+            <StackPanel Spacing="4" Margin="20,0,0,0" IsEnabled="{Binding Settings.Livestreams.Watch}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Check every N minutes (1-60)" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <NumericUpDown Grid.Column="1"
+                                   AutomationProperties.Name="Livestream check interval"
+                                   Value="{Binding Settings.Livestreams.CheckIntervalMinutes}"
+                                   Minimum="1" Maximum="60" Width="130" Height="26"/>
+                </Grid>
+                <CheckBox Content="Notify me when a stream starts"
+                          IsChecked="{Binding Settings.Livestreams.NotifyOnStart}"
+                          FontSize="12"/>
+                <CheckBox Content="Notify me when a stream ends"
+                          IsChecked="{Binding Settings.Livestreams.NotifyOnEnd}"
+                          FontSize="12"/>
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Stop watching a stream that hasn't started N hours after its scheduled time"
+                               FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <NumericUpDown Grid.Column="1"
+                                   AutomationProperties.Name="Stop watching after hours"
+                                   Value="{Binding Settings.Livestreams.GiveUpHours}"
+                                   Minimum="1" Maximum="720" Width="130" Height="26"/>
+                </Grid>
+            </StackPanel>
+            <TextBlock Text="Record automatically when a stream starts" FontSize="12" Margin="0,4,0,0"/>
+            <ComboBox AutomationProperties.Name="Record automatically when a stream starts" Width="320"
+                      ItemsSource="{Binding Livestreams.AutoRecordModes}" SelectedItem="{Binding Livestreams.SelectedAutoRecordMode}"/>
+            <CheckBox Content="Record from the beginning"
+                      IsChecked="{Binding Settings.Livestreams.RecordFromStart}"
+                      ToolTip.Tip="Records the stream from its start, not from now. Works on some sites (e.g. YouTube) and can use much disk space."
+                      FontSize="12"/>
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="Max simultaneous recordings (beside downloads)" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <NumericUpDown Grid.Column="1"
+                               AutomationProperties.Name="Max simultaneous recordings"
+                               Value="{Binding Settings.Livestreams.MaxConcurrentRecordings}"
+                               Minimum="1" Maximum="10" Width="130" Height="26"/>
+            </Grid>
+            <TextBlock Text="When a stream ends" FontSize="12" Margin="0,4,0,0"/>
+            <ComboBox AutomationProperties.Name="When a stream ends" Width="320"
+                      ItemsSource="{Binding Livestreams.EndActions}" SelectedItem="{Binding Livestreams.SelectedEndAction}"/>
+        </StackPanel>
+
+        <Separator Background="{DynamicResource BorderBrush}"/>
+
         <!-- External Tools -->
         <StackPanel Spacing="8">
             <TextBlock Text="External Tools" Classes="SectionHeader"/>

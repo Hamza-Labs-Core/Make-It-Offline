@@ -171,4 +171,10 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private BackupSettings _backup = new BackupSettings();
+
+    /// <summary>
+    /// Watching, notifying about and recording livestreams
+    /// </summary>
+    [ObservableProperty]
+    private LivestreamSettings _livestreams = new LivestreamSettings();
 }

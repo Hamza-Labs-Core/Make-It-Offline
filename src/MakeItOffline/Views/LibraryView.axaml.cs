@@ -121,6 +121,7 @@ public partial class LibraryView : UserControl
             { IsFavoritesFilter: true } => "Favorites",
             { IsDownloadedFilter: true } => "Downloaded",
             { IsNotDownloadedFilter: true } => "NotDownloaded",
+            { IsLivestreamsFilter: true } => "Livestreams",
             { StatusFilter: { } status } => status.ToString(),
             _ => "All"
         };
@@ -153,6 +154,7 @@ public partial class LibraryView : UserControl
         viewModel.IsFavoritesFilter = false;
         viewModel.IsDownloadedFilter = false;
         viewModel.IsNotDownloadedFilter = false;
+        viewModel.IsLivestreamsFilter = false;
         viewModel.StatusFilter = null;
         viewModel.WatchFilter = WatchStateFilter.Any;
 
@@ -171,6 +173,10 @@ public partial class LibraryView : UserControl
         else if (tag == "NotDownloaded")
         {
             viewModel.IsNotDownloadedFilter = true;
+        }
+        else if (tag == "Livestreams")
+        {
+            viewModel.IsLivestreamsFilter = true;
         }
         else if (tag == "All")
         {

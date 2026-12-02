@@ -17,24 +17,24 @@ Every story follows the project's Definition of Done (`CLAUDE.md`). Write the fa
 
 **Goal.** Close D25, SC6, I5, C22, D26 and D30 by building on the subscription, check, download-folder and queue work in v0.3.10–v0.3.16, without replacing any of it.
 
-**Status:** SI-1, SI-2, SI-3, SI-4 and SB-1 are done on branch `feat/subscription-import` (builds on v0.3.16-beta, PR #74). The other stories are open.
+**Status:** SI-1, SI-2, SI-3, SI-4 and SB-1 are done on branch `feat/subscription-import` (builds on v0.3.16-beta, PR #74). LS-1 to LS-5 and SB-3 are done on branch `feat/livestreams-metadata`. SB-2 is open.
 
 **Stories**
 
 | ID | Story | Size | Depends on |
 |---|---|---|---|
-| LS-1 | Know which videos are upcoming, live or finished streams | M | — |
-| LS-2 | Keep upcoming and live streams out of normal downloads | S | LS-1 |
-| LS-3 | Watch known streams and alert when one starts or ends | M | LS-1 |
-| LS-4 | Record a live stream (manually or automatically) | M | LS-2, LS-3 |
-| LS-5 | Handle a stream once it has finished | S | LS-3 (LS-4 for the recorded case) |
+| LS-1 | Know which videos are upcoming, live or finished streams ✅ Done | M | — |
+| LS-2 | Keep upcoming and live streams out of normal downloads ✅ Done | S | LS-1 |
+| LS-3 | Watch known streams and alert when one starts or ends ✅ Done | M | LS-1 |
+| LS-4 | Record a live stream (manually or automatically) ✅ Done | M | LS-2, LS-3 |
+| LS-5 | Handle a stream once it has finished ✅ Done | S | LS-3 (LS-4 for the recorded case) |
 | SI-1 | Read subscription lists: Takeout CSV, OPML, plain URL lists ✅ Done | S | — |
 | SI-2 | Add many channels and playlists at once, merging into existing ones ✅ Done | M | SI-1 |
 | SI-3 | Paste several URLs into **+ Add** ✅ Done | S | SI-2 |
 | SI-4 | Import YouTube subscriptions from a Takeout or OPML file, with a preview ✅ Done | M | SI-2 |
 | SB-1 | SponsorBlock: mark or remove segments on download ✅ Done | S | — |
 | SB-2 | SponsorBlock choice per channel | S | SB-1 |
-| SB-3 | Refresh the metadata and thumbnail of downloaded videos | M | — |
+| SB-3 | Refresh the metadata and thumbnail of downloaded videos ✅ Done | M | — |
 
 **Suggested order:** SI-1 → SI-2 → SI-3 → SB-1 → SB-3 → SI-4 → LS-1 → LS-2 → LS-3 → LS-4 → LS-5 → SB-2. Subscription import and SponsorBlock are small and stand alone. Livestreams is the largest track. Its first two stories already stop the failures users see today.
 
@@ -76,7 +76,7 @@ This is what each story reuses and must not break. Reviewers should check these 
 
 ---
 
-## LS-1 · Know which videos are upcoming, live or finished streams
+## LS-1 · Know which videos are upcoming, live or finished streams ✅ Done
 
 **Size:** M · **Depends on:** — · **Gap:** D25 (detect), C13 (Livestreams filter only)
 
@@ -111,9 +111,11 @@ This is what each story reuses and must not break. Reviewers should check these 
 - **Spike first (half a day):** check how real yt-dlp reports upcoming entries in a full (non-flat) channel fetch. It may emit `ERROR: … This live event will begin in …` for an entry and leave it out, or stop the whole run. `CreateFetchOptions` does not set `--ignore-errors`. If upcoming entries are dropped, add `--ignore-errors` and read the scheduled time from the error text. Record the result in the PR.
 - The YoutubeDLSharp 1.1.2 `VideoData` may not expose `live_status`. If not, read it from the raw JSON (`--print` or `-J` parsed with System.Text.Json) only for these fields.
 
+**Spike result (implemented):** YoutubeDLSharp 1.1.2's `VideoData` has `LiveStatus` (`IsUpcoming`, `IsLive`, `WasLive`, `PostLive`, `NotLive`), `IsLive`, `WasLive` and `ReleaseTimestamp`, so no raw JSON is read. An upcoming entry has no formats, and yt-dlp reports that as an error for the entry ("This live event will begin in …") and leaves it out of the list. Channel and playlist checks therefore pass `--ignore-no-formats-error`, which keeps such entries with their `live_status` and `release_timestamp`. The livestream watcher passes it too, and still reads the start time from a "will begin in N minutes/hours/days" or "Premieres in …" error when one comes back.
+
 ---
 
-## LS-2 · Keep upcoming and live streams out of normal downloads
+## LS-2 · Keep upcoming and live streams out of normal downloads ✅ Done
 
 **Size:** S · **Depends on:** LS-1 · **Gap:** D25
 
@@ -137,7 +139,7 @@ This is what each story reuses and must not break. Reviewers should check these 
 
 ---
 
-## LS-3 · Watch known streams and alert when one starts or ends
+## LS-3 · Watch known streams and alert when one starts or ends ✅ Done
 
 **Size:** M · **Depends on:** LS-1 · **Gaps:** D25 (notify), SC6
 
@@ -181,7 +183,7 @@ This is what each story reuses and must not break. Reviewers should check these 
 
 ---
 
-## LS-4 · Record a live stream (manually or automatically)
+## LS-4 · Record a live stream (manually or automatically) ✅ Done
 
 **Size:** M · **Depends on:** LS-2, LS-3 · **Gap:** D25 (record, wait)
 
@@ -232,7 +234,7 @@ This is what each story reuses and must not break. Reviewers should check these 
 
 ---
 
-## LS-5 · Handle a stream once it has finished
+## LS-5 · Handle a stream once it has finished ✅ Done
 
 **Size:** S · **Depends on:** LS-3 (LS-4 for recorded streams) · **Gap:** D25 (after the stream)
 
@@ -448,7 +450,7 @@ This is what each story reuses and must not break. Reviewers should check these 
 
 ---
 
-## SB-3 · Refresh the metadata and thumbnail of downloaded videos
+## SB-3 · Refresh the metadata and thumbnail of downloaded videos ✅ Done
 
 **Size:** M · **Depends on:** — · **Gap:** D30
 

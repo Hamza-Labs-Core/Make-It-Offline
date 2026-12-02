@@ -1,0 +1,365 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Tests.Fixtures;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Moq;
+using Xunit;
+using YoutubeDLSharp;
+using YoutubeDLSharp.Metadata;
+
+namespace MakeItOffline.Tests.Services;
+
+/// <summary>
+/// The livestream watcher: streams that start, end, never start or fail to answer, with notifications, recording and
+/// what happens once a stream has finished.
+/// </summary>
+public sealed class LivestreamMonitorServiceTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly MakeItOfflineDbContext _context;
+    private readonly VideoRepository _videos;
+    private readonly ChannelRepository _channels;
+    private readonly AppSettings _settings = new();
+    private readonly Mock<ISubscriptionService> _subscriptions = new();
+    private readonly Mock<INotificationService> _notifications = new();
+    private readonly Mock<ILivestreamRecorder> _recorder = new();
+    private readonly Mock<IDownloadQueueManager> _queue = new();
+    private readonly List<AppNotification> _shown = [];
+    private readonly List<string> _operations = [];
+    private readonly Dictionary<string, Func<RunResult<VideoData>>> _answers = new();
+    private readonly List<(string Url, string? Route)> _fetches = [];
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "MakeItOfflineTests", "Livestreams", Guid.NewGuid().ToString("N"));
+    private DateTime _now = new(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    public LivestreamMonitorServiceTests()
+    {
+        Directory.CreateDirectory(_folder);
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>().UseSqlite(_connection).Options;
+        _context = new MakeItOfflineDbContext(options);
+        _context.Database.EnsureCreated();
+        var factory = new TestDbContextFactory(options);
+        _videos = new VideoRepository(factory);
+        _channels = new ChannelRepository(factory);
+
+        _subscriptions.Setup(s => s.FetchVideoAsync(It.IsAny<string>(), It.IsAny<string?>()))
+            .ReturnsAsync((string url, string? route) =>
+            {
+                _fetches.Add((url, route));
+                return _answers.TryGetValue(url, out var answer)
+                    ? answer()
+                    : new RunResult<VideoData>(false, ["ERROR: no answer in this test"], null!);
+            });
+        _notifications.Setup(n => n.Show(It.IsAny<AppNotification>())).Callback<AppNotification>(_shown.Add);
+        _notifications.Setup(n => n.ShowInfo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
+            .Callback<string, string, int>((title, message, _) => _shown.Add(new AppNotification { Title = title, Message = message }));
+        _queue.Setup(q => q.QueueItems).Returns(new ObservableCollection<DownloadItem>());
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+        if (Directory.Exists(_folder))
+            Directory.Delete(_folder, true);
+    }
+
+    private LivestreamMonitorService Monitor() => new(
+        _videos, _subscriptions.Object, _notifications.Object, _recorder.Object, _queue.Object, _settings,
+        () => _now, title => new RecordingLog(title, _operations), _ => { });
+
+    private async Task<Video> AddStreamAsync(VideoLiveStatus status, string id, bool autoDownload = false, string? route = null, DateTime? startsAt = null)
+    {
+        var channel = await _channels.AddAsync(new Channel
+        {
+            Url = $"https://www.youtube.com/@{id}",
+            Name = $"Channel {id}",
+            IsSubscribed = true,
+            AutoDownload = autoDownload,
+            VpnRoute = route,
+            CreatedAt = _now
+        });
+        return await _videos.AddAsync(new Video
+        {
+            Url = $"https://www.youtube.com/watch?v={id}",
+            Title = $"Stream {id}",
+            ChannelId = channel.Id,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Queued,
+            LiveStatus = status,
+            LiveStartsAt = startsAt,
+            LiveStatusChangedAt = _now,
+            CreatedAt = _now
+        });
+    }
+
+    private void Answer(Video video, LiveStatus status) => _answers[video.Url] = () =>
+        new RunResult<VideoData>(true, [], new VideoData { ID = "x", Title = video.Title, LiveStatus = status });
+
+    private async Task<Video> ReloadAsync(Video video) => (await _videos.GetByIdAsync(video.Id))!;
+
+    [Fact]
+    public async Task UpcomingThatGoesLive_ShouldNotifyOnceAndNotAgainOnTheNextTick()
+    {
+        var video = await AddStreamAsync(VideoLiveStatus.Upcoming, "upcoming001");
+        Answer(video, LiveStatus.IsLive);
+        var monitor = Monitor();
+
+        var first = await monitor.CheckNowAsync();
+        var second = await monitor.CheckNowAsync();
+
+        first.WentLive.Should().Be(1);
+        second.WentLive.Should().Be(0);
+        (await ReloadAsync(video)).LiveStatus.Should().Be(VideoLiveStatus.Live);
+        _shown.Should().ContainSingle(n => n.Title == $"Channel upcoming001 is live: {video.Title}");
+        var shown = _shown.Single();
+        shown.ActionText.Should().Be("Open in browser");
+        shown.SecondaryActionText.Should().Be("Record");
+        _operations.Should().ContainSingle("only the tick that changed something is an operation")
+            .Which.Should().Contain("1 went live");
+    }
+
+    [Fact]
+    public async Task LiveThatEnds_ShouldNotify()
+    {
+        var video = await AddStreamAsync(VideoLiveStatus.Live, "livenow0001");
+        Answer(video, LiveStatus.WasLive);
+
+        var result = await Monitor().CheckNowAsync();
+
+        result.Ended.Should().Be(1);
+        (await ReloadAsync(video)).LiveStatus.Should().Be(VideoLiveStatus.WasLive);
+        _shown.Should().ContainSingle(n => n.Title == $"{video.Title} has ended");
+    }
+
+    [Fact]
+    public async Task UpcomingThatNeverStarts_ShouldStopBeingWatchedAfterTheGiveUpTime()
+    {
+        var video = await AddStreamAsync(VideoLiveStatus.Upcoming, "upcoming002", startsAt: _now.AddHours(1));
+        Answer(video, LiveStatus.IsUpcoming);
+        _settings.Livestreams.GiveUpHours = 24;
+        var monitor = Monitor();
+
+        (await monitor.CheckNowAsync()).GaveUp.Should().Be(0);
+        _now = _now.AddHours(26);
+        (await monitor.CheckNowAsync()).GaveUp.Should().Be(1);
+
+        (await ReloadAsync(video)).LiveStatus.Should().Be(VideoLiveStatus.NotLive);
+        (await _videos.GetWatchedLivestreamsAsync(50)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task NotificationsOff_ShouldStillUpdateTheStatusButShowNothing()
+    {
+        _settings.Livestreams.NotifyOnStart = false;
+        _settings.Livestreams.NotifyOnEnd = false;
+        var starting = await AddStreamAsync(VideoLiveStatus.Upcoming, "upcoming003");
+        var ending = await AddStreamAsync(VideoLiveStatus.Live, "livenow0003");
+        Answer(starting, LiveStatus.IsLive);
+        Answer(ending, LiveStatus.WasLive);
+
+        await Monitor().CheckNowAsync();
+
+        (await ReloadAsync(starting)).LiveStatus.Should().Be(VideoLiveStatus.Live);
+        (await ReloadAsync(ending)).LiveStatus.Should().Be(VideoLiveStatus.WasLive);
+        _shown.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PinnedRoute_ShouldBeUsedForTheCheck()
+    {
+        var video = await AddStreamAsync(VideoLiveStatus.Upcoming, "upcoming004", route: "Proton 2");
+        Answer(video, LiveStatus.IsUpcoming);
+
+        await Monitor().CheckNowAsync();
+
+        _fetches.Should().ContainSingle().Which.Should().Be((video.Url, "Proton 2"));
+    }
+
+    [Fact]
+    public async Task FailedCheck_ShouldKeepTheStatus()
+    {
+        var video = await AddStreamAsync(VideoLiveStatus.Live, "livenow0005");
+        _answers[video.Url] = () => new RunResult<VideoData>(false, ["ERROR: [youtube] Connection timed out"], null!);
+
+        var result = await Monitor().CheckNowAsync();
+
+        result.Failed.Should().Be(1);
+        (await ReloadAsync(video)).LiveStatus.Should().Be(VideoLiveStatus.Live);
+        _operations.Should().BeEmpty("nothing changed");
+    }
+
+    [Fact]
+    public async Task NotStartedError_ShouldKeepAnUpcomingStreamWithItsStartTime()
+    {
+        var video = await AddStreamAsync(VideoLiveStatus.Upcoming, "upcoming006");
+        _answers[video.Url] = () => new RunResult<VideoData>(false, ["ERROR: [youtube] upcoming006: This live event will begin in 90 minutes."], null!);
+
+        var result = await Monitor().CheckNowAsync();
+
+        result.Failed.Should().Be(0);
+        var saved = await ReloadAsync(video);
+        saved.LiveStatus.Should().Be(VideoLiveStatus.Upcoming);
+        saved.LiveStartsAt.Should().Be(_now.AddMinutes(90));
+    }
+
+    [Theory]
+    [InlineData(AutoRecordMode.AutoDownloadChannels, true, true)]
+    [InlineData(AutoRecordMode.AutoDownloadChannels, false, false)]
+    [InlineData(AutoRecordMode.AllChannels, false, true)]
+    [InlineData(AutoRecordMode.Off, true, false)]
+    public async Task GoingLive_ShouldRecordAsTheSettingSays(AutoRecordMode mode, bool autoDownload, bool records)
+    {
+        _settings.Livestreams.AutoRecord = mode;
+        var video = await AddStreamAsync(VideoLiveStatus.Upcoming, "upcoming007", autoDownload);
+        Answer(video, LiveStatus.IsLive);
+
+        await Monitor().CheckNowAsync();
+
+        _recorder.Verify(r => r.RecordAsync(It.Is<Video>(v => v.Id == video.Id)), records ? Times.Once() : Times.Never());
+        _shown.Single().SecondaryActionText.Should().Be(records ? null : "Record", "a stream being recorded needs no Record button");
+    }
+
+    [Fact]
+    public async Task RecordOnTheNotification_ShouldRecordTheStream()
+    {
+        _settings.Livestreams.AutoRecord = AutoRecordMode.Off;
+        var video = await AddStreamAsync(VideoLiveStatus.Upcoming, "upcoming008");
+        Answer(video, LiveStatus.IsLive);
+        await Monitor().CheckNowAsync();
+
+        _shown.Single().OnSecondaryAction!();
+
+        _recorder.Verify(r => r.RecordAsync(It.Is<Video>(v => v.Id == video.Id)), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(StreamEndAction.DoNothing, LiveRecordingState.None, false)]
+    [InlineData(StreamEndAction.DoNothing, LiveRecordingState.Interrupted, false)]
+    [InlineData(StreamEndAction.DownloadFinished, LiveRecordingState.None, true)]
+    [InlineData(StreamEndAction.DownloadFinished, LiveRecordingState.Interrupted, true)]
+    [InlineData(StreamEndAction.DownloadFinished, LiveRecordingState.Complete, false)]
+    [InlineData(StreamEndAction.DownloadIfInterrupted, LiveRecordingState.None, false)]
+    [InlineData(StreamEndAction.DownloadIfInterrupted, LiveRecordingState.Interrupted, true)]
+    [InlineData(StreamEndAction.DownloadIfInterrupted, LiveRecordingState.Complete, false)]
+    public async Task EndedStream_ShouldBeHandledAsTheSettingSays(StreamEndAction action, LiveRecordingState recording, bool downloads)
+    {
+        _settings.Livestreams.WhenStreamEnds = action;
+        var video = await AddStreamAsync(VideoLiveStatus.Live, "livenow0009", route: "Proton 1");
+        await _videos.SetLiveRecordingAsync(video.Id, recording);
+        Answer(video, LiveStatus.WasLive);
+
+        var result = await Monitor().CheckNowAsync();
+
+        result.Queued.Should().Be(downloads ? 1 : 0);
+        _queue.Verify(q => q.AddToQueueAsync(video.Url, MakeItOffline.Avalonia.Models.DownloadPriority.Normal, "Proton 1"),
+            downloads ? Times.Once() : Times.Never());
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Automatic_ShouldDownloadTheFinishedVideoOnlyForAutoDownloadChannels(bool autoDownload, bool downloads)
+    {
+        var video = await AddStreamAsync(VideoLiveStatus.Live, "livenow0010", autoDownload);
+        Answer(video, LiveStatus.WasLive);
+
+        await Monitor().CheckNowAsync();
+
+        _queue.Verify(q => q.AddToQueueAsync(video.Url, It.IsAny<MakeItOffline.Avalonia.Models.DownloadPriority>(), It.IsAny<string?>()),
+            downloads ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task StillProcessing_ShouldWaitAndDownloadOnceTheFinishedVideoIsReady()
+    {
+        _settings.Livestreams.WhenStreamEnds = StreamEndAction.DownloadFinished;
+        var video = await AddStreamAsync(VideoLiveStatus.Live, "livenow0011");
+        Answer(video, LiveStatus.PostLive);
+        var monitor = Monitor();
+
+        await monitor.CheckNowAsync();
+        (await ReloadAsync(video)).LiveStatus.Should().Be(VideoLiveStatus.PostLive);
+        await monitor.CheckNowAsync();
+        _queue.Verify(q => q.AddToQueueAsync(It.IsAny<string>(), It.IsAny<MakeItOffline.Avalonia.Models.DownloadPriority>(), It.IsAny<string?>()), Times.Never);
+
+        Answer(video, LiveStatus.WasLive);
+        await monitor.CheckNowAsync();
+
+        (await ReloadAsync(video)).LiveStatus.Should().Be(VideoLiveStatus.WasLive);
+        _queue.Verify(q => q.AddToQueueAsync(video.Url, It.IsAny<MakeItOffline.Avalonia.Models.DownloadPriority>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task StillProcessingAfterTwelveHours_ShouldBeHandledAsFinished()
+    {
+        _settings.Livestreams.WhenStreamEnds = StreamEndAction.DownloadFinished;
+        var video = await AddStreamAsync(VideoLiveStatus.PostLive, "postlive001");
+        Answer(video, LiveStatus.PostLive);
+        var monitor = Monitor();
+
+        _now = _now.AddHours(13);
+        await monitor.CheckNowAsync();
+
+        (await ReloadAsync(video)).LiveStatus.Should().Be(VideoLiveStatus.WasLive);
+        _queue.Verify(q => q.AddToQueueAsync(video.Url, It.IsAny<MakeItOffline.Avalonia.Models.DownloadPriority>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task InterruptedRecording_ShouldBeKeptBesideTheFinishedVideoAndNotOverwritten()
+    {
+        _settings.Livestreams.WhenStreamEnds = StreamEndAction.DownloadFinished;
+        var video = await AddStreamAsync(VideoLiveStatus.Live, "livenow0012");
+        var recording = Path.Combine(_folder, "Stream livenow0012.ts");
+        await File.WriteAllTextAsync(recording, "recorded part");
+        var tracked = (await _videos.GetByIdForEditAsync(video.Id))!;
+        tracked.FilePath = recording;
+        tracked.Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Complete;
+        tracked.LiveRecording = LiveRecordingState.Interrupted;
+        await _videos.UpdateAsync(tracked);
+        Answer(video, LiveStatus.WasLive);
+
+        await Monitor().CheckNowAsync();
+
+        var aside = Path.Combine(_folder, $"Stream livenow0012{LiveRecordingFiles.Suffix}.ts");
+        File.Exists(aside).Should().BeTrue();
+        (await File.ReadAllTextAsync(aside)).Should().Be("recorded part");
+        File.Exists(recording).Should().BeFalse("the finished video downloads under the video's own name");
+        var saved = await ReloadAsync(video);
+        saved.FilePath.Should().BeNull();
+        saved.Status.Should().Be(MakeItOffline.Avalonia.Models.Data.DownloadStatus.Queued);
+        _queue.Verify(q => q.AddToQueueAsync(video.Url, It.IsAny<MakeItOffline.Avalonia.Models.DownloadPriority>(), It.IsAny<string?>()), Times.Once);
+        MisplacedVideoMover.CompanionFiles(Path.Combine(_folder, "Stream livenow0012.mp4"))
+            .Should().Contain(aside, "the kept recording moves with the video");
+    }
+
+    [Fact]
+    public async Task ManyWatchedStreams_ShouldBeCheckedAtMostFiftyAtATime()
+    {
+        for (var i = 0; i < LivestreamMonitorService.MaxPerTick + 5; i++)
+            await AddStreamAsync(VideoLiveStatus.Upcoming, $"upcoming{i:000}x", startsAt: _now.AddHours(1 + i));
+
+        var result = await Monitor().CheckNowAsync();
+
+        result.Watched.Should().Be(LivestreamMonitorService.MaxPerTick);
+        _fetches.Should().HaveCount(LivestreamMonitorService.MaxPerTick);
+    }
+
+    private sealed class RecordingLog(string title, List<string> operations) : IOperationLog
+    {
+        public void Line(string text) { }
+        public void Progress(int done, int total) { }
+        public void Finish(bool success, string summary) => operations.Add($"{title}: {summary}");
+    }
+}

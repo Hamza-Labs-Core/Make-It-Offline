@@ -60,6 +60,22 @@ public partial class AppNotification : ObservableObject
     public bool HasAction => !string.IsNullOrEmpty(ActionText) && OnAction != null;
 
     /// <summary>
+    /// Optional text for a second action button, e.g. "Record" next to "Open in browser"
+    /// </summary>
+    [ObservableProperty]
+    private string? _secondaryActionText;
+
+    /// <summary>
+    /// Action to execute when the second action button is clicked
+    /// </summary>
+    public Action? OnSecondaryAction { get; set; }
+
+    /// <summary>
+    /// Whether this notification has a second action button
+    /// </summary>
+    public bool HasSecondaryAction => !string.IsNullOrEmpty(SecondaryActionText) && OnSecondaryAction != null;
+
+    /// <summary>
     /// Gets the icon path data for this notification type
     /// </summary>
     public string IconPath => Type switch

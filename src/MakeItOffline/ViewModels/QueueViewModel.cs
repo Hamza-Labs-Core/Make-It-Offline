@@ -338,6 +338,10 @@ public partial class QueueViewModel : ViewModelBase
                 }
             }
 
+            // An upcoming or live stream would fail or download unfinished: ask whether to record it instead
+            if (await AskBeforeQueueingLivestreamAsync(trimmedUrl, route, profile.Id))
+                return;
+
             // Add as single URL
             await QueueOnRouteAsync(trimmedUrl, route, profile.Id);
             _logger.LogInformation("Added URL to queue: {Url}, Profile={Profile}", trimmedUrl, profile.Name);

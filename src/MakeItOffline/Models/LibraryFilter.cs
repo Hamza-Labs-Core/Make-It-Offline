@@ -35,6 +35,9 @@ public sealed record LibraryFilter
     /// <summary>True: only videos with a file; false: only videos without one.</summary>
     public bool? Downloaded { get; init; }
 
+    /// <summary>Only upcoming and live streams.</summary>
+    public bool LivestreamsOnly { get; init; }
+
     /// <summary>Only videos with this download status.</summary>
     public Data.DownloadStatus? Status { get; init; }
 
@@ -59,7 +62,7 @@ public sealed record LibraryFilter
     public WatchStateFilter WatchState { get; init; }
 
     /// <summary>Whether nothing is filtered.</summary>
-    public bool IsEmpty => ChannelId == null && PlaylistId == null && !FavoritesOnly && Downloaded == null && Status == null
+    public bool IsEmpty => ChannelId == null && PlaylistId == null && !FavoritesOnly && !LivestreamsOnly && Downloaded == null && Status == null
                            && string.IsNullOrWhiteSpace(SearchText) && LibraryFolderId == null && TagId == null
                            && CollectionId == null && WatchState == WatchStateFilter.Any;
 }

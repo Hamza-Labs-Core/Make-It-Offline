@@ -174,7 +174,27 @@ public partial class MainWindowViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(SubtitleLanguagesDisplay))]
     [NotifyPropertyChangedFor(nameof(BandwidthDisplay))]
     [NotifyPropertyChangedFor(nameof(SponsorBlock))]
+    [NotifyPropertyChangedFor(nameof(Livestreams))]
     private AppSettings _settings = new();
+
+    private LivestreamOptions? _livestreams;
+    private LivestreamSettings? _livestreamsSource;
+
+    /// <summary>The combo boxes of Settings → Livestreams, for the settings shown now.</summary>
+    public LivestreamOptions Livestreams
+    {
+        get
+        {
+            Settings.Livestreams ??= new LivestreamSettings();
+            if (_livestreams == null || !ReferenceEquals(_livestreamsSource, Settings.Livestreams))
+            {
+                _livestreamsSource = Settings.Livestreams;
+                _livestreams = new LivestreamOptions(Settings.Livestreams);
+            }
+
+            return _livestreams;
+        }
+    }
 
     private SponsorBlockOptions? _sponsorBlock;
     private DownloadSettings? _sponsorBlockSource;
@@ -211,6 +231,14 @@ public partial class MainWindowViewModel : ViewModelBase
                 OnPropertyChanged(nameof(SponsorBlock));
             else
                 Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(SponsorBlock)));
+        }
+
+        if (e.PropertyName is nameof(AppSettings.Livestreams) or null)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                OnPropertyChanged(nameof(Livestreams));
+            else
+                Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(Livestreams)));
         }
     }
 

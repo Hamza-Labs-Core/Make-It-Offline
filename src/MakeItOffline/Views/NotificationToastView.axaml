@@ -132,17 +132,26 @@
                            TextTrimming="CharacterEllipsis"
                            Margin="0,4,0,0"/>
 
-                <!-- Action Button (if present) -->
-                <Button Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
-                        Content="{Binding ActionText}"
-                        Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteActionCommand}"
-                        CommandParameter="{Binding}"
-                        IsVisible="{Binding HasAction}"
-                        Classes="PrimaryButton"
-                        HorizontalAlignment="Right"
-                        Padding="12,6"
-                        FontSize="12"
-                        Margin="0,8,0,0"/>
+                <!-- Action Buttons (if present) -->
+                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="8"
+                            Margin="0,8,0,0">
+                    <Button Content="{Binding SecondaryActionText}"
+                            Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteSecondaryActionCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding HasSecondaryAction}"
+                            Padding="12,6"
+                            FontSize="12"/>
+                    <Button Content="{Binding ActionText}"
+                            Command="{Binding $parent[ItemsControl].((vm:NotificationHostViewModel)DataContext).ExecuteActionCommand}"
+                            CommandParameter="{Binding}"
+                            IsVisible="{Binding HasAction}"
+                            Classes="PrimaryButton"
+                            Padding="12,6"
+                            FontSize="12"/>
+                </StackPanel>
             </Grid>
         </Grid>
     </Border>

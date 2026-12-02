@@ -19,7 +19,7 @@ namespace MakeItOffline.Avalonia.Services;
 /// <summary>
 /// Manages the download queue with priority handling, persistence, and concurrent downloads
 /// </summary>
-public class DownloadQueueManager : IDownloadQueueManager
+public partial class DownloadQueueManager : IDownloadQueueManager
 {
     private readonly IDownloadQueueRepository _queueRepository;
     private readonly DownloadService _downloadService;
@@ -791,7 +791,10 @@ public class DownloadQueueManager : IDownloadQueueManager
         if (!_isProcessing)
             return;
 
-        if (_activeDownloads.Count >= MaxConcurrentDownloads)
+        // Recordings run beside downloads, with their own limit
+        var maxRecordings = Math.Max(1, _settings.Livestreams?.MaxConcurrentRecordings ?? LivestreamSettings.DefaultMaxConcurrentRecordings);
+        var slots = DownloadSlots.Count(_activeDownloads.Values, MaxConcurrentDownloads, maxRecordings);
+        if (!slots.Download && !slots.Recording)
             return;
 
         await _queueLock.WaitAsync();
@@ -809,6 +812,22 @@ public class DownloadQueueManager : IDownloadQueueManager
                 .ToList();
 
             if (!queuedItems.Any())
+                return;
+
+            // A recording does not wait for a site's download slots: it would block the queue for hours
+            var recording = slots.Recording ? queuedItems.FirstOrDefault(q => q.IsLiveRecording) : null;
+            if (recording != null)
+            {
+                _logger.LogInformation("Starting recording: QueueId={QueueId}, URL={Url}, Waiting={Waiting}",
+                    recording.QueueId, recording.Url, recording.IsWaitingForStream);
+                recording.CancellationTokenSource = new CancellationTokenSource();
+                _activeDownloads[recording.QueueId] = recording;
+                _ = Task.Run(async () => await DownloadItemAsync(recording));
+                return;
+            }
+
+            queuedItems = queuedItems.Where(q => !q.IsLiveRecording).ToList();
+            if (!slots.Download || queuedItems.Count == 0)
                 return;
 
             // Try to find an item that can be started (respects per-domain limits)
@@ -873,7 +892,8 @@ public class DownloadQueueManager : IDownloadQueueManager
             item.QueueId, item.Url, item.Priority);
 
         // Acquire terminal slot for this download
-        var terminal = await TerminalService.Instance.AcquireTerminalAsync(DownloadService.GetInitialTerminalTitle(item));
+        var terminal = await TerminalService.Instance.AcquireTerminalAsync(DownloadService.GetInitialTerminalTitle(item))
+                       ?? StandaloneRecordingTerminal(item);
         if (terminal == null)
         {
             // No terminal available - apply exponential backoff to prevent spam
@@ -1083,7 +1103,8 @@ public class DownloadQueueManager : IDownloadQueueManager
             Status = MapToDbStatus(item.Status),
             Priority = MapToDbPriority(item.Priority),
             QueuedDate = item.QueuedDate ?? DateTime.UtcNow,
-            QueuePosition = await _queueRepository.GetNextQueuePositionAsync()
+            QueuePosition = await _queueRepository.GetNextQueuePositionAsync(),
+            IsLiveRecording = item.IsLiveRecording
         };
 
         return await _queueRepository.AddAsync(dbItem);
@@ -1103,6 +1124,7 @@ public class DownloadQueueManager : IDownloadQueueManager
         dbItem.Title = item.Title;
         dbItem.ThumbnailUrl = item.ThumbnailUrl;
         dbItem.FileSizeBytes = item.FileSizeBytes;
+        dbItem.IsLiveRecording = item.IsLiveRecording;
 
         await _queueRepository.UpdateAsync(dbItem);
     }
@@ -1148,7 +1170,10 @@ public class DownloadQueueManager : IDownloadQueueManager
             QueuedDate = dbItem.QueuedDate,
             StartedDate = dbItem.StartedDate,
             CompletedDate = dbItem.CompletedDate,
-            FileSizeBytes = dbItem.FileSizeBytes ?? 0
+            FileSizeBytes = dbItem.FileSizeBytes ?? 0,
+            // After a restart a recording waits for its stream again, whether it has started or not
+            IsLiveRecording = dbItem.IsLiveRecording,
+            IsWaitingForStream = dbItem.IsLiveRecording
         };
     }
 

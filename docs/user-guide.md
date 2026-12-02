@@ -255,6 +255,15 @@ The Library view shows all your downloaded videos with:
 - File size
 - Video quality
 
+### Refreshing Metadata
+
+Titles, view counts, descriptions and thumbnails change after a download, and imported Tartube videos often lack a thumbnail or info file. **Refresh metadata** fetches them again without downloading the video:
+- **One video**: right-click it in the Library → **Refresh metadata**.
+- **Several videos**: click **Select**, tick them, then **Refresh metadata** in the selection toolbar.
+- **A whole channel**: the **Refresh metadata of all videos** button on its row in Subscriptions asks first and says how many videos that is.
+
+For a downloaded video the info file, thumbnail (and description, when Settings saves it) are written again next to the video, under the video's own name, replacing the old ones. The video file is never renamed, moved or downloaded again, even when the title changed. A video that was never downloaded only gets its library details updated. Each run is one operation in Queue → Operations ("Refreshed 48, 2 no longer available"). A video that is gone from the site keeps its file and gets the note "No longer available on the site (checked …)".
+
 ### Quick Search
 
 The search bar provides instant results as you type:
@@ -348,6 +357,17 @@ To bring your YouTube subscriptions over:
 The preview lists every channel with what importing it will do: **New**, **Will merge into ‹name›** (a channel you already have under another URL), **Already subscribed** (cannot be ticked) or **Not readable (line N)**. Untick the ones you don't want, choose **Auto-download new videos** and a **VPN route** if you like, and click **Import**. The import is listed in the Queue's operations. Tick **Check imported channels now** to check each new channel right away, one after another, each with its own **Download All**; for hundreds of channels this takes a while, so it is off by default.
 
 **Import…** also reads OPML files exported by other feed readers or apps (YouTube channel and playlist feeds), and text files with one URL per line (lines starting with `#` are skipped).
+
+### Livestreams
+
+A channel check tells livestreams apart from ordinary videos. In the check's output they are marked `UPCOMING (starts 18:00)`, `LIVE` or `WAS LIVE`, and in the Library and the video info they get a badge: **Upcoming · starts Tue 18:00**, **● Live** or **Was live**. **Show → Livestreams** in the Library lists the upcoming and live ones.
+
+- **Not downloaded by mistake**: auto-download and a check's **Download All** leave out upcoming and live streams (the operation says how many are waiting). **Add to queue** on one, in the Library or with its URL in **Add URL**, asks whether to **Record** it instead or **Queue anyway**. Finished streams ("Was live") download like any video.
+- **Watched**: Settings → Livestreams watches upcoming and live streams (every 5 minutes by default) and tells you when one goes live ("‹Channel› is live: ‹Title›", with **Open in browser** and **Record**) and when it ends. A stream that hasn't started 24 hours after its scheduled time is no longer watched. Only a check that found a change shows up in Queue → Operations.
+- **Recorded**: **Record livestream** in a video's menu records a live stream, or waits for an upcoming one and records it when it starts. Streams of channels with auto-download on are recorded on their own when they start (Settings → Livestreams → **Record automatically when a stream starts**). A recording shows **● Recording 00:42:10 · 1.2 GB** in the Downloads list. **Stop recording** ends it and keeps what was recorded as a playable `.ts` file; **Cancel** throws it away. Recordings go into the channel's folder and run beside downloads, up to **Max simultaneous recordings** (2) at once. **Record from the beginning** (`--live-from-start`) works on some sites only (e.g. YouTube) and can use a lot of disk space. If yt-dlp says "no such option", press **Update yt-dlp** in Settings → Updates.
+- **After the stream**: **When a stream ends** decides whether the finished video is downloaded: for channels with auto-download on (the default), always, never, or only when the recording was interrupted. A complete recording is the video and nothing more is downloaded. When the finished video is downloaded beside a recording, the recording is kept as `Title (live recording).ts` next to it. A stream the site is still processing is waited for, up to 12 hours.
+
+**Tip — check a channel's `/streams` tab:** a channel's normal address lists its uploads; streams are often on a separate tab. Click **Edit channel URLs** on the channel and add its streams address (e.g. `https://www.youtube.com/@channel/streams`) as an extra line, so checks look there too.
 
 ### Managing Subscriptions
 

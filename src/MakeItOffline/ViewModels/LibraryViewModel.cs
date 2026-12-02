@@ -112,6 +112,7 @@ public partial class LibraryViewModel : ViewModelBase
         LibraryFolderId = SelectedLibraryFolder?.Id,
         IncludeSubfolders = IncludeSubfolders,
         FavoritesOnly = IsFavoritesFilter,
+        LivestreamsOnly = IsLivestreamsFilter,
         Downloaded = IsDownloadedFilter ? true : IsNotDownloadedFilter ? false : null,
         Status = StatusFilter,
         SearchText = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery,
@@ -201,6 +202,10 @@ public partial class LibraryViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isDownloadedFilter = false;
+
+    /// <summary>"Livestreams" in Show: only upcoming and live streams.</summary>
+    [ObservableProperty]
+    private bool _isLivestreamsFilter;
 
     [ObservableProperty]
     private bool _isNotDownloadedFilter = false;
@@ -474,6 +479,7 @@ public partial class LibraryViewModel : ViewModelBase
         IsFavoritesFilter = false;
         IsDownloadedFilter = false;
         IsNotDownloadedFilter = false;
+        IsLivestreamsFilter = false;
         StatusFilter = null;
         SearchQuery = string.Empty;
     }
@@ -834,6 +840,10 @@ public partial class LibraryViewModel : ViewModelBase
             _logger.LogWarning("Cannot add video to queue - URL is null or empty: {Title}", video.Title);
             return;
         }
+
+        // An upcoming or live stream would fail or download unfinished: ask whether to record it instead
+        if (AskBeforeQueueingLivestream(video))
+            return;
 
         try
         {

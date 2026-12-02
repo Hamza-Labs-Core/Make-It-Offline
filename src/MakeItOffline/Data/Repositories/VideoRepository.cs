@@ -523,6 +523,11 @@ public class VideoRepository : IVideoRepository
             query = downloaded ? query.Where(v => v.FilePath != null) : query.Where(v => v.FilePath == null);
         }
 
+        if (filter.LivestreamsOnly)
+        {
+            query = query.Where(v => v.LiveStatus == VideoLiveStatus.Upcoming || v.LiveStatus == VideoLiveStatus.Live);
+        }
+
         if (filter.Status is { } status)
         {
             query = query.Where(v => v.Status == status);
@@ -759,6 +764,81 @@ public class VideoRepository : IVideoRepository
 
         _cacheService?.InvalidateGroup("videos");
         _cacheService?.InvalidateGroup("counts");
+    }
+
+    public async Task<bool> UpdateLiveStatusAsync(int videoId, VideoLiveStatus status, DateTime? startsAt)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos.FirstOrDefaultAsync(v => v.Id == videoId);
+        if (video == null)
+            return false;
+
+        var changed = video.LiveStatus != status;
+        var start = startsAt ?? video.LiveStartsAt;
+        if (!changed && video.LiveStartsAt == start)
+            return false;
+
+        video.LiveStatus = status;
+        video.LiveStartsAt = start;
+        if (changed)
+            video.LiveStatusChangedAt = DateTime.UtcNow;
+        await context.SaveChangesAsync();
+
+        _cacheService?.InvalidateGroup("videos");
+        return changed;
+    }
+
+    public async Task SetLiveRecordingAsync(int videoId, LiveRecordingState state)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos.FirstOrDefaultAsync(v => v.Id == videoId);
+        if (video == null || video.LiveRecording == state)
+            return;
+
+        video.LiveRecording = state;
+        await context.SaveChangesAsync();
+        _cacheService?.InvalidateGroup("videos");
+    }
+
+    public async Task<IReadOnlyList<Video>> GetWatchedLivestreamsAsync(int limit)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Videos
+            .AsNoTracking()
+            .Include(v => v.Channel)
+            .Where(v => v.LiveStatus == VideoLiveStatus.Upcoming || v.LiveStatus == VideoLiveStatus.Live ||
+                        v.LiveStatus == VideoLiveStatus.PostLive)
+            .OrderBy(v => v.LiveStartsAt == null)
+            .ThenBy(v => v.LiveStartsAt)
+            .ThenBy(v => v.Id)
+            .Take(limit)
+            .ToListAsync();
+    }
+
+    public async Task<Video?> UpdateMetadataAsync(int videoId, VideoMetadataUpdate update)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var video = await context.Videos.Include(v => v.SubtitleFiles).FirstOrDefaultAsync(v => v.Id == videoId);
+        if (video == null)
+            return null;
+
+        if (!string.IsNullOrWhiteSpace(update.Title))
+            video.Title = update.Title;
+        video.Description = update.Description ?? video.Description;
+        video.Uploader = update.Uploader ?? video.Uploader;
+        video.UploadDate = update.UploadDate ?? video.UploadDate;
+        video.Duration = update.Duration ?? video.Duration;
+        video.ViewCount = update.ViewCount ?? video.ViewCount;
+        video.LikeCount = update.LikeCount ?? video.LikeCount;
+        video.ThumbnailUrl = update.ThumbnailUrl ?? video.ThumbnailUrl;
+        video.ThumbnailFilePath = update.ThumbnailFilePath ?? video.ThumbnailFilePath;
+        if (update.Note != null)
+            video.ErrorMessage = update.Note.Length == 0 ? null : update.Note;
+        CompanionFiles.Record(video, update.CompanionFiles, replace: true);
+
+        await context.SaveChangesAsync();
+        _cacheService?.InvalidateGroup("videos");
+        return video;
     }
 
     internal static IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
