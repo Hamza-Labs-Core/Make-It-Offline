@@ -70,6 +70,19 @@ internal static class LiveSeeds
         await context.Videos.Where(v => v.Url.Contains(text)).ExecuteDeleteAsync();
     }
 
+    /// <summary>
+    /// Stops watching the upcoming and live streams of the channels whose address contains the text, so the watcher
+    /// leaves them alone in later tests.
+    /// </summary>
+    public static async Task StopWatchingAsync(AppFixture app, string channelText)
+    {
+        await using var context = app.OpenDatabase();
+        await context.Videos
+            .Where(v => v.Channel != null && v.Channel.Url.Contains(channelText)
+                        && (v.LiveStatus == VideoLiveStatus.Upcoming || v.LiveStatus == VideoLiveStatus.Live || v.LiveStatus == VideoLiveStatus.PostLive))
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.LiveStatus, VideoLiveStatus.NotLive));
+    }
+
     /// <summary>The video at this ID, from the scratch database.</summary>
     public static async Task<Video?> FindAsync(AppFixture app, string id)
     {

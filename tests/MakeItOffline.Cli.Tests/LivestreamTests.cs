@@ -18,10 +18,14 @@ public sealed class LivestreamTests(AppFixture app) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await app.RunAsync("home");
+        await app.RunAsync("set", "Show", "All Videos");
+        await app.RunAsync("clear", "Search videos...");
     }
 
     public async Task DisposeAsync()
     {
+        // The app is shared with other tests: stop watching these streams, so no alert covers their screens later
+        await LiveSeeds.StopWatchingAsync(app, "@livech");
         await app.RunAsync("home");
         await app.RunAsync("set", "Show", "All Videos");
         await app.RunAsync("clear", "Search videos...");
@@ -134,6 +138,10 @@ public sealed class LivestreamTests(AppFixture app) : IAsyncLifetime
             await CheckLivestreamsNowAsync();
             await app.RunAsync("wait", $"text:Fake livechc is live: Fake video {Upcoming("c")}", "--timeout", "30");
             (await LiveSeeds.FindAsync(app, Upcoming("c")))!.LiveStatus.Should().Be(VideoLiveStatus.Live);
+            // The alert stays until it is used or dismissed: open the stream from it
+            await app.RunAsync("click", "button:Open in browser");
+            await app.RunAsync("wait", $"text:Fake livechc is live: Fake video {Upcoming("c")}", "--gone");
+            (await app.RunAsync("opened")).Should().Contain(Upcoming("c"));
             await app.RunAsync("click", "tab:Operations");
             await app.RunAsync("wait", "row:Livestream check", "--value", "went live");
 
@@ -141,6 +149,8 @@ public sealed class LivestreamTests(AppFixture app) : IAsyncLifetime
             await CheckLivestreamsNowAsync();
             await app.RunAsync("wait", $"text:Fake video {Upcoming("c")} has ended", "--timeout", "30");
             (await LiveSeeds.FindAsync(app, Upcoming("c")))!.LiveStatus.Should().Be(VideoLiveStatus.WasLive);
+            await app.RunAsync("click", "button:Dismiss");
+            await app.RunAsync("wait", $"text:Fake video {Upcoming("c")} has ended", "--gone");
         }
         finally
         {
