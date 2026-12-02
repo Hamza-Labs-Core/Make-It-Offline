@@ -1,0 +1,195 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels;
+
+namespace MakeItOffline.Avalonia.Views;
+
+/// <summary>
+/// Dragging videos (one, or the selection) or library folders onto a library folder in the sidebar.
+/// This uses the pointer events of the Library itself rather than the system's drag and drop, so it behaves the
+/// same on every platform and the command line's mouse can drive it. Nothing on disk is moved.
+/// </summary>
+public partial class LibraryView
+{
+    /// <summary>How far the mouse moves with the button held before a press becomes a drag.</summary>
+    private const double DragThreshold = 8;
+
+    private readonly ILoggerService _dragLogger = LoggerService.ForContext<LibraryView>();
+
+    private Point? _pressPoint;
+    private Video? _pressedVideo;
+    private FolderViewModel? _pressedFolder;
+    private bool _isDragging;
+    private IReadOnlyList<int> _draggedVideoIds = [];
+    private TreeViewItem? _dropTarget;
+
+    private void SetupDragAndDrop()
+    {
+        // Tunnel and handled events too: list items and tree items handle the press themselves to select
+        AddHandler(PointerPressedEvent, OnDragPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, OnDragPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, OnDragPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerCaptureLostEvent, (_, _) => EndDrag(), RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private void OnDragPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        EndDrag();
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.Source is not Visual source || IsInsideAControl(source))
+            return;
+
+        _pressedFolder = FindFolderItem(source)?.DataContext as FolderViewModel;
+        _pressedVideo = _pressedFolder == null ? FindVideo(source) : null;
+        if (_pressedVideo != null || _pressedFolder != null)
+            _pressPoint = e.GetPosition(this);
+    }
+
+    private void OnDragPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_pressPoint is not { } start || DataContext is not LibraryViewModel library)
+            return;
+
+        var position = e.GetPosition(this);
+        if (!_isDragging)
+        {
+            var moved = position - start;
+            if (Math.Abs(moved.X) < DragThreshold && Math.Abs(moved.Y) < DragThreshold)
+                return;
+
+            StartDrag(library);
+        }
+
+        ShowDropTarget(FindFolderItemAt(position), library);
+        e.Handled = true;
+    }
+
+    private async void OnDragPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_isDragging || DataContext is not LibraryViewModel library)
+        {
+            EndDrag();
+            return;
+        }
+
+        var target = FindFolderItemAt(e.GetPosition(this))?.DataContext as FolderViewModel;
+        var videos = _draggedVideoIds;
+        var folder = _pressedFolder;
+        EndDrag();
+        e.Handled = true;
+
+        if (target == null)
+        {
+            _dragLogger.LogInformation("Drag ended outside the library folders");
+            return;
+        }
+
+        try
+        {
+            if (folder != null)
+                await library.DropFolderOnLibraryFolderAsync(folder, target);
+            else if (videos.Count > 0)
+                await library.DropVideosOnLibraryFolderAsync(videos, target);
+        }
+        catch (Exception ex)
+        {
+            _dragLogger.LogError(ex, "Error dropping on library folder {FolderId}", target.Id);
+        }
+    }
+
+    private void StartDrag(LibraryViewModel library)
+    {
+        _isDragging = true;
+        Cursor = new Cursor(StandardCursorType.DragMove);
+        if (_pressedVideo != null)
+        {
+            _draggedVideoIds = library.GetDraggedVideoIds(_pressedVideo);
+            library.DragHint = _draggedVideoIds.Count == 1
+                ? "Drop on a library folder to add this video to it"
+                : $"Drop on a library folder to add these {_draggedVideoIds.Count} videos to it";
+            _dragLogger.LogInformation("Dragging {Count} videos", _draggedVideoIds.Count);
+        }
+        else if (_pressedFolder != null)
+        {
+            library.DragHint = $"Drop on another library folder to put \"{_pressedFolder.Name}\" inside it";
+            _dragLogger.LogInformation("Dragging library folder {FolderId} {Name}", _pressedFolder.Id, _pressedFolder.Name);
+        }
+    }
+
+    private void ShowDropTarget(TreeViewItem? item, LibraryViewModel library)
+    {
+        if (ReferenceEquals(item, _dropTarget))
+            return;
+
+        ClearDropTarget();
+        if (item?.DataContext is not FolderViewModel target)
+            return;
+
+        _dropTarget = item;
+        var refusal = _pressedFolder != null ? FolderTreeViewModel.WhyFolderCannotMove(_pressedFolder, target) : null;
+        item.Classes.Set("dropTarget", refusal == null);
+        item.Classes.Set("dropRefused", refusal != null);
+        library.DragHint = refusal ?? (_pressedFolder != null
+            ? $"Put \"{_pressedFolder.Name}\" inside \"{target.Name}\""
+            : $"Add {(_draggedVideoIds.Count == 1 ? "this video" : $"{_draggedVideoIds.Count} videos")} to \"{target.Name}\"");
+    }
+
+    private void ClearDropTarget()
+    {
+        if (_dropTarget == null)
+            return;
+
+        _dropTarget.Classes.Set("dropTarget", false);
+        _dropTarget.Classes.Set("dropRefused", false);
+        _dropTarget = null;
+    }
+
+    private void EndDrag()
+    {
+        ClearDropTarget();
+        if (_isDragging && DataContext is LibraryViewModel library)
+            library.DragHint = null;
+        if (_isDragging)
+            Cursor = null;
+
+        _isDragging = false;
+        _pressPoint = null;
+        _pressedVideo = null;
+        _pressedFolder = null;
+        _draggedVideoIds = [];
+    }
+
+    /// <summary>Presses on buttons, check boxes, text and scroll bars do what they always do.</summary>
+    private static bool IsInsideAControl(Visual source) =>
+        source.GetSelfAndVisualAncestors().Any(v => v is Button or ToggleButton or CheckBox or TextBox or ScrollBar or ComboBox);
+
+    /// <summary>The video of the row or card under the mouse.</summary>
+    private Video? FindVideo(Visual source) =>
+        source.GetSelfAndVisualAncestors()
+            .TakeWhile(v => !ReferenceEquals(v, this))
+            .OfType<ListBoxItem>()
+            .Select(i => i.DataContext)
+            .Concat(source.GetSelfAndVisualAncestors()
+                .TakeWhile(v => !ReferenceEquals(v, this))
+                .OfType<Border>()
+                .Where(b => b.Classes.Contains("Card"))
+                .Select(b => b.DataContext))
+            .OfType<Video>()
+            .FirstOrDefault();
+
+    /// <summary>The library folder of the sidebar tree that a visual belongs to, if any.</summary>
+    private static TreeViewItem? FindFolderItem(Visual? visual) =>
+        visual?.GetSelfAndVisualAncestors()
+            .OfType<TreeViewItem>()
+            .FirstOrDefault(i => i.DataContext is FolderViewModel && i.FindAncestorOfType<TreeView>()?.Name == "FolderTree");
+
+    private TreeViewItem? FindFolderItemAt(Point position) => FindFolderItem(this.InputHitTest(position) as Visual);
+}

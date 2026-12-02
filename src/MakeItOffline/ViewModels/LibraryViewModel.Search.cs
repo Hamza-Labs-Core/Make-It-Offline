@@ -70,6 +70,8 @@ public partial class LibraryViewModel
         var filters = new LibraryFiltersViewModel();
         filters.FiltersChanged += (_, _) => _ = LoadInitialDataAsync();
         filters.SaveRequested += (_, _) => RequestSaveSearch();
+        filters.Cleared += (_, _) => ChangeSource(() => SelectedTagFilter = null);
+        filters.HasTag = SelectedTagFilter != null;
         return filters;
     }
 
@@ -267,6 +269,20 @@ public partial class LibraryViewModel
                 filter = filter with { CollectionId = null };
             }
 
+            // The tag and collection are chosen in the Library, as if clicked in the sidebar; one not listed yet
+            // (made since the sidebar loaded) stays in the filters until the next reset
+            if (filter.TagId is { } savedTagId && AllTags.All(t => t.Id != savedTagId))
+                await LoadTagsAsync();
+            if (filter.CollectionId is { } savedCollectionId && Collections.All(c => c.Id != savedCollectionId))
+                await LoadCollectionsAsync();
+            var tag = filter.TagId is { } chosenTagId ? AllTags.FirstOrDefault(t => t.Id == chosenTagId) : null;
+            var collection = filter.CollectionId is { } chosenCollectionId ? Collections.FirstOrDefault(c => c.Id == chosenCollectionId) : null;
+            filter = filter with
+            {
+                TagId = tag == null ? filter.TagId : null,
+                CollectionId = collection == null ? filter.CollectionId : null
+            };
+
             ChangeSource(() =>
             {
                 if (channel != null && !Channels.Any(c => c.Id == channel.Id))
@@ -276,6 +292,8 @@ public partial class LibraryViewModel
                 SelectedLibraryFolder = folder;
                 if (FolderTreeViewModel != null)
                     FolderTreeViewModel.SelectedFolder = folder;
+                SelectedCollection = collection;
+                SelectedTagFilter = tag;
             });
         }
 

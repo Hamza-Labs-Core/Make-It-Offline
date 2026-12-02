@@ -23,6 +23,12 @@ public partial class Playlist : ObservableObject
     /// </summary>
     public string? DownloadFolder { get; set; }
 
+    /// <summary>
+    /// The library folder this playlist is grouped in, inside the app only: the folder shows all of the playlist's videos.
+    /// Nothing on disk is moved; <see cref="DownloadFolder"/> is a different thing.
+    /// </summary>
+    public int? LibraryFolderId { get; set; }
+
     // Subscription settings
     public bool IsSubscribed { get; set; }
 

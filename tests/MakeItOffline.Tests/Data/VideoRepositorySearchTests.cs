@@ -320,4 +320,46 @@ public sealed class VideoRepositorySearchTests : IAsyncLifetime
         new LibraryFilter { MinDurationSeconds = 1 }.IsEmpty.Should().BeFalse();
         new LibraryFilter { UploadedBefore = DateTime.Today }.IsEmpty.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task SystemViewTagCollectionFolderSearchAndFilters_ShouldAllCombine()
+    {
+        await using (var context = _factory.CreateDbContext())
+        {
+            // The channel sits in a library folder, so its videos are in the folder too
+            var folder = new Folder { Name = "Kitchen" };
+            context.Folders.Add(folder);
+            await context.SaveChangesAsync();
+            var channel = await context.Channels.SingleAsync(c => c.Id == _channelId);
+            channel.LibraryFolderId = folder.Id;
+
+            var tag = await context.Tags.SingleAsync();
+            var collection = new Collection { Name = "Favourite shows", CreatedAt = DateTime.UtcNow };
+            foreach (var video in await context.Videos.Include(v => v.Tags).Where(v => v.ChannelId == _channelId).ToListAsync())
+            {
+                video.IsNew = true;
+                video.NewSince = DateTime.UtcNow;
+                video.Tags.Add(tag);
+                collection.Videos.Add(video);
+            }
+
+            context.Collections.Add(collection);
+            await context.SaveChangesAsync();
+        }
+
+        await using var read = _factory.CreateDbContext();
+        var filter = new LibraryFilter
+        {
+            NewOnly = true,
+            TagId = (await read.Tags.SingleAsync()).Id,
+            CollectionId = (await read.Collections.SingleAsync()).Id,
+            LibraryFolderId = (await read.Folders.SingleAsync()).Id,
+            SearchText = "seeded",
+            MinDurationSeconds = 600
+        };
+
+        (await FindAsync(filter)).Should().Equal("Garden tour");
+        (await FindAsync(filter with { NewOnly = false, BookmarksOnly = true })).Should().BeEmpty("no video is bookmarked");
+        (await FindAsync(filter with { MinDurationSeconds = null })).Should().Equal("Garden tour", "Seeded cooking show");
+    }
 }

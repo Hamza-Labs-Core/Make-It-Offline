@@ -18,6 +18,8 @@
     <converters:IsHttpUrlConverter x:Key="IsHttpUrlConverter"/>
     <converters:IsLocalFileConverter x:Key="IsLocalFileConverter"/>
     <converters:ChannelNewCountConverter x:Key="ChannelNewCountConverter"/>
+    <converters:TagPreviewConverter x:Key="TagPreviewConverter"/>
+    <converters:MoreTagsConverter x:Key="MoreTagsConverter"/>
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -86,7 +88,7 @@
                   Margin="8,4,0,0" />
         </StackPanel>
       </Expander>
-      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
         <!-- Header -->
         <TextBlock Grid.Row="0"
                    Text="Channels"
@@ -125,6 +127,15 @@
               <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,4" Background="Transparent">
                 <Grid.ContextMenu>
                   <ContextMenu>
+                    <MenuItem Header="Add channel to library folder…"
+                              ToolTip.Tip="All of its videos show in the library folder, also ones downloaded later. Files on disk are not moved."
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestAddChannelToLibraryFolderCommand}"
+                              CommandParameter="{Binding}" />
+                    <MenuItem Header="Remove channel from library folder"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveChannelFromLibraryFolderCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding LibraryFolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <Separator />
                     <MenuItem Header="Remove from library…"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestRemoveChannelCommand}"
                               CommandParameter="{Binding}" />
@@ -215,6 +226,10 @@
                       IsChecked="{Binding IncludeSubfolders}"
                       ToolTip.Tip="When a library folder is chosen, also show the videos of its subfolders" />
             <controls:FolderTreeControl DataContext="{Binding FolderTreeViewModel}" />
+            <TextBlock Text="Drag videos or library folders onto a folder to put them in it."
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextTertiaryBrush}" />
           </StackPanel>
         </Expander>
 
@@ -275,6 +290,9 @@
             </ItemsControl>
           </StackPanel>
         </Expander>
+        <!-- Tags and collections: start closed -->
+        <controls:LibraryTagsSection Grid.Row="5" Margin="0,4,0,0" />
+        <controls:LibraryCollectionsSection Grid.Row="6" Margin="0,4,0,0" />
       </Grid>
       </DockPanel>
     </Border>
@@ -550,6 +568,24 @@
                   ToolTip.Tip="Group the selected videos in a library folder. Files on disk are not moved."
                   Classes="OnAccentButton" />
 
+          <Button Content="Tag…"
+                  Command="{Binding EditTagsCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  ToolTip.Tip="Add tags to the selected videos, or take tags off them"
+                  Classes="OnAccentButton" />
+
+          <Button Content="Add to collection…"
+                  Command="{Binding RequestAddToCollectionCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  Classes="OnAccentButton" />
+
+          <Button Content="Remove from collection"
+                  Command="{Binding RemoveFromCollectionCommand}"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  IsVisible="{Binding IsViewingCollection}"
+                  ToolTip.Tip="Take the selected videos out of this collection. They stay in the library."
+                  Classes="OnAccentButton" />
+
           <Button Content="Mark as watched"
                   Command="{Binding MarkWatchedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
@@ -583,6 +619,20 @@
     <!-- Video Library - List and Gallery Views -->
     <Border Grid.Row="3" Margin="12,0,0,0">
       <Grid>
+        <!-- What a drag would do, while dragging -->
+        <Border x:Name="DragHintBanner"
+                ZIndex="1"
+                IsHitTestVisible="False"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Center"
+                Margin="0,4,0,0"
+                Padding="12,6"
+                CornerRadius="8"
+                Background="{DynamicResource AccentBrush}"
+                IsVisible="{Binding DragHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock Text="{Binding DragHint}" Foreground="{DynamicResource OnAccentBrush}" />
+        </Border>
+
         <!-- List View -->
         <ScrollViewer x:Name="VideoScrollViewer"
                       HorizontalScrollBarVisibility="Disabled"
@@ -637,6 +687,16 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveFromLibraryFolderCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding FolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <MenuItem Header="Tags…"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).EditTagsCommand}"
+                              CommandParameter="{Binding}" />
+                    <MenuItem Header="Add to collection…"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestAddToCollectionCommand}"
+                              CommandParameter="{Binding}" />
+                    <MenuItem Header="Remove from this collection"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveFromCollectionCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).IsViewingCollection}" />
                     <Separator />
                     <MenuItem Header="Mark as watched"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkWatchedCommand}"
@@ -827,6 +887,37 @@
                                  Foreground="{DynamicResource TextSecondaryBrush}"
                                  Text="{Binding Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}"
                                  IsVisible="{Binding Duration, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                      <!-- The first tags; clicking one shows the videos with it -->
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <ItemsControl ItemsSource="{Binding Tags, Converter={StaticResource TagPreviewConverter}}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Orientation="Horizontal" Spacing="4" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:Tag">
+                              <Button Classes="TagChip"
+                                      Content="{Binding Name}"
+                                      Padding="7,0"
+                                      MinHeight="20"
+                                      FontSize="11"
+                                      CornerRadius="10"
+                                      BorderThickness="1"
+                                      BorderBrush="{Binding Color, FallbackValue=#94A3B8}"
+                                      Background="Transparent"
+                                      Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).FilterByTagCommand}"
+                                      CommandParameter="{Binding}"
+                                      ToolTip.Tip="Show the videos with this tag" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock FontSize="11"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextTertiaryBrush}"
+                                   Text="{Binding Tags, Converter={StaticResource MoreTagsConverter}}" />
+                      </StackPanel>
                     </StackPanel>
                     </StackPanel>
 
@@ -942,6 +1033,16 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RemoveFromLibraryFolderCommand}"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding FolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <MenuItem Header="Tags…"
+                                Command="{Binding $parent[ScrollViewer].((vm:LibraryViewModel)DataContext).EditTagsCommand}"
+                                CommandParameter="{Binding}" />
+                      <MenuItem Header="Add to collection…"
+                                Command="{Binding $parent[ScrollViewer].((vm:LibraryViewModel)DataContext).RequestAddToCollectionCommand}"
+                                CommandParameter="{Binding}" />
+                      <MenuItem Header="Remove from this collection"
+                                Command="{Binding $parent[ScrollViewer].((vm:LibraryViewModel)DataContext).RemoveFromCollectionCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding $parent[ScrollViewer].((vm:LibraryViewModel)DataContext).IsViewingCollection}" />
                       <Separator />
                       <MenuItem Header="Mark as watched"
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkWatchedCommand}"
@@ -1595,5 +1696,7 @@
         </StackPanel>
       </Border>
     </Border>
+    <!-- Tags and collections: editor, manager, collection dialog, picker and delete question -->
+    <controls:LibraryOrganizeDialogs Grid.Column="0" Grid.ColumnSpan="3" />
   </Grid>  <!-- End of Main Layout Grid -->
 </UserControl>

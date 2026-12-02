@@ -26,6 +26,9 @@ public partial class LibraryFiltersViewModel : ViewModelBase
     /// <summary>"Save search…" was chosen.</summary>
     public event EventHandler? SaveRequested;
 
+    /// <summary>"Reset filters" was chosen: the Library clears its tag filter too, before the list loads again.</summary>
+    public event EventHandler? Cleared;
+
     /// <summary>Whether the panel is shown above the list.</summary>
     [ObservableProperty]
     private bool _isOpen;
@@ -77,8 +80,16 @@ public partial class LibraryFiltersViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(ButtonLabel))]
     private LibraryFilter _restored = new();
 
-    /// <summary>How many filters are in effect: a range counts once.</summary>
-    public int ActiveCount => Count(Applied) + (Restored.TagId != null ? 1 : 0) + (Restored.CollectionId != null ? 1 : 0);
+    /// <summary>
+    /// Whether the Library shows only the videos of one tag (chosen in this panel, the Tags section or a tag chip).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveCount))]
+    [NotifyPropertyChangedFor(nameof(ButtonLabel))]
+    private bool _hasTag;
+
+    /// <summary>How many filters are in effect: a range counts once, and so does the tag.</summary>
+    public int ActiveCount => Count(Applied) + (HasTag || Restored.TagId != null ? 1 : 0) + (Restored.CollectionId != null ? 1 : 0);
 
     /// <summary>"Filters", or "Filters (2)" when two are in effect.</summary>
     public string ButtonLabel => ActiveCount == 0 ? "Filters" : $"Filters ({ActiveCount})";
@@ -138,6 +149,7 @@ public partial class LibraryFiltersViewModel : ViewModelBase
     private void Reset()
     {
         Load(new LibraryFilter());
+        Cleared?.Invoke(this, EventArgs.Empty);
         _logger.LogInformation("Library advanced filters reset");
         FiltersChanged?.Invoke(this, EventArgs.Empty);
     }

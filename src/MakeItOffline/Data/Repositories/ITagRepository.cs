@@ -79,6 +79,11 @@ public interface ITagRepository
     Task<IEnumerable<Tag>> GetMostUsedTagsAsync(int limit = 10);
 
     /// <summary>
+    /// How many videos have each tag, by tag id. Tags no video has are left out.
+    /// </summary>
+    Task<Dictionary<int, int>> GetUsageCountsAsync();
+
+    /// <summary>
     /// Check if a tag exists by ID
     /// </summary>
     Task<bool> ExistsAsync(int id);

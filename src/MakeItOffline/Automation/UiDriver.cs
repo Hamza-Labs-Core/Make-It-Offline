@@ -88,7 +88,7 @@ public sealed class UiDriver
             new("doubleclick", "doubleclick <selector>", "Double-click a control", DoubleClickAsync),
             new("hover", "hover <selector>", "Move the mouse over something", HoverAsync),
             new("leave", "leave", "Move the mouse out of the window", LeaveAsync),
-            new("drag", "drag <selector> <right> <down>", "Drag something by that many pixels", DragAsync),
+            new("drag", "drag <selector> <right> <down> | drag <selector> <target>", "Drag something by that many pixels, or onto something else", DragAsync),
             new("menu", "menu <selector> [entry] [entry]", "Choose from a menu button or right-click menu; lists it without an entry", MenuAsync),
             new("contextmenu", "contextmenu <selector>", "Open the right-click menu and leave it open", ContextMenuAsync),
             new("type", "type <selector> <text>", "Type text into a field, replacing what is there", a => ChangeAsync(a, ElementActions.Type)),
@@ -326,6 +326,18 @@ public sealed class UiDriver
     {
         var control = await _finder.FindAsync(a.Required(0, "selector"), a.Window);
         await ElementActions.EnsureUsableAsync(control, a.Has("force"));
+
+        // A second selector instead of a distance: drag it onto that, with the mouse held down all the way
+        var second = a.Required(1, "right or target");
+        if (!double.TryParse(second, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+        {
+            var target = await _finder.FindAsync(second, a.Window);
+            await ElementActions.EnsureUsableAsync(target, a.Has("force"));
+            await PointerInput.DragToAsync(control, target);
+            await SettleAsync();
+            return $"Dragged {ElementFinder.Describe(control)} onto {ElementFinder.Describe(target)}";
+        }
+
         await PointerInput.DragAsync(control, a.Number(1, "right"), a.Number(2, "down"));
         await SettleAsync();
         return $"Dragged {ElementFinder.Describe(control)}";

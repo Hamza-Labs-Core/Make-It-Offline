@@ -245,4 +245,67 @@ public sealed class LibraryViewModelSearchTests : IDisposable
         _viewModel.HasActionResult.Should().BeFalse();
         await LoadedAsync(3);
     }
+
+    /// <summary>Tags "lecture" on the two shortest long talks, and a collection with the first video.</summary>
+    private (Tag Tag, Collection Collection) AddTagAndCollection()
+    {
+        var videos = _context.Videos.OrderBy(v => v.Id).ToList();
+        var tag = new Tag { Name = "lecture", CreatedAt = DateTime.UtcNow };
+        tag.Videos.Add(videos[1]);
+        tag.Videos.Add(videos[3]);
+        var collection = new Collection { Name = "Watch first", CreatedAt = DateTime.UtcNow };
+        collection.Videos.Add(videos[1]);
+        _context.Tags.Add(tag);
+        _context.Collections.Add(collection);
+        _context.SaveChanges();
+        return (tag, collection);
+    }
+
+    [Fact]
+    public async Task TagFilter_ShouldCountAsAnAdvancedFilterAndResetShouldClearIt()
+    {
+        var (tag, _) = AddTagAndCollection();
+        await LoadedAsync(6);
+        await _viewModel.LoadTagsAsync();
+
+        _viewModel.SelectedTagFilter = _viewModel.AllTags.Single(t => t.Id == tag.Id);
+
+        _viewModel.Filters.ActiveCount.Should().Be(1);
+        _viewModel.Filters.ButtonLabel.Should().Be("Filters (1)");
+        await LoadedAsync(2);
+
+        _viewModel.Filters.ResetCommand.Execute(null);
+
+        _viewModel.SelectedTagFilter.Should().BeNull();
+        _viewModel.Filters.ActiveCount.Should().Be(0);
+        await LoadedAsync(6);
+    }
+
+    [Fact]
+    public async Task SavedSearchWithTagAndCollection_ShouldChooseThemInTheLibrary()
+    {
+        var (tag, collection) = AddTagAndCollection();
+        await LoadedAsync(6);
+        await _viewModel.LoadTagsAsync();
+        await _viewModel.LoadCollectionsAsync();
+        var service = new MakeItOffline.Avalonia.Services.SavedSearchService(_contextFactory);
+        var saved = await service.AddAsync(SavedLibrarySearch.Create("Tagged", new LibraryFilter { TagId = tag.Id, CollectionId = collection.Id }));
+
+        await _viewModel.ApplySavedSearchCommand.ExecuteAsync(saved);
+
+        _viewModel.SelectedTagFilter!.Id.Should().Be(tag.Id);
+        _viewModel.SelectedCollection!.Id.Should().Be(collection.Id);
+        _viewModel.Filters.Restored.TagId.Should().BeNull("the tag is chosen in the Library, not kept aside");
+        _viewModel.CurrentFilter.TagId.Should().Be(tag.Id);
+        _viewModel.CurrentFilter.CollectionId.Should().Be(collection.Id);
+        await LoadedAsync(1);
+
+        // Saving again keeps both
+        _viewModel.RequestSaveSearchCommand.Execute(null);
+        _viewModel.SavedSearchName = "Tagged again";
+        await _viewModel.ConfirmSavedSearchNameCommand.ExecuteAsync(null);
+        var again = SavedLibrarySearch.ToFilter(_viewModel.SavedSearches.Single(s => s.Name == "Tagged again"));
+        again.TagId.Should().Be(tag.Id);
+        again.CollectionId.Should().Be(collection.Id);
+    }
 }

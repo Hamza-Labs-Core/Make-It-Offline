@@ -148,4 +148,13 @@ public sealed class CommandTests(AppFixture app) : IAsyncLifetime
             File.Delete(leftover);
         }
     }
+
+    [Fact]
+    public async Task Drag_OntoSomethingThatIsNotThere_ShouldSayWhy()
+    {
+        await app.RunAsync("open", "library");
+
+        (await app.FailAsync("drag", "#VideoListBox >> row:1", "treeitem:No such folder")).Should().Contain("Nothing visible matches");
+        (await app.RunAsync("help", "drag")).Should().Contain("<target>");
+    }
 }

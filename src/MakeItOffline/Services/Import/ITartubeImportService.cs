@@ -109,6 +109,17 @@ public class ImportOptions
     public bool ImportVideos { get; set; } = true;
 
     /// <summary>
+    /// If true, Tartube's folders become library folders, with their channels, playlists and videos in them.
+    /// Library folders group things inside the app; files on disk are not moved.
+    /// </summary>
+    public bool ImportFolders { get; set; } = true;
+
+    /// <summary>
+    /// Tartube's own folders that are not imported: they are virtual or hold copies of videos kept elsewhere.
+    /// </summary>
+    public HashSet<string> SystemFoldersToSkip { get; set; } = new(TartubeFolderTree.DefaultSystemFolders, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// If true, keep Tartube's favourite, bookmark, waiting (watch later), archive and new marks. Marks are only
     /// ever turned on, also for videos that were imported before, so importing again brings back lost marks.
     /// </summary>
@@ -172,6 +183,20 @@ public class ImportStatistics
     public int UpdatedVideos { get; set; }
     public int SkippedVideos { get; set; }
     public int FailedVideos { get; set; }
+
+    /// <summary>Tartube folders to import as library folders (system folders not counted).</summary>
+    public int TotalFolders { get; set; }
+
+    /// <summary>Library folders made from Tartube folders.</summary>
+    public int ImportedFolders { get; set; }
+
+    /// <summary>Tartube folders that matched a library folder made by an earlier import.</summary>
+    public int SkippedFolders { get; set; }
+
+    public int FailedFolders { get; set; }
+
+    /// <summary>Channels, playlists and videos put in a library folder by the import.</summary>
+    public int ItemsPutInFolders { get; set; }
 
     public int FilesFound { get; set; }
     public int FilesMissing { get; set; }

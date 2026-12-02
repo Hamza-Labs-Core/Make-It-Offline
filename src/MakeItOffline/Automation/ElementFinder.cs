@@ -418,6 +418,8 @@ public sealed class ElementFinder
             .Prepend(root)
             .OfType<ItemsControl>()
             .Where(i => i is not (TabControl or ComboBox or MenuBase))
+            // A plain list inside a row, such as the tag chips of a video, is part of that row
+            .Where(i => i.GetType() != typeof(ItemsControl) || i.FindAncestorOfType<ListBoxItem>() == null)
             .SelectMany(i => i.GetRealizedContainers().OrderBy(i.IndexFromContainer))
             .Where(c => c.IsEffectivelyVisible)
             .ToList();

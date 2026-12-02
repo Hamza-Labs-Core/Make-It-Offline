@@ -184,6 +184,16 @@ public class TagRepository : ITagRepository
             .ToListAsync();
     }
 
+    public async Task<Dictionary<int, int>> GetUsageCountsAsync()
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        return await context.Tags
+            .AsNoTracking()
+            .Select(t => new { t.Id, Count = t.Videos.Count })
+            .Where(t => t.Count > 0)
+            .ToDictionaryAsync(t => t.Id, t => t.Count);
+    }
+
     public async Task<bool> ExistsAsync(int id)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();

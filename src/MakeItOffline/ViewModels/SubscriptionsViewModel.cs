@@ -101,7 +101,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         AppSettings? settings = null,
         IChannelCheckRunner? checkRunner = null,
         ScheduledDownloadViewModel? schedules = null,
-        ProfilesService? profilesService = null)
+        ProfilesService? profilesService = null,
+        IFolderRepository? folderRepository = null)
     {
         _profilesService = profilesService;
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
@@ -110,6 +111,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         _settings = settings;
         _checkRunner = checkRunner ?? new ChannelCheckRunner(subscriptionService);
         Schedules = schedules;
+        _folderRepository = folderRepository;
+        LibraryFolders = folderRepository == null ? null : new LibraryFolderPickerViewModel(folderRepository);
 
         _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
         Import = new SubscriptionImportViewModel(_subscriptionService, settings, checkChannels: CheckImportedChannelsAsync, refresh: RefreshAsync);

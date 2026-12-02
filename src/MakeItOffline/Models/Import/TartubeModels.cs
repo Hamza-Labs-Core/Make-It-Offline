@@ -134,6 +134,14 @@ public class TartubeMediaObject
     [JsonPropertyName("index")]
     public int? Index { get; set; }
 
+    /// <summary>A folder Tartube made itself, which the user cannot delete (its system folders).</summary>
+    [JsonPropertyName("fixed_flag")]
+    public bool? FixedFlag { get; set; }
+
+    /// <summary>A private folder, which Tartube hides some items from.</summary>
+    [JsonPropertyName("priv_flag")]
+    public bool? PrivFlag { get; set; }
+
     // Channel/Playlist specific fields
     [JsonPropertyName("channel_id")]
     public string? ChannelId { get; set; }

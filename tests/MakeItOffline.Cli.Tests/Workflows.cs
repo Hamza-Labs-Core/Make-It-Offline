@@ -11,7 +11,17 @@ internal static class Workflows
     /// An export of Tartube with one channel and one video, and one more video for each Tartube flag given
     /// (such as "fav_flag" or "waiting_flag"), titled "Video of {name} {flag}".
     /// </summary>
-    public static async Task<string> WriteTartubeExportAsync(AppFixture app, string name, params string[] flags)
+    public static Task<string> WriteTartubeExportAsync(AppFixture app, string name, params string[] flags) =>
+        WriteTartubeExportAsync(app, name, null, flags);
+
+    /// <summary>
+    /// An export of Tartube with one channel and one video; with <paramref name="folder"/>, the channel sits in a
+    /// Tartube folder of that name, next to the system folder "All Videos".
+    /// </summary>
+    public static Task<string> WriteTartubeExportAsync(AppFixture app, string name, string folder) =>
+        WriteTartubeExportAsync(app, name, folder, []);
+
+    private static async Task<string> WriteTartubeExportAsync(AppFixture app, string name, string? folder, string[] flags)
     {
         var videos = new Dictionary<string, object>
         {
@@ -49,12 +59,19 @@ internal static class Workflows
             source = $"https://www.youtube.com/@{name}",
             db_dict = videos
         };
+        var top = folder == null
+            ? new Dictionary<string, object> { ["1"] = channel }
+            : new Dictionary<string, object>
+            {
+                ["1000"] = new { type = "folder", dbid = 1000, name = "All Videos", fixed_flag = true, db_dict = new Dictionary<string, object>() },
+                ["1001"] = new { type = "folder", dbid = 1001, name = folder, db_dict = new Dictionary<string, object> { ["1"] = channel } }
+            };
         var export = new
         {
             script_name = "tartube",
             script_version = "2.5.0",
             file_type = "db_export",
-            db_dict = new Dictionary<string, object> { ["1"] = channel }
+            db_dict = top
         };
 
         var path = Path.Combine(app.Root, $"{name}.json");

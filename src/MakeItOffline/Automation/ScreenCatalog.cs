@@ -64,11 +64,6 @@ public sealed class ScreenCatalog
             }),
 
             new("player", "Video player, with the title of a video to play it", false, OpenPlayerAsync),
-            new("tags", "Tag selection", false, () =>
-                Host("Tags", new TagInputControl
-                {
-                    DataContext = new TagSelectionViewModel(Get<ITagRepository>(), Get<IVideoRepository>())
-                })),
             new("translation-settings", "Subtitle translation account", false, () =>
                 Host("Translation", new TranslationSettingsPanel
                 {
@@ -116,12 +111,18 @@ public sealed class ScreenCatalog
             subscriptions.CloseAddSubscriptionDialogCommand.Execute(null);
             subscriptions.CloseChannelDetailsCommand.Execute(null);
             subscriptions.Import.CloseCommand.Execute(null);
+            subscriptions.LibraryFolders?.CancelCommand.Execute(null);
         }
 
         if (viewModels.Resolve("Library") is LibraryViewModel library)
         {
             library.CancelDeleteVideoCommand.Execute(null);
             library.CancelAddToLibraryFolderCommand.Execute(null);
+            library.CloseTagEditorCommand.Execute(null);
+            library.CloseTagManagerCommand.Execute(null);
+            library.CancelCollectionEditorCommand.Execute(null);
+            library.CancelAddToCollectionCommand.Execute(null);
+            library.CancelDeleteCollectionCommand.Execute(null);
             library.DismissActionResultCommand.Execute(null);
             library.IsSelectionMode = false;
             if (library.FolderTreeViewModel is { } folders)

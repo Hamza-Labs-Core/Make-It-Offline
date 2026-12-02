@@ -56,6 +56,10 @@ public partial class ImportWizardViewModel : ViewModelBase
     [ObservableProperty]
     private bool _importUserMarks = true;
 
+    /// <summary>Tartube folders become library folders, with their channels, playlists and videos in them.</summary>
+    [ObservableProperty]
+    private bool _importFolders = true;
+
     [ObservableProperty]
     private ImportStatistics? _previewStatistics;
 
@@ -400,7 +404,8 @@ public partial class ImportWizardViewModel : ViewModelBase
             PreserveAutoDownloadSettings = PreserveAutoDownloadSettings,
             ImportPlaylists = ImportPlaylists,
             ImportVideos = ImportVideos,
-            ImportUserMarks = ImportUserMarks
+            ImportUserMarks = ImportUserMarks,
+            ImportFolders = ImportFolders
         };
     }
 
@@ -427,6 +432,7 @@ public partial class ImportWizardViewModel : ViewModelBase
         return $"{ImportResult.TotalImported} items imported " +
                $"({ImportResult.ImportedChannels} channels, " +
                $"{ImportResult.ImportedPlaylists} playlists, " +
+               $"{ImportResult.ImportedFolders} folders, " +
                $"{ImportResult.ImportedVideos} videos)";
     }
 

@@ -37,6 +37,7 @@ public partial class LibraryView : UserControl
                 viewModel.FiltersRestored += OnFiltersRestored;
             }
         };
+        SetupDragAndDrop();
 
         // Subscribe to loaded event to hook up virtualization events
         this.AttachedToLogicalTree += OnAttachedToLogicalTree;

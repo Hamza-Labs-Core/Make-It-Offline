@@ -52,6 +52,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "toggle:Select");
         await LookAsync();
         await FileAndMarkAsync();
+        await TagsAndCollectionsAsync();
         await DoAsync("click", "toggle:Cancel");
 
         await DoAsync("click", "Toggle between list and gallery view");
@@ -188,6 +189,23 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("menu", "treeitem:Tour subfolder", "Delete…");
         await LookAsync();
         await DoAsync("click", "#DeleteLibraryFolderDialog >> button:Cancel");
+
+        // A channel in a library folder: its menu in the sidebar, the picker, and its line in the tree
+        await DoAsync("menu", "item:Seeded channel", "Add channel to library folder…");
+        await DoAsync("click", "#LibraryFolderPicker >> treeitem:Tour folder");
+        await DoAsync("click", "#LibraryFolderPicker >> button:Add");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("contextmenu", "item:Seeded channel");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("vm", "run", "FolderTree.ExpandAll");
+        await DoAsync("wait", "treeitem:Seeded channel");
+        await DoAsync("contextmenu", "treeitem:Seeded channel");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "treeitem:Seeded channel", "Remove from library folder");
+        await DoAsync("wait", "treeitem:Seeded channel", "--gone");
         await DoAsync("click", "button:Collapse All");
 
         await DoAsync("menu", "treeitem:Tour folder", "Rename…");
@@ -259,6 +277,81 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("menu", "treeitem:Tour subfolder", "Delete…");
         await DoAsync("click", "button:Delete library folder");
         await DoAsync("wait", "treeitem:Tour subfolder", "--gone");
+    }
+
+    /// <summary>
+    /// With a video selected: the tag editor, row chips, the Tags section and tag manager, and collections from the
+    /// picker to the section's menu.
+    /// </summary>
+    private async Task TagsAndCollectionsAsync()
+    {
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Tag…");
+        await DoAsync("wait", "#TagEditorDialog >> button:Done");
+        await LookAsync();
+        await DoAsync("click", "#TagEditorDialog >> button:Done");
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+
+        await DoAsync("menu", "#VideoListBox >> row:1", "Tags…");
+        await DoAsync("type", "textbox:Add tag...", "tourtag");
+        await DoAsync("press", "Enter", "textbox:Add tag...");
+        await DoAsync("wait", "Remove tag");
+        await LookAsync();
+        await DoAsync("click", "#TagEditorDialog >> button:Done");
+        await DoAsync("wait", "#VideoListBox >> row:1 >> button:tourtag");
+        await LookAsync();
+
+        // More tags than the section shows at first
+        await app.SeedTagsAsync("Tour extra tag", 21);
+        await DoAsync("click", "Refresh library");
+        await DoAsync("click", "expander:Tags");
+        await DoAsync("wait", "textbox:Filter tags");
+        await LookAsync();
+        await DoAsync("click", "button:Manage tags…");
+        await DoAsync("wait", "#TagManagerDialog >> button:Close");
+        await LookAsync();
+        await DoAsync("click", "#ManagedTagList >> row:1");
+        await DoAsync("wait", "button:Delete tag…", "--enabled");
+        await DoAsync("click", "button:Delete tag…");
+        await LookAsync();
+        await DoAsync("click", "button:Keep tag");
+        await DoAsync("click", "button:New tag");
+        await DoAsync("click", "#TagManagerDialog >> button:Close");
+        await app.ForgetTagsAsync();
+        await DoAsync("click", "Refresh library");
+        await DoAsync("click", "expander:Tags");
+
+        // A collection made from the picker (a refused name first), shown, and deleted from its menu
+        await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
+        await DoAsync("click", "button:Add to collection…");
+        await LookAsync();
+        await DoAsync("click", "#CollectionPicker >> button:New collection…");
+        await DoAsync("click", "#CollectionDialog >> button:Save");
+        await LookAsync();
+        await DoAsync("type", "Collection name", "Tour collection");
+        await DoAsync("click", "#CollectionDialog >> button:Save");
+        await DoAsync("wait", "#CollectionPicker >> button:Add", "--enabled");
+        await DoAsync("click", "#CollectionPicker >> button:Add");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("click", "#CollectionList >> item:Tour collection");
+        await DoAsync("wait", "button:Remove from collection");
+        await LookAsync();
+        await DoAsync("contextmenu", "#VideoListBox >> row:1");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("contextmenu", "#CollectionList >> item:Tour collection");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("menu", "#CollectionList >> item:Tour collection", "Rename collection…");
+        await LookAsync();
+        await DoAsync("click", "#CollectionDialog >> button:Cancel");
+        await DoAsync("menu", "#CollectionList >> item:Tour collection", "Delete collection…");
+        await LookAsync();
+        await DoAsync("click", "button:Delete collection");
+        await DoAsync("wait", "#CollectionList >> item:Tour collection", "--gone");
+        await DoAsync("click", "expander:Collections");
+        await DoAsync("vm", "run", "Library.ClearChannelFilter");
     }
 
     private async Task QueueAsync()
@@ -373,6 +466,20 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "row:Seeded channel >> Edit channel URLs");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
+
+        // The library folder of a channel: a refused name, a new folder, then out of it again
+        await DoAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
+        await DoAsync("wait", "#SourceFolderPicker >> button:Make folder");
+        await DoAsync("click", "#SourceFolderPicker >> button:Make folder");
+        await LookAsync();
+        await DoAsync("type", "New library folder name", "Tour subscriptions folder");
+        await DoAsync("click", "#SourceFolderPicker >> button:Make folder");
+        await DoAsync("click", "#SourceFolderPicker >> button:Put in folder");
+        await DoAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
+        await DoAsync("wait", "#SourceFolderPicker >> button:Take out of library folder", "--enabled");
+        await LookAsync();
+        await DoAsync("click", "#SourceFolderPicker >> button:Take out of library folder");
+        await app.ForgetLibraryFoldersAsync("Tour subscriptions folder");
 
         // Moving videos downloaded into the app's folder into their channel's folder: asked, then done
         await app.SeedMisplacedVideoAsync("Tour misplaced");
@@ -515,12 +622,14 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "set", "ImportWizard.ErrorMessage", "Example");
         await LookAsync();
         await DoAsync("vm", "set", "ImportWizard.ErrorMessage", "");
-        await DoAsync("pick", await Workflows.WriteTartubeExportAsync(app, "tour"));
+        await DoAsync("pick", await Workflows.WriteTartubeExportAsync(app, "tour", folder: "Tour Tartube folder"));
         await DoAsync("click", "button:Browse...");
         await LookAsync();
         await DoAsync("click", "button:Next →");
         await DoAsync("wait", "button:Start Import", "--enabled");
         await DoAsync("set", "Import favourites, bookmarks, watch-later and archive marks", "off");
+        await DoAsync("set", "Import folders (as library folders)", "off");
+        await DoAsync("set", "Import folders (as library folders)", "on");
         await LookAsync();
         await DoAsync("set", "Import favourites, bookmarks, watch-later and archive marks", "on");
 
@@ -751,14 +860,5 @@ internal sealed class Tour(AppFixture app)
 
             await DoAsync("close");
         }
-
-        await DoAsync("open", "tags");
-        await DoAsync("type", "textbox:Add tag...", "tour");
-        await DoAsync("press", "Enter", "textbox:Add tag...");
-        await DoAsync("wait", "Remove tag");
-        await LookAsync();
-        await DoAsync("click", "Remove tag");
-        await LookAsync();
-        await DoAsync("close");
     }
 }

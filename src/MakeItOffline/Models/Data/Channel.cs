@@ -28,6 +28,12 @@ public partial class Channel : ObservableObject
     /// </summary>
     public string? DownloadFolder { get; set; }
 
+    /// <summary>
+    /// The library folder this channel is grouped in, inside the app only: the folder shows all of the channel's videos.
+    /// Nothing on disk is moved; <see cref="DownloadFolder"/> is a different thing.
+    /// </summary>
+    public int? LibraryFolderId { get; set; }
+
     // Subscription settings
     public bool IsSubscribed { get; set; }
 
