@@ -386,6 +386,32 @@ public class QueueViewModelTests
         vm.HasCompletedDownloads.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task AddUrl_OfALivestreamTheLibraryKnows_ShouldAskAboutTheLivestream_NotWarnOfADuplicate()
+    {
+        const string url = "https://www.youtube.com/watch?v=livenow0001";
+        var vm = WithDuplicates(new DuplicateCheckResult
+        {
+            CheckedUrl = url,
+            Matches = [new DuplicateMatch { VideoTitle = "Live now", VideoUrl = url, MatchType = MatchType.UrlExact, Confidence = 100 }]
+        });
+        var videos = new Mock<MakeItOffline.Avalonia.Data.Repositories.IVideoRepository>();
+        videos.Setup(v => v.GetByUrlAsync(url)).ReturnsAsync(new MakeItOffline.Avalonia.Models.Data.Video
+        {
+            Url = url,
+            Title = "Live now",
+            LiveStatus = MakeItOffline.Avalonia.Models.Data.VideoLiveStatus.Live
+        });
+        vm.Videos = videos.Object;
+        vm.NewUrl = url;
+
+        await vm.AddUrlCommand.ExecuteAsync(null);
+
+        vm.IsLivestreamWarningVisible.Should().BeTrue("a waiting stream asks whether to record it");
+        vm.HasDuplicateWarning.Should().BeFalse();
+        _mockQueueManager.Verify(q => q.AddToQueueAsync(It.IsAny<string>(), It.IsAny<DownloadPriority>(), It.IsAny<string?>(), It.IsAny<int?>()), Times.Never);
+    }
+
     private QueueViewModel WithDuplicates(DuplicateCheckResult result)
     {
         var duplicates = new Mock<IDuplicateDetectionService>();

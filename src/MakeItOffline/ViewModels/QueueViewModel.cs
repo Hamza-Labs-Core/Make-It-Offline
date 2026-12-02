@@ -423,6 +423,11 @@ public partial class QueueViewModel : ViewModelBase
             var route = VpnRoutes.Selection(SelectedVpnRoute);
             var profile = SelectedProfile ?? ProfileChoice.UseSettings;
 
+            // An upcoming or live stream would fail or download unfinished: ask whether to record it instead. Asked
+            // before the duplicate check, which would only say the library knows it (not downloaded yet).
+            if (!IsPlaylistUrl(trimmedUrl) && await AskBeforeQueueingLivestreamAsync(trimmedUrl, route, profile.Id))
+                return;
+
             // Check for duplicates if service is available
             if (_duplicateDetectionService != null)
             {
@@ -463,8 +468,8 @@ public partial class QueueViewModel : ViewModelBase
                 }
             }
 
-            // An upcoming or live stream would fail or download unfinished: ask whether to record it instead
-            if (await AskBeforeQueueingLivestreamAsync(trimmedUrl, route, profile.Id))
+            // A playlist address whose playlist was not found is added as one video: the same livestream question
+            if (IsPlaylistUrl(trimmedUrl) && await AskBeforeQueueingLivestreamAsync(trimmedUrl, route, profile.Id))
                 return;
 
             // Add as single URL
