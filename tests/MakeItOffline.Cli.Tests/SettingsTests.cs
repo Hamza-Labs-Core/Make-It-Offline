@@ -11,7 +11,7 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await app.RunAsync("home");
-        await app.RunAsync("open", "settings");
+        await app.RunAsync("open", "settings", "General");
     }
 
     public async Task DisposeAsync()
@@ -354,7 +354,7 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
     public async Task OpenFolder_ShouldOpenTheDataFolder()
     {
         await PageAsync("Library & storage");
-        await app.RunAsync("click", "button:Open Folder");
+        await app.RunAsync("click", "button:Open data folder");
         (await app.RunAsync("opened")).Should().Contain(Path.Combine("Local", "Make-It-Offline"));
     }
 

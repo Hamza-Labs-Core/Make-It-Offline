@@ -188,10 +188,14 @@ public partial class SettingsViewModel : ViewModelBase
     public const string SavedText = "All changes saved";
 
     /// <summary>Start watching for changes: Settings was opened.</summary>
+    /// <remarks>
+    /// What was saved last stays the baseline, so a field left wrong when Settings was closed still shows its
+    /// problem, and still waits to be saved, when Settings opens again.
+    /// </remarks>
     public void Open()
     {
-        Problems.Update(_saver.Accept());
-        ShowState(_saver.State, null);
+        ShowState(SettingsSaveState.Idle, null);
+        _ = CheckForChangesAsync();
         _timer ??= _startTimer(() => _ = CheckForChangesAsync());
         WatchBandwidth(Settings.Bandwidth);
         IsConfirmingResetAll = false;

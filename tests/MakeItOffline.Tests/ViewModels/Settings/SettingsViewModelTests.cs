@@ -89,6 +89,23 @@ public class SettingsViewModelTests
     }
 
     [Fact]
+    public async Task AFieldLeftWrong_ShouldStillWaitWhenSettingsOpensAgain()
+    {
+        var harness = new Harness();
+        var screen = harness.Create();
+        screen.Open();
+        harness.Settings.DownloadFolder = "not a full path";
+        await screen.CloseAsync();
+
+        screen.Open();
+        await screen.CheckForChangesAsync();
+
+        screen.SaveState.Should().Be(SettingsSaveState.Invalid);
+        screen.Problems.DownloadFolder.Should().NotBeNull();
+        harness.Saves.Should().Be(0);
+    }
+
+    [Fact]
     public void Search_ShouldCountMatchesPerPage()
     {
         var screen = new Harness().Create();

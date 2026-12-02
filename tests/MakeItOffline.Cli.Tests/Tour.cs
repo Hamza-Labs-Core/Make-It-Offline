@@ -510,10 +510,18 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("set", "combobox:Settings page", "General");
         await LookAsync();
         await DoAsync("vm", "set", "Settings.IsNarrow", "false");
-        await DoAsync("vm", "set", "Settings.SaveState", "Failed");
-        await DoAsync("vm", "set", "Settings.SaveError", "Example");
+
+        // A save that fails: a folder stands where the new settings file is written
+        var blocker = Path.Combine(app.Root, "Roaming", "Make-It-Offline", "settings.json.tmp");
+        Directory.CreateDirectory(blocker);
+        await DoAsync("click", "item:Subscriptions");
+        await DoAsync("set", "Subscription Check", "35");
+        await DoAsync("wait", "button:Try again");
         await LookAsync();
-        await DoAsync("vm", "run", "MainWindow.SaveSettings");
+        Directory.Delete(blocker);
+        await DoAsync("click", "button:Try again");
+        await DoAsync("wait", "button:Try again", "--gone");
+        await DoAsync("set", "Subscription Check", "30");
         await DoAsync("click", "button:Close");
     }
 
