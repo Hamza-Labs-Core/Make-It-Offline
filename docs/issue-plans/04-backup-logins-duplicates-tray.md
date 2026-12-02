@@ -26,18 +26,18 @@
 | B1 | ✅ Automatic database backups at startup | M | none |
 | B2 | ✅ Backups section in Settings: mode, count, Back up now, Open backups folder | S | B1 |
 | B3 | ✅ Restore the database from a backup | M | B1, B2 |
-| B4 | One export format that includes folders and extra URLs | M | none |
-| B5 | Restore the library from an export file | M | B4 |
-| L1 | Keep site passwords in the operating system's secret store | M | none |
-| L2 | Use site logins when downloading, without exposing the password | S | L1 |
-| L3 | Site logins in Settings, and a "needs login" prompt on failed downloads | M | L2 |
-| D1 | Warn before adding a video that is already in the library or queue | S | none |
-| D2 | Find duplicate videos in the library | M | D1 |
-| N1 | Error toasts get Copy / Copy log / Open log folder | S | v0.3.16 LogActions merged |
-| T1 | System tray icon with a menu, minimise and close to tray | M | none |
-| T2 | Operating-system notifications for finished, failed and new videos | M | N1, T1 (only for the "only when hidden" rule) |
+| B4 | ✅ One export format that includes folders and extra URLs | M | none |
+| B5 | ✅ Restore the library from an export file | M | B4 |
+| L1 | ✅ Keep site passwords in the operating system's secret store | M | none |
+| L2 | ✅ Use site logins when downloading, without exposing the password | S | L1 |
+| L3 | ✅ Site logins in Settings, and a "needs login" prompt on failed downloads | M | L2 |
+| D1 | ✅ Warn before adding a video that is already in the library or queue | S | none |
+| D2 | ✅ Find duplicate videos in the library | M | D1 |
+| N1 | ✅ Error toasts get Copy / Copy log / Open log folder | S | v0.3.16 LogActions merged |
+| T1 | ✅ System tray icon with a menu, minimise and close to tray | M | none |
+| T2 | ✅ Operating-system notifications for finished, failed and new videos | M | N1, T1 (only for the "only when hidden" rule) |
 
-✅ = done (branch `feat/backups`).
+✅ = done (B1–B3 on branch `feat/backups`, the others on `feat/safety-logins-tray`).
 
 Suggested order: D1 and N1 first (cheap, mostly wiring), then L1 → L2 → L3, B1 → B2 → B3, B4 → B5, T1 → T2, D2 last.
 
@@ -134,7 +134,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 **Risks.** Restarting in the CLI harness; if the fixture cannot relaunch, test `ApplyPendingRestoreAsync` by starting a fresh fixture instance on the same data root. Restored file paths may not match the disk: the Library already shows missing files; do not run `MisplacedVideoMover` automatically.
 
-### B4. One export format that includes folders and extra URLs — **M**
+### B4. One export format that includes folders and extra URLs — **M** — ✅ Done
+
+**As built.** `Services/LibraryExportService.cs` (format 2.0, registered in DI) is the only writer; `ViewModels/Settings/DataTransferViewModel.cs` runs Export Data from Settings → Data Management and shows the result with `LogActions`. `ExportChannel` carries `DownloadFolder`, `ExtraUrls`, `VpnRoute`; `ExportPlaylist` carries `DownloadFolder`, `VpnRoute`; new `Folders`, `DownloadRules`, `ScheduledDownloads` lists. Settings and site logins stay out. The old `ExportService` writer is gone; `Services/LegacyExportFormat.cs` only reads its files.
 
 **Problem.** "Export Data" (`SettingsView.axaml.cs:95`, `ExportService`) writes a format nothing reads, while `LibraryExportService` writes a different one that can be imported but is unreachable. Neither keeps channel download folders or extra channel URLs, so an export cannot rebuild the library as it is now.
 
@@ -152,7 +154,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 - `LibraryExportServiceTests`: round trip keeps `DownloadFolder`, `ExtraUrls`, playlist folder, folders, rules, schedules; export contains no `SiteCredential` data; a version-1 file still imports.
 - CLI `SettingsTests`: click Export Data with a scripted save path (the harness's file-picker hook used by existing tests via `FilePickers`), then read the JSON and check a channel's `DownloadFolder`.
 
-### B5. Restore the library from an export file — **M**
+### B5. Restore the library from an export file — **M** — ✅ Done
+
+**As built.** `Views/ImportDataDialog.axaml` + `ImportDataViewModel` (in `DataTransferViewModel.cs`): file summary from `GetExportMetadataAsync`, Skip existing / Update existing / Replace, `BackUpNowAsync` first (no backup, no import), counts with `LogActions`. Reads format 1.0, 2.0 and old `ExportService` files; channels match by `AllUrls`; a set folder is never blanked. The screens reload after an import.
 
 **Problem.** Users who exported their library, or who move to a new computer, cannot bring it back.
 
@@ -173,7 +177,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 ## Site logins
 
-### L1. Keep site passwords in the operating system's secret store — **M**
+### L1. Keep site passwords in the operating system's secret store — **M** — ✅ Done
+
+**As built.** `Services/Secrets/`: `SecretStore` (scheme prefixes, fallback warning), `WindowsDpapiProtector`, `MacKeychainProtector` (Security framework P/Invoke), `LinuxSecretServiceProtector` (libsecret's `secret-tool`, the password on stdin, never on a command line, instead of a D-Bus library), `FileKeyProtector` (AES-GCM, key file 0600) and `LegacyCredentialCipher` (reads old values only). `CredentialService.MigrateLegacyPasswordsAsync` runs at startup (`InitializationService.PrepareSiteLoginsAsync`). Tests and isolated data roots always use the key file under their own root.
 
 **Problem.** `CredentialService` encrypts with AES using a key and a fixed IV made from `MachineName + UserName` (`Services/CredentialService.cs:21-37`). Anyone who copies the database and knows those two names can read every password. This must be fixed before logins are shown to users.
 
@@ -197,7 +203,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 **Risks.** A database restored on another machine or user cannot decrypt (DPAPI/Keychain are per user): show "Re-enter password for <site>" instead of failing downloads. Linux without a keyring falls back silently unless warned, so the warning is required. macOS P/Invoke needs testing on the signed app bundle.
 
-### L2. Use site logins when downloading, without exposing the password — **S**
+### L2. Use site logins when downloading, without exposing the password — **S** — ✅ Done
+
+**As built.** `ICredentialService` and `DownloadService` are registered with explicit factories. `DownloadService.ApplyAuthenticationOptions` writes a per-download `yt-dlp.conf` via `Services/LoginConfigFiles.cs` (`<LocalRoot>/Make-It-Offline/temp/logins/<id>`, user-only), passes `--config-locations` to the download, metadata and dub runs, and deletes it in `finally`; leftovers are removed at startup. yt-dlp output is redacted (`DownloadOutput.Secret`, `LoginConfigFiles.Redact`). A password that cannot be decrypted on this computer shows a one-time "Re-enter the password" notice.
 
 **Problem.** Even with logins stored, downloads never use them, because `ICredentialService` is not registered.
 
@@ -215,7 +223,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 **Must not break.** Per-job VPN routes and `OrganizeOutputPath` arguments built in the same method.
 
-### L3. Site logins in Settings, and a "needs login" prompt — **M**
+### L3. Site logins in Settings, and a "needs login" prompt — **M** — ✅ Done
+
+**As built.** `Views/Settings/SiteLoginsPanel.axaml` + `ViewModels/Settings/SiteLoginsViewModel.cs` (a block in `SettingsView.axaml`, for the settings overhaul to move). Failed rows with `AuthRequired` show **Add login** (`DownloadItem.NeedsLogin`), and `DownloadAlerts` raises an error toast with Add login and `LogActions`; both open the form with the domain filled in.
 
 **Problem.** There is no way to add, change or remove a login, and when a download fails because a site needs one, the user is not told what to do.
 
@@ -235,7 +245,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 ## Duplicate warnings
 
-### D1. Warn before adding a video that is already in the library or queue — **S**
+### D1. Warn before adding a video that is already in the library or queue — **S** — ✅ Done
+
+**As built.** `DuplicateDetectionService` (registered) checks the library by URL and video ID, the download queue, and channel `AllUrls`. The Add URL dialog in `QueueView.axaml` shows the warning with Download anyway / Skip / Open folder; the main window's Add Download dialog hands a duplicate to it. Batch add, Download All and playlists are unchanged.
 
 **Problem.** Pasting a URL that was already downloaded, or is already waiting, downloads it again and wastes time and disk.
 
@@ -255,7 +267,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 **Must not break.** Channel check Download All and playlist download keep their current behaviour (no prompts).
 
-### D2. Find duplicate videos in the library — **M**
+### D2. Find duplicate videos in the library — **M** — ✅ Done
+
+**As built.** `Services/LibraryDuplicateFinder.cs`, `Views/DuplicatesView.axaml` + `ViewModels/DuplicatesViewModel.cs`, opened by Library → **Find duplicates**. Groups by video ID, and optionally by file hash (only files of a shared size without a stored hash; hashes are saved; cancellable). Remove from library, with Also delete files after a confirmation (video, thumbnail, info file, subtitles).
 
 **Problem.** After importing from Tartube, the same video can sit in two channels or folders (L21). There is no way to find them.
 
@@ -274,7 +288,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 ## Notifications and tray
 
-### N1. Error toasts get Copy / Copy log / Open log folder — **S**
+### N1. Error toasts get Copy / Copy log / Open log folder — **S** — ✅ Done
+
+**As built.** `AppNotification.Details`/`LogText`/`HasLogActions`; `ShowError`/`ShowWarning` overloads with details; `NotificationToastView.axaml` shows `LogActions` for errors and warnings.
 
 **Problem.** An error toast tells the user something failed but gives no way to send the details. The v0.3.16 work added `LogActions` to dialogs and the queue but not to toasts.
 
@@ -288,7 +304,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 **Depends on.** v0.3.16's `AppLog`/`LogActions` being merged.
 
-### T1. System tray icon with a menu, minimise and close to tray — **M**
+### T1. System tray icon with a menu, minimise and close to tray — **M** — ✅ Done
+
+**As built.** `Services/Tray/TrayIconController.cs` (Avalonia `TrayIcon` + `NativeMenu`, created from code, so no icon exists in tests or without a tray), `Services/Tray/AppTrayHost.cs`, `ViewModels/TrayViewModel.cs` (commands runnable as `vm run Tray.<Command>`), `Models/WindowSettings.cs` (`AppSettings.Window`). Closing or minimising hides the window only when a tray exists; File → Exit and tray Quit always quit. One-time "Still running in the tray" notice.
 
 **Problem.** Downloads and subscription checks can run for hours, but the window must stay open on the taskbar. Tartube users expect a tray icon.
 
@@ -307,7 +325,9 @@ Every story must build on these and must not break them. Each story's "Must not 
 
 **Risks.** Linux needs a StatusNotifierItem host (GNOME needs the AppIndicator extension); if none, hide the setting's effect and never hide the window to a tray that does not exist. macOS shows it in the menu bar; keep the Dock icon.
 
-### T2. Operating-system notifications for finished, failed and new videos — **M**
+### T2. Operating-system notifications for finished, failed and new videos — **M** — ✅ Done
+
+**As built.** `Services/DesktopNotifications/`: `DesktopNotificationGate` (per-event switches, only-when-in-background, at most one per 5 s with merging, `LastNotified`, a click shows the window on its screen) and `DesktopNotifiers` (Windows toast via PowerShell/WinRT, macOS `osascript`, Linux `notify-send`; scripts and text on stdin; none when `SystemShell.IsSuppressed`). `NotificationService.ShowEvent` is the one entry point (reusable for livestream alerts); `Services/DownloadAlerts.cs` hooks `IDownloadQueueManager.DownloadEnded` and `ChannelCheckRunner.NewVideosFound` (one summary per check). `Models/NotificationSettings.cs` (`AppSettings.Notifications`).
 
 **Problem.** When the window is hidden or another app is in front, the user does not know a download finished, failed, or that a channel has new videos. In-app toasts are invisible then.
 
