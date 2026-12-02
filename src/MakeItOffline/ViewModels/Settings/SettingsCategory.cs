@@ -12,7 +12,7 @@ public partial class SettingsCategory : ObservableObject
         Section = section;
         Title = title;
         Description = description;
-        Icon = StreamGeometry.Parse(iconPath);
+        IconPath = iconPath;
     }
 
     public SettingsSection Section { get; }
@@ -22,7 +22,13 @@ public partial class SettingsCategory : ObservableObject
     /// <summary>What the page is for, in a few words, shown under its title.</summary>
     public string Description { get; }
 
-    public Geometry Icon { get; }
+    /// <summary>The icon as SVG path data.</summary>
+    public string IconPath { get; }
+
+    private Geometry? _icon;
+
+    /// <summary>The icon, made when the page list first shows it (it needs the UI to be running).</summary>
+    public Geometry Icon => _icon ??= StreamGeometry.Parse(IconPath);
 
     /// <summary>How many settings on the page match the search; -1 when nothing is searched for.</summary>
     [ObservableProperty]
