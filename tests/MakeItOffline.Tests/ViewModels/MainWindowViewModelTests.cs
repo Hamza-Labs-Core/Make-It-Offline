@@ -411,11 +411,14 @@ public class MainWindowViewModelTests : IDisposable
         viewModel.CurrentView.Should().Be("Subscriptions");
         viewModel.IsSubscriptionsActive.Should().BeTrue();
 
+        // Channels and Playlists are tabs of Subscriptions
         viewModel.NavigateToPlaylistsCommand.Execute(null);
-        viewModel.CurrentView.Should().Be("Playlists");
+        viewModel.CurrentView.Should().Be("Subscriptions");
+        viewModel.CurrentContentViewModel.Should().BeOfType<SubscriptionsViewModel>().Which.SelectedTabIndex.Should().Be(SubscriptionsViewModel.PlaylistsTab);
 
         viewModel.NavigateToChannelsCommand.Execute(null);
-        viewModel.CurrentView.Should().Be("Channels");
+        viewModel.CurrentView.Should().Be("Subscriptions");
+        viewModel.CurrentContentViewModel.Should().BeOfType<SubscriptionsViewModel>().Which.SelectedTabIndex.Should().Be(SubscriptionsViewModel.ChannelsTab);
 
         viewModel.NavigateToLibraryCommand.Execute(null);
         viewModel.CurrentView.Should().Be("Library");
@@ -426,6 +429,18 @@ public class MainWindowViewModelTests : IDisposable
 
         viewModel.CloseSettingsOverlayCommand.Execute(null);
         viewModel.IsSettingsOverlayVisible.Should().BeFalse();
+    }
+
+    [Fact]
+    public void OpenSettingsAt_ShouldShowSettingsOnThatPage()
+    {
+        var viewModel = CreateViewModel();
+
+        // As the welcome screen does for "Open download settings"
+        viewModel.OpenSettingsAt(SettingsSection.Downloads);
+
+        viewModel.IsSettingsOverlayVisible.Should().BeTrue();
+        viewModel.SettingsScreen.SelectedCategory!.Section.Should().Be(SettingsSection.Downloads);
     }
 
     [Fact]

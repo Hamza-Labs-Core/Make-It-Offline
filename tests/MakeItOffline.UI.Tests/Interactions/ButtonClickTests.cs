@@ -155,8 +155,8 @@ public class ButtonClickTests : AvaloniaTestBase
         RunOnUIThread(() => viewModel.NavigateToChannelsCommand.Execute(null));
         WaitForIdle();
 
-        // Assert
-        viewModel.CurrentView.Should().Be("Channels");
+        // Assert: Channels is a tab of Subscriptions
+        viewModel.CurrentView.Should().Be("Subscriptions");
     }
 
     [AvaloniaFact]

@@ -163,10 +163,10 @@
                                   FontSize="12"
                                   Foreground="{DynamicResource TextPrimaryBrush}"
                                   LineHeight="16">
-                            <Run Text="Run the setup wizard to configure download locations and preferences."/>
+                            <Run Text="Open Settings to choose where videos are saved and how they are downloaded."/>
                         </TextBlock>
 
-                        <CheckBox Content="Show setup wizard"
+                        <CheckBox Content="Open download settings"
                                  IsChecked="{Binding ShowSetupWizard}"
                                  Foreground="{DynamicResource TextPrimaryBrush}"
                                  Margin="0,4,0,0"/>

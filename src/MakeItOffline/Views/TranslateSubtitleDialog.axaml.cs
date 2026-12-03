@@ -18,12 +18,6 @@ public partial class TranslateSubtitleDialog : Window
     /// </summary>
     private void OnCloseCommand()
     {
-        // TODO: Restore when TranslateSubtitleDialogViewModel is implemented
-        // if (DataContext is TranslateSubtitleDialogViewModel viewModel)
-        // {
-        //     // Subscribe to CloseCommand to actually close the window
-        //     viewModel.CloseCommand.Execute(null);
-        // }
         Close();
     }
 }

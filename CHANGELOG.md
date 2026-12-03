@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The welcome screen's two choices did nothing. "Open download settings" (renamed from "Show setup wizard", which never existed) now opens Settings on the Downloads page, and "Import Tartube library" opens the Tartube import.
+- The Channels and Playlists commands opened an empty page. They now open Subscriptions on the matching tab.
+
 ## [0.3.20-beta] - 2026-12-03
 
 ### Fixed
