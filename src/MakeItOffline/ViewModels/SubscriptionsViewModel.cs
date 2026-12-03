@@ -58,6 +58,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
     [ObservableProperty]
     private int _selectedTabIndex;
 
+    public const int ChannelsTab = 0;
+    public const int PlaylistsTab = 1;
     public const int SchedulesTab = 2;
 
     /// <summary>The Schedules tab; null where the app's services are not available (designer).</summary>

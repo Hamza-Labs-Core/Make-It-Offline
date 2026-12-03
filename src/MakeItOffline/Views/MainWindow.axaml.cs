@@ -112,7 +112,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void ImportFromTartube_Click(object? sender, RoutedEventArgs e)
+    private async void ImportFromTartube_Click(object? sender, RoutedEventArgs e) => await ShowImportWizardAsync();
+
+    /// <summary>The Tartube import wizard, from File → Import from Tartube or the welcome screen.</summary>
+    public async System.Threading.Tasks.Task ShowImportWizardAsync()
     {
         // Resolve ImportWizardViewModel from DI container
         var importViewModel = App.ServiceProvider?.GetRequiredService<ImportWizardViewModel>();

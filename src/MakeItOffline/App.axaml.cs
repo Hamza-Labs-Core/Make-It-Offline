@@ -172,17 +172,24 @@ public partial class App : Application
                 welcomeViewModel.WelcomeCompleted += async (sender, args) =>
                 {
                     welcomeWindow.Close();
-
-                    if (args.ShowSetupWizard)
+                    try
                     {
-                        Log.Information("User requested setup wizard");
-                        // TODO: Show setup wizard when implemented
+                        var mainWindow = (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
+                        if (args.ShowSetupWizard && mainWindow?.DataContext is ViewModels.MainWindowViewModel mainViewModel)
+                        {
+                            Log.Information("Welcome screen: opening Settings at Downloads to choose where downloads go");
+                            mainViewModel.OpenSettingsAt(Models.SettingsSection.Downloads);
+                        }
+
+                        if (args.ImportTartubeData && mainWindow != null)
+                        {
+                            Log.Information("Welcome screen: opening the Tartube import");
+                            await mainWindow.ShowImportWizardAsync();
+                        }
                     }
-
-                    if (args.ImportTartubeData)
+                    catch (Exception ex)
                     {
-                        Log.Information("User requested Tartube data import");
-                        // TODO: Trigger Tartube import when implemented
+                        Log.Error(ex, "Could not open what the welcome screen asked for");
                     }
                 };
 

@@ -1113,18 +1113,27 @@ public partial class MainWindowViewModel : ViewModelBase
         CurrentContentViewModel = _subscriptionsViewModel;
     }
 
+    /// <summary>Playlists live in Subscriptions, on their own tab.</summary>
     [RelayCommand]
     private void NavigateToPlaylists()
     {
-        CurrentView = "Playlists";
-        CurrentContentViewModel = this; // TODO: Create PlaylistsViewModel
+        NavigateToSubscriptions();
+        _subscriptionsViewModel.SelectedTabIndex = SubscriptionsViewModel.PlaylistsTab;
     }
 
+    /// <summary>Channels live in Subscriptions, on their own tab.</summary>
     [RelayCommand]
     private void NavigateToChannels()
     {
-        CurrentView = "Channels";
-        CurrentContentViewModel = this; // TODO: Create ChannelsViewModel
+        NavigateToSubscriptions();
+        _subscriptionsViewModel.SelectedTabIndex = SubscriptionsViewModel.ChannelsTab;
+    }
+
+    /// <summary>Opens Settings at one page, as the welcome screen does for choosing where downloads go.</summary>
+    public void OpenSettingsAt(Models.SettingsSection section)
+    {
+        NavigateToSettings();
+        SettingsScreen.ShowSection(section);
     }
 
     [RelayCommand]

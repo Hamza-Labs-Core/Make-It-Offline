@@ -198,7 +198,7 @@ public class MainWindowTests : AvaloniaTestBase
         WaitForIdle();
 
         // Assert
-        viewModel.CurrentView.Should().Be("Channels");
+        viewModel.CurrentView.Should().Be("Subscriptions");
     }
 
     [AvaloniaFact]
@@ -222,7 +222,7 @@ public class MainWindowTests : AvaloniaTestBase
         WaitForIdle();
 
         // Assert
-        viewModel.CurrentView.Should().Be("Playlists");
+        viewModel.CurrentView.Should().Be("Subscriptions");
     }
 
     [AvaloniaFact]

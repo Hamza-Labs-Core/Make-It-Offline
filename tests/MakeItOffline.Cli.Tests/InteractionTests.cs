@@ -419,4 +419,16 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         await other.RunAsync("click", "button:Subscriptions");
         await other.RunAsync("wait", "+ Add");
     }
+
+    [Fact]
+    public async Task NewInstallation_GetStarted_ShouldOpenDownloadSettings()
+    {
+        await using var other = await app.StartOtherAsync(settings => settings.HasShownWelcomeScreen = false);
+        (await other.RunAsync("windows")).Should().Contain("Welcome");
+
+        // "Open download settings" is ticked by default
+        await other.RunAsync("click", "button:Get Started");
+        await other.RunAsync("wait", "Downloads at the same time");
+        (await other.RunAsync("windows")).Should().NotContain("Welcome");
+    }
 }
