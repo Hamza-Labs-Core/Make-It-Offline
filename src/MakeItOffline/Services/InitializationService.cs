@@ -39,16 +39,18 @@ public class InitializationService
             _splashViewModel.UpdateStatus(task.StatusMessage);
             _splashViewModel.UpdateProgress(currentStep, totalSteps);
 
-            Log.Information("Initialization step {Current}/{Total}: {Message}", currentStep, totalSteps, task.StatusMessage);
+            Log.Information("Initialization step {Current}/{Total}: {Step}", currentStep, totalSteps, task.StatusMessage);
+            UiFreezeWatch.Activity = task.StatusMessage;
+            var stepTimer = System.Diagnostics.Stopwatch.StartNew();
 
             try
             {
                 await task.Action();
-                Log.Debug("Completed: {Message}", task.StatusMessage);
+                Log.Information("Initialization step {Current}/{Total} done in {Elapsed} ms", currentStep, totalSteps, stepTimer.ElapsedMilliseconds);
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Failed initialization step: {Message}", task.StatusMessage);
+                Log.Error(ex, "Failed initialization step: {Step}", task.StatusMessage);
 
                 // Critical failures should stop initialization
                 if (task.IsCritical)
@@ -57,11 +59,12 @@ public class InitializationService
                 }
 
                 // Non-critical failures are logged but don't stop initialization
-                Log.Warning("Non-critical initialization step failed, continuing: {Message}", task.StatusMessage);
+                Log.Warning("Non-critical initialization step failed, continuing: {Step}", task.StatusMessage);
             }
         }
 
         _splashViewModel.SetComplete();
+        UiFreezeWatch.Activity = "Opening the main window";
         Log.Information("Application initialization completed successfully");
     }
 
@@ -231,7 +234,8 @@ public class InitializationService
         var dbService = _serviceProvider.GetService<DatabaseService>();
         if (dbService != null)
         {
-            await dbService.InitializeAsync();
+            // SQLite works synchronously, so on the window's thread a large library would freeze the window
+            await Task.Run(dbService.InitializeAsync);
             Log.Information("Database initialized at: {Path}", dbService.GetDatabasePath());
             if (dbService.SearchIndexPending)
             {
@@ -253,7 +257,7 @@ public class InitializationService
         {
             try
             {
-                await profiles.InitializeDefaultProfilesAsync();
+                await Task.Run(profiles.InitializeDefaultProfilesAsync);
             }
             catch (Exception ex)
             {
@@ -272,8 +276,13 @@ public class InitializationService
                 // The default folder when none is set, so files the app put there are never taken for a channel's folder
                 var settings = _serviceProvider.GetService<Models.AppSettings>();
                 var appFolder = DownloadService.AppDownloadFolder(settings);
-                await new Data.LibraryFolderRepair(contextFactory, logger)
-                    .FillMissingFoldersAsync(appFolder, Import.TartubeLocator.FindDataDirectory());
+
+                // It reads folders on disk, which takes long on a large library or a slow drive
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var (channels, playlists) = await Task.Run(() => new Data.LibraryFolderRepair(contextFactory, logger)
+                    .FillMissingFoldersAsync(appFolder, Import.TartubeLocator.FindDataDirectory()));
+                Log.Information("Channel download folders checked in {Elapsed} ms: {Channels} channels and {Playlists} playlists updated",
+                    timer.ElapsedMilliseconds, channels, playlists);
             }
             catch (Exception ex)
             {
@@ -282,7 +291,8 @@ public class InitializationService
             }
         }
 
-        await PrepareSiteLoginsAsync(_serviceProvider.GetService<ICredentialService>());
+        var credentialService = _serviceProvider.GetService<ICredentialService>();
+        await Task.Run(() => PrepareSiteLoginsAsync(credentialService));
 
         // The backup the backup mode asks for is made in the background, so it never delays the window
         if (backupService != null)
