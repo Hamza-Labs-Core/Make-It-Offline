@@ -143,15 +143,14 @@ index=main FilePath="*.mkv"
 
 ## Log File Location
 
-Logs are written to:
-```
-%LOCALAPPDATA%\Make-It-Offline\logs\makeitoffline-YYYYMMDD.log
-```
+Two logs are written to `%LOCALAPPDATA%\Make-It-Offline\logs\` (on Linux and macOS, the app's local data folder):
 
-Example:
-```
-C:\Users\MEYWD\AppData\Local\Make-It-Offline\logs\makeitoffline-20250116.log
-```
+| File | What it holds |
+|------|---------------|
+| `app-YYYYMMDD.log` | The app log: startup steps and how long each took, freezes of the window ("The window is not responding … while: <step>"), warnings and errors with their type and stack trace. Text values such as addresses, titles, channel and file names and folders are replaced by `‹hidden›`, and so are paths and addresses inside error messages. It can be shared to find out why the app is slow, freezes or fails. |
+| `makeitoffline-YYYYMMDD.log` | The full log: the same events with every detail, including downloads, yt-dlp output, titles, addresses and paths. "Copy log" in the app copies this one. |
+
+Both keep 30 days, at most 10 MB a file.
 
 ## Splunk Integration
 

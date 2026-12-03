@@ -69,6 +69,7 @@ public partial class App : Application
 
             // Show splash window
             splashWindow.Show();
+            UiFreezeWatch.Start();
 
             // Notifications that are sent while starting are shown once the main window is open
             var notificationHostViewModel = ServiceProvider!.GetService<NotificationHostViewModel>();
@@ -97,6 +98,7 @@ public partial class App : Application
             // Transition from splash to main window
             await splashWindow.TransitionToMainWindowAsync(mainWindow);
             StartTrayAndAlerts();
+            UiFreezeWatch.Activity = "Running";
 
             // From now on the command line can control the windows
             var driver = new UiDriver(desktop, ServiceProvider!);

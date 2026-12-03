@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -142,6 +143,43 @@ public sealed class NestedTartubeFolderTests : IDisposable
         await Repair().FillMissingFoldersAsync(_appFolder);
 
         (await FolderOfAsync(channel)).Should().Be(unplugged);
+    }
+
+    [Fact]
+    public async Task ManyMissingChannels_ShouldReadTheirParentFolderOnce()
+    {
+        // A large Tartube library: every channel was saved as downloads/Channel but lives in downloads/Folder/Channel
+        var channels = new List<Channel>();
+        for (var i = 0; i < 40; i++)
+        {
+            var channel = AddChannel($"Channel {i}", Path.Combine(_downloads, $"Channel {i}"));
+            AddVideo(channel, File(_downloads, $"Folder {i % 5}", $"Channel {i}", "a.mp4"));
+            channels.Add(channel);
+        }
+
+        await _context.SaveChangesAsync();
+
+        var result = await Repair().FillMissingFoldersAsync(_appFolder);
+
+        result.Channels.Should().Be(40);
+        (await FolderOfAsync(channels[7])).Should().Be(Path.Combine(_downloads, "Folder 2", "Channel 7"));
+    }
+
+    [Fact]
+    public void Index_ShouldListEachParentFolderOnlyOnce()
+    {
+        File(_downloads, "Music", "Band", "a.mp4");
+        File(_downloads, "Talks", "Speaker", "b.mp4");
+        var index = new LibraryFolderRepair.NestedFolderIndex();
+
+        LibraryFolderRepair.FindNestedFolder(Path.Combine(_downloads, "Band"), [Path.Combine(_downloads, "Music", "Band", "a.mp4")], index)
+            .Should().Be(Path.Combine(_downloads, "Music", "Band"));
+        LibraryFolderRepair.FindNestedFolder(Path.Combine(_downloads, "Speaker"), [], index)
+            .Should().Be(Path.Combine(_downloads, "Talks", "Speaker"));
+        LibraryFolderRepair.FindNestedFolder(Path.Combine(_downloads, "band"), [], index)
+            .Should().Be(Path.Combine(_downloads, "Music", "Band"), "folder names are matched without case");
+
+        index.ListedParents.Should().Be(1);
     }
 
     [Fact]

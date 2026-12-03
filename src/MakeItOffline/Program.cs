@@ -178,6 +178,8 @@ class Program
     /// <summary>
     /// Configure Serilog with file, console, and optionally Splunk sinks
     /// </summary>
+    private const string FileTemplate = "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] [{ThreadId}] {Message:lj}{NewLine}{Exception}";
+
     private static void ConfigureSerilog()
     {
         var logPath = GetLogPath();
@@ -203,8 +205,10 @@ class Program
                 rollOnFileSizeLimit: true,
                 shared: false, // Don't share log files (better performance)
                 flushToDiskInterval: TimeSpan.FromSeconds(1),
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] [{ThreadId}] {Message:lj}{NewLine}{Exception}"
-            );
+                outputTemplate: FileTemplate
+            )
+            // The app log: the same events without addresses, titles, names or paths, so it can be shared
+            .WriteTo.Sink(new Services.AppHealthLog(logPath, FileTemplate));
 
         // Console logging - useful when running from terminal
         // Even for WinExe apps, output goes to attached console if run from terminal

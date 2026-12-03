@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.20-beta] - 2026-12-03
+
+### Fixed
+- The app froze on the splash screen after updating to v0.3.19 with a large library. Looking for channels whose folder moved into a Tartube folder listed the whole download tree again for every such channel, on the window's thread. Each folder is now listed once, and the database, profile, folder and site-login work at startup runs off the window's thread.
+
+### Added
+- An app log, `logs/app-YYYYMMDD.log`, without personal details: addresses, titles, names and paths are hidden, while steps, timings and errors stay. The full log with downloads stays in `makeitoffline-YYYYMMDD.log`.
+- The time each startup step takes is logged, and so is any freeze of the window longer than 3 seconds, with what the app was doing.
+
 ## [0.3.19-beta] - 2026-12-02
 
 ### Added

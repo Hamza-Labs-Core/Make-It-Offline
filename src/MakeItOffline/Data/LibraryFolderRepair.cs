@@ -168,10 +168,13 @@ public sealed class LibraryFolderRepair
                 .ToListAsync(cancellationToken))
             .ToLookup(v => v.PlaylistId, v => v.FilePath!);
 
+        // Each parent folder is listed once, however many of its channels and playlists are missing
+        var index = new NestedFolderIndex();
         var channelCount = 0;
         foreach (var channel in channels)
         {
-            if (FindNestedFolder(channel.DownloadFolder!, channelFiles[channel.Id]) is not { } nested)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (FindNestedFolder(channel.DownloadFolder!, channelFiles[channel.Id], index) is not { } nested)
                 continue;
             _logger.LogInformation("Channel {Channel}: its folder {OldFolder} does not exist, its videos are in {Folder}; it now downloads there",
                 channel.Name, channel.DownloadFolder!, nested);
@@ -182,7 +185,8 @@ public sealed class LibraryFolderRepair
         var playlistCount = 0;
         foreach (var playlist in playlists)
         {
-            if (FindNestedFolder(playlist.DownloadFolder!, playlistFiles[playlist.Id]) is not { } nested)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (FindNestedFolder(playlist.DownloadFolder!, playlistFiles[playlist.Id], index) is not { } nested)
                 continue;
             _logger.LogInformation("Playlist {Playlist}: its folder {OldFolder} does not exist, its videos are in {Folder}; it now downloads there",
                 playlist.Name, playlist.DownloadFolder!, nested);
@@ -233,32 +237,17 @@ public sealed class LibraryFolderRepair
     /// holds the most of <paramref name="filePaths"/>; with no files known, the only such folder that has files.
     /// Null when there is none, or when the parent folder itself is missing (a drive that is not plugged in).
     /// </summary>
-    internal static string? FindNestedFolder(string missingFolder, IEnumerable<string> filePaths)
+    internal static string? FindNestedFolder(string missingFolder, IEnumerable<string> filePaths, NestedFolderIndex? index = null)
     {
         var trimmed = Path.TrimEndingDirectorySeparator(missingFolder);
         var parent = Path.GetDirectoryName(trimmed);
         var name = Path.GetFileName(trimmed);
-        if (string.IsNullOrWhiteSpace(parent) || string.IsNullOrWhiteSpace(name) || !Directory.Exists(parent))
+        if (string.IsNullOrWhiteSpace(parent) || string.IsNullOrWhiteSpace(name))
             return null;
 
-        List<string> candidates;
-        try
-        {
-            candidates = Directory.EnumerateDirectories(parent, name, new EnumerationOptions
-            {
-                RecurseSubdirectories = true,
-                MaxRecursionDepth = NestedSearchDepth,
-                MatchCasing = MatchCasing.CaseInsensitive,
-                IgnoreInaccessible = true
-            })
-                .Where(c => !string.Equals(Path.TrimEndingDirectorySeparator(c), trimmed, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-
+        var candidates = (index ?? new NestedFolderIndex()).FoldersNamed(parent, name)
+            .Where(c => !string.Equals(Path.TrimEndingDirectorySeparator(c), trimmed, StringComparison.OrdinalIgnoreCase))
+            .ToList();
         if (candidates.Count == 0)
             return null;
 
@@ -273,8 +262,64 @@ public sealed class LibraryFolderRepair
                 .FirstOrDefault();
         }
 
-        var withFiles = candidates.Where(c => Directory.EnumerateFiles(c).Any()).ToList();
+        var withFiles = candidates.Where(HasFiles).ToList();
         return withFiles.Count == 1 ? withFiles[0] : null;
+    }
+
+    private static bool HasFiles(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The folders below a parent folder by name, <see cref="NestedSearchDepth"/> levels deep. A parent is listed
+    /// the first time it is asked for, so a library with many missing channel folders is read from disk only once.
+    /// </summary>
+    internal sealed class NestedFolderIndex
+    {
+        private readonly Dictionary<string, ILookup<string, string>> _byParent = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>How many parent folders were listed from disk.</summary>
+        public int ListedParents => _byParent.Count;
+
+        public IEnumerable<string> FoldersNamed(string parent, string name)
+        {
+            var key = Path.TrimEndingDirectorySeparator(parent);
+            if (!_byParent.TryGetValue(key, out var folders))
+            {
+                folders = List(key);
+                _byParent[key] = folders;
+            }
+
+            return folders[name];
+        }
+
+        private static ILookup<string, string> List(string parent)
+        {
+            if (!Directory.Exists(parent))
+                return Array.Empty<string>().ToLookup(f => f, StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                return Directory.EnumerateDirectories(parent, "*", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    MaxRecursionDepth = NestedSearchDepth,
+                    IgnoreInaccessible = true
+                })
+                    .ToLookup(f => Path.GetFileName(Path.TrimEndingDirectorySeparator(f)), StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Array.Empty<string>().ToLookup(f => f, StringComparer.OrdinalIgnoreCase);
+            }
+        }
     }
 
     /// <summary>Whether a folder is the app's own download folder or inside it.</summary>
