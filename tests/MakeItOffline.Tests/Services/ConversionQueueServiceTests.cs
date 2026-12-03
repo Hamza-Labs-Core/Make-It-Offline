@@ -341,6 +341,8 @@ public class ConversionQueueServiceTests : IDisposable
         var preset = ConversionPreset.MP4_H264;
         var processingCount = 0;
         var maxConcurrent = 0;
+        var finished = 0;
+        var allFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         _mockConversionService
             .Setup(x => x.ConvertVideoAsync(
@@ -351,10 +353,12 @@ public class ConversionQueueServiceTests : IDisposable
                 It.IsAny<CancellationToken>()))
             .Returns(async (string input, string output, ConversionPreset p, IProgress<double>? progress, CancellationToken ct) =>
             {
-                Interlocked.Increment(ref processingCount);
-                maxConcurrent = Math.Max(maxConcurrent, processingCount);
+                var running = Interlocked.Increment(ref processingCount);
+                InterlockedMax(ref maxConcurrent, running);
                 await Task.Delay(50);
                 Interlocked.Decrement(ref processingCount);
+                if (Interlocked.Increment(ref finished) == 3)
+                    allFinished.TrySetResult();
                 return output;
             });
 
@@ -365,10 +369,20 @@ public class ConversionQueueServiceTests : IDisposable
 
         // Act
         await _service.StartProcessingAsync();
-        await Task.Delay(300);
+
+        // Wait for all three, however slow the machine is, instead of a fixed time
+        await allFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Assert
         maxConcurrent.Should().Be(1); // Should process one at a time
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int seen;
+        while (value > (seen = Volatile.Read(ref target)) && Interlocked.CompareExchange(ref target, value, seen) != seen)
+        {
+        }
     }
 
     [Fact]
