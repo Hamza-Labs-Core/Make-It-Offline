@@ -152,6 +152,87 @@ public class MainWindowViewModelTests : IDisposable
         await viewModel.UpdateYtDlpCommand.ExecuteAsync(null);
 
         viewModel.YtDlpUpdateStatusText.Should().Be("yt-dlp 2026.11.20 is the latest version.");
+        viewModel.YtDlpUpdateWorked.Should().BeTrue("the result is shown in the success colour");
+        viewModel.YtDlpUpdateFailed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UpdateYtDlp_ShouldSayUpdatingOnTheButtonWhileItRuns()
+    {
+        var viewModel = CreateViewModel();
+        var finish = new TaskCompletionSource<bool>();
+        var updater = new Mock<IUpdateService>();
+        updater.Setup(u => u.UpdateYtDlpAsync(It.IsAny<IProgress<double>?>())).Returns(finish.Task);
+        updater.Setup(u => u.GetInstalledYtDlpVersionAsync()).ReturnsAsync("2026.11.20");
+        viewModel.YtDlpUpdater = updater.Object;
+        viewModel.YtDlpUpdateButtonText.Should().Be("Update yt-dlp");
+
+        var running = viewModel.UpdateYtDlpCommand.ExecuteAsync(null);
+
+        viewModel.YtDlpUpdateButtonText.Should().Be("Updating…");
+        viewModel.UpdateYtDlpCommand.CanExecute(null).Should().BeFalse();
+        viewModel.YtDlpUpdateStatusText.Should().Be("Updating yt-dlp…");
+        finish.SetResult(true);
+        await running;
+        viewModel.YtDlpUpdateButtonText.Should().Be("Update yt-dlp");
+    }
+
+    private static StagedAppUpdate Staged() => new()
+    {
+        Version = "0.9.0-beta",
+        FromVersion = "0.8.0-beta",
+        StagingDirectory = "staging",
+        ExtractedDirectory = "staging/app",
+        ExecutableName = "MakeItOffline",
+        StagedExecutablePath = "staging/app/MakeItOffline"
+    };
+
+    [Fact]
+    public async Task RestartAndUpdate_ShouldShowThatTheAppIsClosingBeforeItCloses()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.RestartPaintDelay = TimeSpan.Zero;
+        var shutdowns = 0;
+        viewModel.ShutdownOverride = () => shutdowns++;
+        bool? restartingWhenLaunched = null;
+        string? statusWhenLaunched = null;
+        var updater = new Mock<IAppUpdateService>();
+        updater.SetupGet(u => u.StagedUpdate).Returns(Staged());
+        string? error = null;
+        updater.Setup(u => u.LaunchUpdateAndShutdown(It.IsAny<StagedAppUpdate>(), It.IsAny<Action>(), out error))
+            .Callback(() =>
+            {
+                restartingWhenLaunched = viewModel.IsRestartingForUpdate;
+                statusWhenLaunched = viewModel.AppUpdateStatusText;
+            })
+            .Returns(true);
+        viewModel.AppUpdater = updater.Object;
+
+        await viewModel.RestartAndApplyAppUpdateCommand.ExecuteAsync(null);
+
+        restartingWhenLaunched.Should().BeTrue();
+        statusWhenLaunched.Should().Be("Closing to install v0.9.0-beta. The app opens again by itself in a few seconds.");
+        viewModel.RestartForUpdateButtonText.Should().Be("Restarting…");
+        viewModel.RestartAndApplyAppUpdateCommand.CanExecute(null).Should().BeFalse("a second press must not start a second updater");
+    }
+
+    [Fact]
+    public async Task RestartAndUpdate_WhenTheUpdaterCannotStart_ShouldSayWhyAndAllowAnotherTry()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.RestartPaintDelay = TimeSpan.Zero;
+        viewModel.ShutdownOverride = () => { };
+        var updater = new Mock<IAppUpdateService>();
+        updater.SetupGet(u => u.StagedUpdate).Returns(Staged());
+        var error = "The app's folder can't be written to.";
+        updater.Setup(u => u.LaunchUpdateAndShutdown(It.IsAny<StagedAppUpdate>(), It.IsAny<Action>(), out error)).Returns(false);
+        viewModel.AppUpdater = updater.Object;
+
+        await viewModel.RestartAndApplyAppUpdateCommand.ExecuteAsync(null);
+
+        viewModel.AppUpdateStatusText.Should().Be("The app's folder can't be written to.");
+        viewModel.IsRestartingForUpdate.Should().BeFalse();
+        viewModel.RestartForUpdateButtonText.Should().Be("Restart & Update");
     }
 
     [Fact]
@@ -166,6 +247,7 @@ public class MainWindowViewModelTests : IDisposable
 
         viewModel.YtDlpUpdateStatusText.Should().Contain("failed");
         viewModel.IsUpdatingYtDlp.Should().BeFalse();
+        viewModel.YtDlpUpdateFailed.Should().BeTrue("the result is shown in the error colour");
     }
 
     [Fact]

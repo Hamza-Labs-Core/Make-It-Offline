@@ -246,6 +246,12 @@ public sealed class InteractionTests(AppFixture app) : IAsyncLifetime
         var before = await app.CountYtDlpRunsAsync("-U");
         await app.RunAsync("click", "button:Update yt-dlp", "--timeout", "60");
         await AppFixture.EventuallyAsync(async () => await app.CountYtDlpRunsAsync("-U") > before, "yt-dlp is updated");
+        // The result is said on the page, not only in the log
+        await AppFixture.EventuallyAsync(async () =>
+        {
+            var text = await app.RunAsync("text");
+            return text.Contains("is the latest version") || text.Contains("Updated yt-dlp from");
+        }, "the result is shown");
         await app.RunAsync("home");
     }
 

@@ -26,13 +26,16 @@
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
                            Text="{Binding Settings.Update.InstalledYtDlpVersion, FallbackValue='Unknown', TargetNullValue='Unknown'}"/>
-                <Button Content="Update yt-dlp" Classes="SecondaryButton"
+                <Button Content="{Binding YtDlpUpdateButtonText}" Classes="SecondaryButton"
+                        AutomationProperties.Name="Update yt-dlp"
                         ToolTip.Tip="Update yt-dlp to its latest release"
                         Command="{Binding UpdateYtDlpCommand}"/>
             </StackPanel>
         </settings:SettingRow>
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsUpdatingYtDlp}" Height="4" Margin="0,4,0,0"/>
-        <TextBlock Classes="SettingsNote" Margin="0,4,0,0" Text="{Binding YtDlpUpdateStatusText}"
+        <TextBlock Classes="SettingsStatus" Classes.Worked="{Binding YtDlpUpdateWorked}" Classes.Failed="{Binding YtDlpUpdateFailed}"
+                   Margin="0,6,0,0" Text="{Binding YtDlpUpdateStatusText}"
+                   AutomationProperties.Name="yt-dlp update result"
                    IsVisible="{Binding YtDlpUpdateStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
         <settings:SettingRow Title="Check for a new yt-dlp when the app starts"
                              Keywords="ytdlp update startup check">
@@ -73,14 +76,17 @@
         </settings:SettingRow>
         <ProgressBar Minimum="0" Maximum="100" Value="{Binding AppUpdateProgress}"
                      IsVisible="{Binding IsDownloadingAppUpdate}" Height="4" Margin="0,4,0,0"/>
-        <TextBlock Classes="SettingsNote" Margin="0,4,0,0" Text="{Binding AppUpdateStatusText}"
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsRestartingForUpdate}" Height="4" Margin="0,4,0,0"/>
+        <TextBlock Classes="SettingsStatus" Margin="0,6,0,0" Text="{Binding AppUpdateStatusText}"
+                   AutomationProperties.Name="App update status"
                    IsVisible="{Binding AppUpdateStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
             <Button Content="Download Update" Classes="PrimaryButton"
                     Command="{Binding DownloadAppUpdateCommand}"
                     IsVisible="{Binding IsAppUpdateAvailable}"
                     IsEnabled="{Binding IsAppUpdateNotBusy}"/>
-            <Button Content="Restart &amp; Update" Classes="PrimaryButton"
+            <Button Content="{Binding RestartForUpdateButtonText}" Classes="PrimaryButton"
+                    AutomationProperties.Name="Restart &amp; Update"
                     Command="{Binding RestartAndApplyAppUpdateCommand}"
                     IsVisible="{Binding IsAppUpdateReadyToRestart}"/>
         </StackPanel>
