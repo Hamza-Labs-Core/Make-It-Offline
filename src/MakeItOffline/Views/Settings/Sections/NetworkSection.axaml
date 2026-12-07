@@ -3,6 +3,7 @@
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models"
              xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             xmlns:settingsVm="using:MakeItOffline.Avalonia.ViewModels.Settings"
              x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.NetworkSection"
              x:DataType="vm:MainWindowViewModel">
 
@@ -10,17 +11,44 @@
     <StackPanel>
         <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="Signing in"/>
         <settings:SettingRow Title="Use cookies from a browser"
-                             Description="Downloads as you, so age-restricted and members-only videos work and YouTube's bot check is passed. Sign in to the site in that browser first."
-                             Keywords="cookies login sign in browser chrome firefox edge brave bot age restricted members">
-            <ComboBox AutomationProperties.Name="Browser Cookies" Width="200"
-                      ItemsSource="{Binding SettingsScreen.CookieBrowsers}"
-                      SelectedItem="{Binding SettingsScreen.SelectedCookieBrowser}"/>
+                             Description="Downloads as you, so age-restricted and members-only videos work and YouTube's bot check is passed. Sign in to the site in that browser first. Browsers found on this computer are listed first."
+                             Keywords="cookies login sign in browser chrome firefox edge brave safari bot age restricted members detect found">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <ComboBox AutomationProperties.Name="Browser Cookies" Width="220"
+                          ItemsSource="{Binding SettingsScreen.CookieBrowsers}"
+                          SelectedItem="{Binding SettingsScreen.SelectedCookieBrowser}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="settingsVm:CookieBrowserOption">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding Note}" Classes="Meta" VerticalAlignment="Center"
+                                           IsVisible="{Binding HasNote}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="Look again" AutomationProperties.Name="Look for browsers again"
+                        ToolTip.Tip="Look for installed browsers again"
+                        Command="{Binding SettingsScreen.DetectBrowsersCommand}"/>
+            </StackPanel>
+        </settings:SettingRow>
+        <TextBlock Classes="Meta" Margin="0,0,0,8" TextWrapping="Wrap"
+                   AutomationProperties.Name="Browser cookies note"
+                   Text="{Binding SettingsScreen.CookieBrowserNote}"
+                   IsVisible="{Binding SettingsScreen.HasCookieBrowserNote}"/>
+        <settings:SettingRow Classes="Nested" Title="Browser profile"
+                             Description="The profile you're signed in with. Default uses the one the browser opens."
+                             Keywords="cookies profile"
+                             IsVisible="{Binding SettingsScreen.HasFoundProfiles}">
+            <ComboBox AutomationProperties.Name="Browser profile list" Width="220"
+                      ItemsSource="{Binding SettingsScreen.BrowserProfiles}"
+                      SelectedItem="{Binding SettingsScreen.SelectedBrowserProfile}"/>
         </settings:SettingRow>
         <settings:SettingRow Classes="Nested" Title="Browser profile"
                              Description="Only when the browser has several profiles, like &quot;Profile 1&quot;. Empty uses the default one."
                              Keywords="cookies profile"
-                             IsVisible="{Binding SettingsScreen.UsesCookies}">
-            <TextBox AutomationProperties.Name="Browser profile" Width="200" Watermark="Default profile"
+                             IsVisible="{Binding SettingsScreen.TypesBrowserProfile}">
+            <TextBox AutomationProperties.Name="Browser profile" Width="220" Watermark="Default profile"
                      Text="{Binding Settings.Download.BrowserProfile}"/>
         </settings:SettingRow>
 

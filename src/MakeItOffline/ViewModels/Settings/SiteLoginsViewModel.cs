@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -68,10 +70,12 @@ public partial class SiteLoginsViewModel : ViewModelBase
 {
     private readonly ICredentialService _credentials;
     private readonly ILoggerService _logger;
+    private readonly CookiesFileFinder _cookiesFiles;
 
-    public SiteLoginsViewModel(ICredentialService credentials)
+    public SiteLoginsViewModel(ICredentialService credentials, CookiesFileFinder? cookiesFiles = null)
     {
         _credentials = credentials;
+        _cookiesFiles = cookiesFiles ?? new CookiesFileFinder();
         _logger = LoggerService.ForContext<SiteLoginsViewModel>();
     }
 
@@ -114,6 +118,13 @@ public partial class SiteLoginsViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _formCookiesFile = string.Empty;
+
+    /// <summary>What looking for a cookies file found, shown under the field.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCookiesFileHint))]
+    private string? _cookiesFileHint;
+
+    public bool HasCookiesFileHint => !string.IsNullOrEmpty(CookiesFileHint);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasFormError))]
@@ -167,6 +178,7 @@ public partial class SiteLoginsViewModel : ViewModelBase
         FormUsername = string.Empty;
         FormPassword = string.Empty;
         FormCookiesFile = string.Empty;
+        CookiesFileHint = null;
         UseCookiesFile = false;
         IsPasswordRevealed = false;
         FormError = null;
@@ -188,6 +200,7 @@ public partial class SiteLoginsViewModel : ViewModelBase
         FormPassword = string.Empty;
         UseCookiesFile = row.UsesCookies;
         FormCookiesFile = row.CookiesFile ?? string.Empty;
+        CookiesFileHint = null;
         IsPasswordRevealed = false;
         FormError = row.NeedsReentry ? "The saved password cannot be read on this computer. Enter it again." : null;
         IsFormOpen = true;
@@ -311,8 +324,58 @@ public partial class SiteLoginsViewModel : ViewModelBase
         if (!string.IsNullOrEmpty(file))
         {
             FormCookiesFile = file;
+            CookiesFileHint = null;
             _logger.LogInformation("Cookies file chosen for a site login: {File}", file);
         }
+    }
+
+    /// <summary>Choosing a cookies file with none chosen yet looks for one right away.</summary>
+    partial void OnUseCookiesFileChanged(bool value)
+    {
+        if (value && IsFormOpen && string.IsNullOrWhiteSpace(FormCookiesFile))
+            _ = FindCookiesFileAsync();
+    }
+
+    /// <summary>
+    /// Looks in Downloads, Desktop and Documents for an exported cookies.txt, and fills in the best one: one with
+    /// cookies for the site, else the newest.
+    /// </summary>
+    [RelayCommand]
+    private async Task FindCookiesFileAsync()
+    {
+        var domain = string.IsNullOrWhiteSpace(FormSite) ? null : _credentials.ExtractDomain(FormSite);
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "FindCookiesFile", Site = domain });
+        IReadOnlyList<CookiesFileCandidate> found;
+        try
+        {
+            found = await Task.Run(() => _cookiesFiles.Find(domain));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not look for cookies files");
+            CookiesFileHint = $"Could not look for cookies files: {ex.Message}";
+            return;
+        }
+
+        var places = string.Join(", ", _cookiesFiles.FolderNames);
+        var best = found.FirstOrDefault();
+        if (best == null)
+        {
+            CookiesFileHint = $"No cookies file found in {places}. Export one from your browser with a cookies.txt extension while signed in, then choose it with Browse.";
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(domain) && !best.HasSite)
+        {
+            CookiesFileHint = $"Found {found.Count} cookies file(s) in {places}, but none has cookies for {domain}. Export one while signed in to {domain}.";
+            return;
+        }
+
+        FormCookiesFile = best.Path;
+        var others = found.Count(f => f.HasSite == best.HasSite) - 1;
+        CookiesFileHint = $"Found {Path.GetFileName(best.Path)} in {best.FolderName}" +
+                          (best.HasSite ? $", with cookies for {domain}." : ".") +
+                          (others > 0 ? $" It's the newest of {others + 1}; choose another with Browse." : string.Empty);
     }
 
     private async void OnRowEnabledChanged(SiteLoginRow row)

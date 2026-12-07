@@ -77,14 +77,21 @@
                     <TextBlock Text="{Binding PasswordHint}" Classes="Meta" TextWrapping="Wrap"/>
                     <CheckBox Content="Show password" IsChecked="{Binding IsPasswordRevealed}"/>
                 </StackPanel>
-                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding UseCookiesFile}">
+                <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding UseCookiesFile}">
                     <TextBox Text="{Binding FormCookiesFile}"
                              AutomationProperties.Name="Cookies file"
                              Watermark="cookies.txt (Netscape format)"/>
-                    <Button Grid.Column="1" Content="Browse…" Margin="6,0,0,0"
+                    <Button Grid.Column="1" Content="Find" Margin="6,0,0,0"
+                            AutomationProperties.Name="Find cookies file"
+                            ToolTip.Tip="Look in Downloads, Desktop and Documents for an exported cookies.txt"
+                            Command="{Binding FindCookiesFileCommand}"/>
+                    <Button Grid.Column="2" Content="Browse…" Margin="6,0,0,0"
                             AutomationProperties.Name="Choose cookies file"
                             Command="{Binding BrowseCookiesFileCommand}"/>
                 </Grid>
+                <TextBlock Text="{Binding CookiesFileHint}" Classes="Meta" TextWrapping="Wrap"
+                           AutomationProperties.Name="Cookies file hint"
+                           IsVisible="{Binding HasCookiesFileHint}"/>
                 <TextBlock Text="{Binding FormError}" IsVisible="{Binding HasFormError}"
                            Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">

@@ -37,7 +37,8 @@ public sealed class SiteLoginsViewModelTests : IDisposable
         _repository = new SiteCredentialRepository(new TestDbContextFactory(options));
         _credentials = new CredentialService(_repository, Mock.Of<ILoggerService>(),
             new SecretStore(_os, new FileKeyProtector(Path.Combine(_folder, "credentials.key"))));
-        _viewModel = new SiteLoginsViewModel(_credentials);
+        _viewModel = new SiteLoginsViewModel(_credentials,
+            new CookiesFileFinder(CookiesFileFinder.DefaultFolders(Path.Combine(_folder, "home")), Mock.Of<ILoggerService>()));
     }
 
     public void Dispose()
@@ -150,5 +151,64 @@ public sealed class SiteLoginsViewModelTests : IDisposable
         item.NeedsLogin.Should().BeTrue();
         ErrorMessageProvider.DescribeYtDlpFailure(YtDlpErrorType.AuthRequired, "ERROR: login required")
             .Should().EndWith(ErrorMessageProvider.NeedsLoginText);
+    }
+
+    private string WriteCookiesFile(string name, params string[] domains)
+    {
+        var downloads = Path.Combine(_folder, "home", "Downloads");
+        Directory.CreateDirectory(downloads);
+        var path = Path.Combine(downloads, name);
+        File.WriteAllLines(path, new[] { "# Netscape HTTP Cookie File" }
+            .Concat(domains.Select(d => $".{d}\tTRUE\t/\tTRUE\t0\tSID\tabc")));
+        return path;
+    }
+
+    [Fact]
+    public async Task FindCookiesFile_ShouldFillTheFileWithTheSitesCookies()
+    {
+        WriteCookiesFile("other.txt", "vimeo.com");
+        var youtube = WriteCookiesFile("youtube-cookies.txt", "youtube.com");
+        File.SetLastWriteTimeUtc(youtube, DateTime.UtcNow.AddDays(-2));
+
+        _viewModel.StartAdd("https://www.youtube.com/watch?v=1");
+        await _viewModel.FindCookiesFileCommand.ExecuteAsync(null);
+
+        _viewModel.FormCookiesFile.Should().Be(youtube, "it has cookies for the site, even though another file is newer");
+        _viewModel.CookiesFileHint.Should().Contain("youtube-cookies.txt").And.Contain("Downloads").And.Contain("youtube.com");
+    }
+
+    [Fact]
+    public async Task FindCookiesFile_WithNoFileForTheSite_ShouldSaySoAndLeaveTheFieldEmpty()
+    {
+        WriteCookiesFile("vimeo.txt", "vimeo.com");
+
+        _viewModel.StartAdd("youtube.com");
+        await _viewModel.FindCookiesFileCommand.ExecuteAsync(null);
+
+        _viewModel.FormCookiesFile.Should().BeEmpty();
+        _viewModel.CookiesFileHint.Should().Contain("none has cookies for youtube.com");
+    }
+
+    [Fact]
+    public async Task FindCookiesFile_WithNoFileAtAll_ShouldSayWhereItLooked()
+    {
+        _viewModel.StartAdd("youtube.com");
+        await _viewModel.FindCookiesFileCommand.ExecuteAsync(null);
+
+        _viewModel.FormCookiesFile.Should().BeEmpty();
+        _viewModel.CookiesFileHint.Should().Contain("No cookies file found in Downloads, Desktop, Documents");
+    }
+
+    [Fact]
+    public async Task TickingUseCookiesFile_ShouldLookForOneRightAway()
+    {
+        var file = WriteCookiesFile("cookies.txt", "youtube.com");
+        _viewModel.StartAdd("youtube.com");
+
+        _viewModel.UseCookiesFile = true;
+
+        for (var i = 0; i < 100 && _viewModel.FormCookiesFile.Length == 0; i++)
+            await Task.Delay(20);
+        _viewModel.FormCookiesFile.Should().Be(file);
     }
 }

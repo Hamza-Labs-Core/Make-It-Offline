@@ -41,6 +41,9 @@ public sealed class AppFixture : IAsyncLifetime
     /// <summary>Lines like "upcoming001=is_live" that move the fake streams on (see FakeYtDlp).</summary>
     public string LiveStateFile => Path.Combine(Root, "live-state.txt");
 
+    /// <summary>The home folder the app looks for browsers and cookies files in; empty unless a test adds them.</summary>
+    public string BrowserHome => Path.Combine(Root, "browser-home");
+
     public string SettingsPath => Path.Combine(Root, "Roaming", "Make-It-Offline", "settings.json");
 
     public async Task InitializeAsync()
@@ -51,6 +54,8 @@ public sealed class AppFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("FAKE_YTDLP_LIVE_STATE_FILE", LiveStateFile);
 
         Environment.SetEnvironmentVariable(SystemShell.SuppressVariable, "1");
+        // Browsers and exported cookies files are looked for in this folder, not the test machine's home
+        Environment.SetEnvironmentVariable(BrowserLocations.HomeOverrideVariable, BrowserHome);
         // Every drive reports 500 GB free, so downloads never depend on the test machine's disk; StorageTests raises
         // the pause limit above it to see the queue pause
         Environment.SetEnvironmentVariable(SystemDriveInfoProvider.FakeFreeSpaceVariable, FakeFreeSpaceGb.ToString(System.Globalization.CultureInfo.InvariantCulture));
