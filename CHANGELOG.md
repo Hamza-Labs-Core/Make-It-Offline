@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.22-beta] - 2026-12-07
+
 ### Added
 - Settings → Network finds the browsers installed on this computer and lists them first, marked "Found". The others yt-dlp supports are marked "Not found", and Chromium, Safari (Mac) and Naver Whale are new in the list. "Look again" checks again after installing a browser.
 - A found browser's profiles are picked from a list, with the names the browser shows ("Work (Profile 1)"), instead of being typed. Firefox profiles in Snap and Flatpak are found too.
