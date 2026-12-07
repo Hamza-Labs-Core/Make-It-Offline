@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- "Update yt-dlp" gave no sign it had run when yt-dlp was already up to date: the result was a small grey line. The button now says "Updating…" while it runs, the result is shown in green or red, and a toast says whether yt-dlp was updated or is up to date.
+- "Restart & Update" looked like it did nothing: the window stayed the same and stopped responding for several seconds while the app closed. The button now says "Restarting…", a progress bar and a toast say the app is closing to install the update and will open again, and only then does it close. The "Update ready" toast's Restart & Update does the same.
+
 ## [0.3.22-beta] - 2026-12-07
 
 ### Added

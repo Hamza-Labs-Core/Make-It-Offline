@@ -378,16 +378,46 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isAppUpdateReadyToRestart;
 
+    /// <summary>Restart &amp; Update was pressed: the app is closing so the updater can install the new version.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RestartForUpdateButtonText))]
+    [NotifyCanExecuteChangedFor(nameof(RestartAndApplyAppUpdateCommand))]
+    private bool _isRestartingForUpdate;
+
+    public string RestartForUpdateButtonText => IsRestartingForUpdate ? "Restarting…" : "Restart & Update";
+
+    private bool CanRestartForUpdate => !IsRestartingForUpdate;
+
+    /// <summary>Installs the downloaded update; the app's service unless a test sets another.</summary>
+    internal IAppUpdateService? AppUpdater { get; set; }
+
+    /// <summary>Closes the app for the updater; replaced in tests.</summary>
+    internal Action? ShutdownOverride { get; set; }
+
+    /// <summary>How long the "Restarting…" state is on screen before the app starts closing, so it is drawn first.</summary>
+    internal TimeSpan RestartPaintDelay { get; set; } = TimeSpan.FromMilliseconds(150);
+
     public bool IsAppUpdateNotBusy => !IsCheckingAppUpdate && !IsDownloadingAppUpdate;
 
     // ===== yt-dlp update (Settings overlay) =====
     [ObservableProperty]
     private string _ytDlpUpdateStatusText = string.Empty;
 
+    /// <summary>How the last yt-dlp update ended: true when it worked, false when it failed, null while none has run.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsYtDlpUpdateNotBusy))]
+    [NotifyPropertyChangedFor(nameof(YtDlpUpdateFailed), nameof(YtDlpUpdateWorked))]
+    private bool? _ytDlpUpdateSucceeded;
+
+    public bool YtDlpUpdateFailed => YtDlpUpdateSucceeded == false;
+
+    public bool YtDlpUpdateWorked => YtDlpUpdateSucceeded == true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsYtDlpUpdateNotBusy), nameof(YtDlpUpdateButtonText))]
     [NotifyCanExecuteChangedFor(nameof(UpdateYtDlpCommand))]
     private bool _isUpdatingYtDlp;
+
+    public string YtDlpUpdateButtonText => IsUpdatingYtDlp ? "Updating…" : "Update yt-dlp";
 
     public bool IsYtDlpUpdateNotBusy => !IsUpdatingYtDlp;
 
@@ -1535,6 +1565,7 @@ public partial class MainWindowViewModel : ViewModelBase
         if (updater == null)
         {
             YtDlpUpdateStatusText = "Update service is unavailable.";
+            YtDlpUpdateSucceeded = false;
             return;
         }
 
@@ -1542,7 +1573,8 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             IsUpdatingYtDlp = true;
-            YtDlpUpdateStatusText = "Updating yt-dlp...";
+            YtDlpUpdateSucceeded = null;
+            YtDlpUpdateStatusText = "Updating yt-dlp…";
             _logger.LogInformation("User started a yt-dlp update from Settings: Installed={Version}", before);
 
             var success = await updater.UpdateYtDlpAsync();
@@ -1555,6 +1587,7 @@ public partial class MainWindowViewModel : ViewModelBase
             if (!success)
             {
                 YtDlpUpdateStatusText = "yt-dlp update failed. See Queue → Terminal for the output.";
+                YtDlpUpdateSucceeded = false;
                 _logger.LogWarning("yt-dlp update from Settings failed");
                 UpdateService.ShowUpdateFailure(_notificationService, updater);
                 return;
@@ -1564,15 +1597,20 @@ public partial class MainWindowViewModel : ViewModelBase
             Settings.Update.LastYtDlpUpdateCheck = DateTime.Now;
             await _settingsService.SaveSettingsAsync(Settings);
 
-            YtDlpUpdateStatusText = !string.IsNullOrEmpty(before) && !string.Equals(before, version, StringComparison.OrdinalIgnoreCase)
+            var updated = !string.IsNullOrEmpty(before) && !string.Equals(before, version, StringComparison.OrdinalIgnoreCase);
+            YtDlpUpdateStatusText = updated
                 ? $"Updated yt-dlp from {before} to {version}."
                 : $"yt-dlp {version} is the latest version.";
+            YtDlpUpdateSucceeded = true;
+            // A toast too, since the result line can be out of view and a check that finds nothing new is quick
+            _notificationService?.ShowSuccess(updated ? "yt-dlp updated" : "yt-dlp is up to date", YtDlpUpdateStatusText);
             _logger.LogInformation("yt-dlp update from Settings finished: {Before} -> {After}", before, version);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating yt-dlp from Settings");
             YtDlpUpdateStatusText = $"yt-dlp update failed: {ex.Message}";
+            YtDlpUpdateSucceeded = false;
         }
         finally
         {
@@ -1634,10 +1672,14 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private void RestartAndApplyAppUpdate()
+    /// <summary>
+    /// Closes the app so the updater installs the downloaded version and opens it again. "Restarting…" and a note are
+    /// drawn before closing starts, since closing can take several seconds with downloads, the player and VPN routes.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRestartForUpdate))]
+    private async Task RestartAndApplyAppUpdateAsync()
     {
-        var updater = _appUpdateService ?? App.ServiceProvider?.GetService(typeof(IAppUpdateService)) as IAppUpdateService;
+        var updater = AppUpdater ?? _appUpdateService ?? App.ServiceProvider?.GetService(typeof(IAppUpdateService)) as IAppUpdateService;
         if (updater?.StagedUpdate is not { } staged)
         {
             AppUpdateStatusText = "No downloaded update is ready to install.";
@@ -1645,13 +1687,32 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        if (global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+        var shutdown = ShutdownOverride;
+        if (shutdown == null &&
+            global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
         {
-            if (!updater.LaunchUpdateAndShutdown(staged, () => desktop.Shutdown(), out var error))
-            {
-                AppUpdateStatusText = error ?? "Could not start the updater.";
-                AppUpdateService.ShowAppUpdateFailure(_notificationService, updater, AppUpdateStatusText);
-            }
+            shutdown = () => desktop.Shutdown();
+        }
+
+        if (shutdown == null)
+        {
+            AppUpdateStatusText = "Could not close the app to install the update. Close it and open it again.";
+            return;
+        }
+
+        _logger.LogInformation("User pressed Restart & Update: Version={Version}", staged.Version);
+        IsRestartingForUpdate = true;
+        AppUpdateStatusText = $"Closing to install v{staged.Version}. The app opens again by itself in a few seconds.";
+        // A toast as well: Restart & Update is also on the "Update ready" toast, away from Settings
+        _notificationService?.ShowInfo("Installing the update", AppUpdateStatusText);
+        await Task.Delay(RestartPaintDelay);
+
+        if (!updater.LaunchUpdateAndShutdown(staged, shutdown, out var error))
+        {
+            IsRestartingForUpdate = false;
+            AppUpdateStatusText = error ?? "Could not start the updater.";
+            _logger.LogWarning("Restart & Update could not start the updater: {Error}", AppUpdateStatusText);
+            AppUpdateService.ShowAppUpdateFailure(_notificationService, updater, AppUpdateStatusText);
         }
     }
 }

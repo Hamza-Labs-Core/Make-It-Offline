@@ -613,14 +613,13 @@ public class InitializationService
             notificationService?.ShowUpdate(
                 "Update Ready to Install",
                 $"Make-It-Offline {staged.Version} has been verified and staged. Restart to finish updating.",
+                // The same as Settings' Restart & Update, which first shows that the app is closing to install it
                 () => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
-                    if (global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                    if (global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime
+                        { MainWindow.DataContext: ViewModels.MainWindowViewModel main })
                     {
-                        if (!appUpdateService.LaunchUpdateAndShutdown(staged, () => desktop.Shutdown(), out var err))
-                        {
-                            AppUpdateService.ShowAppUpdateFailure(notificationService, appUpdateService, err);
-                        }
+                        main.RestartAndApplyAppUpdateCommand.Execute(null);
                     }
                 }),
                 "Restart & Update");
