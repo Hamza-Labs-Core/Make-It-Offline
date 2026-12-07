@@ -43,7 +43,7 @@ public class DownloadSettings
     /// <summary>
     /// Browser to extract cookies from for authentication.
     /// Helps bypass YouTube's "Sign in to confirm you're not a bot" detection.
-    /// Valid options: none, chrome, firefox, edge, brave, opera, vivaldi
+    /// Valid options: none, brave, chrome, chromium, edge, firefox, opera, safari, vivaldi, whale
     /// Default: none (disabled)
     /// </summary>
     public string CookiesFromBrowser { get; set; } = "none";
@@ -145,6 +145,9 @@ public class DownloadSettings
             "brave" => "Brave Browser",
             "opera" => "Opera Browser",
             "vivaldi" => "Vivaldi Browser",
+            "chromium" => "Chromium",
+            "safari" => "Safari",
+            "whale" => "Naver Whale",
             _ => CookiesFromBrowser
         };
 
@@ -169,7 +172,7 @@ public class DownloadSettings
 
         var validBrowsers = new HashSet<string>
         {
-            "chrome", "firefox", "edge", "brave", "opera", "vivaldi"
+            "chrome", "chromium", "firefox", "edge", "brave", "opera", "safari", "vivaldi", "whale"
         };
 
         return validBrowsers.Contains(CookiesFromBrowser.ToLower());

@@ -877,6 +877,7 @@ internal sealed class Tour(AppFixture app)
 
         await DoAsync("click", "item:Network");
         await DoAsync("set", "Browser Cookies", "Brave");
+        await BrowserProfilesAsync();
         await DoAsync("set", "Limit download speed", "on");
         await DoAsync("set", "Limit only between certain hours", "on");
         await DoAsync("set", "Use a proxy", "on");
@@ -1059,6 +1060,29 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "set", "RestoreBackup.IsConfirming", "false");
         await DoAsync("click", "button:Close");
         await DoAsync("wait", "button:Choose a file…", "--gone");
+    }
+
+    /// <summary>Settings → Network: a browser found on this computer offers its profiles in a list.</summary>
+    private async Task BrowserProfilesAsync()
+    {
+        var root = OperatingSystem.IsWindows() ? Path.Combine(app.BrowserHome, "AppData", "Roaming", "Mozilla", "Firefox")
+            : OperatingSystem.IsMacOS() ? Path.Combine(app.BrowserHome, "Library", "Application Support", "Firefox")
+            : Path.Combine(app.BrowserHome, ".mozilla", "firefox");
+        Directory.CreateDirectory(Path.Combine(root, "Profiles", "t1.tour"));
+        await File.WriteAllTextAsync(Path.Combine(root, "profiles.ini"), "[Profile0]\nName=Tour\nIsRelative=1\nPath=Profiles/t1.tour\n");
+        try
+        {
+            await DoAsync("click", "button:Look for browsers again");
+            await DoAsync("set", "Browser Cookies", "Firefox");
+            await DoAsync("set", "Browser profile list", "Tour");
+            await LookAsync();
+            await DoAsync("set", "Browser Cookies", "Brave");
+        }
+        finally
+        {
+            Directory.Delete(app.BrowserHome, recursive: true);
+            await DoAsync("click", "button:Look for browsers again");
+        }
     }
 
     /// <summary>Settings → Site logins: the form for a password and for a cookies file, and a saved login's row.</summary>

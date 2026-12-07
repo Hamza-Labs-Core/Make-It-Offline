@@ -157,6 +157,42 @@ public sealed class SettingsTests(AppFixture app) : IAsyncLifetime
         await SaveAsync();
     }
 
+    [Fact]
+    public async Task BrowserCookies_ShouldListTheBrowsersAndProfilesFoundOnThisComputer()
+    {
+        // A Firefox with two profiles, where this system keeps it
+        var firefoxRoot = OperatingSystem.IsWindows() ? Path.Combine(app.BrowserHome, "AppData", "Roaming", "Mozilla", "Firefox")
+            : OperatingSystem.IsMacOS() ? Path.Combine(app.BrowserHome, "Library", "Application Support", "Firefox")
+            : Path.Combine(app.BrowserHome, ".mozilla", "firefox");
+        var work = Path.Combine(firefoxRoot, "Profiles", "w1.work");
+        Directory.CreateDirectory(work);
+        Directory.CreateDirectory(Path.Combine(firefoxRoot, "Profiles", "d1.default-release"));
+        await File.WriteAllTextAsync(Path.Combine(firefoxRoot, "profiles.ini"),
+            "[Profile0]\nName=default-release\nIsRelative=1\nPath=Profiles/d1.default-release\nDefault=1\n\n" +
+            "[Profile1]\nName=Work\nIsRelative=1\nPath=Profiles/w1.work\n");
+        try
+        {
+            await PageAsync("Network");
+            await app.RunAsync("click", "button:Look for browsers again");
+            await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("Found on this computer: Firefox"), "Firefox is found");
+            await app.RunAsync("set", "Browser Cookies", "Firefox");
+            await app.RunAsync("wait", "Browser profile list");
+            await app.RunAsync("set", "Browser profile list", "Work");
+            await SaveAsync();
+
+            var settings = app.ReadSettings();
+            settings.Download.CookiesFromBrowser.Should().Be("firefox");
+            settings.Download.BrowserProfile.Should().Be(work, "yt-dlp is given the profile's folder");
+        }
+        finally
+        {
+            await app.RunAsync("set", "Browser Cookies", "Don't use cookies");
+            Directory.Delete(app.BrowserHome, recursive: true);
+            await app.RunAsync("click", "button:Look for browsers again");
+            await SaveAsync();
+        }
+    }
+
     /// <summary>Adds one video in the queue's Add URL dialog, with a profile when one is named, and starts the queue.</summary>
     private async Task DownloadAsync(string id, string? profile = null)
     {

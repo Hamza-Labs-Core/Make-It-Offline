@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Settings → Network finds the browsers installed on this computer and lists them first, marked "Found". The others yt-dlp supports are marked "Not found", and Chromium, Safari (Mac) and Naver Whale are new in the list. "Look again" checks again after installing a browser.
+- A found browser's profiles are picked from a list, with the names the browser shows ("Work (Profile 1)"), instead of being typed. Firefox profiles in Snap and Flatpak are found too.
+- A note under the browser list names the browsers found, and warns that Chrome, Edge and other Chromium browsers on Windows encrypt their cookies so yt-dlp often can't read them.
+- Site logins: choosing "Use a cookies file" looks in Downloads, Desktop and Documents for an exported cookies.txt, and fills in one with cookies for the site, the newest first. A "Find" button looks again.
+
+### Changed
+- Choosing another browser for cookies clears the profile of the one chosen before.
+
 ## [0.3.21-beta] - 2026-12-03
 
 ### Fixed

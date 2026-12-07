@@ -11,8 +11,19 @@ using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.ViewModels.Settings;
 
-/// <summary>A browser yt-dlp can read cookies from, as the Settings list shows it.</summary>
-public sealed record CookieBrowserOption(string Id, string Label)
+/// <summary>
+/// A browser yt-dlp can read cookies from, as the Settings list shows it. <see cref="Note"/> says whether it was
+/// found on this computer.
+/// </summary>
+public sealed record CookieBrowserOption(string Id, string Label, string Note = "")
+{
+    public bool HasNote => Note.Length > 0;
+
+    public override string ToString() => Label;
+}
+
+/// <summary>A browser profile as the Settings list shows it. An empty <see cref="Id"/> is the browser's default profile.</summary>
+public sealed record BrowserProfileOption(string Id, string Label)
 {
     public override string ToString() => Label;
 }
@@ -36,17 +47,21 @@ public partial class SettingsViewModel : ViewModelBase
     private readonly SettingsAutoSaver _saver;
     private readonly Func<Action, IDisposable> _startTimer;
     private readonly ILoggerService _logger;
+    private readonly IBrowserDetector _browserDetector;
     private IDisposable? _timer;
     private bool _checking;
+    private IReadOnlyList<DetectedBrowser>? _detectedBrowsers;
 
     public SettingsViewModel(
         Func<AppSettings> getSettings,
         Func<AppSettings, Task> save,
         SettingsValidator? validator = null,
         Func<Action, IDisposable>? startTimer = null,
-        ILoggerService? logger = null)
+        ILoggerService? logger = null,
+        IBrowserDetector? browsers = null)
     {
         _getSettings = getSettings;
+        _browserDetector = browsers ?? new BrowserDetector();
         _logger = logger ?? LoggerService.ForContext<SettingsViewModel>();
         _saver = new SettingsAutoSaver(getSettings, save, validator, _logger);
         _startTimer = startTimer ?? StartDispatcherTimer;
@@ -304,7 +319,7 @@ public partial class SettingsViewModel : ViewModelBase
     private void AfterReset(SettingsSection? section)
     {
         OnPropertyChanged(nameof(DelayBetweenDownloadsSeconds));
-        OnPropertyChanged(nameof(SelectedCookieBrowser));
+        OnCookieBrowserChanged();
         OnPropertyChanged(nameof(SelectedProxyType));
         OnPropertyChanged(nameof(ProxyEnabled));
         OnPropertyChanged(nameof(SelectedLogLevel));
@@ -332,16 +347,27 @@ public partial class SettingsViewModel : ViewModelBase
         }
     }
 
-    public static IReadOnlyList<CookieBrowserOption> CookieBrowsers { get; } =
-    [
-        new("none", "Don't use cookies"),
-        new("brave", "Brave"),
-        new("chrome", "Google Chrome"),
-        new("edge", "Microsoft Edge"),
-        new("firefox", "Firefox"),
-        new("opera", "Opera"),
-        new("vivaldi", "Vivaldi")
-    ];
+    // ===== Browser cookies: the browsers and profiles found on this computer =====
+
+    /// <summary>The browsers found on this computer; looked for the first time the Network page asks.</summary>
+    private IReadOnlyList<DetectedBrowser> DetectedBrowsers => _detectedBrowsers ??= _browserDetector.Detect();
+
+    private DetectedBrowser? FoundBrowser(string? id) =>
+        DetectedBrowsers.FirstOrDefault(b => string.Equals(b.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>"Don't use cookies", then the browsers found on this computer, then the others yt-dlp supports.</summary>
+    public IReadOnlyList<CookieBrowserOption> CookieBrowsers
+    {
+        get
+        {
+            var options = new List<CookieBrowserOption> { new("none", "Don't use cookies") };
+            options.AddRange(DetectedBrowsers.Select(b => new CookieBrowserOption(b.Id, b.Name, "Found")));
+            options.AddRange(BrowserDetector.Supported
+                .Where(b => FoundBrowser(b.Id) == null && (b.Id != "safari" || OperatingSystem.IsMacOS()))
+                .Select(b => new CookieBrowserOption(b.Id, b.Name, "Not found")));
+            return options;
+        }
+    }
 
     public CookieBrowserOption SelectedCookieBrowser
     {
@@ -349,20 +375,111 @@ public partial class SettingsViewModel : ViewModelBase
                ?? CookieBrowsers[0];
         set
         {
-            if (value == null || value.Id == Settings.Download.CookiesFromBrowser)
+            if (value == null || string.Equals(value.Id, Settings.Download.CookiesFromBrowser, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
             Settings.Download.CookiesFromBrowser = value.Id;
-            _logger.LogInformation("Cookies browser chosen: {Browser}", value.Id);
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(UsesCookies));
+            // A profile of the browser chosen before means nothing to this one
+            Settings.Download.BrowserProfile = null;
+            _logger.LogInformation("Cookies browser chosen: {Browser}, found on this computer: {Found}", value.Id, FoundBrowser(value.Id) != null);
+            OnCookieBrowserChanged();
         }
+    }
+
+    private void OnCookieBrowserChanged()
+    {
+        OnPropertyChanged(nameof(SelectedCookieBrowser));
+        OnPropertyChanged(nameof(UsesCookies));
+        OnPropertyChanged(nameof(BrowserProfiles));
+        OnPropertyChanged(nameof(SelectedBrowserProfile));
+        OnPropertyChanged(nameof(HasFoundProfiles));
+        OnPropertyChanged(nameof(TypesBrowserProfile));
+        OnPropertyChanged(nameof(CookieBrowserNote));
+        OnPropertyChanged(nameof(HasCookieBrowserNote));
     }
 
     /// <summary>The profile only matters when cookies are read from a browser.</summary>
     public bool UsesCookies => SelectedCookieBrowser.Id != "none";
+
+    /// <summary>The chosen browser was found and has profiles to pick from.</summary>
+    public bool HasFoundProfiles => UsesCookies && FoundBrowser(SelectedCookieBrowser.Id) is { Profiles.Count: > 0 };
+
+    /// <summary>The profile is typed when the browser's profiles could not be found (it is not installed here, or is portable).</summary>
+    public bool TypesBrowserProfile => UsesCookies && FoundBrowser(SelectedCookieBrowser.Id) == null;
+
+    /// <summary>The chosen browser's profiles, after "Default profile". A saved profile that was not found stays in the list.</summary>
+    public IReadOnlyList<BrowserProfileOption> BrowserProfiles
+    {
+        get
+        {
+            var options = new List<BrowserProfileOption> { new(string.Empty, "Default profile") };
+            if (FoundBrowser(SelectedCookieBrowser.Id) is { } browser)
+            {
+                options.AddRange(browser.Profiles.Select(p => new BrowserProfileOption(p.Id,
+                    browser.Id == "firefox" || p.Name == p.Id ? p.Name : $"{p.Name} ({p.Id})")));
+            }
+
+            var saved = Settings.Download.BrowserProfile;
+            if (!string.IsNullOrEmpty(saved) && options.All(o => o.Id != saved))
+                options.Add(new BrowserProfileOption(saved, $"{saved} (not found)"));
+            return options;
+        }
+    }
+
+    public BrowserProfileOption SelectedBrowserProfile
+    {
+        get => BrowserProfiles.FirstOrDefault(p => p.Id == (Settings.Download.BrowserProfile ?? string.Empty)) ?? BrowserProfiles[0];
+        set
+        {
+            if (value == null || value.Id == (Settings.Download.BrowserProfile ?? string.Empty))
+            {
+                return;
+            }
+
+            Settings.Download.BrowserProfile = value.Id.Length == 0 ? null : value.Id;
+            _logger.LogInformation("Browser profile chosen for cookies: {IsDefault}", value.Id.Length == 0 ? "default" : "a named profile");
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>What to know about the chosen browser: that it was not found, or that it locks its cookies on Windows.</summary>
+    public string? CookieBrowserNote
+    {
+        get
+        {
+            var choice = SelectedCookieBrowser;
+            if (choice.Id == "none")
+            {
+                return DetectedBrowsers.Count == 0
+                    ? "No supported browser was found on this computer."
+                    : $"Found on this computer: {string.Join(", ", DetectedBrowsers.Select(b => b.Name))}.";
+            }
+
+            var found = FoundBrowser(choice.Id);
+            if (found == null)
+                return $"{choice.Label} wasn't found on this computer. yt-dlp will still look in its usual folder.";
+            if (found.IsChromiumBased && OperatingSystem.IsWindows())
+            {
+                return $"On Windows, {choice.Label} encrypts its cookies so that only it can read them, and yt-dlp often can't. " +
+                       "If videos still ask you to sign in, use Firefox, or a cookies file in Site logins below.";
+            }
+
+            return null;
+        }
+    }
+
+    public bool HasCookieBrowserNote => !string.IsNullOrEmpty(CookieBrowserNote);
+
+    /// <summary>Look for browsers again, after one was installed while the app was open.</summary>
+    [RelayCommand]
+    private void DetectBrowsers()
+    {
+        _detectedBrowsers = null;
+        OnPropertyChanged(nameof(CookieBrowsers));
+        OnCookieBrowserChanged();
+    }
 
     public static IReadOnlyList<ProxyTypeOption> ProxyTypes { get; } =
     [
