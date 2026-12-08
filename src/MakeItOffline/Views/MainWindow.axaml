@@ -90,7 +90,8 @@
                         <Button Classes="DeckTabButton"
                                 Classes.Active="{Binding IsLibraryActive}"
                                 AutomationProperties.Name="Library"
-                                Command="{Binding NavigateToLibraryCommand}">
+                                Command="{Binding NavigateToLibraryCommand}"
+                                IsEnabled="{Binding !IsLibraryActive}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconLibrary}" Width="14" Height="14"/>
                                 <TextBlock Text="Library" FontSize="12" VerticalAlignment="Center"/>
@@ -99,7 +100,8 @@
                         <Button Classes="DeckTabButton"
                                 Classes.Active="{Binding IsQueueActive}"
                                 AutomationProperties.Name="Queue"
-                                Command="{Binding NavigateToQueueCommand}">
+                                Command="{Binding NavigateToQueueCommand}"
+                                IsEnabled="{Binding !IsQueueActive}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconQueue}" Width="14" Height="14"/>
                                 <TextBlock Text="Queue" FontSize="12" VerticalAlignment="Center"/>
@@ -112,7 +114,8 @@
                         <Button Classes="DeckTabButton"
                                 Classes.Active="{Binding IsSubscriptionsActive}"
                                 AutomationProperties.Name="Subscriptions"
-                                Command="{Binding NavigateToSubscriptionsCommand}">
+                                Command="{Binding NavigateToSubscriptionsCommand}"
+                                IsEnabled="{Binding !IsSubscriptionsActive}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
                                 <TextBlock Text="Subscriptions" FontSize="12" VerticalAlignment="Center"/>
@@ -130,6 +133,7 @@
                                 Classes.Active="{Binding IsLibraryActive}"
                                 AutomationProperties.Name="Library"
                                 Command="{Binding NavigateToLibraryCommand}"
+                                IsEnabled="{Binding !IsLibraryActive}"
                                 Padding="12,5" MinHeight="30" CornerRadius="6">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconLibrary}" Width="14" Height="14"/>
@@ -140,6 +144,7 @@
                                 Classes.Active="{Binding IsQueueActive}"
                                 AutomationProperties.Name="Queue"
                                 Command="{Binding NavigateToQueueCommand}"
+                                IsEnabled="{Binding !IsQueueActive}"
                                 Padding="12,5" MinHeight="30" CornerRadius="6">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconQueue}" Width="14" Height="14"/>
@@ -153,6 +158,7 @@
                                 Classes.Active="{Binding IsSubscriptionsActive}"
                                 AutomationProperties.Name="Subscriptions"
                                 Command="{Binding NavigateToSubscriptionsCommand}"
+                                IsEnabled="{Binding !IsSubscriptionsActive}"
                                 Padding="12,5" MinHeight="30" CornerRadius="6">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
@@ -179,7 +185,7 @@
 
                     <Button Classes="ChromePillButton"
                             ToolTip.Tip="Import from Tartube"
-                            AutomationProperties.Name="Import"
+                            AutomationProperties.Name="Import from Tartube"
                             Click="ImportFromTartube_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-6-2l4-4h-3v-3h-2v3H8l4 4z" Width="13" Height="13"/>
@@ -239,7 +245,7 @@
                     <!-- Live 3-Layout Switcher Popover (A: Cinema Vault, B: Archival Deck, C: Three-Pane Studio) -->
                     <Button x:Name="LayoutSwitcherButton"
                             Classes="ChromePillButton"
-                            ToolTip.Tip="Switch UI layout (Cinema Vault, Archival Deck, Three-Pane Studio)"
+                            ToolTip.Tip="Switch UI layout"
                             AutomationProperties.Name="Switch layout">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M3 5v14h18V5H3zm6 12H5V7h4v10zm10 0h-8V7h8v10z" Width="13" Height="13"/>
@@ -320,7 +326,8 @@
                     <Button Classes="RailNavButton"
                             Classes.Active="{Binding IsLibraryActive}"
                             AutomationProperties.Name="Library"
-                            Command="{Binding NavigateToLibraryCommand}">
+                            Command="{Binding NavigateToLibraryCommand}"
+                            IsEnabled="{Binding !IsLibraryActive}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <PathIcon Grid.Column="0" Data="{StaticResource IconLibrary}" Width="15" Height="15"/>
                             <TextBlock Grid.Column="1" Text="Library" VerticalAlignment="Center"/>
@@ -329,7 +336,8 @@
                     <Button Classes="RailNavButton"
                             Classes.Active="{Binding IsQueueActive}"
                             AutomationProperties.Name="Queue"
-                            Command="{Binding NavigateToQueueCommand}">
+                            Command="{Binding NavigateToQueueCommand}"
+                            IsEnabled="{Binding !IsQueueActive}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <PathIcon Grid.Column="0" Data="{StaticResource IconQueue}" Width="15" Height="15"/>
                             <TextBlock Grid.Column="1" Text="Queue" VerticalAlignment="Center"/>
@@ -341,7 +349,8 @@
                     <Button Classes="RailNavButton"
                             Classes.Active="{Binding IsSubscriptionsActive}"
                             AutomationProperties.Name="Subscriptions"
-                            Command="{Binding NavigateToSubscriptionsCommand}">
+                            Command="{Binding NavigateToSubscriptionsCommand}"
+                            IsEnabled="{Binding !IsSubscriptionsActive}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <PathIcon Grid.Column="0" Data="{StaticResource IconSubscriptions}" Width="15" Height="15"/>
                             <TextBlock Grid.Column="1" Text="Subscriptions" VerticalAlignment="Center"/>

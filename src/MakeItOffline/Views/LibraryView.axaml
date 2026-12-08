@@ -53,11 +53,13 @@
       <DockPanel Margin="10,12">
       <!-- Primary Navigation inside Unified Rail (Direction A: Cinema Vault) -->
       <StackPanel DockPanel.Dock="Top"
-                  Spacing="3"
-                  Margin="0,0,0,14"
+                  Spacing="2"
+                  Margin="0,0,0,8"
                   IsVisible="{Binding ShowUnifiedRailNav}">
         <Button Classes="RailNavButton Active"
+                Padding="8,5" MinHeight="30"
                 AutomationProperties.Name="Library"
+                IsEnabled="False"
                 Command="{Binding NavigateToShellSectionCommand}"
                 CommandParameter="Library">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -67,6 +69,7 @@
           </Grid>
         </Button>
         <Button Classes="RailNavButton"
+                Padding="8,5" MinHeight="30"
                 AutomationProperties.Name="Queue"
                 Command="{Binding NavigateToShellSectionCommand}"
                 CommandParameter="Queue">
@@ -79,6 +82,7 @@
           </Grid>
         </Button>
         <Button Classes="RailNavButton"
+                Padding="8,5" MinHeight="30"
                 AutomationProperties.Name="Subscriptions"
                 Command="{Binding NavigateToShellSectionCommand}"
                 CommandParameter="Subscriptions">
@@ -91,12 +95,12 @@
             </Border>
           </Grid>
         </Button>
-        <Separator Margin="6,8,6,0"/>
+        <Separator Margin="6,5,6,0"/>
       </StackPanel>
       <!-- Library section: system views like Tartube's system folders, with counts -->
       <Expander DockPanel.Dock="Top"
                 x:Name="SystemViewsSection"
-                Header="SYSTEM VIEWS"
+                Header="Library"
                 IsExpanded="{Binding IsSystemViewsSectionOpen}"
                 ToolTip.Tip="New, watch later, bookmarks and other views of the whole library"
                 HorizontalAlignment="Stretch"
@@ -383,7 +387,7 @@
                 Classes="SmallIconButton"
                 Width="28" Height="28"
                 Margin="0,0,6,0"
-                ToolTip.Tip="Toggle sidebar">
+                ToolTip.Tip="Toggle channels panel">
           <PathIcon Data="M3 5v14h18V5H3zm6 12H5V7h4v10zm10 0h-8V7h8v10z"
                     Width="15" Height="15" />
         </Button>
@@ -397,16 +401,16 @@
 
         <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
 
-        <!-- Selection / Manage Mode Toggle -->
+        <!-- Selection Mode Toggle -->
         <ToggleButton Classes="ChipButton"
                       IsChecked="{Binding IsSelectionMode}"
                       Margin="0,0,4,0"
-                      ToolTip.Tip="Batch manage videos">
+                      ToolTip.Tip="Select multiple videos for batch operations">
           <StackPanel Orientation="Horizontal" Spacing="5">
             <PathIcon Data="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
                       Width="13" Height="13" />
-            <TextBlock Text="Manage" FontSize="12" IsVisible="{Binding !IsSelectionMode}" />
-            <TextBlock Text="Done" FontSize="12" IsVisible="{Binding IsSelectionMode}" />
+            <TextBlock Text="Select" FontSize="12" IsVisible="{Binding !IsSelectionMode}" />
+            <TextBlock Text="Cancel" FontSize="12" IsVisible="{Binding IsSelectionMode}" />
           </StackPanel>
         </ToggleButton>
 
@@ -432,33 +436,18 @@
                 Command="{Binding FindDuplicatesCommand}"
                 ToolTip.Tip="The same video more than once in the library"/>
 
-        <!-- Segmented Grid | List View Toggle -->
-        <Border Classes="SegmentedGroup">
-          <StackPanel Orientation="Horizontal" Spacing="2">
-            <Button Classes="SegmentedButton"
-                    Classes.Active="{Binding IsGridViewMode}"
-                    Command="{Binding SetGridViewModeCommand}"
-                    ToolTip.Tip="Grid view"
-                    AutomationProperties.Name="Grid view">
-              <StackPanel Orientation="Horizontal" Spacing="4">
-                <PathIcon Data="M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z"
-                          Width="11" Height="11"/>
-                <TextBlock Text="Grid" FontSize="11"/>
-              </StackPanel>
-            </Button>
-            <Button Classes="SegmentedButton"
-                    Classes.Active="{Binding IsListViewMode}"
-                    Command="{Binding SetListViewModeCommand}"
-                    ToolTip.Tip="List view"
-                    AutomationProperties.Name="List view">
-              <StackPanel Orientation="Horizontal" Spacing="4">
-                <PathIcon Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
-                          Width="11" Height="11"/>
-                <TextBlock Text="List" FontSize="11"/>
-              </StackPanel>
-            </Button>
+        <!-- List / Gallery View Toggle -->
+        <Button Classes="ChipButton"
+                Command="{Binding ToggleViewModeCommand}"
+                ToolTip.Tip="Toggle between list and gallery view"
+                AutomationProperties.Name="Toggle between list and gallery view">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <PathIcon Data="{Binding CurrentViewMode, Converter={StaticResource ViewModeToIconConverter}}"
+                      Width="13" Height="13"/>
+            <TextBlock Text="Gallery" FontSize="12" IsVisible="{Binding IsListViewMode}"/>
+            <TextBlock Text="List" FontSize="12" IsVisible="{Binding IsGridViewMode}"/>
           </StackPanel>
-        </Border>
+        </Button>
 
         <ToggleButton Classes="ChipButton"
                       IsChecked="{Binding IsInspectorOpen}"
@@ -621,71 +610,76 @@
             CornerRadius="10"
             Margin="12,0,12,8"
             IsVisible="{Binding IsSelectionMode}">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- Selection count and actions -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
-          <TextBlock Text="{Binding SelectedCount, StringFormat='{}{0} selected'}"
-                     FontWeight="SemiBold"
-                     Foreground="{DynamicResource OnAccentBrush}"
-                     VerticalAlignment="Center" />
-
-          <Button Content="Select All"
-                  Command="{Binding SelectAllCommand}"
-                  Classes="OnAccentButton" />
-
-          <Button Content="Clear"
-                  Command="{Binding ClearSelectionCommand}"
-                  Classes="OnAccentButton" />
-        </StackPanel>
-
-        <!-- Batch operation status -->
-        <StackPanel Grid.Column="1"
-                    Orientation="Horizontal"
-                    Spacing="10"
-                    HorizontalAlignment="Center"
-                    IsVisible="{Binding IsPerformingBatchOperation}">
-          <ProgressBar Value="{Binding BatchOperationProgress}"
-                       Width="200"
-                       Height="20"
+      <StackPanel Spacing="6">
+        <!-- Selection count, select/clear, and active batch progress -->
+        <Grid ColumnDefinitions="Auto,*">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{Binding SelectedCount, StringFormat='{}{0} selected'}"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource OnAccentBrush}"
                        VerticalAlignment="Center" />
-          <TextBlock Text="{Binding BatchOperationStatus}"
-                     Foreground="{DynamicResource OnAccentBrush}"
-                     VerticalAlignment="Center" />
-        </StackPanel>
 
-        <!-- Batch action buttons -->
-        <StackPanel Grid.Column="2"
-                    Orientation="Horizontal"
-                    Spacing="8"
-                    IsVisible="{Binding !IsPerformingBatchOperation}">
+            <Button Content="Select All"
+                    Command="{Binding SelectAllCommand}"
+                    Classes="OnAccentButton" />
+
+            <Button Content="Clear"
+                    Command="{Binding ClearSelectionCommand}"
+                    Classes="OnAccentButton" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="1"
+                      Orientation="Horizontal"
+                      Spacing="10"
+                      HorizontalAlignment="Right"
+                      IsVisible="{Binding IsPerformingBatchOperation}">
+            <ProgressBar Value="{Binding BatchOperationProgress}"
+                         Width="200"
+                         Height="20"
+                         VerticalAlignment="Center" />
+            <TextBlock Text="{Binding BatchOperationStatus}"
+                       Foreground="{DynamicResource OnAccentBrush}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Batch action buttons wrap cleanly inside the main column even when the Inspector drawer is open -->
+        <WrapPanel Orientation="Horizontal"
+                   IsVisible="{Binding !IsPerformingBatchOperation}">
           <Button Content="Delete"
+                  Margin="0,0,6,4"
                   Command="{Binding DeleteSelectedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="DangerButton" />
 
           <Button Content="Re-Download"
+                  Margin="0,0,6,4"
                   Command="{Binding ReDownloadSelectedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
 
           <Button Content="Add to library folder…"
+                  Margin="0,0,6,4"
                   Command="{Binding RequestAddToLibraryFolderCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   ToolTip.Tip="Group the selected videos in a library folder. Files on disk are not moved."
                   Classes="OnAccentButton" />
 
           <Button Content="Tag…"
+                  Margin="0,0,6,4"
                   Command="{Binding EditTagsCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   ToolTip.Tip="Add tags to the selected videos, or take tags off them"
                   Classes="OnAccentButton" />
 
           <Button Content="Add to collection…"
+                  Margin="0,0,6,4"
                   Command="{Binding RequestAddToCollectionCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
 
           <Button Content="Remove from collection"
+                  Margin="0,0,6,4"
                   Command="{Binding RemoveFromCollectionCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   IsVisible="{Binding IsViewingCollection}"
@@ -693,16 +687,19 @@
                   Classes="OnAccentButton" />
 
           <Button Content="Mark as watched"
+                  Margin="0,0,6,4"
                   Command="{Binding MarkWatchedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
 
           <Button Content="Mark as unwatched"
+                  Margin="0,0,6,4"
                   Command="{Binding MarkUnwatchedCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
 
           <Button Content="More marks…"
+                  Margin="0,0,6,4"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   ToolTip.Tip="New, watch later, bookmarks and archive for the selected videos"
                   Classes="OnAccentButton">
@@ -723,12 +720,13 @@
             </Button.Flyout>
           </Button>
           <Button Content="Refresh metadata"
+                  Margin="0,0,6,4"
                   Command="{Binding RefreshMetadataCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   ToolTip.Tip="Fetch the title, description, counts and thumbnail of the selected videos again, without downloading them"
                   Classes="OnAccentButton" />
-        </StackPanel>
-      </Grid>
+        </WrapPanel>
+      </StackPanel>
     </Border>
 
     <!-- Featured Cinema Hero Banner (Direction A: Cinema Vault) -->
@@ -778,6 +776,8 @@
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="16,0,0,0">
             <Button Classes="PrimaryButton"
                     Click="PlayFeaturedVideo"
+                    AutomationProperties.Name="Play featured video"
+                    ToolTip.Tip="Play featured video"
                     Padding="14,7"
                     CornerRadius="7"
                     IsEnabled="{Binding FeaturedVideo.FilePath, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -1732,7 +1732,7 @@
                   Width="32" Height="32"
                   Foreground="{DynamicResource TextTertiaryBrush}"
                   HorizontalAlignment="Center"/>
-        <TextBlock Text="No video selected"
+        <TextBlock Text="Pick a video to inspect"
                    FontSize="13"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource TextPrimaryBrush}"

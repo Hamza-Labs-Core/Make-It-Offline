@@ -10,7 +10,14 @@ using Microsoft.EntityFrameworkCore;
 namespace MakeItOffline.Avalonia.Services;
 
 /// <summary>A library video in a group of duplicates.</summary>
-public sealed record DuplicateVideo(int Id, string Title, string Url, string? Channel, string? FilePath, long? SizeBytes)
+public sealed record DuplicateVideo(
+    int Id,
+    string Title,
+    string Url,
+    string? Channel,
+    string? FilePath,
+    long? SizeBytes,
+    bool? FileExistsOnDisk = null)
 {
     public string? Folder => string.IsNullOrEmpty(FilePath) ? null : Path.GetDirectoryName(FilePath);
 }
@@ -38,16 +45,40 @@ public sealed class LibraryDuplicateFinder
         _logger = logger;
     }
 
+    /// <summary>Loads a full video record by ID (e.g. to open it in the built-in player).</summary>
+    public async Task<Models.Data.Video?> GetVideoAsync(int videoId, CancellationToken cancellationToken = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await context.Videos.AsNoTracking()
+            .Include(v => v.Channel)
+            .Include(v => v.SubtitleFiles)
+            .FirstOrDefaultAsync(v => v.Id == videoId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <param name="compareFiles">Also hash files of the same size and group identical ones.</param>
     /// <param name="progress">Files hashed so far, and how many will be.</param>
-    public async Task<IReadOnlyList<DuplicateGroup>> FindAsync(bool compareFiles, IProgress<(int Done, int Total)>? progress = null,
-        CancellationToken cancellationToken = default)
+    /// <param name="cancellationToken">Cancels the scan.</param>
+    /// <param name="checkFilesExist">Also verify on disk whether each duplicate's file exists.</param>
+    public Task<IReadOnlyList<DuplicateGroup>> FindAsync(
+        bool compareFiles,
+        IProgress<(int Done, int Total)>? progress = null,
+        CancellationToken cancellationToken = default,
+        bool checkFilesExist = false) =>
+        Task.Run(() => FindCoreAsync(compareFiles, checkFilesExist, progress, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<DuplicateGroup>> FindCoreAsync(
+        bool compareFiles,
+        bool checkFilesExist,
+        IProgress<(int Done, int Total)>? progress,
+        CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Finding duplicate videos: CompareFiles={CompareFiles}", compareFiles);
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        _logger.LogInformation("Finding duplicate videos: CompareFiles={CompareFiles}, CheckFilesExist={CheckFilesExist}", compareFiles, checkFilesExist);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = await context.Videos.AsNoTracking()
             .Select(v => new { v.Id, v.Title, v.Url, v.FilePath, v.FileHash, v.FileSizeBytes, Channel = v.Channel != null ? v.Channel.Name : null })
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         var groups = new List<DuplicateGroup>();
         var byId = rows
@@ -55,29 +86,67 @@ public sealed class LibraryDuplicateFinder
             .Where(x => x.VideoId != null)
             .GroupBy(x => x.VideoId!, StringComparer.Ordinal)
             .Where(g => g.Count() > 1);
+
         foreach (var group in byId)
-            groups.Add(new DuplicateGroup($"Same video ({group.Key})",
-                group.Select(x => new DuplicateVideo(x.Row.Id, x.Row.Title, x.Row.Url, x.Row.Channel, x.Row.FilePath, x.Row.FileSizeBytes)).ToList()));
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var videos = group.Select(x =>
+            {
+                bool? exists = checkFilesExist
+                    ? (!string.IsNullOrEmpty(x.Row.FilePath) && File.Exists(x.Row.FilePath))
+                    : null;
+                return new DuplicateVideo(x.Row.Id, x.Row.Title, x.Row.Url, x.Row.Channel, x.Row.FilePath, x.Row.FileSizeBytes, exists);
+            }).ToList();
+            groups.Add(new DuplicateGroup($"Same video ({group.Key})", videos));
+        }
 
         if (compareFiles)
         {
             var hashes = rows.Where(r => !string.IsNullOrEmpty(r.FileHash)).ToDictionary(r => r.Id, r => r.FileHash!);
-            var withFiles = rows.Where(r => !string.IsNullOrEmpty(r.FilePath) && File.Exists(r.FilePath)).ToList();
-            var sizes = withFiles.ToDictionary(r => r.Id, r => new FileInfo(r.FilePath!).Length);
+            var withFiles = new List<(int Id, string Title, string Url, string? Channel, string FilePath, long Size)>();
+            var sizeCounts = new Dictionary<long, int>();
+
+            foreach (var r in rows)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrEmpty(r.FilePath) || !File.Exists(r.FilePath))
+                    continue;
+
+                long len;
+                try
+                {
+                    len = new FileInfo(r.FilePath).Length;
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                withFiles.Add((r.Id, r.Title, r.Url, r.Channel, r.FilePath, len));
+                sizeCounts[len] = sizeCounts.TryGetValue(len, out var count) ? count + 1 : 1;
+            }
+
+            // O(N) lookup instead of O(N^2) nested scan
             var toHash = withFiles
-                .Where(r => !hashes.ContainsKey(r.Id))
-                .Where(r => withFiles.Count(o => o.Id != r.Id && sizes[o.Id] == sizes[r.Id]) > 0)
+                .Where(r => !hashes.ContainsKey(r.Id) && sizeCounts[r.Size] > 1)
                 .ToList();
+
             var done = 0;
             progress?.Report((0, toHash.Count));
             foreach (var row in toHash)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var hash = await _hashService.CalculateSha256Async(row.FilePath!, cancellationToken);
+                var hash = await _hashService.CalculateSha256Async(row.FilePath, cancellationToken).ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(hash))
                 {
                     hashes[row.Id] = hash;
-                    await context.Videos.Where(v => v.Id == row.Id).ExecuteUpdateAsync(s => s.SetProperty(v => v.FileHash, hash), cancellationToken);
+                    await context.Videos.Where(v => v.Id == row.Id)
+                        .ExecuteUpdateAsync(s => s.SetProperty(v => v.FileHash, hash), cancellationToken)
+                        .ConfigureAwait(false);
                 }
 
                 progress?.Report((++done, toHash.Count));
@@ -90,7 +159,7 @@ public sealed class LibraryDuplicateFinder
                 if (idGroups.Any(set => set.SetEquals(ids)))
                     continue;
                 groups.Add(new DuplicateGroup("Same file contents",
-                    group.Select(r => new DuplicateVideo(r.Id, r.Title, r.Url, r.Channel, r.FilePath, sizes[r.Id])).ToList()));
+                    group.Select(r => new DuplicateVideo(r.Id, r.Title, r.Url, r.Channel, r.FilePath, r.Size, FileExistsOnDisk: true)).ToList()));
             }
 
             _logger.LogInformation("Hashed {Count} files to compare them", toHash.Count);

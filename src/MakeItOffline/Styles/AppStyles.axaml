@@ -504,12 +504,16 @@
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     </Style>
     <Style Selector="Button.RailNavButton.Active /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.RailNavButton.Active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                     Button.RailNavButton.Active:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.RailNavButton.Active:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     </Style>
     <Style Selector="Button.RailNavButton.Active">
         <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.RailNavButton.Active:disabled">
+        <Setter Property="Opacity" Value="1"/>
     </Style>
 
     <!-- Attached Top Tab Cell (Direction B: Archival Deck) -->
@@ -530,13 +534,17 @@
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     </Style>
     <Style Selector="Button.DeckTabButton.Active /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.DeckTabButton.Active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                     Button.DeckTabButton.Active:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.DeckTabButton.Active:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource SecondaryBackgroundBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     </Style>
     <Style Selector="Button.DeckTabButton.Active">
         <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.DeckTabButton.Active:disabled">
+        <Setter Property="Opacity" Value="1"/>
     </Style>
 
     <!-- Compact Chip Action Button (Toolbar & Quick-Action Bar) -->
