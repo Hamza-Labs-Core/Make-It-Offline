@@ -52,8 +52,13 @@ public class ScanFoldersTests
     {
         var result = new FileScanResult
         {
-            Success = true, TotalVideosWithoutPaths = 261, MatchedVideos = 86, UnfinishedFilesSkipped = 30, ThumbnailsMatched = 2,
-            MissingFolders = [Path.Combine(App, "DrOsama Younis")], FoldersScanned = [Root]
+            Success = true,
+            TotalVideosWithoutPaths = 261,
+            MatchedVideos = 86,
+            UnfinishedFilesSkipped = 30,
+            ThumbnailsMatched = 2,
+            MissingFolders = [Path.Combine(App, "DrOsama Younis")],
+            FoldersScanned = [Root]
         };
 
         SubscriptionsViewModel.DescribeScan("DrOsama Younis", result).Should().Be(
