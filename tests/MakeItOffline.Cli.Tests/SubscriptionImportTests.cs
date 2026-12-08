@@ -86,7 +86,7 @@ public sealed class SubscriptionImportTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("open", "subscriptions");
         await app.RunAsync("click", "tab:Channels");
         await app.RunAsync("wait", $"row:Fake {NewId}", "--timeout", "30");
-        await app.RunAsync("click", $"row:Fake {NewId} >> Open folder of Fake {NewId}");
+        await app.RunAsync("menu", $"row:Fake {NewId} >> More actions for Fake {NewId}", "Open folder");
         (await app.RunAsync("opened")).Should().NotBeNullOrWhiteSpace();
     }
 

@@ -15,7 +15,7 @@ public sealed class ToolTests(AppFixture app) : IAsyncLifetime
 
     [Theory]
     [InlineData("Queue", "Queue & Operations")]
-    [InlineData("Subscriptions", "Playlists:")]
+    [InlineData("Subscriptions", "new today")]
     [InlineData("Library", "Per page:")]
     public async Task Tabs_ShouldLeadToTheirPage(string tab, string text)
     {
@@ -63,7 +63,7 @@ public sealed class ToolTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("open", "scanner");
         await app.RunAsync("pick", app.Downloads);
         await app.RunAsync("click", "button:Browse...");
-        (await app.RunAsync("get", "textbox:Downloads Folder")).Should().Be(app.Downloads);
+        (await app.RunAsync("get", "textbox:Folder to scan")).Should().Be(app.Downloads);
 
         await app.RunAsync("click", "button:Start Scan", "--no-wait");
         await AppFixture.EventuallyAsync(

@@ -173,7 +173,7 @@ public sealed class StorageTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("click", "tab:Channels");
             await app.RunAsync("vm", "run", "Subscriptions.Reload");
             await app.RunAsync("wait", $"row:{channelName}", "--timeout", "30");
-            await app.RunAsync("click", $"row:{channelName} >> Auto-delete of {channelName}");
+            await app.RunAsync("menu", $"row:{channelName} >> More actions for {channelName}", "Auto-delete…");
             await app.RunAsync("wait", "Auto-delete this item");
             (await ScreenAsync()).Should().Contain("Auto-delete is off in Settings");
             await app.RunAsync("set", "Auto-delete this item", "on");
@@ -193,7 +193,7 @@ public sealed class StorageTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("wait", "button:Turn on auto-delete", "--enabled", "--timeout", "30");
             await app.RunAsync("click", "button:Turn on auto-delete");
             await app.RunAsync("wait", "Auto-delete this item", "--gone");
-            await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text", $"row:{channelName}")).Contains("Auto-delete on"),
+            await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text", $"row:{channelName}")).Contains("Auto-delete"),
                 "the row shows auto-delete is on");
             await using (var context = app.OpenDatabase())
             {

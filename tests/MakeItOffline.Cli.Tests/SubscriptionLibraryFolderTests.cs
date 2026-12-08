@@ -33,7 +33,7 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
         var downloadFolderBefore = await DownloadFolderOfSeededChannelAsync();
         try
         {
-            await app.RunAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
+            await app.RunAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Library folder…");
             (await app.RunAsync("text", "#SourceFolderPicker")).Should().Contain("files on disk are not moved");
             (await app.RunAsync("get", "#SourceFolderPicker >> button:Take out of library folder", "enabled")).Should().Be("no");
             await app.RunAsync("type", "New library folder name", "Subscribed music");
@@ -64,7 +64,7 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
 
             await app.RunAsync("open", "subscriptions");
             await app.RunAsync("click", "tab:Channels");
-            await app.RunAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
+            await app.RunAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Library folder…");
             await app.RunAsync("click", "#SourceFolderPicker >> button:Take out of library folder");
             await AppFixture.EventuallyAsync(
                 async () =>
@@ -75,7 +75,7 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
                 "the channel left the folder");
 
             // Open folder still works as before
-            await app.RunAsync("click", "row:Seeded channel >> Open folder of Seeded channel");
+            await app.RunAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Open folder");
         }
         finally
         {

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Subscriptions: "Scan" on each channel and playlist, and "Scan All", find the videos that are already on disk in its folders (its own folder, the folders of its downloaded files, and where its next download would go) and mark them downloaded, so a check stops offering them. A bar shows what the scan is doing, then what it found.
+- A check fills in what a channel is missing: its description, picture, YouTube ID and follower count (always the latest). Its picture is also saved on this computer, so it shows offline. Its name is never changed.
+- The channel details show its picture, follower count and description.
+
+### Changed
+- The Subscriptions page is redesigned. Each row shows its picture, its name with labels for auto-download, auto-delete, VPN route and profile, then its video count and address. Its buttons are Check, Scan and Auto-download; the rest (details, folder, URLs, profile, library folder, auto-delete, schedule, metadata, moving videos, unsubscribe, remove) are in its "⋯" menu. The header has Import…, Scan All, Check All and + Add; the library folder and moving misplaced videos are in its "⋯" menu.
+- The Library's Scan Files window starts in your library folder instead of Tartube's, says how it finds files, and shows how many were found by ID and by title, and how many unfinished downloads were skipped.
+
+### Fixed
+- Scanning for files matched by title alone, so a half-finished download (a .part file, or the separate video and audio pieces like "title.f313.webm" that yt-dlp joins at the end) could mark a video downloaded, and a short file name such as "Episode 1.mp4" could be taken for any longer title containing it. A scan now matches by the video's ID first (from the .info.json yt-dlp writes, or "[ID]" in the name), never takes an unfinished file, never gives one file to two videos, never takes a file whose ID says it is another video, and only takes a file name inside a title when it is long enough to be specific.
+- Scanning a large library read every folder fourteen times (once per file type) and compared every title with every file name; it now reads each folder once and looks titles up by their words.
+- Channels never got a picture: yt-dlp gives a channel only a list of banners and avatars, not a single picture, and the app read only the single one. It now takes the avatar.
+
 ## [0.3.23-beta] - 2026-12-07
 
 ### Fixed

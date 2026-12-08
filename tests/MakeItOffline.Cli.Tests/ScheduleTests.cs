@@ -134,7 +134,7 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("type", "textbox:URL", "https://www.youtube.com/@scheduled");
         await app.RunAsync("click", "button:Add Subscription");
         await app.RunAsync("wait", "row:Fake scheduled", "--timeout", "30");
-        await app.RunAsync("click", "row:Fake scheduled >> Schedule checks of Fake scheduled");
+        await app.RunAsync("menu", "row:Fake scheduled >> More actions for Fake scheduled", "Schedule checks…");
 
         // The Schedules tab opens with the channel chosen
         (await app.RunAsync("get", "checkbox:Channel: Fake scheduled")).Should().Be("on");
@@ -191,7 +191,7 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "button:Confirm delete");
         await app.RunAsync("wait", "row:Check Fake scheduled", "--gone");
         await app.RunAsync("click", "tab:Channels");
-        await app.RunAsync("click", "row:Fake scheduled >> Unsubscribe");
+        await app.RunAsync("menu", "row:Fake scheduled >> More actions for Fake scheduled", "Unsubscribe");
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public sealed class ScheduleTests(AppFixture app) : IAsyncLifetime
             await app.TryRunAsync("click", "row:Everything, every 6 hours >> Delete schedule");
             await app.TryRunAsync("click", "button:Confirm delete");
             await app.RunAsync("click", "tab:Playlists");
-            await app.TryRunAsync("click", "row:Fake schedall >> Unsubscribe");
+            await app.TryRunAsync("menu", "row:Fake schedall >> More actions for Fake schedall", "Unsubscribe");
         }
     }
 

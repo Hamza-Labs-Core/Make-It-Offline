@@ -2,20 +2,53 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Models.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services;
 
+/// <summary>Which videos a scan looks for: one channel's, one playlist's, or (both null) every video in the library.</summary>
+public sealed record FileScanScope(int? ChannelId = null, int? PlaylistId = null)
+{
+    public static FileScanScope All { get; } = new();
+}
+
 /// <summary>
-/// Service for scanning directories and matching video files to database records
+/// Finds videos of the library that are already on disk: it looks through folders for finished video files and links
+/// each to its video, by the video's ID first (from the .info.json yt-dlp writes next to it, or "[ID]" in the file
+/// name) and by its title otherwise. Unfinished downloads (.part files and the separate video and audio pieces yt-dlp
+/// joins at the end) are never taken for a finished video.
 /// </summary>
 public class FileScannerService
 {
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".webm", ".mkv", ".avi", ".mov", ".flv", ".m4v", ".wmv", ".3gp", ".ogv"
+    };
+
+    private static readonly string[] ThumbnailExtensions = [".jpg", ".jpeg", ".webp", ".png"];
+
+    /// <summary>A piece yt-dlp downloads before joining video and audio: "title.f313.webm", "title.f137-1.mp4".</summary>
+    private static readonly Regex FormatPiece = new(@"\.f\d+(-\d+)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>The ID yt-dlp puts at the end of a file name by default: "title [dQw4w9WgXcQ]".</summary>
+    private static readonly Regex IdInName = new(@"\[([A-Za-z0-9_-]{6,})\]\s*$", RegexOptions.Compiled);
+
+    /// <summary>The first "id" of an .info.json, which is the video's own (yt-dlp writes it first).</summary>
+    private static readonly Regex IdInInfoJson = new("\"id\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
+
+    /// <summary>A title shorter than this (after cleaning) is only matched to a file of exactly that name.</summary>
+    private const int ShortestTitleInsideName = 8;
+
+    /// <summary>A file name this short is never taken as part of a longer title: "1", "Intro" or "Part 2" fit too many.</summary>
+    private const int ShortestNameInsideTitle = 20;
+
     private readonly MakeItOfflineDbContext _context;
     private readonly ILogger<FileScannerService>? _logger;
 
@@ -25,491 +58,557 @@ public class FileScannerService
         _logger = logger;
     }
 
+    /// <summary>Scans one folder (and its subfolders) for every video in the library.</summary>
+    public Task<FileScanResult> ScanAndMatchFilesAsync(
+        string downloadsPath,
+        IProgress<FileScanProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        ScanAndMatchFilesAsync([downloadsPath], FileScanScope.All, progress, cancellationToken);
+
     /// <summary>
-    /// Scan directory for video files and thumbnails, matching them to videos in the database.
-    /// Combines file matching and thumbnail scanning in a single pass.
-    /// Reports progress via IProgress callback.
+    /// Scans folders (and their subfolders) for the videos in <paramref name="scope"/> whose file is missing, and
+    /// links each one found; also finds thumbnails for videos that have a file but no thumbnail. Folders that are not
+    /// there are listed in the result and skipped; the scan fails only when none of them is there.
     /// </summary>
     public async Task<FileScanResult> ScanAndMatchFilesAsync(
-        string downloadsPath,
+        IReadOnlyList<string> folders,
+        FileScanScope scope,
         IProgress<FileScanProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var result = new FileScanResult
-        {
-            StartTime = DateTime.UtcNow
-        };
+        var result = new FileScanResult { StartTime = DateTime.UtcNow };
 
         try
         {
-            _logger?.LogInformation("Starting combined file + thumbnail scan. Path: {Path}", downloadsPath);
+            var roots = OutermostFolders(folders);
+            result.MissingFolders = roots.Where(f => !Directory.Exists(f)).ToList();
+            roots = roots.Where(Directory.Exists).ToList();
+            result.FoldersScanned = roots;
+            _logger?.LogInformation("File scan started: Folders={Folders}, Missing={Missing}, ChannelId={ChannelId}, PlaylistId={PlaylistId}",
+                roots.Count, result.MissingFolders.Count, scope.ChannelId, scope.PlaylistId);
 
-            if (!Directory.Exists(downloadsPath))
+            if (roots.Count == 0)
             {
-                var error = $"Directory not found: {downloadsPath}";
-                _logger?.LogError(error);
-                result.ErrorMessage = error;
-                result.Success = false;
-                return result;
+                var missing = result.MissingFolders.Count > 0 ? string.Join(", ", result.MissingFolders) : "(no folder)";
+                result.ErrorMessage = $"Directory not found: {missing}";
+                _logger?.LogWarning("File scan stopped: no folder is there. Folders={Folders}", missing);
+                return Finish(result, false);
             }
 
-            // Report initial progress
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.LoadingDatabase,
-                Message = "Loading videos from database...",
+                Message = "Loading videos from the library...",
                 ProgressPercent = 0
             });
 
-            // Load ALL videos - we need to check thumbnails for videos with paths too
-            var allVideos = await _context.Videos.ToListAsync(cancellationToken);
-
+            var videos = await LoadVideosAsync(scope, cancellationToken);
+            var firstRoot = roots[0];
             bool HasExistingFile(Video video)
             {
                 if (string.IsNullOrWhiteSpace(video.FilePath))
                     return false;
-
-                var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, downloadsPath) ?? video.FilePath;
-                return File.Exists(resolvedPath);
+                var resolved = VideoPlayerService.ResolveVideoFilePath(video.FilePath, firstRoot) ?? video.FilePath;
+                return File.Exists(resolved);
             }
 
-            // Include videos whose stored FilePath is missing or points to a non-existent file
-            // (e.g. moved files or previously-corrupted non-ASCII/Arabic paths) so the scanner can repair them.
-            var videosNeedingFiles = allVideos.Where(v => !HasExistingFile(v)).ToList();
-            var videosNeedingThumbnails = allVideos.Where(v =>
-                HasExistingFile(v) &&
-                string.IsNullOrEmpty(v.ThumbnailFilePath)).ToList();
-
-            result.TotalVideosWithoutPaths = videosNeedingFiles.Count;
-            result.VideosWithMissingThumbnails = videosNeedingThumbnails.Count;
-
-            _logger?.LogInformation("Found {FileCount} videos with missing or broken file paths, {ThumbCount} videos with existing files but missing thumbnails",
-                result.TotalVideosWithoutPaths, videosNeedingThumbnails.Count);
+            var needingFiles = videos.Where(v => !HasExistingFile(v)).ToList();
+            var needingThumbnails = videos.Where(v => HasExistingFile(v) && string.IsNullOrEmpty(v.ThumbnailFilePath)).ToList();
+            result.TotalVideosWithoutPaths = needingFiles.Count;
+            result.VideosWithMissingThumbnails = needingThumbnails.Count;
+            _logger?.LogInformation("File scan: {FileCount} videos without a file, {ThumbCount} with a file but no thumbnail",
+                needingFiles.Count, needingThumbnails.Count);
 
             if (cancellationToken.IsCancellationRequested)
-            {
-                result.Success = false;
-                result.ErrorMessage = "Cancelled by user";
-                return result;
-            }
+                return Cancelled(result);
 
-            // Report progress
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.ScanningDirectory,
-                Message = "Scanning directory for video and thumbnail files...",
+                Message = "Looking through the folders...",
                 ProgressPercent = 5
             });
 
-            // Common video extensions
-            var videoExtensions = new[] { "*.mp4", "*.webm", "*.mkv", "*.avi", "*.mov", "*.flv", "*.m4v", "*.wmv", "*.3gp", "*.ogv" };
-            var thumbnailExtensions = new[] { "*.jpg", "*.jpeg", "*.webp", "*.png" };
-
-            // Build lists of all video files and thumbnail files in one pass
-            var allVideoFiles = new List<string>();
-            var allThumbnailFiles = new List<string>();
-
-            // Scan for video files
-            int extensionIndex = 0;
-            int totalExtensions = videoExtensions.Length + thumbnailExtensions.Length;
-
-            foreach (var ext in videoExtensions)
-            {
-                try
-                {
-                    extensionIndex++;
-                    var progressPercent = 5 + (extensionIndex * 10 / totalExtensions);
-
-                    progress?.Report(new FileScanProgress
-                    {
-                        Stage = ScanStage.ScanningDirectory,
-                        Message = $"Scanning for {ext} files...",
-                        ProgressPercent = progressPercent
-                    });
-
-                    _logger?.LogDebug("Scanning for {Extension} files", ext);
-                    var files = Directory.GetFiles(downloadsPath, ext, SearchOption.AllDirectories);
-                    allVideoFiles.AddRange(files);
-                    _logger?.LogDebug("Found {Count} {Extension} files", files.Length, ext);
-
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        result.Success = false;
-                        result.ErrorMessage = "Cancelled by user";
-                        return result;
-                    }
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    _logger?.LogWarning(ex, "Access denied while scanning {Extension}", ext);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogError(ex, "Error scanning for {Extension} files", ext);
-                }
-            }
-
-            // Scan for thumbnail files
-            foreach (var ext in thumbnailExtensions)
-            {
-                try
-                {
-                    extensionIndex++;
-                    var progressPercent = 5 + (extensionIndex * 10 / totalExtensions);
-
-                    progress?.Report(new FileScanProgress
-                    {
-                        Stage = ScanStage.ScanningDirectory,
-                        Message = $"Scanning for {ext} thumbnails...",
-                        ProgressPercent = progressPercent
-                    });
-
-                    _logger?.LogDebug("Scanning for {Extension} thumbnail files", ext);
-                    var files = Directory.GetFiles(downloadsPath, ext, SearchOption.AllDirectories);
-                    allThumbnailFiles.AddRange(files);
-                    _logger?.LogDebug("Found {Count} {Extension} thumbnail files", files.Length, ext);
-
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        result.Success = false;
-                        result.ErrorMessage = "Cancelled by user";
-                        return result;
-                    }
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    _logger?.LogWarning(ex, "Access denied while scanning {Extension}", ext);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogError(ex, "Error scanning for {Extension} files", ext);
-                }
-            }
-
-            result.TotalFilesFound = allVideoFiles.Count;
-            result.TotalThumbnailsFound = allThumbnailFiles.Count;
-            _logger?.LogInformation("Found {VideoCount} video files and {ThumbCount} thumbnail files",
-                result.TotalFilesFound, result.TotalThumbnailsFound);
-
+            var disk = ReadFolders(roots, progress, cancellationToken);
             if (cancellationToken.IsCancellationRequested)
-            {
-                result.Success = false;
-                result.ErrorMessage = "Cancelled by user";
-                return result;
-            }
+                return Cancelled(result);
 
-            // Build thumbnail lookup dictionary for fast matching (by directory + base name)
-            var thumbnailLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var thumbPath in allThumbnailFiles)
-            {
-                var dir = Path.GetDirectoryName(thumbPath) ?? "";
-                var baseName = Path.GetFileNameWithoutExtension(thumbPath);
-                var key = Path.Combine(dir, baseName);
-                // Keep first match (prefer jpg over png etc)
-                if (!thumbnailLookup.ContainsKey(key))
-                {
-                    thumbnailLookup[key] = thumbPath;
-                }
-            }
+            result.TotalFilesFound = disk.Videos.Count;
+            result.TotalThumbnailsFound = disk.ThumbnailFiles;
+            result.UnfinishedFilesSkipped = disk.Unfinished;
+            _logger?.LogInformation("File scan read the folders: Videos={Videos}, Thumbnails={Thumbnails}, Unfinished={Unfinished}, WithId={WithId}",
+                disk.Videos.Count, disk.Thumbnails.Count, disk.Unfinished, disk.ById.Count);
 
-            // Phase 1: Match files to videos without paths
-            int totalToProcess = videosNeedingFiles.Count + videosNeedingThumbnails.Count;
-            int matchedCount = 0;
-            int thumbnailsMatched = 0;
-            int processedCount = 0;
+            // A file another video is already linked to is never given to a second one
+            var linked = await _context.Videos.AsNoTracking()
+                .Where(v => v.FilePath != null && v.FilePath != "")
+                .Select(v => v.FilePath!)
+                .ToListAsync(cancellationToken);
+            var claimed = new HashSet<string>(linked, StringComparer.OrdinalIgnoreCase);
 
+            var total = needingFiles.Count + needingThumbnails.Count;
+            var processed = 0;
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.MatchingFiles,
-                Message = $"Matching files and thumbnails to {totalToProcess} videos...",
+                Message = $"Matching files to {needingFiles.Count} videos...",
                 ProgressPercent = 15,
-                TotalItems = totalToProcess
+                TotalItems = total
             });
 
-            foreach (var video in videosNeedingFiles)
+            foreach (var video in needingFiles)
             {
                 if (cancellationToken.IsCancellationRequested)
-                {
-                    result.Success = false;
-                    result.ErrorMessage = "Cancelled by user";
-                    return result;
-                }
+                    return Cancelled(result);
 
-                processedCount++;
-                string? matchLog = null;
-
+                processed++;
+                string matchLog;
                 try
                 {
-                    if (string.IsNullOrWhiteSpace(video.Title))
+                    var (file, how) = FindFile(video, disk, claimed);
+                    if (file == null)
                     {
-                        matchLog = $"⚠ SKIPPED: Video {video.Id} has no title";
-                        continue;
-                    }
-
-                    var matchingFile = FindMatchingFile(video.Title, allVideoFiles);
-
-                    if (matchingFile != null)
-                    {
-                        var previousPath = video.FilePath;
-                        video.FilePath = matchingFile;
-                        video.Status = DownloadStatus.Complete;
-                        matchedCount++;
-
-                        var fileInfo = new FileInfo(matchingFile);
-
-                        // Look for thumbnail using our pre-built lookup
-                        var dir = Path.GetDirectoryName(matchingFile) ?? "";
-                        var baseName = Path.GetFileNameWithoutExtension(matchingFile);
-                        var lookupKey = Path.Combine(dir, baseName);
-
-                        if (thumbnailLookup.TryGetValue(lookupKey, out var thumbnailPath))
-                        {
-                            video.ThumbnailFilePath = thumbnailPath;
-                            thumbnailsMatched++;
-                        }
-
-                        var thumbInfo = !string.IsNullOrEmpty(video.ThumbnailFilePath) ? " 🖼️" : "";
-                        var shortTitle = video.Title.Length > 40 ? video.Title.Substring(0, 40) + "..." : video.Title;
-                        matchLog = $"✓ MATCHED{thumbInfo}: \"{shortTitle}\" → {Path.GetFileName(matchingFile)} ({fileInfo.Length / 1024 / 1024}MB)";
-
-                        _logger?.LogInformation(
-                            "File matched | VideoId={VideoId} | Title=\"{Title}\" | PreviousPath=\"{PreviousPath}\" | FilePath=\"{Path}\" | Thumbnail=\"{Thumb}\"",
-                            video.Id, video.Title, previousPath ?? "(none)", matchingFile, video.ThumbnailFilePath ?? "(none)");
+                        matchLog = $"✗ NOT FOUND: \"{Shorten(video.Title, 50)}\"";
                     }
                     else
                     {
-                        var shortTitle = video.Title.Length > 50 ? video.Title.Substring(0, 50) + "..." : video.Title;
-                        matchLog = $"✗ NOT FOUND: \"{shortTitle}\"";
+                        Link(video, file, disk);
+                        claimed.Add(file);
+                        result.MatchedVideos++;
+                        if (how == MatchKind.Id)
+                            result.MatchedById++;
+                        else
+                            result.MatchedByTitle++;
+                        if (video.ThumbnailFilePath != null && disk.ThumbnailFor(file) == video.ThumbnailFilePath)
+                            result.ThumbnailsMatched++;
+
+                        var thumb = video.ThumbnailFilePath != null ? " 🖼️" : "";
+                        matchLog = $"✓ MATCHED{thumb}: \"{Shorten(video.Title, 40)}\" → {Path.GetFileName(file)}";
+                        _logger?.LogInformation("File matched by {How} | VideoId={VideoId} | Title=\"{Title}\" | FilePath=\"{Path}\" | Thumbnail=\"{Thumb}\"",
+                            how, video.Id, video.Title, file, video.ThumbnailFilePath ?? "(none)");
                     }
                 }
                 catch (Exception ex)
                 {
                     matchLog = $"⚠ ERROR: Video {video.Id} - {ex.Message}";
-                    _logger?.LogError(ex, "Error processing video {VideoId}", video.Id);
+                    _logger?.LogError(ex, "Error matching a file to video {VideoId}", video.Id);
                 }
 
-                if (processedCount % 5 == 0 || matchLog?.StartsWith("✓") == true)
-                {
-                    var percent = 15 + (int)((processedCount / (double)totalToProcess) * 75);
-                    progress?.Report(new FileScanProgress
-                    {
-                        Stage = ScanStage.MatchingFiles,
-                        Message = $"Matching... {processedCount}/{totalToProcess} ({matchedCount} files, {thumbnailsMatched} thumbnails)",
-                        ProgressPercent = percent,
-                        ProcessedItems = processedCount,
-                        TotalItems = totalToProcess,
-                        MatchedCount = matchedCount,
-                        ThumbnailsFound = thumbnailsMatched,
-                        LastMatchLog = matchLog
-                    });
-                }
+                if (processed % 5 == 0 || matchLog.StartsWith('✓'))
+                    ReportMatching(progress, result, processed, total, matchLog);
             }
 
-            // Phase 2: Find thumbnails for videos that already have paths but missing thumbnails
-            foreach (var video in videosNeedingThumbnails)
+            foreach (var video in needingThumbnails)
             {
                 if (cancellationToken.IsCancellationRequested)
-                {
-                    result.Success = false;
-                    result.ErrorMessage = "Cancelled by user";
-                    return result;
-                }
+                    return Cancelled(result);
 
-                processedCount++;
+                processed++;
                 string? matchLog = null;
-
                 try
                 {
-                    var resolvedFilePath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, downloadsPath) ?? video.FilePath!;
-                    var dir = Path.GetDirectoryName(resolvedFilePath) ?? "";
-                    var baseName = Path.GetFileNameWithoutExtension(resolvedFilePath);
-                    var lookupKey = Path.Combine(dir, baseName);
-
-                    if (thumbnailLookup.TryGetValue(lookupKey, out var thumbnailPath))
+                    var resolved = VideoPlayerService.ResolveVideoFilePath(video.FilePath, firstRoot) ?? video.FilePath!;
+                    if (disk.ThumbnailFor(resolved) is { } thumbnail)
                     {
-                        video.ThumbnailFilePath = thumbnailPath;
-                        thumbnailsMatched++;
-
-                        var shortTitle = (video.Title?.Length > 40 ? video.Title.Substring(0, 40) + "..." : video.Title) ?? "Unknown";
-                        matchLog = $"🖼️ THUMBNAIL: \"{shortTitle}\" → {Path.GetFileName(thumbnailPath)}";
-
-                        _logger?.LogInformation(
-                            "Thumbnail matched | VideoId={VideoId} | Title=\"{Title}\" | Thumbnail=\"{Path}\"",
-                            video.Id, video.Title, thumbnailPath);
+                        video.ThumbnailFilePath = thumbnail;
+                        result.ThumbnailsMatched++;
+                        matchLog = $"🖼️ THUMBNAIL: \"{Shorten(video.Title, 40)}\" → {Path.GetFileName(thumbnail)}";
+                        _logger?.LogInformation("Thumbnail matched | VideoId={VideoId} | Thumbnail=\"{Path}\"", video.Id, thumbnail);
                     }
                 }
                 catch (Exception ex)
                 {
                     matchLog = $"⚠ ERROR: Video {video.Id} - {ex.Message}";
-                    _logger?.LogError(ex, "Error finding thumbnail for video {VideoId}", video.Id);
+                    _logger?.LogError(ex, "Error finding a thumbnail for video {VideoId}", video.Id);
                 }
 
-                if (processedCount % 10 == 0 || matchLog?.StartsWith("🖼️") == true)
-                {
-                    var percent = 15 + (int)((processedCount / (double)totalToProcess) * 75);
-                    progress?.Report(new FileScanProgress
-                    {
-                        Stage = ScanStage.MatchingFiles,
-                        Message = $"Matching thumbnails... {processedCount}/{totalToProcess} ({thumbnailsMatched} thumbnails)",
-                        ProgressPercent = percent,
-                        ProcessedItems = processedCount,
-                        TotalItems = totalToProcess,
-                        MatchedCount = matchedCount,
-                        ThumbnailsFound = thumbnailsMatched,
-                        LastMatchLog = matchLog
-                    });
-                }
+                if (processed % 10 == 0 || matchLog != null)
+                    ReportMatching(progress, result, processed, total, matchLog);
             }
-
-            result.MatchedVideos = matchedCount;
-            result.ThumbnailsMatched = thumbnailsMatched;
 
             if (cancellationToken.IsCancellationRequested)
-            {
-                result.Success = false;
-                result.ErrorMessage = "Cancelled by user";
-                return result;
-            }
+                return Cancelled(result);
 
-            // Save changes to database
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.SavingChanges,
-                Message = $"Saving {matchedCount} files and {thumbnailsMatched} thumbnails to database...",
+                Message = $"Saving {result.MatchedVideos} files and {result.ThumbnailsMatched} thumbnails...",
                 ProgressPercent = 92
             });
 
-            if (matchedCount > 0 || thumbnailsMatched > 0)
-            {
+            if (result.MatchedVideos > 0 || result.ThumbnailsMatched > 0)
                 await _context.SaveChangesAsync(cancellationToken);
-                _logger?.LogInformation("Successfully saved {FileCount} file matches and {ThumbCount} thumbnail matches",
-                    matchedCount, thumbnailsMatched);
-            }
 
-            result.Success = true;
-            result.EndTime = DateTime.UtcNow;
+            _logger?.LogInformation(
+                "File scan finished: Matched={Matched} (ById={ById}, ByTitle={ByTitle}) of {Needing}, Thumbnails={Thumbs}, Unfinished={Unfinished}",
+                result.MatchedVideos, result.MatchedById, result.MatchedByTitle, result.TotalVideosWithoutPaths,
+                result.ThumbnailsMatched, result.UnfinishedFilesSkipped);
 
-            // Report completion
             progress?.Report(new FileScanProgress
             {
                 Stage = ScanStage.Complete,
-                Message = $"Scan complete! Matched {matchedCount} files and {thumbnailsMatched} thumbnails.",
+                Message = $"Scan complete! Matched {result.MatchedVideos} files and {result.ThumbnailsMatched} thumbnails.",
                 ProgressPercent = 100,
-                MatchedCount = matchedCount,
-                ThumbnailsFound = thumbnailsMatched
+                MatchedCount = result.MatchedVideos,
+                ThumbnailsFound = result.ThumbnailsMatched
             });
 
-            return result;
+            return Finish(result, true);
+        }
+        catch (OperationCanceledException)
+        {
+            return Cancelled(result);
         }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Error during file scan");
-            result.Success = false;
             result.ErrorMessage = ex.Message;
-            result.EndTime = DateTime.UtcNow;
-            return result;
+            return Finish(result, false);
         }
     }
 
-    /// <summary>
-    /// Find a video file that matches the given title
-    /// Uses fuzzy matching to handle title variations
-    /// </summary>
-    private string? FindMatchingFile(string title, List<string> videoFiles)
+    private async Task<List<Video>> LoadVideosAsync(FileScanScope scope, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(title))
+        IQueryable<Video> query = _context.Videos;
+        if (scope.ChannelId is int channelId)
+            query = query.Where(v => v.ChannelId == channelId);
+        if (scope.PlaylistId is int playlistId)
+            query = query.Where(v => v.PlaylistVideos.Any(p => p.PlaylistId == playlistId));
+        return await query.ToListAsync(cancellationToken);
+    }
+
+    private static void ReportMatching(IProgress<FileScanProgress>? progress, FileScanResult result, int processed, int total, string? log) =>
+        progress?.Report(new FileScanProgress
+        {
+            Stage = ScanStage.MatchingFiles,
+            Message = $"Matching... {processed}/{total} ({result.MatchedVideos} files, {result.ThumbnailsMatched} thumbnails)",
+            ProgressPercent = 15 + (int)(processed / (double)Math.Max(total, 1) * 75),
+            ProcessedItems = processed,
+            TotalItems = total,
+            MatchedCount = result.MatchedVideos,
+            ThumbnailsFound = result.ThumbnailsMatched,
+            LastMatchLog = log
+        });
+
+    private FileScanResult Cancelled(FileScanResult result)
+    {
+        _logger?.LogInformation("File scan cancelled");
+        result.ErrorMessage = "Cancelled by user";
+        return Finish(result, false);
+    }
+
+    private static FileScanResult Finish(FileScanResult result, bool success)
+    {
+        result.Success = success;
+        result.EndTime = DateTime.UtcNow;
+        return result;
+    }
+
+    private static void Link(Video video, string file, DiskFiles disk)
+    {
+        var info = new FileInfo(file);
+        video.FilePath = file;
+        video.Status = DownloadStatus.Complete;
+        video.FileSizeBytes = info.Length;
+        video.FileRemovedAt = null;
+        video.DownloadedAt ??= info.LastWriteTimeUtc;
+        if (disk.InfoJsonFor(file) is { } infoJson)
+            video.InfoJsonPath = infoJson;
+        if (disk.ThumbnailFor(file) is { } thumbnail)
+            video.ThumbnailFilePath = thumbnail;
+    }
+
+    private enum MatchKind { Id, Title }
+
+    /// <summary>The finished file of the video: by its ID first, then by its title, never one already linked.</summary>
+    private static (string? File, MatchKind How) FindFile(Video video, DiskFiles disk, HashSet<string> claimed)
+    {
+        var id = DuplicateDetectionService.ExtractId(video.Url);
+        if (id != null && disk.ById.TryGetValue(id, out var byId) && !claimed.Contains(byId))
+            return (byId, MatchKind.Id);
+
+        return (FindByTitle(video.Title, id, disk, claimed), MatchKind.Title);
+    }
+
+    /// <summary>
+    /// The file whose name is the title, or holds the whole title, or (when long enough to be specific) is held by
+    /// the title. A file known to be another video (its ID says so) is never taken.
+    /// </summary>
+    private static string? FindByTitle(string? title, string? videoId, DiskFiles disk, HashSet<string> claimed)
+    {
+        var wanted = NormalizeForMatching(title);
+        if (wanted.Length == 0)
             return null;
 
-        // Normalize the title for comparison
-        var normalizedTitle = NormalizeForMatching(title);
+        bool Free(DiskVideo file) =>
+            !claimed.Contains(file.Path) && (file.Id == null || videoId == null || string.Equals(file.Id, videoId, StringComparison.Ordinal));
 
-        // Try exact filename match first
-        foreach (var file in videoFiles)
+        if (disk.ByName.TryGetValue(wanted, out var sameName))
         {
-            var fileName = Path.GetFileNameWithoutExtension(file);
-            var normalizedFileName = NormalizeForMatching(fileName);
-
-            if (normalizedFileName.Equals(normalizedTitle, StringComparison.OrdinalIgnoreCase))
+            foreach (var index in sameName)
             {
-                return file;
+                if (Free(disk.Videos[index]))
+                    return disk.Videos[index].Path;
             }
         }
 
-        // Try fuzzy match - check if title is contained in filename or vice versa
-        foreach (var file in videoFiles)
+        // Only files that have every word of the title can hold the title, and only files whose every word is in the
+        // title can be held by it: the word index finds those without reading every file name for every video.
+        var words = Words(wanted);
+        if (words.Count == 0)
+            return null;
+
+        if (wanted.Length >= ShortestTitleInsideName)
         {
-            var fileName = Path.GetFileNameWithoutExtension(file);
-            var normalizedFileName = NormalizeForMatching(fileName);
-
-            // Check if title is contained in filename (common case: filename is longer)
-            if (normalizedFileName.Contains(normalizedTitle, StringComparison.OrdinalIgnoreCase))
+            foreach (var index in disk.WithAllWords(words))
             {
-                return file;
+                var file = disk.Videos[index];
+                if (Free(file) && file.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase))
+                    return file.Path;
             }
+        }
 
-            // Check if filename is contained in title (less common)
-            if (normalizedTitle.Contains(normalizedFileName, StringComparison.OrdinalIgnoreCase))
-            {
-                return file;
-            }
+        foreach (var index in disk.WithOnlyWordsOf(words))
+        {
+            var file = disk.Videos[index];
+            if (Free(file) && file.Name.Length >= ShortestNameInsideTitle && file.Name.Length * 2 >= wanted.Length &&
+                wanted.Contains(file.Name, StringComparison.OrdinalIgnoreCase))
+                return file.Path;
         }
 
         return null;
     }
 
+    private static readonly Regex WordSeparator = new(@"[^\p{L}\p{N}]+", RegexOptions.Compiled);
 
-    /// <summary>
-    /// Finds a thumbnail file for the given video file.
-    /// Looks for files with same base name and common image extensions.
-    /// </summary>
-    private string? FindThumbnailFile(string videoFilePath)
+    /// <summary>The distinct words of a cleaned name, in lower case.</summary>
+    internal static IReadOnlyList<string> Words(string text) =>
+        WordSeparator.Split(text.ToLowerInvariant()).Where(w => w.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>The folders without those inside another one of them, so no file is read twice.</summary>
+    internal static List<string> OutermostFolders(IEnumerable<string> folders)
     {
-        if (string.IsNullOrEmpty(videoFilePath))
-            return null;
-
-        var directory = Path.GetDirectoryName(videoFilePath);
-        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
-            return null;
-
-        var baseName = Path.GetFileNameWithoutExtension(videoFilePath);
-        var thumbnailExtensions = new[] { ".jpg", ".jpeg", ".webp", ".png" };
-
-        // Look in same directory
-        foreach (var ext in thumbnailExtensions)
+        var cleaned = folders
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f.Trim())))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(f => f.Length)
+            .ToList();
+        var kept = new List<string>();
+        foreach (var folder in cleaned)
         {
-            var thumbnailPath = Path.Combine(directory, baseName + ext);
-            if (File.Exists(thumbnailPath))
-            {
-                return thumbnailPath;
-            }
+            if (!kept.Any(k => LibraryFolderRepair.IsInside(folder, k)))
+                kept.Add(folder);
         }
 
-        // Look in .thumbs subdirectory
-        var thumbsDir = Path.Combine(directory, ".thumbs");
-        if (Directory.Exists(thumbsDir))
+        return kept;
+    }
+
+    /// <summary>
+    /// A file yt-dlp has not finished: still downloading (.part, .ytdl, .temp), or a video or audio piece it joins
+    /// into the finished file at the end ("title.f313.webm").
+    /// </summary>
+    internal static bool IsUnfinished(string path)
+    {
+        var name = Path.GetFileName(path);
+        if (name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".ytdl", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains(".part-Frag", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains(".temp.", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".temp", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return FormatPiece.IsMatch(Path.GetFileNameWithoutExtension(name));
+    }
+
+    private sealed record DiskVideo(string Path, string Name, string? Id, IReadOnlyList<string> Words);
+
+    /// <summary>What the folders hold: finished videos, their thumbnails and .info.json files, and the IDs found.</summary>
+    private sealed class DiskFiles
+    {
+        public List<DiskVideo> Videos { get; } = [];
+        public Dictionary<string, string> Thumbnails { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> InfoJsons { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> ById { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, List<int>> ByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<int>> ByWord { get; } = new(StringComparer.Ordinal);
+        public int Unfinished { get; set; }
+
+        public void Add(DiskVideo video)
         {
-            foreach (var ext in thumbnailExtensions)
+            var index = Videos.Count;
+            Videos.Add(video);
+            Listed(ByName, video.Name).Add(index);
+            foreach (var word in video.Words)
+                Listed(ByWord, word).Add(index);
+        }
+
+        private static List<int> Listed(Dictionary<string, List<int>> lists, string key)
+        {
+            if (!lists.TryGetValue(key, out var list))
+                lists[key] = list = [];
+            return list;
+        }
+
+        /// <summary>The files whose names have all these words, in the order they were found.</summary>
+        public IEnumerable<int> WithAllWords(IReadOnlyList<string> words)
+        {
+            var lists = new List<List<int>>();
+            foreach (var word in words)
             {
-                var thumbnailPath = Path.Combine(thumbsDir, baseName + ext);
-                if (File.Exists(thumbnailPath))
+                if (!ByWord.TryGetValue(word, out var list))
+                    return [];
+                lists.Add(list);
+            }
+
+            lists.Sort((a, b) => a.Count.CompareTo(b.Count));
+            var others = lists.Skip(1).Select(l => l.ToHashSet()).ToList();
+            return lists[0].Where(index => others.All(set => set.Contains(index)));
+        }
+
+        /// <summary>Each file under the word of its name that the fewest files have, so lookups stay short.</summary>
+        private Dictionary<string, List<int>>? _byRarestWord;
+
+        /// <summary>The files whose names have no word that is not one of these, in the order they were found.</summary>
+        public IEnumerable<int> WithOnlyWordsOf(IReadOnlyList<string> words)
+        {
+            if (_byRarestWord == null)
+            {
+                _byRarestWord = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                for (var index = 0; index < Videos.Count; index++)
                 {
-                    return thumbnailPath;
+                    if (Videos[index].Words.Count > 0)
+                        Listed(_byRarestWord, Videos[index].Words.MinBy(w => ByWord[w].Count)!).Add(index);
+                }
+            }
+
+            var set = words.ToHashSet(StringComparer.Ordinal);
+            return words
+                .SelectMany(word => _byRarestWord.GetValueOrDefault(word) ?? [])
+                .Where(index => Videos[index].Words.All(set.Contains))
+                .Distinct()
+                .Order();
+        }
+        public int ThumbnailFiles { get; set; }
+
+        private static string Stem(string path) =>
+            Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetFileNameWithoutExtension(path));
+
+        public string? ThumbnailFor(string videoFile) => Thumbnails.GetValueOrDefault(Stem(videoFile));
+
+        public string? InfoJsonFor(string videoFile) => InfoJsons.GetValueOrDefault(Stem(videoFile));
+    }
+
+    private DiskFiles ReadFolders(IReadOnlyList<string> roots, IProgress<FileScanProgress>? progress, CancellationToken cancellationToken)
+    {
+        var disk = new DiskFiles();
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.System
+        };
+        var videoFiles = new List<string>();
+        var seen = 0;
+        string? lastFolder = null;
+
+        foreach (var root in roots)
+        {
+            foreach (var file in Directory.EnumerateFiles(root, "*", options))
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return disk;
+
+                seen++;
+                var folder = Path.GetDirectoryName(file);
+                if (folder != lastFolder)
+                {
+                    lastFolder = folder;
+                    progress?.Report(new FileScanProgress
+                    {
+                        Stage = ScanStage.ScanningDirectory,
+                        Message = $"Looking through the folders... {seen} files",
+                        ProgressPercent = 10,
+                        FilesScanned = seen,
+                        CurrentDirectory = folder
+                    });
+                }
+
+                if (file.EndsWith(".info.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    disk.InfoJsons[file[..^".info.json".Length]] = file;
+                    continue;
+                }
+
+                var extension = Path.GetExtension(file);
+                if (IsUnfinished(file))
+                {
+                    if (VideoExtensions.Contains(extension) || extension.Equals(".part", StringComparison.OrdinalIgnoreCase) ||
+                        extension.Equals(".m4a", StringComparison.OrdinalIgnoreCase))
+                        disk.Unfinished++;
+                    continue;
+                }
+
+                if (VideoExtensions.Contains(extension))
+                {
+                    videoFiles.Add(file);
+                }
+                else if (ThumbnailExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+                {
+                    disk.ThumbnailFiles++;
+                    var stem = Path.Combine(folder ?? "", Path.GetFileNameWithoutExtension(file));
+                    // Keep the first, in the order of ThumbnailExtensions (a .jpg before a .png of the same name)
+                    if (!disk.Thumbnails.TryGetValue(stem, out var existing) ||
+                        Array.IndexOf(ThumbnailExtensions, Path.GetExtension(existing).ToLowerInvariant()) >
+                        Array.IndexOf(ThumbnailExtensions, extension.ToLowerInvariant()))
+                        disk.Thumbnails[stem] = file;
                 }
             }
         }
 
-        return null;
+        foreach (var file in videoFiles)
+        {
+            var stemName = Path.GetFileNameWithoutExtension(file);
+            var id = disk.InfoJsonFor(file) is { } infoJson ? ReadInfoJsonId(infoJson) : null;
+            id ??= IdInName.Match(stemName) is { Success: true } match ? match.Groups[1].Value : null;
+            var name = NormalizeForMatching(stemName);
+            disk.Add(new DiskVideo(file, name, id, Words(name)));
+            if (id != null)
+                disk.ById.TryAdd(id, file);
+        }
+
+        return disk;
     }
 
+    /// <summary>The video's ID from the start of its .info.json; only the first few kilobytes are read.</summary>
+    private string? ReadInfoJsonId(string infoJsonPath)
+    {
+        try
+        {
+            using var stream = File.OpenRead(infoJsonPath);
+            var buffer = new byte[4096];
+            var read = stream.Read(buffer, 0, buffer.Length);
+            var match = IdInInfoJson.Match(Encoding.UTF8.GetString(buffer, 0, read));
+            return match.Success ? match.Groups[1].Value : null;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug("Could not read the ID from {Path}: {Error}", infoJsonPath, ex.Message);
+            return null;
+        }
+    }
+
+    private static string Shorten(string? text, int length) =>
+        string.IsNullOrEmpty(text) ? "Untitled" : text.Length > length ? text[..length] + "..." : text;
+
     /// <summary>
-    /// Normalize string for matching by removing special characters and extra whitespace
+    /// The text without the characters that differ between a title and its file name (removed, or not allowed in
+    /// file names), with dashes made plain and runs of spaces made one.
     /// </summary>
-    private string NormalizeForMatching(string input)
+    internal static string NormalizeForMatching(string? input)
     {
         if (string.IsNullOrWhiteSpace(input))
             return string.Empty;
 
-        // Remove common special characters that might differ between title and filename
         var normalized = input
             .Replace(":", "")
             .Replace("?", "")
@@ -522,20 +621,18 @@ public class FileScannerService
             .Replace("<", "")
             .Replace(">", "")
             .Replace("'", "")
-            .Replace("\u2019", "") // Right single quotation mark
-            .Replace("\u201C", "") // Left double quotation mark
-            .Replace("\u201D", "") // Right double quotation mark
-            .Replace("\u2013", "-") // En dash
-            .Replace("\u2014", "-") // Em dash
+            .Replace("’", "")
+            .Replace("“", "")
+            .Replace("”", "")
+            .Replace("：", "")  // Full-width colon, which yt-dlp puts in place of ":"
+            .Replace("？", "")  // Full-width question mark
+            .Replace("｜", "")  // Full-width vertical bar
+            .Replace("⧸", "")  // Big solidus, which yt-dlp puts in place of "/"
+            .Replace("–", "-")
+            .Replace("—", "-")
             .Trim();
 
-        // Collapse multiple spaces into one
-        while (normalized.Contains("  "))
-        {
-            normalized = normalized.Replace("  ", " ");
-        }
-
-        return normalized;
+        return Regex.Replace(normalized, @"\s{2,}", " ");
     }
 }
 
@@ -578,13 +675,21 @@ public class FileScanResult
     public int TotalVideosWithoutPaths { get; set; }
     public int TotalFilesFound { get; set; }
     public int MatchedVideos { get; set; }
+    public int MatchedById { get; set; }
+    public int MatchedByTitle { get; set; }
+    public int UnfinishedFilesSkipped { get; set; }
+    public IReadOnlyList<string> FoldersScanned { get; set; } = [];
+    public IReadOnlyList<string> MissingFolders { get; set; } = [];
     public DateTime StartTime { get; set; }
     public DateTime EndTime { get; set; }
 
-    // Thumbnail scan results (combined)
+    // Thumbnail scan results
     public int TotalThumbnailsFound { get; set; }
     public int ThumbnailsMatched { get; set; }
     public int VideosWithMissingThumbnails { get; set; }
 
     public TimeSpan Duration => EndTime - StartTime;
+
+    /// <summary>The videos the scan looked for and did not find.</summary>
+    public int NotFound => Math.Max(0, TotalVideosWithoutPaths - MatchedVideos);
 }

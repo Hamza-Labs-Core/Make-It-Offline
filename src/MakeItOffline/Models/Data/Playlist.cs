@@ -59,6 +59,15 @@ public partial class Playlist : ObservableObject
     [NotMapped]
     public string ProfileDisplay => DownloadProfile == null ? string.Empty : $"Profile: {DownloadProfile.Name}";
 
+    /// <summary>True when its picture is on the web (playlists have no saved picture).</summary>
+    [NotMapped]
+    public bool HasWebPicture => Uri.TryCreate(ThumbnailUrl, UriKind.Absolute, out var uri) &&
+                                 (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    /// <summary>"12 videos", or "1 video".</summary>
+    [NotMapped]
+    public string VideoCountText => VideoCount == 1 ? "1 video" : $"{VideoCount:N0} videos";
+
     [NotMapped]
     public string VpnRouteDisplay => string.IsNullOrWhiteSpace(VpnRoute)
         ? "VPN: Automatic"

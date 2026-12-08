@@ -238,6 +238,203 @@ public class FileScannerServiceTests : IDisposable
         result.ThumbnailsMatched.Should().Be(0);
     }
 
+    private Video AddVideo(string id, string title, int? channelId = null, string? filePath = null)
+    {
+        var video = new Video
+        {
+            Url = $"https://www.youtube.com/watch?v={id}",
+            Title = title,
+            Status = filePath == null ? DownloadStatus.Queued : DownloadStatus.Complete,
+            FilePath = filePath,
+            ChannelId = channelId
+        };
+        _context.Videos.Add(video);
+        return video;
+    }
+
+    private async Task<string> WriteAsync(string relativePath, string content = "x")
+    {
+        var path = Path.Combine(_downloadsDir, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, content);
+        return path;
+    }
+
+    [Fact]
+    public async Task Scan_ShouldMatchByTheIdInTheInfoJson_EvenWhenTheFileNameIsAnotherTitle()
+    {
+        var video = AddVideo("AAAAAAAAAA1", "The title on YouTube today");
+        await _context.SaveChangesAsync();
+        var file = await WriteAsync(Path.Combine("Chan", "Old name of the video.webm"), new string('v', 300));
+        var info = await WriteAsync(Path.Combine("Chan", "Old name of the video.info.json"), "{\"id\": \"AAAAAAAAAA1\", \"title\": \"Old name\"}");
+        var thumb = await WriteAsync(Path.Combine("Chan", "Old name of the video.webp"));
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(_downloadsDir);
+
+        result.MatchedVideos.Should().Be(1);
+        result.MatchedById.Should().Be(1);
+        video.FilePath.Should().Be(file);
+        video.Status.Should().Be(DownloadStatus.Complete);
+        video.InfoJsonPath.Should().Be(info);
+        video.ThumbnailFilePath.Should().Be(thumb);
+        video.FileSizeBytes.Should().Be(300);
+    }
+
+    [Fact]
+    public async Task Scan_ShouldMatchByTheIdInSquareBracketsAtTheEndOfTheName()
+    {
+        var video = AddVideo("dQw4w9WgXcQ", "Something else entirely");
+        await _context.SaveChangesAsync();
+        var file = await WriteAsync("A song [dQw4w9WgXcQ].mp4");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(_downloadsDir);
+
+        result.MatchedById.Should().Be(1);
+        video.FilePath.Should().Be(file);
+    }
+
+    [Fact]
+    public async Task Scan_ShouldNeverTakeAnUnfinishedDownloadForAFinishedVideo()
+    {
+        var video = AddVideo("BBBBBBBBBB2", "A lecture about the heart");
+        await _context.SaveChangesAsync();
+        await WriteAsync("A lecture about the heart.f313.webm");
+        await WriteAsync("A lecture about the heart.f251.webm");
+        await WriteAsync("A lecture about the heart.f313.webm.part");
+        await WriteAsync("A lecture about the heart.temp.mp4");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(_downloadsDir);
+
+        result.MatchedVideos.Should().Be(0);
+        result.TotalFilesFound.Should().Be(0);
+        result.UnfinishedFilesSkipped.Should().Be(4);
+        video.FilePath.Should().BeNull();
+        video.Status.Should().Be(DownloadStatus.Queued);
+    }
+
+    [Theory]
+    [InlineData("title.f313.webm", true)]
+    [InlineData("title.f137-1.mp4", true)]
+    [InlineData("title.webm.part", true)]
+    [InlineData("title.mp4.ytdl", true)]
+    [InlineData("title.part-Frag12", true)]
+    [InlineData("title.temp.mkv", true)]
+    [InlineData("title.webm", false)]
+    [InlineData("Lecture f1 racing.mp4", false)]
+    public void IsUnfinished_ShouldKnowWhatYtDlpLeavesBehind(string name, bool unfinished) =>
+        FileScannerService.IsUnfinished(Path.Combine(_downloadsDir, name)).Should().Be(unfinished);
+
+    [Fact]
+    public async Task Scan_ShouldNotTakeAShortFileNameThatIsOnlyPartOfALongerTitle()
+    {
+        var video = AddVideo("CCCCCCCCCC3", "Episode 1 of the very long series about medicine");
+        await _context.SaveChangesAsync();
+        await WriteAsync("Episode 1.mp4");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(_downloadsDir);
+
+        result.MatchedVideos.Should().Be(0);
+        video.FilePath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Scan_ShouldNotGiveAFileOfAnotherVideoByTitle()
+    {
+        // Same title, but the file's .info.json says it is a different video
+        var video = AddVideo("DDDDDDDDDD4", "Weekly questions and answers");
+        await _context.SaveChangesAsync();
+        await WriteAsync("Weekly questions and answers.mp4");
+        await WriteAsync("Weekly questions and answers.info.json", "{\"id\": \"ZZZZZZZZZZ9\"}");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(_downloadsDir);
+
+        result.MatchedVideos.Should().Be(0);
+        video.FilePath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Scan_ShouldNotGiveOneFileToTwoVideos()
+    {
+        var linkedFile = await WriteAsync("Live stream replay.mp4");
+        AddVideo("EEEEEEEEEE5", "Live stream replay", filePath: linkedFile);
+        var first = AddVideo("FFFFFFFFFF6", "Morning talk");
+        var second = AddVideo("GGGGGGGGGG7", "Morning talk");
+        var other = AddVideo("HHHHHHHHHH8", "Live stream replay");
+        await _context.SaveChangesAsync();
+        var file = await WriteAsync("Morning talk.mp4");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(_downloadsDir);
+
+        result.MatchedVideos.Should().Be(1);
+        new[] { first.FilePath, second.FilePath }.Should().ContainSingle(p => p == file);
+        other.FilePath.Should().BeNull("its only match is the file of another video");
+    }
+
+    [Fact]
+    public async Task Scan_OfAChannel_ShouldOnlyLinkThatChannelsVideos()
+    {
+        var mine = new Channel { Url = "https://www.youtube.com/@mine", Name = "Mine" };
+        var theirs = new Channel { Url = "https://www.youtube.com/@theirs", Name = "Theirs" };
+        _context.Channels.AddRange(mine, theirs);
+        await _context.SaveChangesAsync();
+        var myVideo = AddVideo("IIIIIIIIII1", "Shared title of a talk", mine.Id);
+        var theirVideo = AddVideo("JJJJJJJJJJ2", "Another talk about sleep", theirs.Id);
+        await _context.SaveChangesAsync();
+        await WriteAsync("Shared title of a talk.mp4");
+        await WriteAsync("Another talk about sleep.mp4");
+
+        var result = await new FileScannerService(_context)
+            .ScanAndMatchFilesAsync([_downloadsDir], new FileScanScope(ChannelId: mine.Id));
+
+        result.TotalVideosWithoutPaths.Should().Be(1);
+        result.MatchedVideos.Should().Be(1);
+        myVideo.FilePath.Should().NotBeNull();
+        theirVideo.FilePath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Scan_OfSeveralFolders_ShouldReadEachOnceAndListThoseThatAreNotThere()
+    {
+        var video = AddVideo("KKKKKKKKKK3", "A video in a channel folder");
+        await _context.SaveChangesAsync();
+        var file = await WriteAsync(Path.Combine("Chan", "A video in a channel folder [KKKKKKKKKK3].webm"));
+        var missing = Path.Combine(_tempDir, "unplugged drive");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(
+            [Path.Combine(_downloadsDir, "Chan"), _downloadsDir, missing], FileScanScope.All);
+
+        result.Success.Should().BeTrue();
+        result.FoldersScanned.Should().Equal(Path.GetFullPath(_downloadsDir));
+        result.MissingFolders.Should().Equal(Path.GetFullPath(missing));
+        result.TotalFilesFound.Should().Be(1);
+        video.FilePath.Should().Be(file);
+    }
+
+    [Fact]
+    public async Task Scan_WhenNoFolderIsThere_ShouldFailAndSayWhich()
+    {
+        var missing = Path.Combine(_tempDir, "nowhere");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync([missing], FileScanScope.All);
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("nowhere");
+    }
+
+    [Fact]
+    public async Task Scan_ShouldRelinkAVideoWhoseFileWasMovedToAnotherDrive()
+    {
+        var video = AddVideo("LLLLLLLLLL4", "A downloaded talk", filePath: Path.Combine(_tempDir, "old drive", "A downloaded talk.webm"));
+        await _context.SaveChangesAsync();
+        var file = await WriteAsync(Path.Combine("Backup", "A downloaded talk.webm"));
+        await WriteAsync(Path.Combine("Backup", "A downloaded talk.info.json"), "{\"id\": \"LLLLLLLLLL4\"}");
+
+        var result = await new FileScannerService(_context).ScanAndMatchFilesAsync(_downloadsDir);
+
+        result.MatchedById.Should().Be(1);
+        video.FilePath.Should().Be(file);
+    }
+
     private sealed class SyncProgress<T> : IProgress<T>
     {
         private readonly Action<T> _handler;

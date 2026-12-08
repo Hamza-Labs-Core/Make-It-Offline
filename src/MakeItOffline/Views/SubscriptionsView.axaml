@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:MakeItOffline.Avalonia.ViewModels"
+             xmlns:data="using:MakeItOffline.Avalonia.Models.Data"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
              xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
@@ -21,66 +22,125 @@
         <vm:SubscriptionsViewModel />
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*">
-        <!-- Header - Compact -->
+    <UserControl.Styles>
+        <!-- A row's main actions: icon and word -->
+        <Style Selector="Button.RowCommand">
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.RowCommand PathIcon">
+            <Setter Property="Width" Value="13"/>
+            <Setter Property="Height" Value="13"/>
+        </Style>
+        <!-- The picture of a channel or playlist -->
+        <Style Selector="Border.Avatar">
+            <Setter Property="ClipToBounds" Value="True"/>
+            <Setter Property="Background" Value="{DynamicResource InputBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardEdgeBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <!-- Small state labels next to a name -->
+        <Style Selector="Border.State">
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="7,1"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        </Style>
+        <Style Selector="Border.State > TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+        <Style Selector="Border.State.On">
+            <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+        <Style Selector="Border.State.On > TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <!-- Bars under the header: a running check or scan, and what a scan found -->
+        <Style Selector="Border.StatusBar">
+            <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardEdgeBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Margin" Value="12,0,12,8"/>
+        </Style>
+        <Style Selector="Border.StatusBar.Failed">
+            <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}"/>
+        </Style>
+        <Style Selector="Border.StatusBar.Done">
+            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*">
+        <!-- Header: title and counts; what applies to everything on the right -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,14,12,10">
-            <StackPanel Grid.Column="0">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
                 <TextBlock Text="Subscriptions" Classes="PageTitle" />
-                <!-- Stats - Inline -->
-                <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0"
-                           IsVisible="{Binding Stats, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,4,0,0"
+                            IsVisible="{Binding Stats, Converter={x:Static ObjectConverters.IsNotNull}}">
                     <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
-                        <Run Text="Channels:" />
-                        <Run Text="{Binding Stats.SubscribedChannels}" FontWeight="SemiBold" />
+                        <Run Text="{Binding Stats.SubscribedChannels}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <Run Text="channels" />
                     </TextBlock>
                     <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
-                        <Run Text="Playlists:" />
-                        <Run Text="{Binding Stats.SubscribedPlaylists}" FontWeight="SemiBold" />
+                        <Run Text="{Binding Stats.SubscribedPlaylists}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <Run Text="playlists" />
                     </TextBlock>
                     <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
-                        <Run Text="New today:" />
                         <Run Text="{Binding Stats.NewVideosToday}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" />
+                        <Run Text="new today" />
                     </TextBlock>
                 </StackPanel>
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                <!-- View Mode Toggle -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <ToggleButton Classes="TwoState" IsChecked="{Binding IsGridView}"
-                              Padding="6,4"
+                              Padding="7,6"
                               ToolTip.Tip="Toggle List/Grid view">
                     <Panel>
-                        <!-- List icon - shown when not grid view -->
                         <PathIcon Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
                                   Width="14" Height="14"
                                   IsVisible="{Binding !IsGridView}" />
-                        <!-- Grid icon - shown when grid view -->
                         <PathIcon Data="M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z"
                                   Width="14" Height="14"
                                   IsVisible="{Binding IsGridView}" />
                     </Panel>
                 </ToggleButton>
-                <Button Command="{Binding OpenLibraryFolderCommand}" Padding="8,4"
-                        ToolTip.Tip="Open the library folder, where every channel's folder is"
-                        AutomationProperties.Name="Open library folder">
-                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
+                <Button Padding="7,6" ToolTip.Tip="More: the library folder, moving misplaced videos"
+                        AutomationProperties.Name="More subscription actions">
+                    <PathIcon Data="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="14" Height="14"/>
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuItem Header="Open library folder" Command="{Binding OpenLibraryFolderCommand}"
+                                      ToolTip.Tip="Open the library folder, where every channel's folder is" />
+                            <MenuItem Header="Move misplaced videos…" Command="{Binding FindMisplacedVideosCommand}"
+                                      ToolTip.Tip="Move videos downloaded into the app's own folder into their channels' folders" />
+                        </MenuFlyout>
+                    </Button.Flyout>
                 </Button>
-                <Button Content="Move misplaced videos" Command="{Binding FindMisplacedVideosCommand}"
-                        ToolTip.Tip="Move videos downloaded into the app's own folder into their channels' folders" />
-                <Button Content="Check All" Command="{Binding CheckAllNowCommand}"
-                        IsEnabled="{Binding !IsCheckingSubscriptions}" />
+                <Rectangle Width="1" Height="22" Fill="{DynamicResource DividerBrush}" Margin="4,0" VerticalAlignment="Center" />
                 <Button Content="Import…" Command="{Binding Import.OpenCommand}"
                         ToolTip.Tip="Import YouTube subscriptions from Google Takeout's subscriptions.csv, an OPML file or a list of URLs" />
+                <Button Content="Scan All" Command="{Binding ScanAllFilesCommand}"
+                        ToolTip.Tip="Find the videos that are already on disk in every channel's and playlist's folder, and mark them downloaded" />
+                <Button Content="Check All" Command="{Binding CheckAllNowCommand}"
+                        IsEnabled="{Binding !IsCheckingSubscriptions}"
+                        ToolTip.Tip="Check every channel and playlist for new videos" />
                 <Button Content="+ Add" Command="{Binding ShowAddSubscriptionDialogCommand}"
                         Classes="PrimaryButton" />
             </StackPanel>
         </Grid>
 
-        <!-- Check Progress Bar -->
-        <Border Grid.Row="1" Classes="Card" Padding="12,8" Margin="12,0,12,8"
-                IsVisible="{Binding IsCheckingInProgress}">
+        <!-- A running check -->
+        <Border Grid.Row="1" Classes="StatusBar" IsVisible="{Binding IsCheckingInProgress}">
             <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="4">
-                    <TextBlock Text="{Binding CheckProgressMessage}" FontSize="12" />
+                <StackPanel Grid.Column="0" Spacing="5">
+                    <TextBlock Text="{Binding CheckProgressMessage}" FontSize="12" TextTrimming="CharacterEllipsis" />
                     <ProgressBar Minimum="0"
                                  Maximum="{Binding CheckProgressTotal}"
                                  Value="{Binding CheckProgressCurrent}"
@@ -95,8 +155,37 @@
             </Grid>
         </Border>
 
-        <!-- Search Box -->
-        <TextBox Grid.Row="2"
+        <!-- A running scan for files on disk -->
+        <Border Grid.Row="2" Classes="StatusBar" IsVisible="{Binding IsScanningFiles}">
+            <StackPanel Spacing="5">
+                <TextBlock Text="{Binding ScanFilesProgress}" FontSize="12" TextTrimming="CharacterEllipsis"
+                           AutomationProperties.Name="Scan progress" />
+                <ProgressBar IsIndeterminate="True" Height="6" />
+            </StackPanel>
+        </Border>
+
+        <!-- What the last scan found -->
+        <Border Grid.Row="3" Classes="StatusBar" Classes.Failed="{Binding ScanFilesFailed}" Classes.Done="{Binding !ScanFilesFailed}"
+                IsVisible="{Binding HasScanFilesResult}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <PathIcon Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center"
+                          Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
+                          Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding !ScanFilesFailed}" />
+                <PathIcon Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center"
+                          Data="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"
+                          Foreground="{DynamicResource ErrorBrush}" IsVisible="{Binding ScanFilesFailed}" />
+                <SelectableTextBlock Grid.Column="1" Text="{Binding ScanFilesResult}" TextWrapping="Wrap" FontSize="12"
+                                     VerticalAlignment="Center" AutomationProperties.Name="Scan result" />
+                <Button Grid.Column="2" Classes="RowAction" Width="28" Height="28" VerticalAlignment="Center"
+                        Command="{Binding CloseScanFilesResultCommand}"
+                        ToolTip.Tip="Close" AutomationProperties.Name="Dismiss scan">
+                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="12" Height="12" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- Search -->
+        <TextBox Grid.Row="4"
                  Text="{Binding SearchQuery}"
                  Watermark="Search channels and playlists..."
                  Margin="12,0,12,8"
@@ -104,7 +193,7 @@
                  FontSize="12" />
 
         <!-- Content -->
-        <TabControl Grid.Row="3" Margin="12,0,12,12" Padding="0" SelectedIndex="{Binding SelectedTabIndex}">
+        <TabControl Grid.Row="5" Margin="12,0,12,12" Padding="0" SelectedIndex="{Binding SelectedTabIndex}">
             <!-- Channels Tab -->
             <TabItem Header="Channels">
                 <Grid>
@@ -120,153 +209,107 @@
                         <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding FilteredChannels}"
                                       IsVisible="{Binding FilteredChannels.Count}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Classes="Card" Margin="0,0,14,8">
-                                        <Grid ColumnDefinitions="Auto,*,Auto">
-                                            <!-- Thumbnail - 50x50 circle with blue border -->
-                                            <Grid Grid.Column="0" Width="58" Height="58">
-                                                <!-- Accent border (30% opacity) -->
-                                                <Ellipse Width="58" Height="58" Fill="Transparent"
-                                                        Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Opacity="0.75" />
+                                <DataTemplate x:DataType="data:Channel">
+                                    <Border Classes="Card" Margin="0,0,14,8" Padding="12,10">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                            <!-- Picture: saved, else from the web, else an icon -->
+                                            <Border Grid.Column="0" Classes="Avatar" Width="52" Height="52" CornerRadius="26" VerticalAlignment="Center">
+                                                <Panel>
+                                                    <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}" Stretch="UniformToFill"
+                                                           IsVisible="{Binding HasLocalPicture}" />
+                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}" Stretch="UniformToFill"
+                                                           IsVisible="{Binding HasWebPicture}" />
+                                                    <PathIcon Data="{StaticResource IconChannel}" Width="20" Height="20"
+                                                              Foreground="{DynamicResource TextSecondaryBrush}"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                              IsVisible="{Binding HasNoPicture}" />
+                                                </Panel>
+                                            </Border>
 
-                                                <!-- Circular thumbnail -->
-                                                <Border Width="50" Height="50" CornerRadius="25" ClipToBounds="True"
-                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                        Background="{DynamicResource InputBrush}">
-                                                    <Panel>
-                                                                    <!-- HTTP URL thumbnail -->
-                                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
-                                                                           Stretch="UniformToFill"
-                                                                           IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
-                                                                    <!-- Local file thumbnail -->
-                                                                    <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}"
-                                                                           Stretch="UniformToFill"
-                                                                           IsVisible="{Binding ThumbnailFilePath, Converter={StaticResource IsLocalFileConverter}}" />
-                                                                    <!-- Fallback -->
-                                                                    <PathIcon Data="{StaticResource IconChannel}" Width="20" Height="20" Foreground="{DynamicResource TextSecondaryBrush}"
-                                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                               IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
-                                                    </Panel>
-                                                </Border>
-
-                                                <!-- TV Icon Badge (bottom-right corner) -->
-                                                <Border Width="18" Height="18" CornerRadius="9"
-                                                        Background="{DynamicResource AccentBrush}"
-                                                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                        BorderBrush="{DynamicResource SecondaryBackgroundBrush}" BorderThickness="1.5">
-                                                    <Viewbox Width="10" Height="10">
-                                                        <Path Fill="{DynamicResource OnAccentBrush}" Data="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" />
-                                                    </Viewbox>
-                                                </Border>
-                                            </Grid>
-
-                                            <!-- Info -->
-                                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                                                    <Border Classes="Chip">
-                                                        <TextBlock Text="Channel" />
+                                            <!-- Name, states, then what is known about it -->
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                                <WrapPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,0,8,0"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <Border Classes="State On" Margin="0,0,6,0" IsVisible="{Binding AutoDownload}"
+                                                            ToolTip.Tip="New videos are downloaded by themselves">
+                                                        <TextBlock Text="Auto-download" />
                                                     </Border>
-                                                </StackPanel>
-                                                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
-                                                    <TextBlock Text="{Binding Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{Binding ExtraUrlCount, StringFormat='+{0} more'}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
-                                                               IsVisible="{Binding ExtraUrlCount}" ToolTip.Tip="{Binding ExtraUrls}" />
-                                                </StackPanel>
-                                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                                    <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
-                                                        <Run Text="{Binding VideoCount}"/>
-                                                        <Run Text="videos"/>
-                                                    </TextBlock>
-                                                    <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
-                                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
-                                                <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta"
-                                                           IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                                <TextBlock Text="Auto-delete on" Classes="Meta"
-                                                           ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings"
-                                                           IsVisible="{Binding AutoDelete}"/>
+                                                    <Border Classes="State" Margin="0,0,6,0" IsVisible="{Binding AutoDelete}"
+                                                            ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings">
+                                                        <TextBlock Text="Auto-delete" />
+                                                    </Border>
+                                                    <Border Classes="State" Margin="0,0,6,0" ToolTip.Tip="How its checks and downloads connect">
+                                                        <TextBlock Text="{Binding VpnRouteDisplay}" />
+                                                    </Border>
+                                                    <Border Classes="State" IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                        <TextBlock Text="{Binding ProfileDisplay}" />
+                                                    </Border>
+                                                </WrapPanel>
+                                                <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding VideoCountText}" FontWeight="SemiBold" />
+                                                    <Run Text=" · " Foreground="{DynamicResource TextTertiaryBrush}" />
+                                                    <Run Text="{Binding Url}" Foreground="{DynamicResource TextTertiaryBrush}" />
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding ExtraUrlCount, StringFormat='+{0} more URLs'}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           IsVisible="{Binding ExtraUrlCount}" ToolTip.Tip="{Binding ExtraUrls}" />
                                                 <TextBlock Text="{Binding DownloadFolder, StringFormat='Folder: {0}'}" Classes="Meta"
                                                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DownloadFolder}"
                                                            IsVisible="{Binding DownloadFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
-                                            <!-- Actions -->
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ShowChannelDetailsCommand}"
+                                            <!-- Actions: the everyday ones, then the rest in a menu -->
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <Button Classes="RowCommand" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CheckChannelForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        ToolTip.Tip="View channel details">
-                                                        <PathIcon Data="{StaticResource IconInfo}" Width="16" Height="16"/>
-                                                      </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckChannelForVideosCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Check for new videos">
-                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
-                                                      </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.FindMisplacedChannelVideosCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Move this channel's videos from the app's folder into its folder"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Move videos of {0} into its folder'}">
-                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 12v-3h-4v-4h4V8l5 5-5 5z" Width="14" Height="14"/>
+                                                        ToolTip.Tip="Check for new videos" AutomationProperties.Name="Check for new videos">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <PathIcon Data="{StaticResource IconRefresh}" />
+                                                        <TextBlock Text="Check" />
+                                                    </StackPanel>
                                                 </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.RefreshChannelMetadataCommand}"
+                                                <Button Classes="RowCommand" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ScanChannelFilesCommand}"
                                                         CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Refresh metadata of all videos"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Refresh metadata of all videos of {0}'}">
-                                                    <PathIcon Data="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z" Width="14" Height="14"/>
+                                                        ToolTip.Tip="Find its videos that are already on disk in its folders, and mark them downloaded"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Scan files of {0}'}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z" />
+                                                        <TextBlock Text="Scan" />
+                                                    </StackPanel>
                                                 </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Edit channel URLs">
-                                                    <PathIcon Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ScheduleChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        IsVisible="{Binding $parent[ItemsControl].DataContext.HasSchedules}"
-                                                        ToolTip.Tip="Schedule checks of this channel"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Schedule checks of {0}'}">
-                                                    <PathIcon Data="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
-                                                        Command="{Binding $parent[ItemsControl].DataContext.ToggleChannelAutoDownloadCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Padding="12,4" VerticalAlignment="Center" />
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
-                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
-                                            </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ChooseChannelLibraryFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved."
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Library folder of {0}'}">
-                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.AutoDeleteChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Auto-delete: delete old downloaded files of this channel every day"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Auto-delete of {0}'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenChannelFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
-                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemoveChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Remove from library (files stay on disk)"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from library'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14" />
+                                                <Button Classes="RowCommand" Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
+                                                        Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ToggleChannelAutoDownloadCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Classes="RowAction" ToolTip.Tip="More"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='More actions for {0}'}">
+                                                    <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
+                                                    <Button.Flyout>
+                                                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                            <MenuItem Header="View videos" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ViewChannelVideosCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Details…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelFolderCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Edit URLs…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditChannelUrlsCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="How its videos are downloaded" />
+                                                            <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChooseChannelLibraryFolderCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved." />
+                                                            <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeleteChannelCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Delete old downloaded files of this channel every day" />
+                                                            <MenuItem Header="Schedule checks…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ScheduleChannelCommand}" CommandParameter="{Binding}"
+                                                                      IsVisible="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).HasSchedules}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Refresh metadata of all videos…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RefreshChannelMetadataCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Move its videos into its folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).FindMisplacedChannelVideosCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Move this channel's videos from the app's folder into its folder" />
+                                                            <Separator />
+                                                            <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribeChannelCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemoveChannelCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Remove it and its videos from the library. Files stay on disk." />
+                                                        </MenuFlyout>
+                                                    </Button.Flyout>
                                                 </Button>
                                             </StackPanel>
                                         </Grid>
@@ -286,109 +329,80 @@
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Classes="Card" Width="168" Margin="0,0,12,12">
+                                <DataTemplate x:DataType="data:Channel">
+                                    <Border Classes="Card" Width="196" Margin="0,0,12,12" Padding="12,14,12,10">
                                         <StackPanel Spacing="6">
-                                            <!-- Circular Thumbnail -->
-                                            <Grid Width="80" Height="80" HorizontalAlignment="Center">
-                                                <Ellipse Width="80" Height="80" Fill="Transparent"
-                                                         Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Opacity="0.75" />
-                                                <Border Width="72" Height="72" CornerRadius="36" ClipToBounds="True"
-                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                        Background="{DynamicResource InputBrush}">
-                                                    <Panel>
-                                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
-                                                                           Stretch="UniformToFill"
-                                                                           IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
-                                                                    <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}"
-                                                                           Stretch="UniformToFill"
-                                                                           IsVisible="{Binding ThumbnailFilePath, Converter={StaticResource IsLocalFileConverter}}" />
-                                                                    <PathIcon Data="{StaticResource IconChannel}" Width="28" Height="28" Foreground="{DynamicResource TextSecondaryBrush}"
-                                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                               IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
-                                                    </Panel>
-                                                </Border>
-                                            </Grid>
-                                            <!-- Name -->
-                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                            <Border Classes="Avatar" Width="76" Height="76" CornerRadius="38" HorizontalAlignment="Center">
+                                                <Panel>
+                                                    <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}" Stretch="UniformToFill"
+                                                           IsVisible="{Binding HasLocalPicture}" />
+                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}" Stretch="UniformToFill"
+                                                           IsVisible="{Binding HasWebPicture}" />
+                                                    <PathIcon Data="{StaticResource IconChannel}" Width="28" Height="28"
+                                                              Foreground="{DynamicResource TextSecondaryBrush}"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                              IsVisible="{Binding HasNoPicture}" />
+                                                </Panel>
+                                            </Border>
+                                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
                                                        TextTrimming="CharacterEllipsis" TextAlignment="Center"
                                                        MaxLines="2" TextWrapping="Wrap" />
-                                            <!-- Stats -->
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextAlignment="Center">
-                                                <Run Text="{Binding VideoCount}"/>
-                                                <Run Text="videos"/>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
-                                                       IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                            <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta" TextAlignment="Center"
-                                                       IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                            <TextBlock Text="Auto-delete on" Classes="Meta" TextAlignment="Center"
-                                                       ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings"
-                                                       IsVisible="{Binding AutoDelete}"/>
+                                            <TextBlock Text="{Binding VideoCountText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Center" />
+                                            <WrapPanel HorizontalAlignment="Center">
+                                                <Border Classes="State On" Margin="2" IsVisible="{Binding AutoDownload}">
+                                                    <TextBlock Text="Auto-download" />
+                                                </Border>
+                                                <Border Classes="State" Margin="2" IsVisible="{Binding AutoDelete}"
+                                                        ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings">
+                                                    <TextBlock Text="Auto-delete" />
+                                                </Border>
+                                                <Border Classes="State" Margin="2" IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                    <TextBlock Text="{Binding VpnRouteDisplay}" />
+                                                </Border>
+                                                <Border Classes="State" Margin="2" IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                    <TextBlock Text="{Binding ProfileDisplay}" />
+                                                </Border>
+                                            </WrapPanel>
                                             <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}" TextAlignment="Center"/>
-                                            <!-- Actions -->
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckChannelForVideosCommand}"
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
+                                                <Button Classes="RowAction" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CheckChannelForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Check for new videos">
-                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
-                                                      </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ViewChannelVideosCommand}"
+                                                        ToolTip.Tip="Check for new videos" AutomationProperties.Name="Check for new videos">
+                                                    <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ScanChannelFilesCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Scan: find its videos already on disk"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Scan files of {0}'}">
+                                                    <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z" Width="15" Height="15"/>
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ViewChannelVideosCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="View videos">
-                                                        <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
-                                                      </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.FindMisplacedChannelVideosCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Move this channel's videos from the app's folder into its folder"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Move videos of {0} into its folder'}">
-                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 12v-3h-4v-4h4V8l5 5-5 5z" Width="14" Height="14"/>
+                                                    <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
                                                 </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.RefreshChannelMetadataCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Refresh metadata of all videos"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Refresh metadata of all videos of {0}'}">
-                                                    <PathIcon Data="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditChannelUrlsCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Edit channel URLs">
-                                                    <PathIcon Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribeChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
-                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
-                                            </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ChooseChannelLibraryFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved."
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Library folder of {0}'}">
-                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.AutoDeleteChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Auto-delete: delete old downloaded files of this channel every day"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Auto-delete of {0}'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenChannelFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
-                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemoveChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Remove from library (files stay on disk)"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from library'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14" />
+                                                <Button Classes="RowAction" ToolTip.Tip="More"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='More actions for {0}'}">
+                                                    <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
+                                                    <Button.Flyout>
+                                                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                            <MenuItem Header="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
+                                                                      Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ToggleChannelAutoDownloadCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Details…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelFolderCommand}" CommandParameter="{Binding}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Edit URLs…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditChannelUrlsCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChooseChannelLibraryFolderCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeleteChannelCommand}" CommandParameter="{Binding}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Refresh metadata of all videos…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RefreshChannelMetadataCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Move its videos into its folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).FindMisplacedChannelVideosCommand}" CommandParameter="{Binding}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribeChannelCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemoveChannelCommand}" CommandParameter="{Binding}" />
+                                                        </MenuFlyout>
+                                                    </Button.Flyout>
                                                 </Button>
                                             </StackPanel>
                                         </StackPanel>
@@ -415,124 +429,91 @@
                         <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding FilteredPlaylists}"
                                       IsVisible="{Binding FilteredPlaylists.Count}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Classes="Card" Margin="0,0,14,8">
-                                        <Grid ColumnDefinitions="Auto,*,Auto">
-                                            <!-- Thumbnail - 80x45 rectangle with green border and rounded corners -->
-                                            <Grid Grid.Column="0" Width="86" Height="51">
-                                                <!-- Success border (30% opacity) -->
-                                                <Border Width="86" Height="51" CornerRadius="6"
-                                                        BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2"
-                                                        Background="Transparent" Opacity="0.75" />
+                                <DataTemplate x:DataType="data:Playlist">
+                                    <Border Classes="Card" Margin="0,0,14,8" Padding="12,10">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                            <Border Grid.Column="0" Classes="Avatar" Width="88" Height="50" CornerRadius="6" VerticalAlignment="Center">
+                                                <Panel>
+                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}" Stretch="UniformToFill"
+                                                           IsVisible="{Binding HasWebPicture}" />
+                                                    <PathIcon Data="{StaticResource IconPlaylist}" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                              IsVisible="{Binding !HasWebPicture}" />
+                                                </Panel>
+                                            </Border>
 
-                                                <!-- Rectangular thumbnail with rounded corners -->
-                                                <Border Width="80" Height="45" CornerRadius="4"
-                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                        Background="{DynamicResource SecondaryBackgroundBrush}" ClipToBounds="True">
-                                                    <Grid>
-                                                        <!-- HTTP URL thumbnail -->
-                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
-                                                               Stretch="UniformToFill"
-                                                               IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
-                                                        <!-- Fallback (no local file path for playlists) -->
-                                                        <PathIcon Data="{StaticResource IconPlaylist}" Width="18" Height="18" Foreground="{DynamicResource TextSecondaryBrush}"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                   IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
-                                                    </Grid>
-                                                </Border>
-
-                                                <!-- List Icon Badge (bottom-right corner) -->
-                                                <Border Width="18" Height="18" CornerRadius="3"
-                                                        Background="{DynamicResource SuccessBrush}"
-                                                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                        BorderBrush="{DynamicResource SecondaryBackgroundBrush}" BorderThickness="1.5"
-                                                        Margin="0,0,0,0">
-                                                    <Viewbox Width="10" Height="10">
-                                                        <Path Fill="{DynamicResource OnAccentBrush}" Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z" />
-                                                    </Viewbox>
-                                                </Border>
-                                            </Grid>
-
-                                            <!-- Info -->
-                                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                                                    <Border Classes="Chip">
-                                                        <TextBlock Text="Playlist" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                                <WrapPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,0,8,0"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <Border Classes="State On" Margin="0,0,6,0" IsVisible="{Binding AutoDownload}"
+                                                            ToolTip.Tip="New videos are downloaded by themselves">
+                                                        <TextBlock Text="Auto-download" />
                                                     </Border>
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                                    <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
-                                                        <Run Text="{Binding VideoCount}"/>
-                                                        <Run Text="videos"/>
-                                                    </TextBlock>
-                                                    <TextBlock Text="{Binding AutoDownload, Converter={StaticResource AutoDownloadConverter}}"
-                                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding VpnRouteDisplay}" Classes="Meta"/>
-                                                <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta"
-                                                           IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                                <TextBlock Text="Auto-delete on" Classes="Meta"
-                                                           ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings"
-                                                           IsVisible="{Binding AutoDelete}"/>
+                                                    <Border Classes="State" Margin="0,0,6,0" IsVisible="{Binding AutoDelete}"
+                                                            ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings">
+                                                        <TextBlock Text="Auto-delete" />
+                                                    </Border>
+                                                    <Border Classes="State" Margin="0,0,6,0" ToolTip.Tip="How its checks and downloads connect">
+                                                        <TextBlock Text="{Binding VpnRouteDisplay}" />
+                                                    </Border>
+                                                    <Border Classes="State" IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                        <TextBlock Text="{Binding ProfileDisplay}" />
+                                                    </Border>
+                                                </WrapPanel>
+                                                <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding VideoCountText}" FontWeight="SemiBold" />
+                                                    <Run Text=" · " Foreground="{DynamicResource TextTertiaryBrush}" />
+                                                    <Run Text="{Binding Url}" Foreground="{DynamicResource TextTertiaryBrush}" />
+                                                </TextBlock>
                                                 <TextBlock Text="{Binding DownloadFolder, StringFormat='Folder: {0}'}" Classes="Meta"
                                                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DownloadFolder}"
                                                            IsVisible="{Binding DownloadFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}"/>
                                             </StackPanel>
 
-                                            <!-- Actions -->
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ViewPlaylistVideosCommand}"
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <Button Classes="RowCommand" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CheckPlaylistForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        ToolTip.Tip="View videos">
-                                                    <PathIcon Data="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"
-                                                              Width="14" Height="14" />
+                                                        ToolTip.Tip="Check for new videos" AutomationProperties.Name="Check for new videos">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <PathIcon Data="{StaticResource IconRefresh}" />
+                                                        <TextBlock Text="Check" />
+                                                    </StackPanel>
                                                 </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckPlaylistForVideosCommand}"
+                                                <Button Classes="RowCommand" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ScanPlaylistFilesCommand}"
                                                         CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Check for new videos">
-                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
-                                                      </Button>
-                                                <Button Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
-                                                        Command="{Binding $parent[ItemsControl].DataContext.TogglePlaylistAutoDownloadCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Padding="12,4" VerticalAlignment="Center" />
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribePlaylistCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                        ToolTip.Tip="Find its videos that are already on disk in its folders, and mark them downloaded"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Scan files of {0}'}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z" />
+                                                        <TextBlock Text="Scan" />
+                                                    </StackPanel>
                                                 </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
-                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
-                                            </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ChoosePlaylistLibraryFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved."
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Library folder of {0}'}">
-                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.AutoDeletePlaylistCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Auto-delete: delete old downloaded files of this playlist every day"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Auto-delete of {0}'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenPlaylistFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
-                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemovePlaylistCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Remove from library (files stay on disk)"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from library'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14" />
+                                                <Button Classes="RowCommand" Content="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
+                                                        Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).TogglePlaylistAutoDownloadCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Classes="RowAction" ToolTip.Tip="More"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='More actions for {0}'}">
+                                                    <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
+                                                    <Button.Flyout>
+                                                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                            <MenuItem Header="View videos" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ViewPlaylistVideosCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistFolderCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="How its videos are downloaded" />
+                                                            <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChoosePlaylistLibraryFolderCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved." />
+                                                            <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeletePlaylistCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Delete old downloaded files of this playlist every day" />
+                                                            <Separator />
+                                                            <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribePlaylistCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemovePlaylistCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Remove it and its videos from the library. Files stay on disk." />
+                                                        </MenuFlyout>
+                                                    </Button.Flyout>
                                                 </Button>
                                             </StackPanel>
                                         </Grid>
@@ -552,86 +533,72 @@
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Classes="Card" Width="188" Margin="0,0,12,12">
+                                <DataTemplate x:DataType="data:Playlist">
+                                    <Border Classes="Card" Width="196" Margin="0,0,12,12" Padding="12,14,12,10">
                                         <StackPanel Spacing="6">
-                                            <!-- Thumbnail -->
-                                            <Border Width="160" Height="90" CornerRadius="4"
-                                                    HorizontalAlignment="Center"
-                                                    Background="{DynamicResource SecondaryBackgroundBrush}" ClipToBounds="True"
-                                                    BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2">
-                                                <Grid>
-                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
-                                                           Stretch="UniformToFill"
-                                                           IsVisible="{Binding ThumbnailUrl, Converter={StaticResource IsHttpUrlConverter}}" />
+                                            <Border Classes="Avatar" Width="168" Height="94" CornerRadius="6" HorizontalAlignment="Center">
+                                                <Panel>
+                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}" Stretch="UniformToFill"
+                                                           IsVisible="{Binding HasWebPicture}" />
                                                     <PathIcon Data="{StaticResource IconPlaylist}" Width="32" Height="32" Foreground="{DynamicResource TextSecondaryBrush}"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                               IsVisible="{Binding ThumbnailUrl, Converter={x:Static ObjectConverters.IsNull}}" />
-                                                </Grid>
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                              IsVisible="{Binding !HasWebPicture}" />
+                                                </Panel>
                                             </Border>
-                                            <!-- Name -->
-                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
                                                        TextTrimming="CharacterEllipsis" TextAlignment="Center"
                                                        MaxLines="2" TextWrapping="Wrap" />
-                                            <!-- Stats -->
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextAlignment="Center">
-                                                <Run Text="{Binding VideoCount}"/>
-                                                <Run Text="videos"/>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding VpnRoute, StringFormat='VPN: {0}'}" Classes="Meta"
-                                                       IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                            <TextBlock Text="{Binding ProfileDisplay}" Classes="Meta" TextAlignment="Center"
-                                                       IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                            <TextBlock Text="Auto-delete on" Classes="Meta" TextAlignment="Center"
-                                                       ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings"
-                                                       IsVisible="{Binding AutoDelete}"/>
+                                            <TextBlock Text="{Binding VideoCountText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextAlignment="Center" />
+                                            <WrapPanel HorizontalAlignment="Center">
+                                                <Border Classes="State On" Margin="2" IsVisible="{Binding AutoDownload}">
+                                                    <TextBlock Text="Auto-download" />
+                                                </Border>
+                                                <Border Classes="State" Margin="2" IsVisible="{Binding AutoDelete}"
+                                                        ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings">
+                                                    <TextBlock Text="Auto-delete" />
+                                                </Border>
+                                                <Border Classes="State" Margin="2" IsVisible="{Binding VpnRoute, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                    <TextBlock Text="{Binding VpnRouteDisplay}" />
+                                                </Border>
+                                                <Border Classes="State" Margin="2" IsVisible="{Binding ProfileDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                    <TextBlock Text="{Binding ProfileDisplay}" />
+                                                </Border>
+                                            </WrapPanel>
                                             <controls:FailureLabel Message="{Binding LastCheckError}" SourceUrl="{Binding Url}" TextAlignment="Center"/>
-                                            <!-- Actions -->
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.CheckPlaylistForVideosCommand}"
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
+                                                <Button Classes="RowAction" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CheckPlaylistForVideosCommand}"
                                                         CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Check for new videos">
-                                                        <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
-                                                      </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ViewPlaylistVideosCommand}"
+                                                        ToolTip.Tip="Check for new videos" AutomationProperties.Name="Check for new videos">
+                                                    <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16"/>
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ScanPlaylistFilesCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Scan: find its videos already on disk"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Scan files of {0}'}">
+                                                    <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z" Width="15" Height="15"/>
+                                                </Button>
+                                                <Button Classes="RowAction" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ViewPlaylistVideosCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="View videos">
-                                                        <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
-                                                      </Button>
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.UnsubscribePlaylistCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Unsubscribe">
-                                                    <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="14" Height="14" />
+                                                    <PathIcon Data="{StaticResource IconVideos}" Width="16" Height="16"/>
                                                 </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.EditProfileCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Download profile: how its videos are downloaded"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Download profile for {0}'}">
-                                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14"/>
-                                            </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.ChoosePlaylistLibraryFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved."
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Library folder of {0}'}">
-                                                    <PathIcon Data="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.AutoDeletePlaylistCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Auto-delete: delete old downloaded files of this playlist every day"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Auto-delete of {0}'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction" Command="{Binding $parent[ItemsControl].DataContext.OpenPlaylistFolderCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Open folder of {0}'}">
-                                                    <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
-                                                </Button>
-                                                <Button Classes="RowAction Danger" Command="{Binding $parent[ItemsControl].DataContext.RequestRemovePlaylistCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="Remove from library (files stay on disk)"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Remove {0} from library'}">
-                                                    <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Width="14" Height="14" />
+                                                <Button Classes="RowAction" ToolTip.Tip="More"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='More actions for {0}'}">
+                                                    <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
+                                                    <Button.Flyout>
+                                                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                            <MenuItem Header="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
+                                                                      Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).TogglePlaylistAutoDownloadCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistFolderCommand}" CommandParameter="{Binding}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChoosePlaylistLibraryFolderCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeletePlaylistCommand}" CommandParameter="{Binding}" />
+                                                            <Separator />
+                                                            <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribePlaylistCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemovePlaylistCommand}" CommandParameter="{Binding}" />
+                                                        </MenuFlyout>
+                                                    </Button.Flyout>
                                                 </Button>
                                             </StackPanel>
                                         </StackPanel>
@@ -655,7 +622,7 @@
         </TabControl>
 
         <!-- Status Message Bar: clicks go through to the row under it while it shows -->
-        <Border Grid.Row="0" Grid.RowSpan="4"
+        <Border Grid.Row="0" Grid.RowSpan="6"
                 IsHitTestVisible="False"
                 Background="{DynamicResource AccentBrush}"
                 VerticalAlignment="Bottom"
@@ -671,7 +638,7 @@
         </Border>
 
         <!-- Add Subscription Dialog -->
-        <Panel Grid.RowSpan="3" IsVisible="{Binding IsAddSubscriptionDialogOpen}"
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsAddSubscriptionDialogOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="560">
                 <StackPanel Spacing="15">
@@ -731,7 +698,7 @@
         </Panel>
 
         <!-- Import Subscriptions Dialog -->
-        <Panel Grid.RowSpan="4" DataContext="{Binding Import}" IsVisible="{Binding IsOpen}"
+        <Panel Grid.RowSpan="6" DataContext="{Binding Import}" IsVisible="{Binding IsOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="720" MaxHeight="640" VerticalAlignment="Center" HorizontalAlignment="Center"
                     x:DataType="vm:SubscriptionImportViewModel">
@@ -818,7 +785,7 @@
         </Panel>
 
         <!-- Move Misplaced Videos Dialog -->
-        <Panel Grid.RowSpan="3" IsVisible="{Binding IsMoveVideosOpen}"
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsMoveVideosOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="640" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel Spacing="12">
@@ -853,7 +820,7 @@
         </Panel>
 
         <!-- Download profile of a channel or playlist -->
-        <Panel Grid.RowSpan="3" IsVisible="{Binding IsEditProfileOpen}"
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsEditProfileOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="480" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel Spacing="12">
@@ -874,12 +841,12 @@
             </Border>
         </Panel>
         <!-- Library folder of a channel or playlist -->
-        <controls:LibraryFolderPickerDialog Grid.RowSpan="3"
+        <controls:LibraryFolderPickerDialog Grid.RowSpan="6"
                                             DataContext="{Binding LibraryFolders}"
                                             IsVisible="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).LibraryFolders.IsOpen, FallbackValue=False}" />
 
         <!-- Edit Channel URLs Dialog -->
-        <Panel Grid.RowSpan="3" IsVisible="{Binding IsEditUrlsOpen}"
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsEditUrlsOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="560" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel Spacing="12">
@@ -902,7 +869,7 @@
         </Panel>
 
         <!-- Refresh metadata of all videos of a channel: asked, running, then the result -->
-        <Panel Grid.RowSpan="3" IsVisible="{Binding IsMetadataRefreshOpen}"
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsMetadataRefreshOpen}"
                x:Name="ChannelMetadataRefreshDialog"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="480" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -928,7 +895,7 @@
 
         <!-- Channel Details Dialog -->
         <!-- Remove From Library Confirmation -->
-        <Panel Grid.RowSpan="3" IsVisible="{Binding IsRemoveConfirmOpen}"
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsRemoveConfirmOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="440" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel Spacing="14">
@@ -945,27 +912,38 @@
                 </StackPanel>
             </Border>
         </Panel>
-        <Panel Grid.RowSpan="3" IsVisible="{Binding IsChannelDetailsOpen}"
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsChannelDetailsOpen}"
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="700" Height="500">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
                     <!-- Header -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12">
-                        <Border Width="60" Height="60" CornerRadius="30" Background="{DynamicResource SecondaryBackgroundBrush}">
-                            <PathIcon Data="{StaticResource IconChannel}" Width="24" Height="24" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                        <Border Grid.Column="0" Classes="Avatar" Width="64" Height="64" CornerRadius="32" VerticalAlignment="Top">
+                            <Panel>
+                                <Image behaviors:LocalImage.Path="{Binding DetailsChannel.ThumbnailFilePath}" Stretch="UniformToFill"
+                                       IsVisible="{Binding DetailsChannel.HasLocalPicture, FallbackValue=False}" />
+                                <Image asyncImageLoader:ImageLoader.Source="{Binding DetailsChannel.ThumbnailUrl}" Stretch="UniformToFill"
+                                       IsVisible="{Binding DetailsChannel.HasWebPicture, FallbackValue=False}" />
+                                <PathIcon Data="{StaticResource IconChannel}" Width="24" Height="24" Foreground="{DynamicResource TextSecondaryBrush}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          IsVisible="{Binding DetailsChannel.HasNoPicture, FallbackValue=True}" />
+                            </Panel>
                         </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding DetailsChannel.Name}" FontSize="18" FontWeight="Bold" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding DetailsChannel.Name}" FontSize="18" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                             <TextBlock Text="{Binding DetailsChannel.Url}" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                                <TextBlock FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
-                                    <Run Text="{Binding DetailsChannel.VideoCount}" />
-                                    <Run Text="videos in library" />
-                                </TextBlock>
-                            </StackPanel>
-                            <TextBlock Text="{Binding DetailsProfile}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0">
+                                <Run Text="{Binding DetailsChannel.VideoCountText}" FontWeight="SemiBold" />
+                                <Run Text="in the library" />
+                                <Run Text="{Binding DetailsChannel.SubscriberCount, StringFormat=' · {0:N0} followers'}" />
+                            </TextBlock>
+                            <TextBlock Text="{Binding DetailsProfile}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding DetailsChannel.Description}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
+                                       ToolTip.Tip="{Binding DetailsChannel.Description}"
+                                       IsVisible="{Binding DetailsChannel.Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
 
                     <!-- Section Title -->
                     <TextBlock Grid.Row="1" Text="Videos" FontSize="14" FontWeight="SemiBold" Margin="0,16,0,8" />

@@ -23,7 +23,7 @@
             <TextBlock Text="Scan for Video Files"
                        FontSize="24"
                        FontWeight="Bold"/>
-            <TextBlock Text="Match video files on disk to database records"
+            <TextBlock Text="Find the videos of your library that are already on disk, and mark them downloaded"
                        Foreground="{DynamicResource TextTertiaryBrush}"
                        Margin="0,5,0,0"/>
         </StackPanel>
@@ -39,11 +39,11 @@
             <Panel>
                 <!-- Configuration (before scan) -->
                 <StackPanel IsVisible="{Binding !IsScanning}" Spacing="15">
-                    <TextBlock Text="Downloads Folder:" FontWeight="Medium"/>
+                    <TextBlock Text="Folder to scan (its subfolders too):" FontWeight="Medium"/>
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBox Grid.Column="0"
                                  Text="{Binding DownloadsPath}"
-                                 Watermark="e.g., /home/user/tartube-downloads or smb://server/videos"
+                                 Watermark="e.g. D:\Videos\YouTube, /home/user/videos or a network folder"
                                  IsReadOnly="False"/>
                         <Button Grid.Column="1"
                                 Content="Browse..."
@@ -51,16 +51,16 @@
                                 Click="BrowseFolder_Click"
                                 ToolTip.Tip="Browse for folder (or type network path directly in text box)"/>
                     </Grid>
-                    <TextBlock Text="💡 Tip: This should be the folder where Tartube downloaded your videos"
-                               FontSize="12"
+                    <TextBlock Text="It starts with your library folder, where the channels' folders are. To scan each channel's own folder, use Scan or Scan All in Subscriptions."
+                               FontSize="12" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextTertiaryBrush}"/>
 
-                    <TextBlock Text="The scanner will:" Margin="0,10,0,0" FontWeight="Medium"/>
+                    <TextBlock Text="How it finds a video's file:" Margin="0,10,0,0" FontWeight="Medium"/>
                     <StackPanel Margin="10,0,0,0" Spacing="5">
-                        <TextBlock Text="• Find all video files and thumbnails in the folder" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <TextBlock Text="• Match files to database records using fuzzy title matching" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <TextBlock Text="• Update FilePath, Status, and ThumbnailUrl for matched videos" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <TextBlock Text="• Save all changes to the database" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Text="• By the video's ID: in the .info.json next to the file, or in [brackets] at the end of its name" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Text="• Otherwise by its title. A file that is another video's, or already linked to one, is never taken" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Text="• Unfinished downloads (.part files and the pieces yt-dlp joins at the end) are skipped" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Text="• A video found is marked downloaded, with its file and thumbnail" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
 
                     <!-- Show results if scan completed -->
@@ -80,7 +80,7 @@
                                            Foreground="{DynamicResource SuccessBrush}"/>
 
                                 <!-- Summary Grid -->
-                                <Grid ColumnDefinitions="220,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                                <Grid ColumnDefinitions="220,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                                     <!-- Files Section Header -->
                                     <TextBlock Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3"
                                                Text="Video Files"
@@ -89,7 +89,7 @@
                                                Margin="0,5,0,3"/>
 
                                     <!-- Videos without paths -->
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Videos without paths:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Videos without a file:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
                                     <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TotalVideosWithoutPaths}" Margin="10,3" FontWeight="SemiBold"/>
 
                                     <!-- Files found -->
@@ -103,6 +103,15 @@
                                                Text="{Binding MatchPercentage, StringFormat='({0:F1}%)'}"
                                                Foreground="{DynamicResource SuccessBrush}"
                                                Margin="5,3"/>
+
+                                    <TextBlock Grid.Row="8" Grid.Column="0" Text="Found by ID / by title:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="8" Grid.Column="1" Margin="10,3" FontWeight="SemiBold">
+                                        <Run Text="{Binding MatchedById}"/>
+                                        <Run Text="/" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        <Run Text="{Binding MatchedByTitle}"/>
+                                    </TextBlock>
+                                    <TextBlock Grid.Row="9" Grid.Column="0" Text="Unfinished downloads skipped:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,3,0,3"/>
+                                    <TextBlock Grid.Row="9" Grid.Column="1" Text="{Binding UnfinishedFilesSkipped}" Margin="10,3" FontWeight="SemiBold"/>
 
                                     <!-- Thumbnails Section Header -->
                                     <TextBlock Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3"

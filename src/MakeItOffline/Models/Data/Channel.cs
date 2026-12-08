@@ -92,6 +92,22 @@ public partial class Channel : ObservableObject
     [NotMapped]
     public int NewVideoCount { get; set; }
 
+    /// <summary>True when its picture is saved on this computer; shown first, so it shows offline too.</summary>
+    [NotMapped]
+    public bool HasLocalPicture => !string.IsNullOrWhiteSpace(ThumbnailFilePath) && System.IO.File.Exists(ThumbnailFilePath);
+
+    /// <summary>True when its picture is only on the web.</summary>
+    [NotMapped]
+    public bool HasWebPicture => !HasLocalPicture && Uri.TryCreate(ThumbnailUrl, UriKind.Absolute, out var uri) &&
+                                 (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    [NotMapped]
+    public bool HasNoPicture => !HasLocalPicture && !HasWebPicture;
+
+    /// <summary>"86 videos", or "1 video".</summary>
+    [NotMapped]
+    public string VideoCountText => VideoCount == 1 ? "1 video" : $"{VideoCount:N0} videos";
+
     [NotMapped]
     public string VpnRouteDisplay => string.IsNullOrWhiteSpace(VpnRoute)
         ? "VPN: Automatic"

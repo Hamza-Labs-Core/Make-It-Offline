@@ -47,7 +47,7 @@ public partial class FileScannerView : Window
     {
         var folder = await FilePickers.PickFolderAsync(this, new FolderPickerOpenOptions
         {
-            Title = "Select Tartube Downloads Folder",
+            Title = "Choose the folder to scan",
             AllowMultiple = false
         });
 

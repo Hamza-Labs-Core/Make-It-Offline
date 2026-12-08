@@ -28,6 +28,14 @@ internal sealed class Tour(AppFixture app)
 
     private async Task LookAsync() => await app.RunAsync("tree");
 
+    /// <summary>Opens the menu of a menu button, looks at its entries, and closes it.</summary>
+    private async Task LookInMenuAsync(string button)
+    {
+        await DoAsync("click", button);
+        await LookAsync();
+        await DoAsync("press", "Escape");
+    }
+
     private async Task LookAtMenuAsync(string selector)
     {
         await DoAsync("menu", selector);
@@ -257,7 +265,7 @@ internal sealed class Tour(AppFixture app)
     /// <summary>The Auto-delete… dialog of a channel or playlist row in Subscriptions, closed without saving.</summary>
     private async Task AutoDeleteDialogAsync(string name)
     {
-        await DoAsync("click", $"row:{name} >> Auto-delete of {name}");
+        await DoAsync("menu", $"row:{name} >> More actions for {name}", "Auto-delete…");
         await DoAsync("wait", "Auto-delete this item");
         await LookAsync();
         await DoAsync("click", "button:Close auto-delete");
@@ -550,42 +558,53 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "tab:Playlists");
         await DoAsync("wait", "row:Fake tourplay", "--timeout", "30");
         await LookAsync();
+        await LookInMenuAsync("row:Fake tourplay >> More actions for Fake tourplay");
         await ProfileDialogAsync("Fake tourplay");
         await AutoDeleteDialogAsync("Fake tourplay");
         await DoAsync("click", "Toggle List/Grid view");
         await LookAsync();
+        await LookInMenuAsync("row:Fake tourplay >> More actions for Fake tourplay");
         await ProfileDialogAsync("Fake tourplay");
-        await DoAsync("click", "row:Fake tourplay >> Remove Fake tourplay from library");
+        await DoAsync("menu", "row:Fake tourplay >> More actions for Fake tourplay", "Remove from library…");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
-        await DoAsync("click", "row:Fake tourplay >> Unsubscribe");
+        await DoAsync("menu", "row:Fake tourplay >> More actions for Fake tourplay", "Unsubscribe");
         await DoAsync("click", "tab:Channels");
         await LookAsync();
+        await LookInMenuAsync("row:Seeded channel >> More actions for Seeded channel");
         await ProfileDialogAsync("Seeded channel");
         await AutoDeleteDialogAsync("Seeded channel");
         await DoAsync("click", "Toggle List/Grid view");
+        await LookInMenuAsync("row:Seeded channel >> More actions for Seeded channel");
+        await LookInMenuAsync("More subscription actions");
         await ProfileDialogAsync("Seeded channel");
         await AutoDeleteDialogAsync("Seeded channel");
-        await DoAsync("click", "row:Seeded channel >> Download profile for Seeded channel");
+
+        // Scanning its folders for files already on disk: running, then what it found
+        await DoAsync("click", "row:Seeded channel >> Scan files of Seeded channel");
+        await DoAsync("wait", "text:Seeded channel:", "--timeout", "60");
+        await LookAsync();
+        await DoAsync("click", "Dismiss scan");
+        await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Download profile…");
         await DoAsync("vm", "set", "Subscriptions.EditProfileError", "Example");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
-        await DoAsync("click", "row:Seeded channel >> View channel details");
+        await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Details…");
         await LookAsync();
         await DoAsync("click", "button:Close");
-        await DoAsync("click", "row:Seeded channel >> Edit channel URLs");
+        await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Edit URLs…");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
 
         // The library folder of a channel: a refused name, a new folder, then out of it again
-        await DoAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
+        await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Library folder…");
         await DoAsync("wait", "#SourceFolderPicker >> button:Make folder");
         await DoAsync("click", "#SourceFolderPicker >> button:Make folder");
         await LookAsync();
         await DoAsync("type", "New library folder name", "Tour subscriptions folder");
         await DoAsync("click", "#SourceFolderPicker >> button:Make folder");
         await DoAsync("click", "#SourceFolderPicker >> button:Put in folder");
-        await DoAsync("click", "row:Seeded channel >> Library folder of Seeded channel");
+        await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Library folder…");
         await DoAsync("wait", "#SourceFolderPicker >> button:Take out of library folder", "--enabled");
         await LookAsync();
         await DoAsync("click", "#SourceFolderPicker >> button:Take out of library folder");
@@ -595,11 +614,11 @@ internal sealed class Tour(AppFixture app)
         await app.SeedMisplacedVideoAsync("Tour misplaced");
         await DoAsync("vm", "run", "Subscriptions.Refresh");
         await DoAsync("wait", "row:Tour misplaced", "--timeout", "30");
-        await DoAsync("click", "row:Tour misplaced >> Move videos of Tour misplaced into its folder");
+        await DoAsync("menu", "row:Tour misplaced >> More actions for Tour misplaced", "Move its videos into its folder…");
         await DoAsync("wait", "button:Move");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
-        await DoAsync("click", "row:Tour misplaced >> Move videos of Tour misplaced into its folder");
+        await DoAsync("menu", "row:Tour misplaced >> More actions for Tour misplaced", "Move its videos into its folder…");
         await DoAsync("click", "button:Move");
         await DoAsync("wait", "button:Close", "--timeout", "30");
         await LookAsync();
@@ -613,7 +632,7 @@ internal sealed class Tour(AppFixture app)
     /// <summary>The download profile dialog of a channel or playlist, opened and closed without saving.</summary>
     private async Task ProfileDialogAsync(string name)
     {
-        await DoAsync("click", $"row:{name} >> Download profile for {name}");
+        await DoAsync("menu", $"row:{name} >> More actions for {name}", "Download profile…");
         await DoAsync("wait", "Profile for downloads");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
@@ -1170,11 +1189,11 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "tab:Channels");
         await DoAsync("vm", "run", "Subscriptions.Refresh");
         await DoAsync("wait", "row:Tour refresh", "--timeout", "30");
-        await DoAsync("click", "row:Tour refresh >> Refresh metadata of all videos");
+        await DoAsync("menu", "row:Tour refresh >> More actions for Tour refresh", "Refresh metadata of all videos…");
         await DoAsync("wait", "#ChannelMetadataRefreshDialog >> button:Refresh");
         await LookAsync();
         await DoAsync("click", "#ChannelMetadataRefreshDialog >> button:Cancel");
-        await DoAsync("click", "row:Tour refresh >> Refresh metadata of all videos");
+        await DoAsync("menu", "row:Tour refresh >> More actions for Tour refresh", "Refresh metadata of all videos…");
         await DoAsync("click", "#ChannelMetadataRefreshDialog >> button:Refresh");
         await DoAsync("wait", "#ChannelMetadataRefreshDialog >> button:Close", "--timeout", "60");
         await LookAsync();
