@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.24-beta] - 2026-12-07
+
 ### Added
 - Subscriptions: "Scan" on each channel and playlist, and "Scan All", find the videos that are already on disk in its folders (its own folder, the folders of its downloaded files, and where its next download would go) and mark them downloaded, so a check stops offering them. A bar shows what the scan is doing, then what it found.
 - A check fills in what a channel is missing: its description, picture, YouTube ID and follower count (always the latest). Its picture is also saved on this computer, so it shows offline. Its name is never changed.
