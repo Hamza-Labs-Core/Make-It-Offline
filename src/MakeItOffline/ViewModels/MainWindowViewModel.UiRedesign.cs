@@ -61,17 +61,7 @@ public partial class MainWindowViewModel
     {
         if (AvailableThemes.Count == 0)
         {
-            var fallbackThemes = new[]
-            {
-                new ThemeInfo("ClassicDark", "Classic Dark", "Neutral dark studio", "#1C222C", "#4CABFF"),
-                new ThemeInfo("DeepOcean", "Deep Ocean", "Professional dark blue", "#002438", "#30C5F1"),
-                new ThemeInfo("ForestNight", "Forest Night", "Natural dark green", "#14251B", "#61C87C"),
-                new ThemeInfo("PurpleHaze", "Purple Haze", "Creative dark violet", "#271D34", "#C996F6"),
-                new ThemeInfo("CrimsonDark", "Crimson Dark", "Bold crimson dark", "#311C1D", "#FE7D94"),
-                new ThemeInfo("LightModern", "Light Modern", "Clean light theme", "#F6F8FB", "#1D5FD1"),
-                new ThemeInfo("HighContrast", "High Contrast", "Maximum accessibility", "#1A1C1E", "#FFD23F")
-            };
-            foreach (var theme in fallbackThemes)
+            foreach (var theme in ThemeService.DefaultThemes)
                 AvailableThemes.Add(theme);
             SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == (Settings?.Theme ?? "ClassicDark"))
                             ?? AvailableThemes[0];
@@ -84,8 +74,6 @@ public partial class MainWindowViewModel
             () => string.IsNullOrWhiteSpace(Settings?.DownloadFolder)
                 ? AppPaths.DefaultDownloadFolder
                 : Settings.DownloadFolder);
-
-        _libraryViewModel.SetUiLayout(SelectedLayout.Mode);
 
         if (StatusBarViewModel != null)
             StatusBarViewModel.PropertyChanged += OnShellStatusBarChanged;
@@ -166,20 +154,35 @@ public partial class MainWindowViewModel
         }
     }
 
-    private void OnLibrarySearchSyncChanged(object? sender, PropertyChangedEventArgs e)
+    partial void OnCurrentViewChanged(string value)
     {
-        if (e.PropertyName != nameof(LibraryViewModel.SearchQuery) || _isSyncingGlobalSearch)
+        SyncGlobalSearchFromActiveView();
+    }
+
+    private void SyncGlobalSearchFromActiveView()
+    {
+        if (_isSyncingGlobalSearch)
             return;
 
         _isSyncingGlobalSearch = true;
         try
         {
-            GlobalSearchQuery = _libraryViewModel.SearchQuery ?? string.Empty;
+            GlobalSearchQuery = IsSubscriptionsActive
+                ? (_subscriptionsViewModel?.SearchQuery ?? string.Empty)
+                : (_libraryViewModel?.SearchQuery ?? string.Empty);
         }
         finally
         {
             _isSyncingGlobalSearch = false;
         }
+    }
+
+    private void OnLibrarySearchSyncChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(LibraryViewModel.SearchQuery) || _isSyncingGlobalSearch || IsSubscriptionsActive)
+            return;
+
+        SyncGlobalSearchFromActiveView();
     }
 
     private void OnShellStatusBarChanged(object? sender, PropertyChangedEventArgs e)
@@ -196,6 +199,8 @@ public partial class MainWindowViewModel
     {
         if (e.PropertyName == nameof(SubscriptionsViewModel.Stats))
             SyncShellBadges();
+        else if (e.PropertyName == nameof(SubscriptionsViewModel.SearchQuery) && IsSubscriptionsActive && !_isSyncingGlobalSearch)
+            SyncGlobalSearchFromActiveView();
     }
 
     private void OnShellSubscriptionsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
@@ -237,10 +242,12 @@ public partial class MainWindowViewModel
         if (theme == null)
             return;
 
+        var changed = !Equals(SelectedTheme, theme);
         SelectedTheme = theme;
         if (Settings != null)
             Settings.Theme = theme.Id;
-        NotifyThemeDisplayChanged();
+        if (!changed)
+            NotifyThemeDisplayChanged();
         _logger.LogInformation("Quick theme switcher selected: {Theme}", theme.Id);
     }
 

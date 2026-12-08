@@ -23,6 +23,7 @@ public static class SettingsDefaults
             case SettingsSection.General:
                 settings.Theme = defaults.Theme;
                 settings.DarkMode = defaults.DarkMode;
+                settings.UiLayout = defaults.UiLayout;
                 ResetClipboard(settings.ClipboardMonitor, defaults.ClipboardMonitor);
                 ResetWindow(settings.Window, defaults.Window);
                 ResetNotifications(settings.Notifications, defaults.Notifications);

@@ -24,9 +24,9 @@ public class ThemeService : IThemeService
     public event EventHandler<string>? ThemeChanged;
 
     /// <summary>
-    /// Gets the list of available themes.
+    /// Shared canonical list of built-in application themes.
     /// </summary>
-    public IReadOnlyList<ThemeInfo> AvailableThemes { get; } = new[]
+    public static IReadOnlyList<ThemeInfo> DefaultThemes { get; } = new[]
     {
         new ThemeInfo("ClassicDark", "Classic Dark", "Neutral dark studio", "#1C222C", "#4CABFF"),
         new ThemeInfo("DeepOcean", "Deep Ocean", "Professional dark blue", "#002438", "#30C5F1"),
@@ -36,6 +36,11 @@ public class ThemeService : IThemeService
         new ThemeInfo("LightModern", "Light Modern", "Clean light theme", "#F6F8FB", "#1D5FD1"),
         new ThemeInfo("HighContrast", "High Contrast", "Maximum accessibility", "#1A1C1E", "#FFD23F")
     };
+
+    /// <summary>
+    /// Gets the list of available themes.
+    /// </summary>
+    public IReadOnlyList<ThemeInfo> AvailableThemes => DefaultThemes;
 
     /// <summary>
     /// Gets the currently active theme ID.

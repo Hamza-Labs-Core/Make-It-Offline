@@ -57,19 +57,33 @@ public partial class LibraryView : UserControl
 
     private async void PlayFeaturedVideo(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is LibraryViewModel { FeaturedVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+        try
         {
-            await PlayerWindow.ShowAsync(owner, video);
-            await library.RefreshCurrentPageAsync();
+            if (DataContext is LibraryViewModel { FeaturedVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+            {
+                await PlayerWindow.ShowAsync(owner, video);
+                await library.RefreshCurrentPageAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to play featured video");
         }
     }
 
     private async void PlayInspectorVideo(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is LibraryViewModel { InspectorVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+        try
         {
-            await PlayerWindow.ShowAsync(owner, video);
-            await library.RefreshCurrentPageAsync();
+            if (DataContext is LibraryViewModel { InspectorVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+            {
+                await PlayerWindow.ShowAsync(owner, video);
+                await library.RefreshCurrentPageAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to play inspected video");
         }
     }
 

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using FluentAssertions;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
@@ -84,13 +86,35 @@ public class UiRedesignLayoutTests : IDisposable
     }
 
     [Fact]
-    public void LibraryViewModel_SetUiLayout_ShouldConfigureLayoutSpecificBehavior()
+    public async Task LibraryViewModel_SetUiLayout_ShouldConfigureLayoutSpecificBehavior()
     {
+        await _videoRepository.AddAsync(new Video
+        {
+            Title = "First",
+            Url = "https://example.com/1",
+            WatchPercent = 0,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Complete
+        });
+        await _videoRepository.AddAsync(new Video
+        {
+            Title = "In Progress",
+            Url = "https://example.com/2",
+            WatchPercent = 42,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Complete
+        });
+
         var vm = new LibraryViewModel(_videoRepository, _contextFactory, settings: _settingsService.Settings);
-        var videoA = new Video { Id = 1, Title = "First", Url = "https://example.com/1", WatchPercent = 0 };
-        var videoB = new Video { Id = 2, Title = "In Progress", Url = "https://example.com/2", WatchPercent = 42 };
-        vm.Videos.Add(videoA);
-        vm.Videos.Add(videoB);
+        await vm.RefreshCurrentPageAsync();
+
+        var videoA = vm.Videos.First(v => v.Title == "First");
+        var videoB = vm.Videos.First(v => v.Title == "In Progress");
+        // WatchPercent is [NotMapped] (populated from playback history during load)
+        videoB.WatchPercent = 42;
+
+        // Inspector never silently acts on an unselected row
+        vm.SelectedVideo.Should().BeNull();
+        vm.InspectorVideo.Should().BeNull();
+        vm.HasInspectorVideo.Should().BeFalse();
 
         // Direction A: Cinema Vault — Featured banner on, inspector open, 4-col cards
         vm.SetUiLayout(UiLayoutMode.CinemaVault);
@@ -102,6 +126,12 @@ public class UiRedesignLayoutTests : IDisposable
         vm.FeaturedVideo.Should().BeSameAs(videoB, "partly watched video should be featured for quick resume");
         vm.CardWidth.Should().BeLessThan(260);
 
+        // User's manual inspector toggle is preserved if the same layout is re-applied
+        vm.ToggleInspectorCommand.Execute(null);
+        vm.IsInspectorOpen.Should().BeFalse();
+        vm.SetUiLayout(UiLayoutMode.CinemaVault);
+        vm.IsInspectorOpen.Should().BeFalse();
+
         // Direction B: Archival Deck — Featured banner off, docked quick bar on, inspector collapsed until requested
         vm.SetUiLayout(UiLayoutMode.ArchivalDeck);
         vm.IsArchivalDeckLayout.Should().BeTrue();
@@ -112,6 +142,8 @@ public class UiRedesignLayoutTests : IDisposable
 
         vm.SelectVideoForInspectorCommand.Execute(videoA);
         vm.SelectedVideo.Should().BeSameAs(videoA);
+        vm.InspectorVideo.Should().BeSameAs(videoA);
+        vm.HasInspectorVideo.Should().BeTrue();
         vm.IsInspectorOpen.Should().BeTrue();
         vm.ShowInspectorPanel.Should().BeTrue();
 
@@ -166,29 +198,41 @@ public class UiRedesignLayoutTests : IDisposable
     public void MainWindowViewModel_ShouldSwitchAllThreeLayoutsAndThemesCleanly()
     {
         var vm = CreateMainWindowViewModel();
-        vm.SelectedLayout.Mode.Should().Be(UiLayoutMode.CinemaVault);
-        vm.IsCinemaVaultLayout.Should().BeTrue();
-        vm.UsesTopNavTabs.Should().BeFalse();
-        vm.AvailableThemes.Should().HaveCount(7);
+        try
+        {
+            vm.SelectedLayout.Mode.Should().Be(UiLayoutMode.CinemaVault);
+            vm.IsCinemaVaultLayout.Should().BeTrue();
+            vm.UsesTopNavTabs.Should().BeFalse();
+            vm.AvailableThemes.Should().HaveCount(7);
 
-        vm.SelectLayoutCommand.Execute(UiLayoutInfo.FromId("ArchivalDeck"));
-        vm.IsArchivalDeckLayout.Should().BeTrue();
-        vm.UsesTopNavTabs.Should().BeTrue();
-        vm.ShowMainLeftRail.Should().BeFalse();
-        vm.Settings.UiLayout.Should().Be("ArchivalDeck");
+            vm.SelectLayoutCommand.Execute(UiLayoutInfo.FromId("ArchivalDeck"));
+            vm.IsArchivalDeckLayout.Should().BeTrue();
+            vm.UsesTopNavTabs.Should().BeTrue();
+            vm.ShowMainLeftRail.Should().BeFalse();
+            vm.Settings.UiLayout.Should().Be("ArchivalDeck");
 
-        vm.SelectLayoutCommand.Execute(UiLayoutInfo.FromId("Studio"));
-        vm.IsStudioLayout.Should().BeTrue();
-        vm.UsesTopNavTabs.Should().BeTrue();
-        vm.Settings.UiLayout.Should().Be("Studio");
+            vm.SelectLayoutCommand.Execute(UiLayoutInfo.FromId("Studio"));
+            vm.IsStudioLayout.Should().BeTrue();
+            vm.UsesTopNavTabs.Should().BeTrue();
+            vm.Settings.UiLayout.Should().Be("Studio");
 
-        vm.SelectLayoutCommand.Execute(UiLayoutInfo.FromId("CinemaVault"));
-        vm.NavigateToQueueCommand.Execute(null);
-        vm.ShowMainLeftRail.Should().BeTrue();
+            vm.SelectLayoutCommand.Execute(UiLayoutInfo.FromId("CinemaVault"));
+            vm.NavigateToQueueCommand.Execute(null);
+            vm.ShowMainLeftRail.Should().BeTrue();
 
-        vm.SelectThemeCommand.Execute(vm.AvailableThemes[1]);
-        vm.ActiveThemeDisplayName.Should().Be(vm.AvailableThemes[1].DisplayName);
-        vm.Settings.Theme.Should().Be(vm.AvailableThemes[1].Id);
+            vm.SelectThemeCommand.Execute(vm.AvailableThemes[1]);
+            vm.ActiveThemeDisplayName.Should().Be(vm.AvailableThemes[1].DisplayName);
+            vm.Settings.Theme.Should().Be(vm.AvailableThemes[1].Id);
+
+            // Resetting General settings restores UiLayout to its default
+            vm.Settings.UiLayout = "Studio";
+            SettingsDefaults.Reset(vm.Settings, SettingsSection.General);
+            vm.Settings.UiLayout.Should().Be("CinemaVault");
+        }
+        finally
+        {
+            vm.StopShellTimers();
+        }
     }
 
     private sealed class IsolatedDbFactory(string dbPath) : IDbContextFactory<MakeItOfflineDbContext>

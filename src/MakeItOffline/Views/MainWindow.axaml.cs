@@ -1,8 +1,11 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.ViewModels;
 using MakeItOffline.Avalonia.Services;
@@ -31,14 +34,42 @@ public partial class MainWindow : Window
         if (e.Key == Key.K && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             var searchBox = this.FindControl<TextBox>("GlobalSearchBox");
-            if (searchBox is { IsVisible: true })
+            if (searchBox is { IsEffectivelyVisible: true })
             {
                 searchBox.Focus();
                 searchBox.SelectAll();
                 e.Handled = true;
+                return;
+            }
+
+            // In Archival Deck and Studio layouts, GlobalSearchBox is hidden; jump to Library's SearchBox instead.
+            var viewModel = DataContext as MainWindowViewModel ?? _viewModel;
+            if (viewModel != null)
+            {
+                if (!viewModel.IsLibraryActive)
+                    viewModel.NavigateToLibraryCommand.Execute(null);
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    var librarySearch = this.GetVisualDescendants()
+                        .OfType<TextBox>()
+                        .FirstOrDefault(t => t.Name == "SearchBox" && t.IsEffectivelyVisible);
+                    if (librarySearch != null)
+                    {
+                        librarySearch.Focus();
+                        librarySearch.SelectAll();
+                    }
+                }, DispatcherPriority.Input);
+                e.Handled = true;
             }
         }
     }
+
+    private void CloseThemeFlyout_Click(object? sender, RoutedEventArgs e) =>
+        this.FindControl<Button>("ThemeSwitcherButton")?.Flyout?.Hide();
+
+    private void CloseLayoutFlyout_Click(object? sender, RoutedEventArgs e) =>
+        this.FindControl<Button>("LayoutSwitcherButton")?.Flyout?.Hide();
 
     /// <summary>Whether the window is shown and focused; read from any thread by the OS notifications.</summary>
     public static bool IsInForeground => _isInForeground;

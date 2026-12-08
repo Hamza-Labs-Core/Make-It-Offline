@@ -45,12 +45,11 @@ public class UiRedesignRenderTests : AvaloniaTestBase, IDisposable
     }
 
     [AvaloniaFact]
-    public void LibraryView_ShouldRenderAllThreeLayoutsAndInspectorCleanly()
+    public async System.Threading.Tasks.Task LibraryView_ShouldRenderAllThreeLayoutsAndInspectorCleanly()
     {
-        var vm = new LibraryViewModel(new VideoRepository(_contextFactory), _contextFactory);
-        vm.Videos.Add(new Video
+        var repo = new VideoRepository(_contextFactory);
+        await repo.AddAsync(new Video
         {
-            Id = 1,
             Title = "Building Local-First Desktop Apps with Avalonia",
             Url = "https://example.com/v1",
             Uploader = "Kernel Atelier",
@@ -59,8 +58,12 @@ public class UiRedesignRenderTests : AvaloniaTestBase, IDisposable
             Quality = "4K",
             Format = "MKV",
             IsNew = true,
-            WatchPercent = 40
+            WatchPercent = 40,
+            Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Complete
         });
+
+        var vm = new LibraryViewModel(repo, _contextFactory);
+        await vm.RefreshCurrentPageAsync();
 
         var view = RunOnUIThread(() => new LibraryView { DataContext = vm });
         var window = RunOnUIThread(() =>
@@ -71,22 +74,54 @@ public class UiRedesignRenderTests : AvaloniaTestBase, IDisposable
         });
         WaitForIdle();
 
-        RunOnUIThread(() => view.FindControl<Border>("FeaturedCinemaBanner")).Should().NotBeNull();
-        RunOnUIThread(() => view.FindControl<Border>("VideoInspectorPanel")).Should().NotBeNull();
+        var featuredBanner = RunOnUIThread(() => view.FindControl<Border>("FeaturedCinemaBanner"));
+        var inspectorPanel = RunOnUIThread(() => view.FindControl<Border>("VideoInspectorPanel"));
+        var inspectorEmpty = RunOnUIThread(() => view.FindControl<StackPanel>("InspectorEmptyState"));
+        var inspectorDetails = RunOnUIThread(() => view.FindControl<ScrollViewer>("InspectorDetailsScroll"));
+        var quickBar = RunOnUIThread(() => view.FindControl<StackPanel>("ArchivalDeckQuickBar"));
 
-        foreach (var layout in UiLayoutInfo.All)
-        {
-            RunOnUIThread(() => vm.SetUiLayout(layout.Mode));
-            WaitForIdle();
+        featuredBanner.Should().NotBeNull();
+        inspectorPanel.Should().NotBeNull();
+        inspectorEmpty.Should().NotBeNull();
+        inspectorDetails.Should().NotBeNull();
+        quickBar.Should().NotBeNull();
 
-            RunOnUIThread(() => vm.SetGridViewModeCommand.Execute(null));
-            WaitForIdle();
-            vm.IsGridViewMode.Should().BeTrue();
+        // Direction A: Cinema Vault — Banner visible, Inspector visible (empty state before selection), QuickBar hidden
+        RunOnUIThread(() => vm.SetUiLayout(UiLayoutMode.CinemaVault));
+        WaitForIdle();
+        RunOnUIThread(() => featuredBanner!.IsEffectivelyVisible).Should().BeTrue();
+        RunOnUIThread(() => inspectorPanel!.IsEffectivelyVisible).Should().BeTrue();
+        RunOnUIThread(() => inspectorEmpty!.IsEffectivelyVisible).Should().BeTrue();
+        RunOnUIThread(() => inspectorDetails!.IsEffectivelyVisible).Should().BeFalse();
+        RunOnUIThread(() => quickBar!.IsEffectivelyVisible).Should().BeFalse();
 
-            RunOnUIThread(() => vm.SetListViewModeCommand.Execute(null));
-            WaitForIdle();
-            vm.IsListViewMode.Should().BeTrue();
-        }
+        // Selecting a video switches Inspector from empty state to details
+        RunOnUIThread(() => vm.SelectVideoForInspectorCommand.Execute(vm.Videos[0]));
+        WaitForIdle();
+        RunOnUIThread(() => inspectorEmpty!.IsEffectivelyVisible).Should().BeFalse();
+        RunOnUIThread(() => inspectorDetails!.IsEffectivelyVisible).Should().BeTrue();
+
+        // Direction B: Archival Deck — Banner hidden, Inspector collapsed by default, QuickBar visible
+        RunOnUIThread(() => vm.SetUiLayout(UiLayoutMode.ArchivalDeck));
+        WaitForIdle();
+        RunOnUIThread(() => featuredBanner!.IsEffectivelyVisible).Should().BeFalse();
+        RunOnUIThread(() => inspectorPanel!.IsEffectivelyVisible).Should().BeFalse();
+        RunOnUIThread(() => quickBar!.IsEffectivelyVisible).Should().BeTrue();
+
+        // Direction C: Studio — Banner hidden, Inspector visible, QuickBar hidden
+        RunOnUIThread(() => vm.SetUiLayout(UiLayoutMode.Studio));
+        WaitForIdle();
+        RunOnUIThread(() => featuredBanner!.IsEffectivelyVisible).Should().BeFalse();
+        RunOnUIThread(() => inspectorPanel!.IsEffectivelyVisible).Should().BeTrue();
+        RunOnUIThread(() => quickBar!.IsEffectivelyVisible).Should().BeFalse();
+
+        RunOnUIThread(() => vm.SetGridViewModeCommand.Execute(null));
+        WaitForIdle();
+        vm.IsGridViewMode.Should().BeTrue();
+
+        RunOnUIThread(() => vm.SetListViewModeCommand.Execute(null));
+        WaitForIdle();
+        vm.IsListViewMode.Should().BeTrue();
 
         RunOnUIThread(() => window.Close());
     }

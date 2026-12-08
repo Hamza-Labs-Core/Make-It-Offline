@@ -13,6 +13,7 @@ public partial class LibraryViewModel
 {
     private Action<string>? _navigateToShellSection;
     private Func<string>? _getLibraryFolder;
+    private bool _hasInitializedLayout;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCinemaVaultLayout))]
@@ -38,9 +39,11 @@ public partial class LibraryViewModel
     [NotifyPropertyChangedFor(nameof(ShowInspectorPanel))]
     private bool _isInspectorOpen = true;
 
-    public Video? InspectorVideo => SelectedVideo ?? Videos.FirstOrDefault();
+    public Video? InspectorVideo => SelectedVideo;
 
-    public bool ShowInspectorPanel => IsInspectorOpen && InspectorVideo != null;
+    public bool HasInspectorVideo => InspectorVideo != null;
+
+    public bool ShowInspectorPanel => IsInspectorOpen;
 
     public Video? FeaturedVideo => Videos.FirstOrDefault(v => v.IsPartlyWatched) ?? Videos.FirstOrDefault();
 
@@ -100,16 +103,23 @@ public partial class LibraryViewModel
 
     public void SetUiLayout(UiLayoutMode mode)
     {
+        var layoutChanged = !_hasInitializedLayout || UiLayout != mode;
+        _hasInitializedLayout = true;
         UiLayout = mode;
-        // Cinema Vault (A) and Three-Pane Studio (C) open with the inspector visible;
-        // Archival Deck (B) maximizes the 4-column grid until a video is inspected.
-        IsInspectorOpen = mode != UiLayoutMode.ArchivalDeck;
+        if (layoutChanged)
+        {
+            // Cinema Vault (A) and Three-Pane Studio (C) open with the inspector visible;
+            // Archival Deck (B) maximizes the 4-column grid until a video is inspected.
+            // Preserve the user's open/closed choice when re-applying the same layout.
+            IsInspectorOpen = mode != UiLayoutMode.ArchivalDeck;
+        }
         NotifyUiRedesignStateChanged();
     }
 
     internal void NotifyUiRedesignStateChanged()
     {
         OnPropertyChanged(nameof(InspectorVideo));
+        OnPropertyChanged(nameof(HasInspectorVideo));
         OnPropertyChanged(nameof(ShowInspectorPanel));
         OnPropertyChanged(nameof(FeaturedVideo));
         OnPropertyChanged(nameof(HasFeaturedVideo));

@@ -18,6 +18,9 @@ public record ThemeInfo(
     string PreviewAccent = "#4CABFF"
 )
 {
-    public IBrush PreviewBackgroundBrush => SolidColorBrush.Parse(PreviewBackground);
-    public IBrush PreviewAccentBrush => SolidColorBrush.Parse(PreviewAccent);
+    private IBrush? _previewBackgroundBrush;
+    private IBrush? _previewAccentBrush;
+
+    public IBrush PreviewBackgroundBrush => _previewBackgroundBrush ??= SolidColorBrush.Parse(PreviewBackground);
+    public IBrush PreviewAccentBrush => _previewAccentBrush ??= SolidColorBrush.Parse(PreviewAccent);
 }

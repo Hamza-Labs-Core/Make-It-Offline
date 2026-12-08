@@ -1611,7 +1611,10 @@
             <Run Text="videos" />
           </TextBlock>
 
-          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowDockedQuickBar}">
+          <StackPanel x:Name="ArchivalDeckQuickBar"
+                      Orientation="Horizontal"
+                      Spacing="4"
+                      IsVisible="{Binding ShowDockedQuickBar}">
             <Rectangle Width="1" Height="14" Fill="{DynamicResource BorderBrush}" Margin="4,0" VerticalAlignment="Center"/>
             <Button Classes="ChipButton" Content="Scan Files" Command="{Binding ScanFilesCommand}" MinHeight="24" Padding="8,2"/>
             <Button Classes="ChipButton" Content="Open Folder" Command="{Binding OpenLibraryFolderCommand}" MinHeight="24" Padding="8,2"/>
@@ -1690,121 +1693,6 @@
         </StackPanel>
       </Grid>
     </Border>
-
-    <!-- Add to queue on an upcoming or live stream: record it instead? -->
-    <Border Grid.Row="0" Grid.RowSpan="6"
-            x:Name="LivestreamQueueDialog"
-            Background="{DynamicResource OverlayBackgroundBrush}"
-            IsVisible="{Binding IsLivestreamQueueConfirmOpen}">
-      <Border Classes="Dialog"
-              Width="460"
-              VerticalAlignment="Center"
-              HorizontalAlignment="Center">
-        <StackPanel Spacing="14">
-          <TextBlock Text="This is a livestream"
-                     FontSize="17"
-                     FontWeight="Bold"
-                     Foreground="{DynamicResource TextPrimaryBrush}" />
-          <TextBlock Text="{Binding LivestreamQueueQuestion}"
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource TextSecondaryBrush}" />
-          <StackPanel Orientation="Horizontal"
-                      HorizontalAlignment="Right"
-                      Spacing="8"
-                      Margin="0,6,0,0">
-            <Button Content="Cancel"
-                    Command="{Binding CancelLivestreamQueueCommand}" />
-            <Button Content="Queue anyway"
-                    Command="{Binding QueueLivestreamAnywayCommand}" />
-            <Button Content="{Binding RecordChoiceLabel}"
-                    AutomationProperties.Name="Record"
-                    Classes="PrimaryButton"
-                    Command="{Binding RecordLivestreamToQueueCommand}" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-    </Border>
-
-    <!-- Remove Confirmation Dialog -->
-    <Border Grid.Row="0" Grid.RowSpan="6"
-            x:Name="DeleteConfirmDialog"
-            Background="{DynamicResource OverlayBackgroundBrush}"
-            IsVisible="{Binding IsDeleteConfirmOpen}">
-      <Border Classes="Dialog"
-              Width="440"
-              VerticalAlignment="Center"
-              HorizontalAlignment="Center">
-        <StackPanel Spacing="14">
-          <TextBlock Text="Remove from library?"
-                     FontSize="17"
-                     FontWeight="Bold"
-                     Foreground="{DynamicResource TextPrimaryBrush}" />
-          <TextBlock Text="{Binding VideoPendingDelete.Title}"
-                     FontWeight="SemiBold"
-                     TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource TextPrimaryBrush}" />
-          <TextBlock Text="This removes the library entry and cannot be undone. The downloaded file stays on disk."
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource TextSecondaryBrush}" />
-          <StackPanel Orientation="Horizontal"
-                      HorizontalAlignment="Right"
-                      Spacing="8"
-                      Margin="0,6,0,0">
-            <Button Content="Cancel"
-                    Command="{Binding CancelDeleteVideoCommand}" />
-            <Button Content="Remove"
-                    Classes="DangerButton"
-                    Command="{Binding ConfirmDeleteVideoCommand}" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-    </Border>
-
-    <!-- Remove Channel Confirmation Dialog -->
-    <Border Grid.Row="0" Grid.RowSpan="6"
-            Background="{DynamicResource OverlayBackgroundBrush}"
-            IsVisible="{Binding IsRemoveChannelConfirmOpen}">
-      <Border Classes="Dialog"
-              Width="440"
-              VerticalAlignment="Center"
-              HorizontalAlignment="Center">
-        <StackPanel Spacing="14">
-          <TextBlock Text="Remove channel from library?"
-                     FontSize="17"
-                     FontWeight="Bold"
-                     Foreground="{DynamicResource TextPrimaryBrush}" />
-          <TextBlock Text="{Binding ChannelPendingRemoval.Name}"
-                     FontWeight="SemiBold"
-                     TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource TextPrimaryBrush}" />
-          <TextBlock Text="This removes the channel and all its videos from the library and stops checking it. It cannot be undone. Downloaded files stay on disk."
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource TextSecondaryBrush}" />
-          <StackPanel Orientation="Horizontal"
-                      HorizontalAlignment="Right"
-                      Spacing="8"
-                      Margin="0,6,0,0">
-            <Button Content="Cancel"
-                    Command="{Binding CancelRemoveChannelCommand}" />
-            <Button Content="Remove"
-                    Classes="DangerButton"
-                    Command="{Binding ConfirmRemoveChannelCommand}" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-    </Border>
-
-    <!-- Loading Overlay -->
-    <Border Grid.Row="0" Grid.RowSpan="6"
-            Background="{DynamicResource OverlayBackgroundBrush}"
-            IsVisible="{Binding IsLoading}">
-      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-        <ProgressBar IsIndeterminate="True" Width="200" Margin="0,0,0,10" />
-        <TextBlock Text="Loading videos..."
-                   Foreground="{DynamicResource TextPrimaryBrush}"
-                   HorizontalAlignment="Center" />
-      </StackPanel>
-    </Border>
   </Grid>  <!-- End of Main Library Column -->
 
   <!-- Collapsible Right Video Inspector Drawer (Direction A: Cinema Vault & Direction C: Studio; toggleable in B) -->
@@ -1832,8 +1720,35 @@
         </Grid>
       </Border>
 
+      <!-- Inspector Empty State (shown when no video is explicitly selected) -->
+      <StackPanel Grid.Row="1"
+                  x:Name="InspectorEmptyState"
+                  IsVisible="{Binding !HasInspectorVideo}"
+                  VerticalAlignment="Center"
+                  HorizontalAlignment="Center"
+                  Spacing="10"
+                  Margin="24">
+        <PathIcon Data="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"
+                  Width="32" Height="32"
+                  Foreground="{DynamicResource TextTertiaryBrush}"
+                  HorizontalAlignment="Center"/>
+        <TextBlock Text="No video selected"
+                   FontSize="13"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   HorizontalAlignment="Center"/>
+        <TextBlock Text="Click any video card or row to inspect its local file details and quick offline actions."
+                   FontSize="11"
+                   Foreground="{DynamicResource TextSecondaryBrush}"
+                   TextWrapping="Wrap"
+                   TextAlignment="Center"/>
+      </StackPanel>
+
       <!-- Inspector Body -->
-      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer Grid.Row="1"
+                    x:Name="InspectorDetailsScroll"
+                    IsVisible="{Binding HasInspectorVideo}"
+                    HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="14" Spacing="12">
           <!-- Preview Thumbnail -->
           <Border Height="146"
@@ -1948,6 +1863,122 @@
     </Grid>
   </Border>
   </Grid>  <!-- End of Main Content + Inspector Grid -->
+
+    <!-- Full-Width Modal & Loading Overlays (span sidebar, main content, and right inspector) -->
+    <!-- Add to queue on an upcoming or live stream: record it instead? -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            x:Name="LivestreamQueueDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsLivestreamQueueConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="460"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="14">
+          <TextBlock Text="This is a livestream"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding LivestreamQueueQuestion}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8"
+                      Margin="0,6,0,0">
+            <Button Content="Cancel"
+                    Command="{Binding CancelLivestreamQueueCommand}" />
+            <Button Content="Queue anyway"
+                    Command="{Binding QueueLivestreamAnywayCommand}" />
+            <Button Content="{Binding RecordChoiceLabel}"
+                    AutomationProperties.Name="Record"
+                    Classes="PrimaryButton"
+                    Command="{Binding RecordLivestreamToQueueCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Remove Confirmation Dialog -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            x:Name="DeleteConfirmDialog"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsDeleteConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="14">
+          <TextBlock Text="Remove from library?"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding VideoPendingDelete.Title}"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="This removes the library entry and cannot be undone. The downloaded file stays on disk."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8"
+                      Margin="0,6,0,0">
+            <Button Content="Cancel"
+                    Command="{Binding CancelDeleteVideoCommand}" />
+            <Button Content="Remove"
+                    Classes="DangerButton"
+                    Command="{Binding ConfirmDeleteVideoCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Remove Channel Confirmation Dialog -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsRemoveChannelConfirmOpen}">
+      <Border Classes="Dialog"
+              Width="440"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="14">
+          <TextBlock Text="Remove channel from library?"
+                     FontSize="17"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding ChannelPendingRemoval.Name}"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="This removes the channel and all its videos from the library and stops checking it. It cannot be undone. Downloaded files stay on disk."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="8"
+                      Margin="0,6,0,0">
+            <Button Content="Cancel"
+                    Command="{Binding CancelRemoveChannelCommand}" />
+            <Button Content="Remove"
+                    Classes="DangerButton"
+                    Command="{Binding ConfirmRemoveChannelCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Loading Overlay -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsLoading}">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+        <ProgressBar IsIndeterminate="True" Width="200" Margin="0,0,0,10" />
+        <TextBlock Text="Loading videos..."
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   HorizontalAlignment="Center" />
+      </StackPanel>
+    </Border>
 
     <!-- Choose a library folder for videos -->
     <Border Grid.Column="0" Grid.ColumnSpan="3"
