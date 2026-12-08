@@ -1306,5 +1306,11 @@ public partial class QueueViewModel : ViewModelBase
             await QueueOnRouteAsync(url, route, profileId);
     }
 
+    /// <summary>Stops the periodic queue statistics timer (used on shutdown and in headless UI tests).</summary>
+    public void StopTimers()
+    {
+        _statisticsTimer.Stop();
+    }
+
     #endregion
 }

@@ -308,6 +308,8 @@ public partial class LibraryViewModel : ViewModelBase
             UpdateBatchCommandStates();
         };
 
+        Videos.CollectionChanged += (_, _) => NotifyUiRedesignStateChanged();
+
         _ = InitializeAsync();
     }
 
@@ -1114,12 +1116,14 @@ public partial class LibraryViewModel : ViewModelBase
         OpenVideoFileCommand.NotifyCanExecuteChanged();
         OpenVideoFolderCommand.NotifyCanExecuteChanged();
         ReDownloadVideoCommand.NotifyCanExecuteChanged();
+        NotifyUiRedesignStateChanged();
     }
 
     partial void OnSearchQueryChanged(string value)
     {
         // Trigger search when query changes; a search is ordered by relevance
         UpdateSortForSearch(value);
+        NotifyUiRedesignStateChanged();
         _ = SearchAsync();
     }
 

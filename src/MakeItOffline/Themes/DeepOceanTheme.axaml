@@ -9,6 +9,11 @@
     <Color x:Key="SurfaceColor">#1F3D53</Color>
     <Color x:Key="SurfaceRaisedColor">#28455B</Color>
     <Color x:Key="OverlayBackgroundColor">#B300131F</Color>
+    <Color x:Key="TitlebarBackgroundColor">#001724</Color>
+    <Color x:Key="SidebarBackgroundColor">#061E2E</Color>
+    <Color x:Key="QuickBarBackgroundColor">#001826</Color>
+    <Color x:Key="AccentEdgeColor">#7AD8FC</Color>
+    <Color x:Key="PillBackgroundColor">#16364C</Color>
 
     <!-- Text -->
     <Color x:Key="TextPrimaryColor">#F1F7FE</Color>

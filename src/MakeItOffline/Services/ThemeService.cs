@@ -28,13 +28,13 @@ public class ThemeService : IThemeService
     /// </summary>
     public IReadOnlyList<ThemeInfo> AvailableThemes { get; } = new[]
     {
-        new ThemeInfo("DeepOcean", "Deep Ocean", "Professional dark blue"),
-        new ThemeInfo("ForestNight", "Forest Night", "Natural dark green"),
-        new ThemeInfo("CrimsonDark", "Crimson Dark", "Bold red accents"),
-        new ThemeInfo("PurpleHaze", "Purple Haze", "Creative purple"),
-        new ThemeInfo("ClassicDark", "Classic Dark", "Neutral default"),
-        new ThemeInfo("LightModern", "Light Modern", "Clean light theme"),
-        new ThemeInfo("HighContrast", "High Contrast", "Maximum accessibility")
+        new ThemeInfo("ClassicDark", "Classic Dark", "Neutral dark studio", "#1C222C", "#4CABFF"),
+        new ThemeInfo("DeepOcean", "Deep Ocean", "Professional dark blue", "#002438", "#30C5F1"),
+        new ThemeInfo("ForestNight", "Forest Night", "Natural dark green", "#14251B", "#61C87C"),
+        new ThemeInfo("PurpleHaze", "Purple Haze", "Creative dark violet", "#271D34", "#C996F6"),
+        new ThemeInfo("CrimsonDark", "Crimson Dark", "Bold crimson dark", "#311C1D", "#FE7D94"),
+        new ThemeInfo("LightModern", "Light Modern", "Clean light theme", "#F6F8FB", "#1D5FD1"),
+        new ThemeInfo("HighContrast", "High Contrast", "Maximum accessibility", "#1A1C1E", "#FFD23F")
     };
 
     /// <summary>

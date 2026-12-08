@@ -1,6 +1,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.ViewModels;
@@ -22,6 +23,21 @@ public partial class MainWindow : Window
         Loaded += OnWindowLoaded;
         Activated += (_, _) => UpdateForeground();
         Deactivated += (_, _) => UpdateForeground();
+        KeyDown += OnWindowKeyDown;
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.K && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            var searchBox = this.FindControl<TextBox>("GlobalSearchBox");
+            if (searchBox is { IsVisible: true })
+            {
+                searchBox.Focus();
+                searchBox.SelectAll();
+                e.Handled = true;
+            }
+        }
     }
 
     /// <summary>Whether the window is shown and focused; read from any thread by the OS notifications.</summary>

@@ -40,22 +40,63 @@
 
   <!-- Main layout with sidebar toggle -->
   <Grid ColumnDefinitions="Auto,Auto,*">
-    <!-- Left Sidebar (Channels) - Resizable -->
+    <!-- Left Sidebar (Unified Navigation Rail in Cinema Vault A + System Views & Channels) - Resizable -->
     <Border Grid.Column="0"
             x:Name="SidebarPanel"
-            Classes="Panel"
-            Width="240"
-            MinWidth="150"
-            MaxWidth="400"
-            Margin="12,12,0,12"
+            Classes="SidebarRail"
+            Width="228"
+            MinWidth="170"
+            MaxWidth="380"
             IsVisible="{Binding IsSidebarVisible}">
       <!-- The whole sidebar scrolls when its sections hold more than the window; the channel list scrolls on its own -->
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-      <DockPanel Margin="10">
+      <DockPanel Margin="10,12">
+      <!-- Primary Navigation inside Unified Rail (Direction A: Cinema Vault) -->
+      <StackPanel DockPanel.Dock="Top"
+                  Spacing="3"
+                  Margin="0,0,0,14"
+                  IsVisible="{Binding ShowUnifiedRailNav}">
+        <Button Classes="RailNavButton Active"
+                AutomationProperties.Name="Library"
+                Command="{Binding NavigateToShellSectionCommand}"
+                CommandParameter="Library">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <PathIcon Grid.Column="0" Data="{StaticResource IconLibrary}" Width="15" Height="15"
+                      Foreground="{DynamicResource AccentBrush}"/>
+            <TextBlock Grid.Column="1" Text="Library" VerticalAlignment="Center"/>
+          </Grid>
+        </Button>
+        <Button Classes="RailNavButton"
+                AutomationProperties.Name="Queue"
+                Command="{Binding NavigateToShellSectionCommand}"
+                CommandParameter="Queue">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <PathIcon Grid.Column="0" Data="{StaticResource IconQueue}" Width="15" Height="15"/>
+            <TextBlock Grid.Column="1" Text="Queue" VerticalAlignment="Center"/>
+            <Border Grid.Column="2" Classes="CountPill Live" IsVisible="{Binding HasShellActiveQueueCount}">
+              <TextBlock Text="{Binding ShellActiveQueueCount}"/>
+            </Border>
+          </Grid>
+        </Button>
+        <Button Classes="RailNavButton"
+                AutomationProperties.Name="Subscriptions"
+                Command="{Binding NavigateToShellSectionCommand}"
+                CommandParameter="Subscriptions">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <PathIcon Grid.Column="0" Data="{StaticResource IconSubscriptions}" Width="15" Height="15"/>
+            <TextBlock Grid.Column="1" Text="Subscriptions" VerticalAlignment="Center"/>
+            <Border Grid.Column="2" Classes="CountPill"
+                    IsVisible="{Binding ShellSubscriptionsCount, Converter={StaticResource GreaterThanZeroConverter}}">
+              <TextBlock Text="{Binding ShellSubscriptionsCount}"/>
+            </Border>
+          </Grid>
+        </Button>
+        <Separator Margin="6,8,6,0"/>
+      </StackPanel>
       <!-- Library section: system views like Tartube's system folders, with counts -->
       <Expander DockPanel.Dock="Top"
                 x:Name="SystemViewsSection"
-                Header="Library"
+                Header="SYSTEM VIEWS"
                 IsExpanded="{Binding IsSystemViewsSectionOpen}"
                 ToolTip.Tip="New, watch later, bookmarks and other views of the whole library"
                 HorizontalAlignment="Stretch"
@@ -318,7 +359,7 @@
     <Thumb Grid.Column="1"
            x:Name="SidebarHandle"
            AutomationProperties.Name="Resize channels panel"
-           Width="12"
+           Width="6"
            Cursor="SizeWestEast"
            DragDelta="SidebarHandle_DragDelta"
            IsVisible="{Binding IsSidebarVisible}">
@@ -329,61 +370,130 @@
       </Thumb.Template>
     </Thumb>
 
-    <!-- Main Content Area -->
-    <Grid Grid.Column="2" RowDefinitions="Auto,Auto,Auto,*,Auto">
-    <!-- Header with Search and Filters -->
-    <Border Grid.Row="0" Classes="Panel" Padding="10" Margin="12,12,12,8">
-    <StackPanel Spacing="10">
-    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto">
-      <!-- Sidebar Toggle Button -->
-      <Button Grid.Column="0"
-              Command="{Binding ToggleSidebarCommand}"
-              VerticalAlignment="Center"
-              Margin="0,0,10,0"
-              ToolTip.Tip="Toggle channels panel">
-        <PathIcon Data="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"
-                  Width="18" Height="18" />
-      </Button>
+    <!-- Main Content Area + Collapsible Right Video Inspector -->
+    <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
+    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+    <!-- Toolbar Band (Two-row layout so controls never collide even when the Inspector drawer is open) -->
+    <Border Grid.Row="0" Classes="ToolbarBand" Padding="14,8">
+    <StackPanel Spacing="8">
+    <!-- Row 1: View Heading + Quick Actions on Left, Library Tools + View Toggle + Inspector on Right -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Command="{Binding ToggleSidebarCommand}"
+                Classes="SmallIconButton"
+                Width="28" Height="28"
+                Margin="0,0,6,0"
+                ToolTip.Tip="Toggle sidebar">
+          <PathIcon Data="M3 5v14h18V5H3zm6 12H5V7h4v10zm10 0h-8V7h8v10z"
+                    Width="15" Height="15" />
+        </Button>
 
-      <!-- View Mode Toggle Button -->
-      <Button Grid.Column="1"
-              Command="{Binding ToggleViewModeCommand}"
-              VerticalAlignment="Center"
-              Margin="0,0,10,0"
-              ToolTip.Tip="Toggle between list and gallery view">
-        <PathIcon Data="{Binding CurrentViewMode, Converter={StaticResource ViewModeToIconConverter}}"
-                  Width="18" Height="18" />
-      </Button>
+        <TextBlock Text="{Binding ActiveHeadingTitle}"
+                   FontSize="14"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   VerticalAlignment="Center"
+                   Margin="0,0,8,0"/>
 
-      <!-- Selection Mode Toggle Button -->
-      <ToggleButton Grid.Column="2"
-                    IsChecked="{Binding IsSelectionMode}"
-                    VerticalAlignment="Center"
-                    Margin="0,0,10,0"
-                    ToolTip.Tip="Toggle selection mode">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <PathIcon Data="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
-                    Width="18" Height="18" />
-          <TextBlock Text="Select" IsVisible="{Binding !IsSelectionMode}" />
-          <TextBlock Text="Cancel" IsVisible="{Binding IsSelectionMode}" />
-        </StackPanel>
-      </ToggleButton>
+        <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
 
-      <!-- Search Box, its syntax and the advanced filters -->
-      <Grid Grid.Column="3" ColumnDefinitions="*,Auto,Auto" Margin="0,0,10,0" VerticalAlignment="Center">
+        <!-- Selection / Manage Mode Toggle -->
+        <ToggleButton Classes="ChipButton"
+                      IsChecked="{Binding IsSelectionMode}"
+                      Margin="0,0,4,0"
+                      ToolTip.Tip="Batch manage videos">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <PathIcon Data="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
+                      Width="13" Height="13" />
+            <TextBlock Text="Manage" FontSize="12" IsVisible="{Binding !IsSelectionMode}" />
+            <TextBlock Text="Done" FontSize="12" IsVisible="{Binding IsSelectionMode}" />
+          </StackPanel>
+        </ToggleButton>
+
+        <Button Classes="ChipButton"
+                Command="{Binding OpenLibraryFolderCommand}"
+                ToolTip.Tip="Open library folder on disk">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="13" Height="13"/>
+            <TextBlock Text="Open Folder" FontSize="12"/>
+          </StackPanel>
+        </Button>
+      </WrapPanel>
+
+      <!-- Right: Scan Files, Find Duplicates, Grid/List Segmented Toggle, Inspector Toggle, Refresh -->
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Classes="ChipButton"
+                Command="{Binding ScanFilesCommand}"
+                ToolTip.Tip="Scan for video files on disk">
+          <TextBlock Text="Scan Files" FontSize="12"/>
+        </Button>
+        <Button Classes="ChipButton"
+                Content="Find Duplicates"
+                Command="{Binding FindDuplicatesCommand}"
+                ToolTip.Tip="The same video more than once in the library"/>
+
+        <!-- Segmented Grid | List View Toggle -->
+        <Border Classes="SegmentedGroup">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button Classes="SegmentedButton"
+                    Classes.Active="{Binding IsGridViewMode}"
+                    Command="{Binding SetGridViewModeCommand}"
+                    ToolTip.Tip="Grid view"
+                    AutomationProperties.Name="Grid view">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <PathIcon Data="M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z"
+                          Width="11" Height="11"/>
+                <TextBlock Text="Grid" FontSize="11"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="SegmentedButton"
+                    Classes.Active="{Binding IsListViewMode}"
+                    Command="{Binding SetListViewModeCommand}"
+                    ToolTip.Tip="List view"
+                    AutomationProperties.Name="List view">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <PathIcon Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+                          Width="11" Height="11"/>
+                <TextBlock Text="List" FontSize="11"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Border>
+
+        <ToggleButton Classes="ChipButton"
+                      IsChecked="{Binding IsInspectorOpen}"
+                      ToolTip.Tip="Toggle video inspector panel"
+                      AutomationProperties.Name="Inspector">
+          <TextBlock Text="Inspector" FontSize="12"/>
+        </ToggleButton>
+
+        <Button Classes="SmallIconButton"
+                Width="28" Height="28"
+                Command="{Binding RefreshCommand}"
+                ToolTip.Tip="Refresh library">
+          <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" Width="14" Height="14" />
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- Row 2: Search, Filters, Sort & Show Dropdowns -->
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <Grid Grid.Column="0" ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
         <TextBox Grid.Column="0"
                  x:Name="SearchBox"
                  AutomationProperties.Name="Search videos..."
                  Text="{Binding SearchQuery}"
                  Watermark="Search videos..."
+                 MinHeight="28" Height="28" FontSize="12" Padding="8,4"
                  VerticalAlignment="Center" />
         <Button Grid.Column="1"
                 x:Name="SearchHelpButton"
                 AutomationProperties.Name="Search syntax help"
                 ToolTip.Tip="How to search"
                 Content="?"
+                MinHeight="28" Height="28"
                 Margin="4,0,0,0"
-                Padding="10,4"
+                Padding="8,2"
                 VerticalAlignment="Center">
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
@@ -406,19 +516,21 @@
                 Command="{Binding Filters.ToggleCommand}"
                 Content="{Binding Filters.ButtonLabel}"
                 ToolTip.Tip="Filter by uploader, length, file size, dates, quality and format"
+                MinHeight="28" Height="28" FontSize="12"
                 Margin="4,0,0,0"
-                Padding="10,4"
+                Padding="9,2"
                 VerticalAlignment="Center" />
       </Grid>
 
       <!-- Sort Dropdown and Direction -->
-      <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
         <ComboBox x:Name="SortComboBox"
                   AutomationProperties.Name="Sort by"
                   SelectedValue="{Binding SelectedSort}"
                   SelectedValueBinding="{Binding Tag, DataType=ComboBoxItem}"
                   VerticalAlignment="Center"
-                  MinWidth="160">
+                  MinHeight="28" Height="28" FontSize="12" Padding="8,2"
+                  MinWidth="148">
           <ComboBoxItem Content="Date Downloaded" Tag="{x:Static repositories:VideoSortBy.DateDownloaded}" />
           <ComboBoxItem Content="Date Created" Tag="{x:Static repositories:VideoSortBy.DateCreated}" />
           <ComboBoxItem Content="Title" Tag="{x:Static repositories:VideoSortBy.Title}" />
@@ -429,31 +541,26 @@
           <ComboBoxItem Content="Relevance" Tag="{x:Static repositories:VideoSortBy.Relevance}"
                         IsVisible="{Binding HasSearchText}" />
         </ComboBox>
-        <!-- Sort Direction Toggle -->
         <ToggleButton Classes="TwoState"
                       IsChecked="{Binding SortDescending}"
                       VerticalAlignment="Center"
                       Margin="4,0,0,0"
-                      Padding="6,4"
+                      MinHeight="28" Height="28" Padding="6,2"
                       ToolTip.Tip="Toggle sort direction (Ascending/Descending)">
           <Panel>
-            <!-- Descending icon (arrow down) - shown when SortDescending=true -->
-            <PathIcon Data="M7 10l5 5 5-5z" Width="14" Height="14"
-                      IsVisible="{Binding SortDescending}" />
-            <!-- Ascending icon (arrow up) - shown when SortDescending=false -->
-            <PathIcon Data="M7 14l5-5 5 5z" Width="14" Height="14"
-                      IsVisible="{Binding !SortDescending}" />
+            <PathIcon Data="M7 10l5 5 5-5z" Width="13" Height="13" IsVisible="{Binding SortDescending}" />
+            <PathIcon Data="M7 14l5-5 5 5z" Width="13" Height="13" IsVisible="{Binding !SortDescending}" />
           </Panel>
         </ToggleButton>
       </StackPanel>
 
       <!-- Status Filter -->
-      <ComboBox Grid.Column="5"
+      <ComboBox Grid.Column="2"
                 x:Name="StatusFilterComboBox"
                 AutomationProperties.Name="Show"
-                Margin="0,0,10,0"
                 VerticalAlignment="Center"
-                MinWidth="150"
+                MinHeight="28" Height="28" FontSize="12" Padding="8,2"
+                MinWidth="136"
                 SelectedIndex="0"
                 SelectionChanged="StatusFilterComboBox_SelectionChanged">
         <ComboBoxItem Content="All Videos" Tag="All" />
@@ -475,30 +582,6 @@
         <ComboBoxItem Content="Recent" Tag="Recent" />
         <ComboBoxItem Content="Unsorted" Tag="Unsorted" />
       </ComboBox>
-
-      <!-- Scan Files and Find duplicates -->
-      <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" Margin="0,0,10,0">
-      <Button Command="{Binding ScanFilesCommand}"
-              VerticalAlignment="Center"
-              ToolTip.Tip="Scan for video files on disk">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <PathIcon Data="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5z" Width="16" Height="16"/>
-          <TextBlock Text="Scan Files" />
-        </StackPanel>
-      </Button>
-      <Button Content="Find duplicates"
-              Command="{Binding FindDuplicatesCommand}"
-              VerticalAlignment="Center"
-              ToolTip.Tip="The same video more than once in the library"/>
-      </StackPanel>
-
-      <!-- Refresh Button -->
-      <Button Grid.Column="7"
-              Command="{Binding RefreshCommand}"
-              VerticalAlignment="Center"
-              ToolTip.Tip="Refresh library">
-        <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" Width="16" Height="16" />
-      </Button>
     </Grid>
 
     <!-- Advanced filters: applied to the list below -->
@@ -648,8 +731,68 @@
       </Grid>
     </Border>
 
+    <!-- Featured Cinema Hero Banner (Direction A: Cinema Vault) -->
+    <Border Grid.Row="3"
+            x:Name="FeaturedCinemaBanner"
+            Classes="FeaturedBanner"
+            Margin="16,14,16,0"
+            IsVisible="{Binding ShowFeaturedBanner}">
+      <Grid Height="148">
+        <!-- Backdrop Thumbnail -->
+        <Image asyncImageLoader:ImageLoader.Source="{Binding FeaturedVideo.ThumbnailDisplay}"
+               Stretch="UniformToFill"
+               IsVisible="{Binding FeaturedVideo.ThumbnailDisplay, Converter={StaticResource IsHttpUrlConverter}}"/>
+        <Image behaviors:LocalImage.Path="{Binding FeaturedVideo.ThumbnailDisplay}"
+               Stretch="UniformToFill"
+               IsVisible="{Binding FeaturedVideo.ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}"/>
+
+        <!-- Cinematic Dark Scrim for readable typography over any thumbnail -->
+        <Border>
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+              <GradientStop Offset="0" Color="#E60D0C10"/>
+              <GradientStop Offset="0.58" Color="#A60D0C10"/>
+              <GradientStop Offset="1" Color="#66141320"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+
+        <Grid ColumnDefinitions="*,Auto" Margin="20,18" VerticalAlignment="Bottom">
+          <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Bottom">
+            <TextBlock Text="{Binding FeaturedEyebrow}"
+                       FontSize="10"
+                       FontWeight="Bold"
+                       LetterSpacing="1.2"
+                       Foreground="{DynamicResource AccentEdgeBrush}"/>
+            <TextBlock Text="{Binding FeaturedVideo.Title}"
+                       FontSize="18"
+                       FontWeight="SemiBold"
+                       Foreground="White"
+                       TextTrimming="CharacterEllipsis"
+                       MaxLines="1"/>
+            <TextBlock Text="{Binding LibrarySummaryText}"
+                       FontSize="12"
+                       Foreground="#D4D2DA"/>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="16,0,0,0">
+            <Button Classes="PrimaryButton"
+                    Click="PlayFeaturedVideo"
+                    Padding="14,7"
+                    CornerRadius="7"
+                    IsEnabled="{Binding FeaturedVideo.FilePath, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <PathIcon Data="M8 5v14l11-7z" Width="13" Height="13"/>
+                <TextBlock Text="{Binding FeaturedCtaLabel}" FontSize="12"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Border>
+
     <!-- Video Library - List and Gallery Views -->
-    <Border Grid.Row="3" Margin="12,0,0,0">
+    <Border Grid.Row="4" Margin="16,12,0,0">
       <Grid>
         <!-- What a drag would do, while dragging -->
         <Border x:Name="DragHintBanner"
@@ -1091,12 +1234,14 @@
 
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="models:Video">
-                <!-- Gallery Card -->
-                <Border Classes="Card"
-                        Width="224"
-                        Height="208"
+                <!-- Gallery Card (Adapts cleanly to Cinema Vault A, Archival Deck B, and Studio C) -->
+                <Border Classes="VaultCard"
+                        Classes.Archival="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).IsArchivalDeckLayout}"
+                        Width="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).CardWidth}"
+                        Height="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).CardHeight}"
                         Padding="0"
                         Margin="0,0,12,12"
+                        PointerPressed="GalleryCard_PointerPressed"
                         ClipToBounds="True">
                   <Border.ContextMenu>
                     <ContextMenu>
@@ -1454,17 +1599,24 @@
       </Grid>
     </Border>
 
-    <!-- Footer with Pagination -->
-    <Border Grid.Row="4" Classes="Panel" Padding="12,8" Margin="12,4,12,12">
+    <!-- Footer with Pagination & Docked Quick-Action Bar (Direction B dock style) -->
+    <Border Grid.Row="5" Classes="QuickActionDock">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- Left: Video count -->
-        <TextBlock Grid.Column="0"
-                   VerticalAlignment="Center"
-                   FontSize="13"
-                   Foreground="{DynamicResource TextPrimaryBrush}">
-          <Run Text="{Binding TotalCount}" FontWeight="SemiBold" />
-          <Run Text="videos" />
-        </TextBlock>
+        <!-- Left: Video count + Archival quick actions -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock VerticalAlignment="Center"
+                     FontSize="12"
+                     Foreground="{DynamicResource TextSecondaryBrush}">
+            <Run Text="{Binding TotalCount}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <Run Text="videos" />
+          </TextBlock>
+
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowDockedQuickBar}">
+            <Rectangle Width="1" Height="14" Fill="{DynamicResource BorderBrush}" Margin="4,0" VerticalAlignment="Center"/>
+            <Button Classes="ChipButton" Content="Scan Files" Command="{Binding ScanFilesCommand}" MinHeight="24" Padding="8,2"/>
+            <Button Classes="ChipButton" Content="Open Folder" Command="{Binding OpenLibraryFolderCommand}" MinHeight="24" Padding="8,2"/>
+          </StackPanel>
+        </StackPanel>
 
         <!-- Center: Pagination Controls -->
         <StackPanel Grid.Column="1"
@@ -1540,7 +1692,7 @@
     </Border>
 
     <!-- Add to queue on an upcoming or live stream: record it instead? -->
-    <Border Grid.Row="0" Grid.RowSpan="5"
+    <Border Grid.Row="0" Grid.RowSpan="6"
             x:Name="LivestreamQueueDialog"
             Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsLivestreamQueueConfirmOpen}">
@@ -1574,7 +1726,7 @@
     </Border>
 
     <!-- Remove Confirmation Dialog -->
-    <Border Grid.Row="0" Grid.RowSpan="5"
+    <Border Grid.Row="0" Grid.RowSpan="6"
             x:Name="DeleteConfirmDialog"
             Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsDeleteConfirmOpen}">
@@ -1609,7 +1761,7 @@
     </Border>
 
     <!-- Remove Channel Confirmation Dialog -->
-    <Border Grid.Row="0" Grid.RowSpan="5"
+    <Border Grid.Row="0" Grid.RowSpan="6"
             Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsRemoveChannelConfirmOpen}">
       <Border Classes="Dialog"
@@ -1643,7 +1795,7 @@
     </Border>
 
     <!-- Loading Overlay -->
-    <Border Grid.Row="0" Grid.RowSpan="5"
+    <Border Grid.Row="0" Grid.RowSpan="6"
             Background="{DynamicResource OverlayBackgroundBrush}"
             IsVisible="{Binding IsLoading}">
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -1653,7 +1805,149 @@
                    HorizontalAlignment="Center" />
       </StackPanel>
     </Border>
-  </Grid>  <!-- End of Main Content Area Grid -->
+  </Grid>  <!-- End of Main Library Column -->
+
+  <!-- Collapsible Right Video Inspector Drawer (Direction A: Cinema Vault & Direction C: Studio; toggleable in B) -->
+  <Border Grid.Column="1"
+          x:Name="VideoInspectorPanel"
+          Classes="InspectorPanel"
+          Width="288"
+          IsVisible="{Binding ShowInspectorPanel}">
+    <Grid RowDefinitions="Auto,*">
+      <!-- Inspector Header -->
+      <Border Grid.Row="0"
+              Padding="14,10"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Text="INSPECTOR" Classes="NavGroupLabel" Margin="0" VerticalAlignment="Center"/>
+          <Button Grid.Column="1"
+                  Classes="SmallIconButton"
+                  Width="24" Height="24"
+                  Command="{Binding ToggleInspectorCommand}"
+                  ToolTip.Tip="Close inspector"
+                  AutomationProperties.Name="Close inspector">
+            <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="11" Height="11"/>
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- Inspector Body -->
+      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="14" Spacing="12">
+          <!-- Preview Thumbnail -->
+          <Border Height="146"
+                  CornerRadius="8"
+                  ClipToBounds="True"
+                  Background="{DynamicResource InputBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1">
+            <Panel>
+              <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
+                        Width="32" Height="32"
+                        Foreground="{DynamicResource TextTertiaryBrush}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Image asyncImageLoader:ImageLoader.Source="{Binding InspectorVideo.ThumbnailDisplay}"
+                     Stretch="UniformToFill"
+                     IsVisible="{Binding InspectorVideo.ThumbnailDisplay, Converter={StaticResource IsHttpUrlConverter}}"/>
+              <Image behaviors:LocalImage.Path="{Binding InspectorVideo.ThumbnailDisplay}"
+                     Stretch="UniformToFill"
+                     IsVisible="{Binding InspectorVideo.ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}"/>
+            </Panel>
+          </Border>
+
+          <!-- Title & Uploader -->
+          <StackPanel Spacing="3">
+            <TextBlock Text="{Binding InspectorVideo.Title}"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       TextWrapping="Wrap"
+                       MaxLines="3"/>
+            <TextBlock Text="{Binding InspectorVideo.Uploader}"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding InspectorVideo.Uploader, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          </StackPanel>
+
+          <!-- Primary Offline Playback Actions -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <Button Grid.Column="0"
+                    Classes="PrimaryButton"
+                    Click="PlayInspectorVideo"
+                    HorizontalAlignment="Stretch"
+                    IsEnabled="{Binding InspectorVideo.FilePath, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
+                <PathIcon Data="M8 5v14l11-7z" Width="13" Height="13"/>
+                <TextBlock Text="Play Offline" FontSize="12"/>
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="1"
+                    Classes="ChromePillButton"
+                    Width="34" Height="32" Padding="0"
+                    Command="{Binding OpenVideoFolderCommand}"
+                    CommandParameter="{Binding InspectorVideo}"
+                    IsEnabled="{Binding InspectorVideo.FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
+                    ToolTip.Tip="Reveal in folder">
+              <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="14" Height="14"/>
+            </Button>
+          </Grid>
+
+          <!-- Structured Media Spec Card -->
+          <Border Background="{DynamicResource SecondaryBackgroundBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="12">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding InspectorVideo.Quality, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Grid.Column="0" Text="Quality" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Quality}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding InspectorVideo.Format, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Grid.Column="0" Text="Format" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Format}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding InspectorVideo.Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Grid.Column="0" Text="Duration" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding InspectorVideo.FileSizeBytes, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Grid.Column="0" Text="File Size" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.FileSizeBytes, Converter={StaticResource FileSizeConverter}}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Status" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Status}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding InspectorVideo.IsPartlyWatched}">
+                <TextBlock Grid.Column="0" Text="Progress" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.WatchPercent, StringFormat='{}{0:F0}%'}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Quick Actions -->
+          <StackPanel Spacing="6">
+            <Button Classes="ChromePillButton"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding ToggleFavoriteCommand}"
+                    CommandParameter="{Binding InspectorVideo}">
+              <TextBlock Text="Toggle Favorite" FontSize="12"/>
+            </Button>
+            <Button Classes="ChromePillButton"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding ShowVideoDetailsCommand}"
+                    CommandParameter="{Binding InspectorVideo}">
+              <TextBlock Text="Full Video Info…" FontSize="12"/>
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Border>
+  </Grid>  <!-- End of Main Content + Inspector Grid -->
 
     <!-- Choose a library folder for videos -->
     <Border Grid.Column="0" Grid.ColumnSpan="3"

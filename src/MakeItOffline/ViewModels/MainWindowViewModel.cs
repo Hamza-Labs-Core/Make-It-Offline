@@ -29,6 +29,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly IDbContextFactory<MakeItOfflineDbContext> _contextFactory;
     private readonly LibraryViewModel _libraryViewModel;
     private readonly SubscriptionsViewModel _subscriptionsViewModel;
+    private readonly BackgroundPollingService? _pollingService;
     // The Schedules tab of Subscriptions; a field so that the command line finds it while the tab is not shown
     private readonly ScheduledDownloadViewModel? _scheduledDownloadViewModel;
 
@@ -78,6 +79,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsLibraryActive))]
     [NotifyPropertyChangedFor(nameof(IsQueueActive))]
     [NotifyPropertyChangedFor(nameof(IsSubscriptionsActive))]
+    [NotifyPropertyChangedFor(nameof(ShowMainLeftRail))]
     private string _currentView = "Downloads";
 
     [ObservableProperty]
@@ -450,6 +452,7 @@ public partial class MainWindowViewModel : ViewModelBase
         if (section is null or Models.SettingsSection.General)
         {
             SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == Settings.Theme) ?? SelectedTheme;
+            ApplyLayoutFromSettings(save: false);
         }
     }
 
@@ -612,6 +615,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Initialize subscriptions view model
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
+        _pollingService = pollingService;
         _scheduledDownloadViewModel = schedules;
         // Checks from the Subscriptions screen judge the download rules too
         var checkRunner = new ChannelCheckRunner(subscriptionService, App.ServiceProvider?.GetService<IDownloadRuleService>(), downloadQueueManager, Settings);
@@ -664,6 +668,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Set default view
         _currentContentViewModel = _libraryViewModel;
         _currentView = "Library";
+        InitializeUiRedesignShell();
 
         _logger.LogInformation("MainWindowViewModel initialized via DI");
     }
@@ -704,6 +709,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var playlistRepo = new Data.Repositories.PlaylistRepository(_contextFactory);
         var subscriptionService = new Services.SubscriptionService(channelRepo, playlistRepo, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
+        _pollingService = pollingService;
         _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>());
         _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
@@ -752,6 +758,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // Set default view to Library
         _currentContentViewModel = _libraryViewModel;
         _currentView = "Library";
+        InitializeUiRedesignShell();
 
         // Load settings asynchronously and recreate service
         _ = InitializeAsync();
@@ -886,6 +893,7 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             Settings = await _settingsService.LoadSettingsAsync();
+            ApplyLayoutFromSettings(save: false);
         }
         catch (Exception ex)
         {
@@ -918,6 +926,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var currentThemeId = Settings?.Theme ?? "ClassicDark";
         SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == currentThemeId)
                         ?? AvailableThemes.FirstOrDefault(t => t.Id == "ClassicDark");
+        NotifyThemeDisplayChanged();
 
         _logger.LogInformation("Theme service initialized. Current theme: {Theme}", SelectedTheme?.Id);
     }
@@ -927,6 +936,8 @@ public partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     partial void OnSelectedThemeChanged(ThemeInfo? value)
     {
+        NotifyThemeDisplayChanged();
+
         if (value == null || _themeService == null)
             return;
 

@@ -55,6 +55,32 @@ public partial class LibraryView : UserControl
         }
     }
 
+    private async void PlayFeaturedVideo(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LibraryViewModel { FeaturedVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+        {
+            await PlayerWindow.ShowAsync(owner, video);
+            await library.RefreshCurrentPageAsync();
+        }
+    }
+
+    private async void PlayInspectorVideo(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LibraryViewModel { InspectorVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+        {
+            await PlayerWindow.ShowAsync(owner, video);
+            await library.RefreshCurrentPageAsync();
+        }
+    }
+
+    private void GalleryCard_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: Video video } && DataContext is LibraryViewModel library)
+        {
+            library.SelectedVideo = video;
+        }
+    }
+
     private void OpenInDefaultPlayer(object? sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { CommandParameter: Video video } && DataContext is LibraryViewModel library)
