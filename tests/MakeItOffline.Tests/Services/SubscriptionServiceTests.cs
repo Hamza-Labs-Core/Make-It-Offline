@@ -742,6 +742,97 @@ public class SubscriptionServiceTests : IDisposable
         });
     }
 
+    private static VideoData ChannelPage(params string[] videoIds) => new()
+    {
+        Title = "Duplicates - Videos",
+        Channel = "Duplicates",
+        Description = "Talks about medicine",
+        ChannelID = "UCduplicates00000000000",
+        ChannelFollowerCount = 1234,
+        Thumbnails =
+        [
+            new ThumbnailData { ID = "0", Url = "http://127.0.0.1:9/banner.jpg", Width = 1060, Height = 175 },
+            new ThumbnailData { ID = "7", Url = "http://127.0.0.1:9/avatar900.jpg", Width = 900, Height = 900 },
+            new ThumbnailData { ID = "avatar_uncropped", Url = "http://127.0.0.1:9/avatar.jpg" }
+        ],
+        Entries = videoIds.Select(id => new VideoData { ID = id, Title = $"Video {id}" }).ToArray()
+    };
+
+    [Theory]
+    [InlineData(ChannelCheck.Background)]
+    [InlineData(ChannelCheck.Details)]
+    [InlineData(ChannelCheck.Streaming)]
+    public async Task CheckChannel_ShouldFillInTheChannelsMissingDetails(ChannelCheck check)
+    {
+        var channel = await AddChannelAsync();
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (_, _, _) => Task.FromResult(new RunResult<VideoData>(true, [], ChannelPage("aaaaaaaaaaa")))
+        };
+        var service = new SubscriptionService(_channelRepository, _playlistRepository, _videoRepository, _settings, runner);
+
+        await RunCheckAsync(service, check, channel.Id);
+
+        var saved = (await _channelRepository.GetByIdAsync(channel.Id))!;
+        saved.Description.Should().Be("Talks about medicine");
+        saved.ChannelId.Should().Be("UCduplicates00000000000");
+        saved.SubscriberCount.Should().Be(1234);
+        saved.ThumbnailUrl.Should().Be("http://127.0.0.1:9/avatar.jpg", "a channel's picture is its avatar, not a banner");
+        saved.Name.Should().Be("Duplicates", "a check never renames a channel");
+    }
+
+    [Fact]
+    public async Task CheckChannel_ShouldKeepTheDetailsTheChannelAlreadyHas()
+    {
+        var channel = await AddChannelAsync();
+        channel.Description = "Mine";
+        channel.ThumbnailUrl = "https://example.com/mine.jpg";
+        channel.ChannelId = "UCmine";
+        await _channelRepository.UpdateAsync(channel);
+        var runner = new FakeYtDlpRunner
+        {
+            FetchHandler = (_, _, _) => Task.FromResult(new RunResult<VideoData>(true, [], ChannelPage("aaaaaaaaaaa")))
+        };
+        var service = new SubscriptionService(_channelRepository, _playlistRepository, _videoRepository, _settings, runner);
+
+        await service.CheckChannelForNewVideosAsync(channel.Id);
+
+        var saved = (await _channelRepository.GetByIdAsync(channel.Id))!;
+        saved.Description.Should().Be("Mine");
+        saved.ThumbnailUrl.Should().Be("https://example.com/mine.jpg");
+        saved.ChannelId.Should().Be("UCmine");
+        saved.SubscriberCount.Should().Be(1234, "the follower count is always the latest");
+    }
+
+    [Fact]
+    public void FillMissingDetails_ShouldNotSetAPictureAddressForAChannelCheckedThroughAVpn()
+    {
+        var channel = new Channel { Url = "https://youtube.com/@x", Name = "X", VpnRoute = "Proton 1" };
+
+        var filled = SubscriptionService.FillMissingDetails(channel, ChannelPage());
+
+        channel.ThumbnailUrl.Should().BeNull();
+        filled.Should().Contain(nameof(Channel.Description));
+    }
+
+    [Fact]
+    public void ChannelPicture_ShouldBeTheLargestSquareThumbnailWhenThereIsNoUncroppedAvatar()
+    {
+        var data = new VideoData
+        {
+            Thumbnails =
+            [
+                new ThumbnailData { ID = "0", Url = "https://x/banner", Width = 2560, Height = 424 },
+                new ThumbnailData { ID = "1", Url = "https://x/small", Width = 88, Height = 88 },
+                new ThumbnailData { ID = "2", Url = "https://x/large", Width = 900, Height = 900 }
+            ]
+        };
+
+        SubscriptionService.ChannelPicture(data).Should().Be("https://x/large");
+        SubscriptionService.ChannelPicture(new VideoData()).Should().BeNull();
+        SubscriptionService.ChannelPicture(new VideoData { Thumbnail = "https://x/one" }).Should().Be("https://x/one");
+    }
+
     private static async Task<Video[]> RunCheckAsync(SubscriptionService service, ChannelCheck check, int channelId)
     {
         return check switch

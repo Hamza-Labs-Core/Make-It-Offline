@@ -298,6 +298,51 @@ public sealed class AppFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// A channel whose two videos are in the library but not marked downloaded, with its folder holding one of them
+    /// finished (found by the ID in its .info.json) and the other only half downloaded. Returns the finished file.
+    /// </summary>
+    public async Task<string> SeedChannelWithFilesOnDiskAsync(string channelName)
+    {
+        var folder = Path.Combine(Root, "Backup", channelName);
+        Directory.CreateDirectory(folder);
+        var finished = Path.Combine(folder, "An older name of the talk.webm");
+        await File.WriteAllTextAsync(finished, "video");
+        await File.WriteAllTextAsync(Path.Combine(folder, "An older name of the talk.info.json"), "{\"id\": \"scanfound01\"}");
+        await File.WriteAllTextAsync(Path.Combine(folder, $"{channelName} unfinished.f313.webm"), "piece");
+        await File.WriteAllTextAsync(Path.Combine(folder, $"{channelName} unfinished.f251.webm.part"), "piece");
+
+        await using var context = OpenDatabase();
+        var channel = new Channel
+        {
+            Url = $"https://www.youtube.com/@{Guid.NewGuid():N}",
+            Name = channelName,
+            IsSubscribed = true,
+            DownloadFolder = folder,
+            LastChecked = DateTime.UtcNow,
+            CreatedAt = DateTime.UtcNow
+        };
+        context.Channels.Add(channel);
+        context.Videos.Add(new Video
+        {
+            Url = "https://www.youtube.com/watch?v=scanfound01",
+            Title = $"{channelName} talk",
+            Channel = channel,
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+        context.Videos.Add(new Video
+        {
+            Url = "https://www.youtube.com/watch?v=scanmissing",
+            Title = $"{channelName} unfinished",
+            Channel = channel,
+            Status = DownloadStatus.Queued,
+            CreatedAt = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+        return finished;
+    }
+
+    /// <summary>
     /// Makes the library folder <paramref name="folderName"/> (inside <paramref name="parent"/> when given) if it is
     /// missing, and puts the video called <paramref name="title"/> in it. Returns the video's id, or 0 without a title.
     /// </summary>

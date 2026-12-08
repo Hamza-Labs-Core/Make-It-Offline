@@ -240,8 +240,107 @@ public class SubscriptionService : ISubscriptionService
             ID = first.ID,
             Title = first.Title,
             ResultType = first.ResultType,
+            Description = first.Description,
+            Channel = first.Channel,
+            ChannelID = first.ChannelID,
+            UploaderID = first.UploaderID,
+            ChannelFollowerCount = first.ChannelFollowerCount,
+            Thumbnail = first.Thumbnail,
+            Thumbnails = first.Thumbnails,
             Entries = entries.ToArray()
         }), starts.ToArray());
+    }
+
+    /// <summary>
+    /// The channel's fetch for a check, and its missing details (description, picture, ID, followers) filled in from
+    /// what the fetch returned, so a channel added without them (by an import, say) gets them with its next check.
+    /// </summary>
+    private async Task<(RunResult<VideoData> Result, int[] Starts)> FetchChannelForCheckAsync(Channel channel)
+    {
+        var fetched = await FetchChannelWithStartsAsync(channel);
+        if (fetched.Result.Success && fetched.Result.Data != null)
+            await FillMissingChannelDetailsAsync(channel, fetched.Result.Data);
+        return fetched;
+    }
+
+    /// <summary>Saves the details of <paramref name="data"/> the channel does not have yet; best effort, never fails a check.</summary>
+    private async Task FillMissingChannelDetailsAsync(Channel channel, VideoData data)
+    {
+        try
+        {
+            var filled = FillMissingDetails(channel, data);
+            if (channel.VpnRoute == null && !HasLocalFile(channel.ThumbnailFilePath) && ChannelPicture(data) is { } picture)
+            {
+                var saved = await DownloadThumbnailAsync(picture, $"channel-{channel.ChannelId ?? channel.Id.ToString()}", channel.Name);
+                if (saved != null)
+                {
+                    channel.ThumbnailFilePath = saved;
+                    filled.Add(nameof(Channel.ThumbnailFilePath));
+                }
+            }
+
+            if (filled.Count == 0)
+                return;
+            await _channelRepository.UpdateAsync(channel);
+            _logger.LogInformation("Channel details filled in by a check: ChannelId={ChannelId}, Name={Name}, Filled={Filled}",
+                channel.Id, channel.Name, string.Join(",", filled));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Channel details not filled in: ChannelId={ChannelId}, Error={Error}", channel.Id, ex.Message);
+        }
+    }
+
+    private static bool HasLocalFile(string? path) => !string.IsNullOrWhiteSpace(path) && File.Exists(path);
+
+    /// <summary>
+    /// Sets the details the channel is missing from a fetch of it: its description, picture address (not for a
+    /// channel checked through a VPN, whose pictures are not loaded directly), YouTube ID, and follower count (always
+    /// the latest). Its name is never changed. Returns the names of what was set.
+    /// </summary>
+    internal static List<string> FillMissingDetails(Channel channel, VideoData data)
+    {
+        var filled = new List<string>();
+        if (string.IsNullOrWhiteSpace(channel.Description) && !string.IsNullOrWhiteSpace(data.Description))
+        {
+            channel.Description = data.Description;
+            filled.Add(nameof(Channel.Description));
+        }
+
+        if (string.IsNullOrWhiteSpace(channel.ChannelId) && (data.ChannelID ?? data.UploaderID) is { Length: > 0 } id)
+        {
+            channel.ChannelId = id;
+            filled.Add(nameof(Channel.ChannelId));
+        }
+
+        if (data.ChannelFollowerCount is long followers && channel.SubscriberCount != followers)
+        {
+            channel.SubscriberCount = followers;
+            filled.Add(nameof(Channel.SubscriberCount));
+        }
+
+        if (channel.VpnRoute == null && string.IsNullOrWhiteSpace(channel.ThumbnailUrl) && ChannelPicture(data) is { } picture)
+        {
+            channel.ThumbnailUrl = picture;
+            filled.Add(nameof(Channel.ThumbnailUrl));
+        }
+
+        return filled;
+    }
+
+    /// <summary>
+    /// The channel's picture in a fetch of it. yt-dlp gives a channel no single "thumbnail", only a list with its
+    /// banners and its avatar: the uncropped avatar, else the largest square one.
+    /// </summary>
+    internal static string? ChannelPicture(VideoData data)
+    {
+        if (!string.IsNullOrWhiteSpace(data.Thumbnail))
+            return data.Thumbnail;
+        var thumbnails = data.Thumbnails ?? [];
+        return thumbnails.FirstOrDefault(t => string.Equals(t.ID, "avatar_uncropped", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(t.Url))?.Url
+            ?? thumbnails.Where(t => t.Width is > 0 && t.Width == t.Height && !string.IsNullOrEmpty(t.Url))
+                .OrderByDescending(t => t.Width)
+                .FirstOrDefault()?.Url;
     }
 
     /// <summary>
@@ -851,7 +950,7 @@ public class SubscriptionService : ISubscriptionService
                 // Update channel with metadata
                 channel.Name = data.Title ?? data.Uploader ?? channel.Name;
                 channel.Description = data.Description;
-                channel.ThumbnailUrl = channel.VpnRoute == null ? data.Thumbnail : null;
+                channel.ThumbnailUrl = channel.VpnRoute == null ? ChannelPicture(data) : null;
                 channel.ChannelId = data.ChannelID ?? data.UploaderID;
 
                 // For channels, yt-dlp might return playlist data
@@ -957,7 +1056,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var (result, starts) = await FetchChannelWithStartsAsync(channel);
+            var (result, starts) = await FetchChannelForCheckAsync(channel);
             _logger.LogDebug("yt-dlp fetch completed for channel: ChannelId={ChannelId}, Success={Success}",
                 channelId, result.Success);
 
@@ -1064,7 +1163,7 @@ public class SubscriptionService : ISubscriptionService
         {
             // Fetch latest videos from channel using yt-dlp data fetch
             // Use options to fetch more than the first page
-            var (fetchResult, starts) = await FetchChannelWithStartsAsync(channel);
+            var (fetchResult, starts) = await FetchChannelForCheckAsync(channel);
 
             // Log yt-dlp output
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
@@ -1217,7 +1316,7 @@ public class SubscriptionService : ISubscriptionService
 
         try
         {
-            var (fetchResult, starts) = await FetchChannelWithStartsAsync(channel);
+            var (fetchResult, starts) = await FetchChannelForCheckAsync(channel);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -1995,7 +2094,6 @@ public class SubscriptionService : ISubscriptionService
                 var sanitizedChannel = SanitizeFolderName(channelName);
                 thumbsFolder = Path.Combine(thumbsFolder, sanitizedChannel);
             }
-            Directory.CreateDirectory(thumbsFolder);
 
             // Determine file extension from URL or default to .webp
             var extension = ".webp";
@@ -2020,6 +2118,7 @@ public class SubscriptionService : ISubscriptionService
             if (response.IsSuccessStatusCode)
             {
                 var bytes = await response.Content.ReadAsByteArrayAsync();
+                Directory.CreateDirectory(thumbsFolder);
                 await File.WriteAllBytesAsync(filePath, bytes);
                 _logger.LogDebug("Downloaded thumbnail: {Path} ({Size} bytes)", filePath, bytes.Length);
                 return filePath;

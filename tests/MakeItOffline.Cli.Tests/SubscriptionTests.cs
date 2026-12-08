@@ -37,7 +37,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("wait", "row:@recover", "--value", "3 videos");
         await database.Entry(channel).ReloadAsync();
         channel.LastCheckError.Should().BeNull();
-        await app.RunAsync("click", "row:@recover >> Unsubscribe");
+        await app.RunAsync("menu", "row:@recover >> More actions", "Unsubscribe");
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await SubscribeAsync("https://www.youtube.com/@profchan", "Fake profchan");
         try
         {
-            await app.RunAsync("click", "row:Fake profchan >> Download profile for Fake profchan");
+            await app.RunAsync("menu", "row:Fake profchan >> More actions for Fake profchan", "Download profile…");
             (await app.RunAsync("get", "Profile for downloads")).Should().Be("Use settings (no profile)");
             await app.RunAsync("set", "Profile for downloads", "Audio Only (MP3)");
             await app.RunAsync("click", "button:Save profile");
@@ -143,7 +143,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
                 channel.ExtraUrls.Should().BeNull("only the profile changes");
             }
 
-            await app.RunAsync("click", "row:Fake profchan >> View channel details");
+            await app.RunAsync("menu", "row:Fake profchan >> More actions for Fake profchan", "Details…");
             await app.RunAsync("wait", "text:Profile: Audio Only (MP3)");
             await app.RunAsync("click", "button:Close");
 
@@ -187,7 +187,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         try
         {
             await SubscribeAsync("https://www.youtube.com/playlist?list=nosponsor", "Fake nosponsor", "Playlists");
-            await app.RunAsync("click", "row:Fake nosponsor >> Download profile for Fake nosponsor");
+            await app.RunAsync("menu", "row:Fake nosponsor >> More actions for Fake nosponsor", "Download profile…");
             await app.RunAsync("set", "Profile for downloads", "No sponsors");
             await app.RunAsync("click", "button:Save profile");
             await app.RunAsync("wait", "row:Fake nosponsor", "--value", "Profile: No sponsors");
@@ -207,7 +207,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         {
             await app.RunAsync("open", "subscriptions");
             await app.RunAsync("click", "tab:Playlists");
-            await app.RunAsync("click", "row:Fake nosponsor >> Remove Fake nosponsor from library");
+            await app.RunAsync("menu", "row:Fake nosponsor >> More actions for Fake nosponsor", "Remove from library…");
             await app.RunAsync("click", "button:Remove");
             await app.RunAsync("wait", "row:Fake nosponsor", "--gone");
             await using var context = app.OpenDatabase();
@@ -243,7 +243,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     {
         await SubscribeAsync("https://www.youtube.com/@addme", "Fake addme");
 
-        await app.RunAsync("click", "row:Fake addme >> Unsubscribe");
+        await app.RunAsync("menu", "row:Fake addme >> More actions for Fake addme", "Unsubscribe");
         await app.RunAsync("wait", "row:Fake addme", "--gone");
     }
 
@@ -252,12 +252,12 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     {
         await SubscribeAsync("https://www.youtube.com/@removeme", "Fake removeme");
 
-        await app.RunAsync("click", "row:Fake removeme >> Remove Fake removeme from library");
+        await app.RunAsync("menu", "row:Fake removeme >> More actions for Fake removeme", "Remove from library…");
         (await app.RunAsync("text")).Should().Contain("Remove channel from library?");
         await app.RunAsync("click", "button:Cancel");
         await app.RunAsync("wait", "row:Fake removeme");
 
-        await app.RunAsync("click", "row:Fake removeme >> Remove Fake removeme from library");
+        await app.RunAsync("menu", "row:Fake removeme >> More actions for Fake removeme", "Remove from library…");
         await app.RunAsync("click", "button:Remove");
         await app.RunAsync("wait", "row:Fake removeme", "--gone");
     }
@@ -289,8 +289,8 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task Details_ShouldListTheVideos()
     {
-        await app.RunAsync("click", "row:Seeded channel >> View channel details");
-        (await app.RunAsync("text")).Should().Contain("videos in library").And.Contain("A seeded video 2");
+        await app.RunAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Details…");
+        (await app.RunAsync("text")).Should().Contain("in the library").And.Contain("A seeded video 2");
 
         await app.RunAsync("click", "button:Check for Videos");
         await app.RunAsync("click", "button:Close");
@@ -300,7 +300,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task Details_ShouldLeadToTheLibrary()
     {
-        await app.RunAsync("click", "row:Seeded channel >> View channel details");
+        await app.RunAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Details…");
         await app.RunAsync("click", "button:View in Library");
         await app.RunAsync("wait", "#VideoListBox");
         await app.RunAsync("click", "button:All Videos");
@@ -359,7 +359,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await SubscribeAsync("https://www.youtube.com/@renamed", "Fake renamed");
 
         // The old handle is gone; the channel now lives at a new one too
-        await app.RunAsync("click", "row:Fake renamed >> Edit channel URLs");
+        await app.RunAsync("menu", "row:Fake renamed >> More actions for Fake renamed", "Edit URLs…");
         await app.RunAsync("type", "textbox:Channel URLs", "https://www.youtube.com/@deletedcheck\nhttps://www.youtube.com/@renamed\n\nnot a url");
         await app.RunAsync("click", "button:Save URLs");
         await app.RunAsync("wait", "text:Not a web address: not a url");
@@ -380,7 +380,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await using (var context = app.OpenDatabase())
             (await context.Channels.SingleAsync(c => c.Name == "Fake renamed")).LastCheckError.Should().BeNull("one address answered");
 
-        await app.RunAsync("click", "row:Fake renamed >> Unsubscribe");
+        await app.RunAsync("menu", "row:Fake renamed >> More actions for Fake renamed", "Unsubscribe");
     }
 
     [Fact]
@@ -392,11 +392,11 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("vm", "run", "Subscriptions.Refresh");
             await app.RunAsync("wait", "row:Foldered channel", "--value", "Folder: " + folder);
 
-            await app.RunAsync("click", "row:Foldered channel >> Open folder of Foldered channel");
+            await app.RunAsync("menu", "row:Foldered channel >> More actions for Foldered channel", "Open folder");
             (await app.RunAsync("opened")).Should().Be(folder);
 
             // The library folder is the one most channel folders are in (other tests may have imported a library)
-            await app.RunAsync("click", "Open library folder");
+            await app.RunAsync("menu", "More subscription actions", "Open library folder");
             await using var context = app.OpenDatabase();
             var parents = (await context.Channels.Where(c => c.DownloadFolder != null).Select(c => c.DownloadFolder!).ToListAsync())
                 .Select(Path.GetDirectoryName)
@@ -410,21 +410,80 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Scan_ShouldMarkTheChannelsVideosThatAreOnDiskAsDownloaded_AndSkipUnfinishedOnes()
+    {
+        var finished = await app.SeedChannelWithFilesOnDiskAsync("Scanned speaker");
+        try
+        {
+            await app.RunAsync("vm", "run", "Subscriptions.Refresh");
+            await app.RunAsync("wait", "row:Scanned speaker", "--timeout", "30");
+
+            await app.RunAsync("click", "row:Scanned speaker >> Scan files of Scanned speaker");
+            await app.RunAsync("wait", "text:Scanned speaker: 1 found on disk", "--timeout", "60");
+            var result = await app.RunAsync("get", "text:Scanned speaker: 1 found on disk");
+            result.Should().Contain("Scanned speaker: 1 found on disk and marked downloaded, 1 not found")
+                .And.Contain("unfinished downloads skipped");
+
+            await using (var context = app.OpenDatabase())
+            {
+                var found = await context.Videos.SingleAsync(v => v.Url == "https://www.youtube.com/watch?v=scanfound01");
+                found.Status.Should().Be(DownloadStatus.Complete);
+                found.FilePath.Should().Be(finished);
+                (await context.Videos.SingleAsync(v => v.Url == "https://www.youtube.com/watch?v=scanmissing"))
+                    .Status.Should().Be(DownloadStatus.Queued, "a half-downloaded video is not downloaded");
+            }
+
+            // Scanning again finds nothing new, and the result can be closed
+            await app.RunAsync("click", "row:Scanned speaker >> Scan files of Scanned speaker");
+            await app.RunAsync("wait", "text:none of the 1 videos without a file", "--timeout", "60");
+            await app.RunAsync("click", "Dismiss scan");
+            await app.RunAsync("wait", "text:none of the 1 videos without a file", "--gone");
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Scanned speaker");
+        }
+    }
+
+    [Fact]
+    public async Task ScanAll_ShouldScanEveryChannelsFolder()
+    {
+        var finished = await app.SeedChannelWithFilesOnDiskAsync("Scanned by all");
+        try
+        {
+            await app.RunAsync("vm", "run", "Subscriptions.Refresh");
+            await app.RunAsync("wait", "row:Scanned by all", "--timeout", "30");
+
+            await app.RunAsync("click", "button:Scan All");
+            await app.RunAsync("wait", "text:Scan all:", "--timeout", "60");
+
+            await using var context = app.OpenDatabase();
+            (await context.Videos.SingleAsync(v => v.Url == "https://www.youtube.com/watch?v=scanfound01")).FilePath.Should().Be(finished);
+            await app.RunAsync("click", "Dismiss scan");
+        }
+        finally
+        {
+            await app.ForgetChannelAsync("Scanned by all");
+        }
+    }
+
+    [Fact]
     public async Task MisplacedVideos_ShouldMoveIntoTheChannelsFolderAfterAsking()
     {
         var (file, folder) = await app.SeedMisplacedVideoAsync("Misplaced speaker");
         try
         {
             await app.RunAsync("vm", "run", "Subscriptions.Refresh");
-            const string move = "row:Misplaced speaker >> Move videos of Misplaced speaker into its folder";
+            const string more = "row:Misplaced speaker >> More actions for Misplaced speaker";
+            const string move = "Move its videos into its folder…";
 
             // Cancelling moves nothing
-            await app.RunAsync("click", move);
+            await app.RunAsync("menu", more, move);
             await app.RunAsync("wait", "text:Misplaced speaker → " + folder + " (1)");
             await app.RunAsync("click", "button:Cancel");
             File.Exists(file).Should().BeTrue();
 
-            await app.RunAsync("click", move);
+            await app.RunAsync("menu", more, move);
             await app.RunAsync("click", "button:Move");
             await app.RunAsync("wait", "text:Moved 1 of 1 video(s).", "--timeout", "30");
 
@@ -449,7 +508,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
             (await context.Videos.SingleAsync(v => v.Title == "Misplaced speaker talk")).FilePath.Should().Be(moved);
 
             // Nothing is left to move
-            await app.RunAsync("click", move);
+            await app.RunAsync("menu", more, move);
             await app.RunAsync("wait", "text:Misplaced speaker: nothing to move");
         }
         finally
@@ -500,7 +559,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("wait", "row:Fake mylist >> Disable Auto-download");
         await app.RunAsync("click", "row:Fake mylist >> Disable Auto-download");
 
-        await app.RunAsync("click", "row:Fake mylist >> View videos");
+        await app.RunAsync("menu", "row:Fake mylist >> More actions for Fake mylist", "View videos");
         await AppFixture.EventuallyAsync(
             async () => (await app.RowsAsync("#VideoListBox")).Length == 3, "the library shows the videos of the playlist");
         await app.RunAsync("click", "button:All Videos");
@@ -509,7 +568,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "tab:Playlists");
         await app.RunAsync("click", "Toggle List/Grid view");
         await app.RunAsync("wait", "row:Fake mylist >> View videos");
-        await app.RunAsync("click", "row:Fake mylist >> Unsubscribe");
+        await app.RunAsync("menu", "row:Fake mylist >> More actions for Fake mylist", "Unsubscribe");
         await app.RunAsync("wait", "row:Fake mylist", "--gone");
     }
 
@@ -537,7 +596,7 @@ public sealed class SubscriptionTests(AppFixture app) : IAsyncLifetime
             }
 
             // A new channel's folder can be opened before its first download, like one added alone
-            await app.RunAsync("click", "row:Fake pastedone >> Open folder of Fake pastedone");
+            await app.RunAsync("menu", "row:Fake pastedone >> More actions for Fake pastedone", "Open folder");
             (await app.RunAsync("opened")).Should().NotBeNullOrWhiteSpace();
         }
         finally

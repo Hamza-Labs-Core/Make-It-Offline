@@ -72,6 +72,15 @@ public partial class FileScannerViewModel : ObservableObject
     private int _unmatchedVideos;
 
     [ObservableProperty]
+    private int _matchedById;
+
+    [ObservableProperty]
+    private int _matchedByTitle;
+
+    [ObservableProperty]
+    private int _unfinishedFilesSkipped;
+
+    [ObservableProperty]
     private double _matchPercentage;
 
     // Thumbnail scan results
@@ -115,8 +124,7 @@ public partial class FileScannerViewModel : ObservableObject
         _scannerService = new FileScannerService(context, scannerLogger);
         _logger = logger;
 
-        // Set default path
-        DownloadsPath = GetDefaultTartubeDownloadsPath();
+        DownloadsPath = DefaultFolder(context);
     }
 
     [RelayCommand(CanExecute = nameof(CanStartScan))]
@@ -135,6 +143,9 @@ public partial class FileScannerViewModel : ObservableObject
         TotalItems = 0;
         MatchedVideos = 0;
         UnmatchedVideos = 0;
+        MatchedById = 0;
+        MatchedByTitle = 0;
+        UnfinishedFilesSkipped = 0;
         MatchPercentage = 0;
         TotalThumbnailsFound = 0;
         VideosWithThumbnailsUpdated = 0;
@@ -220,7 +231,10 @@ public partial class FileScannerViewModel : ObservableObject
             TotalVideosWithoutPaths = result.TotalVideosWithoutPaths;
             TotalFilesFound = result.TotalFilesFound;
             MatchedVideos = result.MatchedVideos;
-            UnmatchedVideos = result.TotalVideosWithoutPaths - result.MatchedVideos;
+            UnmatchedVideos = result.NotFound;
+            MatchedById = result.MatchedById;
+            MatchedByTitle = result.MatchedByTitle;
+            UnfinishedFilesSkipped = result.UnfinishedFilesSkipped;
             Duration = result.Duration.TotalSeconds < 1 ? "< 1s" : result.Duration.ToString(@"mm\:ss");
 
             // Thumbnail results
@@ -303,19 +317,23 @@ public partial class FileScannerViewModel : ObservableObject
         CancelScanCommand.NotifyCanExecuteChanged();
     }
 
-    private static string GetDefaultTartubeDownloadsPath()
+    /// <summary>
+    /// The folder to scan first: the library folder, where the channels' folders are (Tartube's data folder for an
+    /// imported library), or the app's download folder when there is none.
+    /// </summary>
+    private string DefaultFolder(MakeItOfflineDbContext context)
     {
-        var home = Services.AppPaths.HomeRoot;
-
-        if (OperatingSystem.IsWindows())
+        try
         {
-            return System.IO.Path.Combine(home, "tartube-data", "downloads");
+            var channelFolders = context.Channels.Select(c => c.DownloadFolder).ToList();
+            var settings = App.ServiceProvider?.GetService(typeof(Models.AppSettings)) as Models.AppSettings;
+            return SubscriptionsViewModel.LibraryFolder(channelFolders, DownloadService.AppDownloadFolder(settings),
+                Services.Import.TartubeLocator.FindDataDirectory());
         }
-        else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        catch (Exception ex)
         {
-            return System.IO.Path.Combine(home, "tartube-data", "downloads");
+            _logger?.LogWarning(ex, "Could not find the library folder to scan; starting with the app's download folder");
+            return DownloadService.AppDownloadFolder(null);
         }
-
-        return string.Empty;
     }
 }

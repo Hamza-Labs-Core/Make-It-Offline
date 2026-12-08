@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Logging;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Serilog.Extensions.Logging;
+
+namespace MakeItOffline.Avalonia.ViewModels;
+
+/// <summary>
+/// "Scan" of a channel or playlist and "Scan all": finds videos of the library that are already on disk, in the
+/// folders they are saved in, and marks them downloaded, so a check does not offer them again.
+/// </summary>
+public partial class SubscriptionsViewModel
+{
+    /// <summary>True while a scan runs; one at a time.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanScanFiles))]
+    [NotifyCanExecuteChangedFor(nameof(ScanChannelFilesCommand), nameof(ScanPlaylistFilesCommand), nameof(ScanAllFilesCommand))]
+    private bool _isScanningFiles;
+
+    /// <summary>What the running scan is doing.</summary>
+    [ObservableProperty]
+    private string _scanFilesProgress = string.Empty;
+
+    /// <summary>What the last scan found; shown until closed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasScanFilesResult))]
+    private string _scanFilesResult = string.Empty;
+
+    /// <summary>True when the last scan failed.</summary>
+    [ObservableProperty]
+    private bool _scanFilesFailed;
+
+    public bool CanScanFiles => !IsScanningFiles;
+    public bool HasScanFilesResult => !string.IsNullOrEmpty(ScanFilesResult);
+
+    /// <summary>Finds the channel's videos that are already in its folders.</summary>
+    [RelayCommand(CanExecute = nameof(CanScanFiles))]
+    private async Task ScanChannelFilesAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ScanChannelFiles", ChannelId = channel.Id, ChannelName = channel.Name });
+        await ScanAsync(channel.Name, new FileScanScope(ChannelId: channel.Id), async db =>
+            ScanFolders.ForChannel(channel, await VideoFilesAsync(db, v => v.ChannelId == channel.Id), AppDownloadFolder, CurrentLibraryRoot()));
+    }
+
+    /// <summary>Finds the playlist's videos that are already in its folders.</summary>
+    [RelayCommand(CanExecute = nameof(CanScanFiles))]
+    private async Task ScanPlaylistFilesAsync(Playlist? playlist)
+    {
+        if (playlist == null)
+            return;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ScanPlaylistFiles", PlaylistId = playlist.Id, PlaylistName = playlist.Name });
+        var channel = Channels.FirstOrDefault(c => c.Id == playlist.ChannelId);
+        await ScanAsync(playlist.Name, new FileScanScope(PlaylistId: playlist.Id), async db =>
+            ScanFolders.ForPlaylist(playlist, channel,
+                await VideoFilesAsync(db, v => v.PlaylistVideos.Any(p => p.PlaylistId == playlist.Id)), AppDownloadFolder, CurrentLibraryRoot()));
+    }
+
+    /// <summary>Finds every video of the library that is already in a folder of a channel or playlist.</summary>
+    [RelayCommand(CanExecute = nameof(CanScanFiles))]
+    private async Task ScanAllFilesAsync()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ScanAllFiles" });
+        var folders = Channels.Select(c => c.DownloadFolder).Concat(Playlists.Select(p => p.DownloadFolder)).ToList();
+        await ScanAsync(null, FileScanScope.All, _ => Task.FromResult(
+            ScanFolders.ForAll(folders, AppDownloadFolder, Services.Import.TartubeLocator.FindDataDirectory())));
+    }
+
+    [RelayCommand]
+    private void CloseScanFilesResult() => ScanFilesResult = string.Empty;
+
+    private string? CurrentLibraryRoot() =>
+        LibraryFolder(Channels.Select(c => c.DownloadFolder), AppDownloadFolder, Services.Import.TartubeLocator.FindDataDirectory());
+
+    private static async Task<List<string>> VideoFilesAsync(MakeItOfflineDbContext db, System.Linq.Expressions.Expression<Func<Video, bool>> of) =>
+        await db.Videos.AsNoTracking()
+            .Where(of)
+            .Where(v => v.FilePath != null && v.FilePath != "")
+            .Select(v => v.FilePath!)
+            .ToListAsync();
+
+    /// <summary>Runs one scan in the background, showing its progress, then what it found.</summary>
+    private async Task ScanAsync(string? name, FileScanScope scope, Func<MakeItOfflineDbContext, Task<IReadOnlyList<string>>> folders)
+    {
+        if (IsScanningFiles)
+            return;
+
+        IsScanningFiles = true;
+        ScanFilesFailed = false;
+        ScanFilesResult = string.Empty;
+        ScanFilesProgress = name == null ? "Scanning every folder of the library..." : $"Scanning the folders of {name}...";
+        try
+        {
+            var result = await Task.Run(async () =>
+            {
+                await using var db = await DbFactory.CreateDbContextAsync();
+                var toScan = await folders(db);
+                _logger.LogInformation("File scan of {What}: Folders={Count}", name ?? "everything", toScan.Count);
+                var loggerFactory = new SerilogLoggerFactory(Serilog.Log.Logger, dispose: false);
+                var scanner = new FileScannerService(db, loggerFactory.CreateLogger<FileScannerService>());
+                var progress = new Progress<FileScanProgress>(p => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (IsScanningFiles)
+                        ScanFilesProgress = (name == null ? "" : $"{name}: ") + p.Message;
+                }));
+                return await scanner.ScanAndMatchFilesAsync(toScan, scope, progress);
+            });
+
+            ScanFilesFailed = !result.Success;
+            ScanFilesResult = DescribeScan(name, result);
+            _logger.LogInformation("File scan of {What} finished: Success={Success}, Matched={Matched}, NotFound={NotFound}",
+                name ?? "everything", result.Success, result.MatchedVideos, result.NotFound);
+            if (result.MatchedVideos > 0)
+            {
+                await LoadSubscriptionsAsync();
+                await LoadStatsAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "File scan of {What} failed", name ?? "everything");
+            ScanFilesFailed = true;
+            ScanFilesResult = $"The scan failed: {ex.Message}";
+        }
+        finally
+        {
+            IsScanningFiles = false;
+            ScanFilesProgress = string.Empty;
+        }
+    }
+
+    /// <summary>One or two sentences about a finished scan, for the result bar.</summary>
+    internal static string DescribeScan(string? name, FileScanResult result)
+    {
+        var what = name ?? "Scan all";
+        if (!result.Success)
+            return result.MissingFolders.Count > 0 && result.FoldersScanned.Count == 0
+                ? $"{what}: none of its folders is there. Is the drive connected? ({string.Join(", ", result.MissingFolders.Take(3))})"
+                : $"{what}: the scan failed. {result.ErrorMessage}";
+
+        var parts = new List<string>();
+        if (result.TotalVideosWithoutPaths == 0)
+            parts.Add("every video already has its file");
+        else if (result.MatchedVideos == 0)
+            parts.Add($"none of the {result.TotalVideosWithoutPaths:N0} videos without a file is in its folders");
+        else
+            parts.Add($"{result.MatchedVideos:N0} found on disk and marked downloaded, {result.NotFound:N0} not found");
+        if (result.ThumbnailsMatched > 0)
+            parts.Add($"{result.ThumbnailsMatched:N0} thumbnails added");
+        if (result.UnfinishedFilesSkipped > 0)
+            parts.Add($"{result.UnfinishedFilesSkipped:N0} unfinished downloads skipped");
+
+        var text = $"{what}: {string.Join("; ", parts)}.";
+        // A channel's scan also tries folders where it may have been saved; only Scan all's folders are all real ones
+        if (name == null && result.MissingFolders.Count > 0)
+            text += result.MissingFolders.Count == 1
+                ? $" Not there: {result.MissingFolders[0]}"
+                : $" {result.MissingFolders.Count} folders are not there, e.g. {result.MissingFolders[0]}";
+        return text;
+    }
+}
