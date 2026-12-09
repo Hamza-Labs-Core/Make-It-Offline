@@ -18,6 +18,11 @@
     <SolidColorBrush x:Key="SecondaryBackgroundBrush" Color="{DynamicResource SecondaryBackgroundColor}"/>
     <SolidColorBrush x:Key="SurfaceBrush" Color="{DynamicResource SurfaceColor}"/>
     <SolidColorBrush x:Key="OverlayBackgroundBrush" Color="{DynamicResource OverlayBackgroundColor}"/>
+    <SolidColorBrush x:Key="TitlebarBackgroundBrush" Color="{DynamicResource TitlebarBackgroundColor}"/>
+    <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="{DynamicResource SidebarBackgroundColor}"/>
+    <SolidColorBrush x:Key="QuickBarBackgroundBrush" Color="{DynamicResource QuickBarBackgroundColor}"/>
+    <SolidColorBrush x:Key="AccentEdgeBrush" Color="{DynamicResource AccentEdgeColor}"/>
+    <SolidColorBrush x:Key="PillBackgroundBrush" Color="{DynamicResource PillBackgroundColor}"/>
 
     <!-- Text Brushes -->
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="{DynamicResource TextPrimaryColor}"/>

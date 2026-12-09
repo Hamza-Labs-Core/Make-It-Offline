@@ -13,14 +13,14 @@
     </Design.DataContext>
 
     <!-- Main Status Bar Container -->
-    <Border Background="{DynamicResource SecondaryBackgroundBrush}"
+    <Border Background="{DynamicResource SidebarBackgroundBrush}"
             BorderBrush="{DynamicResource BorderBrush}"
             BorderThickness="0,1,0,0">
-        <Grid RowDefinitions="36,Auto">
+        <Grid RowDefinitions="32,Auto">
             <!-- Collapsed Status Bar (Always Visible) -->
             <Border Grid.Row="0"
-                    Padding="12,0"
-                    Background="{DynamicResource SecondaryBackgroundBrush}">
+                    Padding="14,0"
+                    Background="{DynamicResource SidebarBackgroundBrush}">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                     <!-- Left: Status Summary -->
                     <Button Grid.Column="0"

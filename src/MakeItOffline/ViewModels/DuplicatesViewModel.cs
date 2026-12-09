@@ -1,21 +1,73 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Logging;
+using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
-/// <summary>A video in a group, as the Find duplicates window shows it.</summary>
-public sealed class DuplicateVideoRow(DuplicateVideo video)
+/// <summary>Base marker for flattened virtualized rows in the Find duplicates list.</summary>
+public abstract partial class DuplicateListItem : ObservableObject;
+
+/// <summary>Virtualized group header row in the Find duplicates list.</summary>
+public sealed partial class DuplicateGroupHeaderItem : DuplicateListItem
 {
-    public DuplicateVideo Video { get; } = video;
+    public DuplicateGroupHeaderItem(DuplicateGroupRow group)
+    {
+        Group = group;
+        Reason = group.Reason;
+        CountLabel = $"{group.Videos.Count} copies";
+    }
+
+    public DuplicateGroupRow Group { get; }
+    public string Reason { get; }
+
+    [ObservableProperty]
+    private string _countLabel;
+}
+
+/// <summary>A video in a group, as the Find duplicates window shows it.</summary>
+public sealed partial class DuplicateVideoRow : DuplicateListItem
+{
+    public DuplicateVideoRow(DuplicateVideo video)
+    {
+        Video = video;
+        _fileExistsOnDisk = video.FileExistsOnDisk;
+    }
+
+    public DuplicateVideo Video { get; }
 
     public string Title => Video.Title;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DiskStatusLabel))]
+    [NotifyPropertyChangedFor(nameof(IsOnDisk))]
+    [NotifyPropertyChangedFor(nameof(IsMissingOnDisk))]
+    [NotifyPropertyChangedFor(nameof(IsNotDownloaded))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
+    private bool? _fileExistsOnDisk;
+
+    public bool IsNotDownloaded => string.IsNullOrEmpty(Video.FilePath);
+    public bool IsOnDisk => !IsNotDownloaded && FileExistsOnDisk == true;
+    public bool IsMissingOnDisk => !IsNotDownloaded && FileExistsOnDisk == false;
+
+    public string DiskStatusLabel => IsNotDownloaded
+        ? "DB only"
+        : FileExistsOnDisk switch
+        {
+            true => "On disk",
+            false => "Missing on disk",
+            null => "Not checked"
+        };
+
+    public bool CanPlay => !IsNotDownloaded && FileExistsOnDisk != false;
 
     public string Details => string.Join("  ·  ", new[]
     {
@@ -25,6 +77,8 @@ public sealed class DuplicateVideoRow(DuplicateVideo video)
     }.Where(p => !string.IsNullOrEmpty(p)));
 
     public bool HasFolder => Video.Folder != null;
+
+    public string PlayTip => $"Play {Video.Title}";
 
     public string OpenFolderTip => $"Open the folder of {Video.Title}";
 
@@ -40,14 +94,15 @@ public sealed class DuplicateGroupRow(DuplicateGroup group)
 }
 
 /// <summary>
-/// Library → Find duplicates: groups of the same video (by video ID, or by file contents), with Open folder and
-/// Remove from library, and "Also delete files" after a confirmation.
+/// Library → Find duplicates: virtualized groups of the same video (by video ID, or by file contents),
+/// disk-existence verification, Play, Show in Explorer (with file selected), and clear DB-only vs DB + file removal.
 /// </summary>
 public partial class DuplicatesViewModel : ViewModelBase
 {
     private readonly LibraryDuplicateFinder _finder;
     private readonly ILoggerService _logger;
     private CancellationTokenSource? _search;
+    private CancellationTokenSource? _diskCheckCts;
 
     public DuplicatesViewModel(LibraryDuplicateFinder finder)
     {
@@ -56,6 +111,9 @@ public partial class DuplicatesViewModel : ViewModelBase
     }
 
     public ObservableCollection<DuplicateGroupRow> Groups { get; } = [];
+
+    /// <summary>Flattened virtualized items (headers + video rows) bound to the ListBox so huge duplicate lists never freeze.</summary>
+    public ObservableCollection<DuplicateListItem> DisplayItems { get; } = [];
 
     public event Action? CloseRequested;
 
@@ -66,9 +124,21 @@ public partial class DuplicatesViewModel : ViewModelBase
     [ObservableProperty]
     private bool _compareFiles;
 
+    /// <summary>Verify on disk whether each duplicate's file still exists.</summary>
+    [ObservableProperty]
+    private bool _checkFilesExist = true;
+
     /// <summary>Remove from library also deletes the video's file and its side files, after a confirmation.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemoveActionLabel))]
+    [NotifyPropertyChangedFor(nameof(RemoveModeHint))]
     private bool _alsoDeleteFiles;
+
+    public string RemoveActionLabel => AlsoDeleteFiles ? "Delete DB + file" : "Remove (DB only)";
+
+    public string RemoveModeHint => AlsoDeleteFiles
+        ? "Deletes the database entry AND removes the video + companion files from disk (asks to confirm)."
+        : "Removes the database entry only — your files on disk are never touched.";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
@@ -98,10 +168,75 @@ public partial class DuplicatesViewModel : ViewModelBase
         ? string.Empty
         : $"Delete {PendingDelete.Video.FilePath} and its thumbnail, subtitles and info file from the disk, and remove it from the library? This cannot be undone.";
 
+    partial void OnCheckFilesExistChanged(bool value)
+    {
+        if (Groups.Count == 0)
+            return;
+
+        if (!value)
+        {
+            _diskCheckCts?.Cancel();
+            foreach (var row in Groups.SelectMany(g => g.Videos))
+                row.FileExistsOnDisk = null;
+            return;
+        }
+
+        _ = RefreshDiskStatusAsync();
+    }
+
+    private async Task RefreshDiskStatusAsync()
+    {
+        _diskCheckCts?.Cancel();
+        _diskCheckCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _diskCheckCts = cts;
+
+        var rows = Groups.SelectMany(g => g.Videos).ToList();
+        try
+        {
+            var results = await Task.Run(() =>
+            {
+                var map = new Dictionary<DuplicateVideoRow, bool?>();
+                foreach (var row in rows)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    map[row] = string.IsNullOrEmpty(row.Video.FilePath)
+                        ? null
+                        : File.Exists(row.Video.FilePath);
+                }
+                return map;
+            }, cts.Token);
+
+            foreach (var (row, exists) in results)
+                row.FileExistsOnDisk = exists;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not refresh disk status for duplicates: {Error}", ex.Message);
+        }
+    }
+
+    private void RebuildDisplayItems()
+    {
+        DisplayItems.Clear();
+        foreach (var group in Groups)
+        {
+            DisplayItems.Add(new DuplicateGroupHeaderItem(group));
+            foreach (var video in group.Videos)
+                DisplayItems.Add(video);
+        }
+    }
+
+    public Task<Video?> LoadVideoForPlaybackAsync(DuplicateVideoRow? row) =>
+        row == null ? Task.FromResult<Video?>(null) : _finder.GetVideoAsync(row.Video.Id);
+
     [RelayCommand(CanExecute = nameof(IsNotBusy))]
     private async Task FindAsync()
     {
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "FindDuplicates", CompareFiles });
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "FindDuplicates", CompareFiles, CheckFilesExist });
         _search = new CancellationTokenSource();
         IsBusy = true;
         ProgressText = "Looking for duplicates…";
@@ -109,10 +244,11 @@ public partial class DuplicatesViewModel : ViewModelBase
         {
             var progress = new Progress<(int Done, int Total)>(p =>
                 ProgressText = p.Total == 0 ? "Comparing…" : $"Comparing files: {p.Done} of {p.Total}");
-            var groups = await _finder.FindAsync(CompareFiles, progress, _search.Token);
+            var groups = await _finder.FindAsync(CompareFiles, progress, _search.Token, CheckFilesExist);
             Groups.Clear();
             foreach (var group in groups)
                 Groups.Add(new DuplicateGroupRow(group));
+            RebuildDisplayItems();
             StatusText = groups.Count == 0
                 ? "No duplicates found."
                 : $"Found {groups.Count} group{(groups.Count == 1 ? "" : "s")} of duplicates ({groups.Sum(g => g.Videos.Count)} videos).";
@@ -145,10 +281,11 @@ public partial class DuplicatesViewModel : ViewModelBase
     [RelayCommand]
     private void OpenFolder(DuplicateVideoRow? row)
     {
+        var filePath = row?.Video.FilePath;
         var folder = row?.Video.Folder;
         var existing = folder == null ? null : SubscriptionsViewModel.ExistingFolder(folder);
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "OpenDuplicateFolder", Folder = folder });
-        if (existing == null)
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "OpenDuplicateFolder", FilePath = filePath, Folder = folder });
+        if (existing == null && (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)))
         {
             StatusText = $"{folder ?? "Its folder"} is not available.";
             return;
@@ -156,12 +293,12 @@ public partial class DuplicatesViewModel : ViewModelBase
 
         try
         {
-            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = existing, UseShellExecute = true });
+            SystemShell.RevealFile(filePath, existing);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Could not open {Folder}", existing);
-            StatusText = $"Could not open {existing}: {ex.Message}";
+            _logger.LogError(ex, "Could not reveal {FilePath}", filePath ?? existing ?? string.Empty);
+            StatusText = $"Could not open {folder ?? filePath}: {ex.Message}";
         }
     }
 
@@ -201,10 +338,13 @@ public partial class DuplicatesViewModel : ViewModelBase
             var deleted = await _finder.RemoveAsync(row.Video.Id, deleteFiles);
             foreach (var group in Groups.ToList())
             {
-                group.Videos.Remove(row);
+                if (!group.Videos.Remove(row))
+                    continue;
+
                 if (group.Videos.Count < 2)
                     Groups.Remove(group);
             }
+            RebuildDisplayItems();
 
             StatusText = deleteFiles
                 ? $"Removed {row.Title} from the library and deleted {deleted.Count} file{(deleted.Count == 1 ? "" : "s")}."
@@ -222,6 +362,7 @@ public partial class DuplicatesViewModel : ViewModelBase
     private void Close()
     {
         _search?.Cancel();
+        _diskCheckCts?.Cancel();
         CloseRequested?.Invoke();
     }
 }

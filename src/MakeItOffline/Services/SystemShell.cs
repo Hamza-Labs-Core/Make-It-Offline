@@ -42,4 +42,40 @@ public static class SystemShell
 
         Process.Start(startInfo);
     }
+
+    /// <summary>
+    /// Reveals <paramref name="filePath"/> selected in the OS file manager when it exists on disk,
+    /// falling back to opening <paramref name="fallbackFolder"/>.
+    /// </summary>
+    public static void RevealFile(string? filePath, string? fallbackFolder = null)
+    {
+        if (!string.IsNullOrWhiteSpace(filePath) && System.IO.File.Exists(filePath))
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{filePath}\"",
+                    UseShellExecute = true
+                });
+                return;
+            }
+
+            if (OperatingSystem.IsMacOS())
+            {
+                var psi = new ProcessStartInfo { FileName = "open", UseShellExecute = false };
+                psi.ArgumentList.Add("-R");
+                psi.ArgumentList.Add(filePath);
+                Start(psi);
+                return;
+            }
+        }
+
+        var folder = fallbackFolder ?? (string.IsNullOrWhiteSpace(filePath) ? null : System.IO.Path.GetDirectoryName(filePath));
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
+        }
+    }
 }

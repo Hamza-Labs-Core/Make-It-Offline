@@ -1,11 +1,13 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using MakeItOffline.Avalonia.Models.Data;
 using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
 using LibraryShow = MakeItOffline.Avalonia.Models.LibraryShow;
@@ -35,6 +37,8 @@ public partial class LibraryView : UserControl
                 // A saved search puts back Show; the list shows it
                 viewModel.FiltersRestored -= OnFiltersRestored;
                 viewModel.FiltersRestored += OnFiltersRestored;
+                viewModel.PageLoaded -= OnPageLoaded;
+                viewModel.PageLoaded += OnPageLoaded;
             }
         };
         SetupDragAndDrop();
@@ -52,6 +56,46 @@ public partial class LibraryView : UserControl
             // The player remembers how far the video was watched
             if (DataContext is LibraryViewModel library)
                 await library.RefreshCurrentPageAsync();
+        }
+    }
+
+    private async void PlayFeaturedVideo(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (DataContext is LibraryViewModel { FeaturedVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+            {
+                await PlayerWindow.ShowAsync(owner, video);
+                await library.RefreshCurrentPageAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to play featured video");
+        }
+    }
+
+    private async void PlayInspectorVideo(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (DataContext is LibraryViewModel { InspectorVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
+            {
+                await PlayerWindow.ShowAsync(owner, video);
+                await library.RefreshCurrentPageAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to play inspected video");
+        }
+    }
+
+    private void GalleryCard_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: Video video } && DataContext is LibraryViewModel library)
+        {
+            library.SelectedVideo = video;
         }
     }
 
@@ -170,6 +214,20 @@ public partial class LibraryView : UserControl
     {
         if (ReferenceEquals(sender, DataContext))
             ShowFilters();
+    }
+
+    private void OnPageLoaded(object? sender, EventArgs e)
+    {
+        if (!ReferenceEquals(sender, DataContext))
+            return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_scrollViewer != null)
+                _scrollViewer.Offset = Vector.Zero;
+            if (_galleryScrollViewer != null)
+                _galleryScrollViewer.Offset = Vector.Zero;
+        }, DispatcherPriority.Loaded);
     }
 
     private static void SelectByTag(ComboBox comboBox, string tag)

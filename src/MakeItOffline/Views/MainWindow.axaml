@@ -14,6 +14,8 @@
         Title="{Binding Title}"
         Width="1360"
         Height="820"
+        MinWidth="800"
+        MinHeight="560"
         Background="{DynamicResource AppBackgroundBrush}">
 
     <Design.DataContext>
@@ -22,73 +24,271 @@
 
     <!-- Main Grid Layout -->
     <Grid RowDefinitions="Auto,*,Auto">
-        <!-- Top Header Bar -->
-        <Border Grid.Row="0" Classes="HeaderBar" Padding="12,10">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-                <!-- Logo -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="8,0">
-                    <Border Width="34" Height="34" Background="{DynamicResource AccentBrush}" CornerRadius="9" VerticalAlignment="Center" BoxShadow="{DynamicResource CardShadow}">
-                        <TextBlock Text="M" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource OnAccentBrush}"
+        <!-- Top App Chrome / Command Bar (Adapts cleanly across Cinema Vault A, Archival Deck B, and Studio C) -->
+        <Border Grid.Row="0" Classes="TitlebarChrome">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <!-- Brand -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" MinWidth="188">
+                    <Border Width="26" Height="26"
+                            Background="{DynamicResource AccentBrush}"
+                            BorderBrush="{DynamicResource AccentEdgeBrush}"
+                            BorderThickness="0,1,0,0"
+                            CornerRadius="7"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="M" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource OnAccentBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="Make-It-Offline"
-                              FontSize="16"
-                              FontWeight="Bold"
-                              Foreground="{DynamicResource TextPrimaryBrush}"
-                              VerticalAlignment="Center"/>
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <!-- Main Navigation Tabs -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="20,0">
-                    <Button Classes="NavTabButton"
-                            AutomationProperties.Name="Library"
-                            Command="{Binding NavigateToLibraryCommand}"
-                            IsEnabled="{Binding !IsLibraryActive}">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource IconLibrary}" Width="16" Height="16"/>
-                            <TextBlock Text="Library" FontSize="14" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Classes="NavTabButton"
-                            AutomationProperties.Name="Queue"
-                            Command="{Binding NavigateToQueueCommand}"
-                            IsEnabled="{Binding !IsQueueActive}">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource IconQueue}" Width="16" Height="16"/>
-                            <TextBlock Text="Queue" FontSize="14" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Classes="NavTabButton"
-                            AutomationProperties.Name="Subscriptions"
-                            Command="{Binding NavigateToSubscriptionsCommand}"
-                            IsEnabled="{Binding !IsSubscriptionsActive}">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{StaticResource IconSubscriptions}" Width="16" Height="16"/>
-                            <TextBlock Text="Subscriptions" FontSize="14" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
+                <!-- Center Slot: Global Search (Direction A: Cinema Vault) OR Top Nav Tabs (Directions B & C) -->
+                <Grid Grid.Column="1" VerticalAlignment="Stretch">
+                    <!-- Direction A: Centered Global Command Search -->
+                    <Grid IsVisible="{Binding IsCinemaVaultLayout}"
+                          MaxWidth="440"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Center">
+                        <TextBox x:Name="GlobalSearchBox"
+                                 Text="{Binding GlobalSearchQuery}"
+                                 AutomationProperties.Name="Global search"
+                                 Watermark="Search library, channels, or resolution..."
+                                 Padding="32,5,54,5"
+                                 MinHeight="30"
+                                 Height="30"
+                                 FontSize="12"
+                                 CornerRadius="7"/>
+                        <PathIcon Data="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
+                                  Width="13" Height="13"
+                                  Foreground="{DynamicResource TextTertiaryBrush}"
+                                  HorizontalAlignment="Left"
+                                  VerticalAlignment="Center"
+                                  Margin="10,0,0,0"
+                                  IsHitTestVisible="False"/>
+                        <Border Background="{DynamicResource SecondaryBackgroundBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="5,1"
+                                Margin="0,0,7,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False">
+                            <TextBlock Text="Ctrl K" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                        </Border>
+                    </Grid>
 
-                <!-- Action Buttons -->
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" Margin="8,0">
-                    <Button Classes="IconButton" ToolTip.Tip="Add Download"
+                    <!-- Direction B: Attached Full-Height Architectural Top Tabs -->
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="0"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Stretch"
+                                IsVisible="{Binding IsArchivalDeckLayout}">
+                        <Button Classes="DeckTabButton"
+                                Classes.Active="{Binding IsLibraryActive}"
+                                AutomationProperties.Name="Library"
+                                Command="{Binding NavigateToLibraryCommand}"
+                                IsEnabled="{Binding !IsLibraryActive}">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Data="{StaticResource IconLibrary}" Width="14" Height="14"/>
+                                <TextBlock Text="Library" FontSize="12" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="DeckTabButton"
+                                Classes.Active="{Binding IsQueueActive}"
+                                AutomationProperties.Name="Queue"
+                                Command="{Binding NavigateToQueueCommand}"
+                                IsEnabled="{Binding !IsQueueActive}">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Data="{StaticResource IconQueue}" Width="14" Height="14"/>
+                                <TextBlock Text="Queue" FontSize="12" VerticalAlignment="Center"/>
+                                <Border Classes="CountPill Live" CornerRadius="3" Padding="5,0"
+                                        IsVisible="{Binding HasActiveQueueBadge}">
+                                    <TextBlock Text="{Binding ActiveQueueBadgeCount}" FontSize="10"/>
+                                </Border>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="DeckTabButton"
+                                Classes.Active="{Binding IsSubscriptionsActive}"
+                                AutomationProperties.Name="Subscriptions"
+                                Command="{Binding NavigateToSubscriptionsCommand}"
+                                IsEnabled="{Binding !IsSubscriptionsActive}">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
+                                <TextBlock Text="Subscriptions" FontSize="12" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Direction C: Slim Studio Accent Pill Tabs -->
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="6"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding IsStudioLayout}">
+                        <Button Classes="NavTabButton"
+                                Classes.Active="{Binding IsLibraryActive}"
+                                AutomationProperties.Name="Library"
+                                Command="{Binding NavigateToLibraryCommand}"
+                                IsEnabled="{Binding !IsLibraryActive}"
+                                Padding="12,5" MinHeight="30" CornerRadius="6">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Data="{StaticResource IconLibrary}" Width="14" Height="14"/>
+                                <TextBlock Text="Library" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="NavTabButton"
+                                Classes.Active="{Binding IsQueueActive}"
+                                AutomationProperties.Name="Queue"
+                                Command="{Binding NavigateToQueueCommand}"
+                                IsEnabled="{Binding !IsQueueActive}"
+                                Padding="12,5" MinHeight="30" CornerRadius="6">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Data="{StaticResource IconQueue}" Width="14" Height="14"/>
+                                <TextBlock Text="Queue" FontSize="13" VerticalAlignment="Center"/>
+                                <Border Classes="CountPill Live" IsVisible="{Binding HasActiveQueueBadge}">
+                                    <TextBlock Text="{Binding ActiveQueueBadgeCount}" FontSize="10"/>
+                                </Border>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="NavTabButton"
+                                Classes.Active="{Binding IsSubscriptionsActive}"
+                                AutomationProperties.Name="Subscriptions"
+                                Command="{Binding NavigateToSubscriptionsCommand}"
+                                IsEnabled="{Binding !IsSubscriptionsActive}"
+                                Padding="12,5" MinHeight="30" CornerRadius="6">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <PathIcon Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
+                                <TextBlock Text="Subscriptions" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Right Chrome Actions: + Add Download, Import, Live Theme Switcher, Live Layout Switcher, Settings, More -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="PrimaryButton"
+                            Padding="11,5"
+                            MinHeight="30"
+                            CornerRadius="7"
+                            ToolTip.Tip="Add Download"
+                            AutomationProperties.Name="Add Download"
                             Command="{Binding ShowAddDownloadDialogCommand}">
-                        <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" Width="18" Height="18"/>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" Width="13" Height="13"/>
+                            <TextBlock Text="Add Download" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
 
-                    <Button Classes="IconButton" ToolTip.Tip="Import from Tartube"
+                    <Button Classes="ChromePillButton"
+                            ToolTip.Tip="Import from Tartube"
+                            AutomationProperties.Name="Import from Tartube"
                             Click="ImportFromTartube_Click">
-                        <PathIcon Data="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-6-2l4-4h-3v-3h-2v3H8l4 4z" Width="18" Height="18"/>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Data="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-6-2l4-4h-3v-3h-2v3H8l4 4z" Width="13" Height="13"/>
+                            <TextBlock Text="Import" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
 
-                    <Button Classes="IconButton" ToolTip.Tip="Settings"
+                    <!-- Live 7-Theme Switcher Popover -->
+                    <Button x:Name="ThemeSwitcherButton"
+                            Classes="ChromePillButton"
+                            ToolTip.Tip="Switch color theme"
+                            AutomationProperties.Name="Switch theme">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Ellipse Width="10" Height="10"
+                                     Fill="{DynamicResource AccentBrush}"
+                                     Stroke="{DynamicResource TextPrimaryBrush}"
+                                     StrokeThickness="1"
+                                     VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ActiveThemeDisplayName}" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedRight">
+                                <StackPanel Width="232" Spacing="4">
+                                    <TextBlock Text="COLOR THEME" Classes="NavGroupLabel" Margin="6,2,6,4"/>
+                                    <ItemsControl ItemsSource="{Binding AvailableThemes}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="models:ThemeInfo">
+                                                <Button Classes="RailNavButton"
+                                                        Padding="8,5"
+                                                        MinHeight="32"
+                                                        Click="CloseThemeFlyout_Click"
+                                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectThemeCommand}"
+                                                        CommandParameter="{Binding}">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                                        <Border Grid.Column="0" Width="18" Height="18" CornerRadius="9"
+                                                                BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1"
+                                                                ClipToBounds="True">
+                                                            <Grid ColumnDefinitions="*,*">
+                                                                <Border Grid.Column="0" Background="{Binding PreviewBackgroundBrush}"/>
+                                                                <Border Grid.Column="1" Background="{Binding PreviewAccentBrush}"/>
+                                                            </Grid>
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="Medium"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+
+                    <!-- Live 3-Layout Switcher Popover (A: Cinema Vault, B: Archival Deck, C: Three-Pane Studio) -->
+                    <Button x:Name="LayoutSwitcherButton"
+                            Classes="ChromePillButton"
+                            ToolTip.Tip="Switch UI layout"
+                            AutomationProperties.Name="Switch layout">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Data="M3 5v14h18V5H3zm6 12H5V7h4v10zm10 0h-8V7h8v10z" Width="13" Height="13"/>
+                            <TextBlock Text="{Binding ActiveLayoutLabel}" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedRight">
+                                <StackPanel Width="264" Spacing="4">
+                                    <TextBlock Text="LAYOUT STYLE" Classes="NavGroupLabel" Margin="6,2,6,4"/>
+                                    <ItemsControl ItemsSource="{Binding AvailableLayouts}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="models:UiLayoutInfo">
+                                                <Button Classes="RailNavButton"
+                                                        Padding="8,7"
+                                                        MinHeight="44"
+                                                        Click="CloseLayoutFlyout_Click"
+                                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectLayoutCommand}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Spacing="2">
+                                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        <TextBlock Text="{Binding Description}" FontSize="11"
+                                                                   Foreground="{DynamicResource TextTertiaryBrush}"
+                                                                   TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+
+                    <Button Classes="SmallIconButton" ToolTip.Tip="Settings"
+                            AutomationProperties.Name="Settings"
                             Command="{Binding NavigateToSettingsCommand}">
-                        <PathIcon Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" Width="18" Height="18"/>
+                        <PathIcon Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" Width="16" Height="16"/>
                     </Button>
 
                     <!-- Menu Dropdown -->
-                    <Button Classes="IconButton" ToolTip.Tip="More options">
-                        <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="18" Height="18"/>
+                    <Button Classes="SmallIconButton" ToolTip.Tip="More options" AutomationProperties.Name="More options">
+                        <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
                                 <MenuItem Header="View Logs" Command="{Binding ViewLogsCommand}">
@@ -114,91 +314,157 @@
             </Grid>
         </Border>
 
-        <!-- Main Content Area -->
-        <ContentControl Grid.Row="1" Content="{Binding CurrentContentViewModel}">
-            <ContentControl.DataTemplates>
-                <!-- Queue View Template -->
-                <DataTemplate DataType="vm:QueueViewModel">
-                    <views:QueueView />
-                </DataTemplate>
+        <!-- Main Workspace Body: Optional Unified Left Rail (Cinema Vault on Queue/Subscriptions) + Active View -->
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+            <Border Grid.Column="0"
+                    x:Name="MainLeftNavRail"
+                    Classes="SidebarRail"
+                    Width="228"
+                    Padding="10,12"
+                    IsVisible="{Binding ShowMainLeftRail}">
+                <StackPanel Spacing="3">
+                    <Button Classes="RailNavButton"
+                            Classes.Active="{Binding IsLibraryActive}"
+                            AutomationProperties.Name="Library"
+                            Command="{Binding NavigateToLibraryCommand}"
+                            IsEnabled="{Binding !IsLibraryActive}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <PathIcon Grid.Column="0" Data="{StaticResource IconLibrary}" Width="15" Height="15"/>
+                            <TextBlock Grid.Column="1" Text="Library" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button Classes="RailNavButton"
+                            Classes.Active="{Binding IsQueueActive}"
+                            AutomationProperties.Name="Queue"
+                            Command="{Binding NavigateToQueueCommand}"
+                            IsEnabled="{Binding !IsQueueActive}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <PathIcon Grid.Column="0" Data="{StaticResource IconQueue}" Width="15" Height="15"/>
+                            <TextBlock Grid.Column="1" Text="Queue" VerticalAlignment="Center"/>
+                            <Border Grid.Column="2" Classes="CountPill Live" IsVisible="{Binding HasActiveQueueBadge}">
+                                <TextBlock Text="{Binding ActiveQueueBadgeCount}"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button Classes="RailNavButton"
+                            Classes.Active="{Binding IsSubscriptionsActive}"
+                            AutomationProperties.Name="Subscriptions"
+                            Command="{Binding NavigateToSubscriptionsCommand}"
+                            IsEnabled="{Binding !IsSubscriptionsActive}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <PathIcon Grid.Column="0" Data="{StaticResource IconSubscriptions}" Width="15" Height="15"/>
+                            <TextBlock Grid.Column="1" Text="Subscriptions" VerticalAlignment="Center"/>
+                            <Border Grid.Column="2" Classes="CountPill"
+                                    IsVisible="{Binding SubscriptionsBadgeCount, Converter={StaticResource GreaterThanZeroConverter}}">
+                                <TextBlock Text="{Binding SubscriptionsBadgeCount}"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Border>
 
-                <!-- Library View Template -->
-                <DataTemplate DataType="vm:LibraryViewModel">
-                    <views:LibraryView />
-                </DataTemplate>
-
-                <!-- Subscriptions View Template -->
-                <DataTemplate DataType="vm:SubscriptionsViewModel">
-                    <views:SubscriptionsView />
-                </DataTemplate>
-            </ContentControl.DataTemplates>
-        </ContentControl>
+            <!-- Active Content View -->
+            <ContentControl Grid.Column="1" Content="{Binding CurrentContentViewModel}">
+                <ContentControl.DataTemplates>
+                    <DataTemplate DataType="vm:QueueViewModel">
+                        <views:QueueView />
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:LibraryViewModel">
+                        <views:LibraryView />
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:SubscriptionsViewModel">
+                        <views:SubscriptionsView />
+                    </DataTemplate>
+                </ContentControl.DataTemplates>
+            </ContentControl>
+        </Grid>
 
         <!-- Add Download Dialog (Overlay) -->
         <Border Grid.RowSpan="2"
                Background="{DynamicResource OverlayBackgroundBrush}"
                IsVisible="{Binding IsAddDownloadDialogOpen}">
             <Border Classes="Dialog"
-                   Width="520"
+                   Width="480"
+                   Padding="0"
                    VerticalAlignment="Center">
-                <StackPanel Spacing="12">
+                <StackPanel>
                     <!-- Dialog Header -->
-                    <TextBlock Text="Add Download" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <TextBlock Text="Enter a video URL to download" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <Border Padding="18,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="Add Download" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Queue a video, playlist, or livestream for offline playback" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Classes="SmallIconButton"
+                                    Width="28" Height="28"
+                                    Command="{Binding CloseAddDownloadDialogCommand}"
+                                    ToolTip.Tip="Close">
+                                <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="12" Height="12"/>
+                            </Button>
+                        </Grid>
+                    </Border>
 
-                    <!-- URL Input -->
-                    <TextBlock Text="URL" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,4"/>
-                    <TextBox Text="{Binding NewDownloadUrl}"
-                            AutomationProperties.Name="URL"
-                            Watermark="https://www.youtube.com/watch?v=..."
-                            Classes="DarkTextBox"
-                            Height="32" FontSize="12"/>
+                    <!-- Dialog Body -->
+                    <StackPanel Margin="18" Spacing="12">
+                        <StackPanel Spacing="5">
+                            <TextBlock Text="Video or Playlist URL" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox Text="{Binding NewDownloadUrl}"
+                                    AutomationProperties.Name="URL"
+                                    Watermark="https://www.youtube.com/watch?v=..."
+                                    Classes="DarkTextBox"
+                                    Height="34" FontSize="12"/>
+                        </StackPanel>
 
-                    <!-- Save Location -->
-                    <TextBlock Text="Save to" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,4"/>
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBox Text="{Binding Settings.DownloadFolder}"
-                                Classes="DarkTextBox"
-                                Height="32" FontSize="12"
-                                Grid.Column="0"/>
-                        <Button Content="Browse"
-                               Classes="SecondaryButton"
-                               Grid.Column="1"
-                               Margin="6,0,0,0"
-                               Height="32" FontSize="12" Padding="12,4"/>
-                    </Grid>
+                        <StackPanel Spacing="5">
+                            <TextBlock Text="Save Location" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <TextBox Text="{Binding Settings.DownloadFolder}"
+                                        Classes="DarkTextBox"
+                                        Height="34" FontSize="12"
+                                        Grid.Column="0"/>
+                                <Button Content="Browse"
+                                       Classes="SecondaryButton"
+                                       Grid.Column="1"
+                                       Height="34" FontSize="12" Padding="12,4"/>
+                            </Grid>
+                        </StackPanel>
 
-                    <StackPanel Spacing="4" Margin="0,8,0,0">
-                        <TextBlock Text="VPN route" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <ComboBox AutomationProperties.Name="VPN route"
-                                  ItemsSource="{Binding AvailableVpnRoutes}"
-                                  SelectedItem="{Binding SelectedVpnRoute}"
-                                  HorizontalAlignment="Stretch"/>
-                        <TextBlock Text="App default automatically cycles imported servers when needed. Direct bypasses the VPN."
-                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <StackPanel Grid.Column="0" Spacing="5">
+                                <TextBlock Text="VPN route" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox AutomationProperties.Name="VPN route"
+                                          ItemsSource="{Binding AvailableVpnRoutes}"
+                                          SelectedItem="{Binding SelectedVpnRoute}"
+                                          HorizontalAlignment="Stretch"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Spacing="5">
+                                <TextBlock Text="Download profile" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox AutomationProperties.Name="Download profile"
+                                          ItemsSource="{Binding AvailableProfiles}"
+                                          SelectedItem="{Binding SelectedProfile}"
+                                          HorizontalAlignment="Stretch"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="App default automatically routes via VPN when needed. Profiles override quality, format, and yt-dlp flags."
+                                   FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Download profile" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <ComboBox AutomationProperties.Name="Download profile"
-                                  ItemsSource="{Binding AvailableProfiles}"
-                                  SelectedItem="{Binding SelectedProfile}"
-                                  HorizontalAlignment="Stretch"/>
-                        <TextBlock Text="Use settings follows Settings. A profile sets the quality, format and yt-dlp options for this download."
-                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-                    </StackPanel>
-
-                    <!-- Dialog Actions -->
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
-                        <Button Content="Cancel"
-                               Command="{Binding CloseAddDownloadDialogCommand}"
-                               Classes="SecondaryButton"
-                               Height="32" FontSize="12" Padding="16,4"/>
-                        <Button Content="Download"
-                               Command="{Binding AddDownloadCommand}"
-                               Classes="PrimaryButton"
-                               Height="32" FontSize="12" Padding="16,4"/>
-                    </StackPanel>
+                    <!-- Dialog Footer -->
+                    <Border Padding="18,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                            <Button Content="Cancel"
+                                   Command="{Binding CloseAddDownloadDialogCommand}"
+                                   Classes="SecondaryButton"
+                                   Height="32" FontSize="12" Padding="16,4"/>
+                            <Button Content="Download"
+                                   Command="{Binding AddDownloadCommand}"
+                                   Classes="PrimaryButton"
+                                   Height="32" FontSize="12" Padding="16,4"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Border>
         </Border>

@@ -21,6 +21,20 @@
             </ComboBox>
         </settings:SettingRow>
 
+        <settings:SettingRow Title="Layout style"
+                             Description="Switch between Cinema Vault (left rail &amp; inspector), Archival Deck (sharp top tabs &amp; quick dock), and Three-Pane Studio."
+                             Keywords="layout cinema vault archival deck studio sidebar rail inspector">
+            <ComboBox AutomationProperties.Name="Layout style" Width="220"
+                      ItemsSource="{Binding AvailableLayouts}"
+                      SelectedItem="{Binding SelectedLayout}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </settings:SettingRow>
+
         <TextBlock Classes="SettingsGroupTitle" Text="Notifications"/>
         <settings:SettingRow Title="Show tray icon"
                              Description="An icon in the system tray (the menu bar on macOS) with a menu. Quit from its menu."

@@ -250,6 +250,13 @@ public partial class AppSettings : ObservableObject
     private string _theme = "ClassicDark";
 
     /// <summary>
+    /// Active UI layout preset ID ("CinemaVault", "ArchivalDeck", or "Studio").
+    /// Default: "CinemaVault" (Direction A).
+    /// </summary>
+    [ObservableProperty]
+    private string _uiLayout = "CinemaVault";
+
+    /// <summary>
     /// Download-specific settings including authentication and format selection
     /// </summary>
     [ObservableProperty]

@@ -143,6 +143,70 @@ public sealed class LibraryDuplicateFinderTests : IDisposable
 
         System.IO.File.Exists(Path.Combine(_folder, "Second.mp4")).Should().BeFalse();
         viewModel.Groups.Should().BeEmpty("one video left is no longer a duplicate");
+        viewModel.DisplayItems.Should().BeEmpty("flattened virtualized list drops groups with fewer than two videos");
         viewModel.StatusText.Should().Contain("deleted 1 file");
+    }
+
+    [Fact]
+    public async Task ViewModel_ShouldReportDiskStatus_AndClarifyRemoveMode_AndLoadVideoForPlayback()
+    {
+        var existingPath = MakeFile("Exists.mp4", "video-bytes");
+        var missingPath = Path.Combine(_folder, "DeletedFromDisk.mp4");
+        var existing = await AddAsync("https://www.youtube.com/watch?v=ddddddddddd", "On disk copy", existingPath);
+        await AddAsync("https://youtu.be/ddddddddddd", "Missing copy", missingPath);
+        await AddAsync("https://www.youtube.com/watch?v=ddddddddddd", "DB only copy", null);
+
+        var viewModel = new DuplicatesViewModel(_finder);
+        viewModel.CheckFilesExist.Should().BeTrue();
+        viewModel.RemoveActionLabel.Should().Be("Remove (DB only)");
+
+        viewModel.AlsoDeleteFiles = true;
+        viewModel.RemoveActionLabel.Should().Be("Delete DB + file");
+        viewModel.AlsoDeleteFiles = false;
+
+        await viewModel.FindCommand.ExecuteAsync(null);
+
+        viewModel.Groups.Should().ContainSingle();
+        viewModel.DisplayItems.Should().HaveCount(4, "1 group header + 3 duplicate video rows");
+
+        var onDiskRow = viewModel.Groups[0].Videos.Single(v => v.Title == "On disk copy");
+        var missingRow = viewModel.Groups[0].Videos.Single(v => v.Title == "Missing copy");
+        var dbOnlyRow = viewModel.Groups[0].Videos.Single(v => v.Title == "DB only copy");
+
+        onDiskRow.IsOnDisk.Should().BeTrue();
+        onDiskRow.DiskStatusLabel.Should().Be("On disk");
+        onDiskRow.CanPlay.Should().BeTrue();
+
+        missingRow.IsMissingOnDisk.Should().BeTrue();
+        missingRow.DiskStatusLabel.Should().Be("Missing on disk");
+        missingRow.CanPlay.Should().BeFalse();
+
+        dbOnlyRow.IsNotDownloaded.Should().BeTrue();
+        dbOnlyRow.DiskStatusLabel.Should().Be("DB only");
+        dbOnlyRow.CanPlay.Should().BeFalse();
+
+        var playable = await viewModel.LoadVideoForPlaybackAsync(onDiskRow);
+        playable.Should().NotBeNull();
+        playable!.Id.Should().Be(existing.Id);
+
+        // Turning CheckFilesExist off clears disk checks to "Not checked"
+        viewModel.CheckFilesExist = false;
+        onDiskRow.DiskStatusLabel.Should().Be("Not checked");
+
+        // SystemShell.RevealFile selects the exact file on Windows when suppressed
+        var prevSuppressed = SystemShell.IsSuppressed;
+        try
+        {
+            SystemShell.IsSuppressed = true;
+            SystemShell.RevealFile(existingPath, _folder);
+            if (OperatingSystem.IsWindows())
+                SystemShell.LastOpened.Should().Contain("/select,").And.Contain(existingPath);
+            else
+                SystemShell.LastOpened.Should().Contain(_folder);
+        }
+        finally
+        {
+            SystemShell.IsSuppressed = prevSuppressed;
+        }
     }
 }

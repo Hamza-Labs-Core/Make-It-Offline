@@ -16,29 +16,33 @@
         <converters:PriorityToColorConverter x:Key="PriorityToColorConverter" />
     </UserControl.Resources>
 
-    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="12">
-        <!-- Header - Compact -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,2,0,10">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBlock Text="Queue &amp; Operations" Classes="PageTitle"/>
-            </StackPanel>
-            <!-- Concurrent Downloads Control (Downloads tab only) -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
-                        IsVisible="{Binding IsDownloadsTabSelected}">
-                <TextBlock Text="Concurrent downloads"
-                          VerticalAlignment="Center"
-                          Foreground="{DynamicResource TextSecondaryBrush}"/>
-                <NumericUpDown Value="{Binding MaxConcurrentDownloads}"
-                              Minimum="1"
-                              Maximum="10"
-                              Width="120"
-                              FormatString="0"
-                              Increment="1"/>
-            </StackPanel>
-        </Grid>
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <!-- Header Band -->
+        <Border Grid.Row="0" Classes="ToolbarBand">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="Queue &amp; Operations" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+                <!-- Concurrent Downloads Control (Downloads tab only) -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                            IsVisible="{Binding IsDownloadsTabSelected}">
+                    <TextBlock Text="Concurrent downloads"
+                              FontSize="12"
+                              VerticalAlignment="Center"
+                              Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <NumericUpDown Value="{Binding MaxConcurrentDownloads}"
+                                  Minimum="1"
+                                  Maximum="10"
+                                  Width="112"
+                                  MinHeight="28" Height="28"
+                                  FormatString="0"
+                                  Increment="1"/>
+                </StackPanel>
+            </Grid>
+        </Border>
 
         <!-- Toolbar - Scoped to Downloads tab, with explicit labels & honest enabled states -->
-        <Border Grid.Row="1" Classes="Panel" Padding="8,6" Margin="0,0,0,8"
+        <Border Grid.Row="1" Classes="ToolbarBand" Background="{DynamicResource AppBackgroundBrush}" Padding="14,6"
                 IsVisible="{Binding IsDownloadsTabSelected}">
             <!-- Groups wrap onto the next line in a narrow window instead of drawing over each other -->
             <WrapPanel Orientation="Horizontal">
