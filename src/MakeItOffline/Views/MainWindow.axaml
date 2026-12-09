@@ -217,7 +217,7 @@
                                                         Padding="8,5"
                                                         MinHeight="32"
                                                         Click="CloseThemeFlyout_Click"
-                                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectThemeCommand}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).SelectThemeCommand}"
                                                         CommandParameter="{Binding}">
                                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                                                         <Border Grid.Column="0" Width="18" Height="18" CornerRadius="9"
@@ -262,7 +262,7 @@
                                                         Padding="8,7"
                                                         MinHeight="44"
                                                         Click="CloseLayoutFlyout_Click"
-                                                        Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectLayoutCommand}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).SelectLayoutCommand}"
                                                         CommandParameter="{Binding}">
                                                     <StackPanel Spacing="2">
                                                         <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold"
