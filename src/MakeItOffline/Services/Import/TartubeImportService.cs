@@ -335,7 +335,7 @@ public partial class TartubeImportService : ITartubeImportService
                     Message = "Importing videos..."
                 });
 
-                await ImportVideosAsync(allVideos, options, stats, idMapping, progress);
+                await ImportVideosAsync(allVideos, options, stats, idMapping, progress, folderTree);
             }
 
             if (options.ImportFolders)
@@ -457,6 +457,13 @@ public partial class TartubeImportService : ITartubeImportService
                     continue;
                 }
 
+                var resolved = TartubeDataMapper.ResolveContainerFolder(
+                    tartubeChannel,
+                    options.TartubeDownloadsPath,
+                    folders,
+                    folders?.DiskParentsOf(tartubeChannel));
+                LogContainerDestination("channel", tartubeChannel, resolved);
+
                 // Check for duplicates
                 var existing = await _channelRepository.GetByUrlAsync(tartubeChannel.Source);
                 if (existing != null)
@@ -465,24 +472,29 @@ public partial class TartubeImportService : ITartubeImportService
                     {
                         stats.SkippedChannels++;
                         idMapping.AddChannelMapping(tartubeChannel.DbId, existing.Id);
-                        // A channel imported before folders were stored still needs its Tartube folder
-                        if (string.IsNullOrWhiteSpace(existing.DownloadFolder) &&
-                            TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubeChannel)) is { } skippedFolder)
+                        // A channel imported before folders were stored still needs its Tartube folder;
+                        // never overwrite a download folder the user already set.
+                        if (string.IsNullOrWhiteSpace(existing.DownloadFolder) && resolved.Folder is { } skippedFolder)
                         {
                             existing.DownloadFolder = skippedFolder;
                             await _channelRepository.UpdateAsync(existing);
-                            _logger?.LogInformation("Stored Tartube folder for existing channel {Name}: {Folder}", existing.Name, skippedFolder);
+                            CountCustomDestination(stats, resolved);
+                            _logger?.LogInformation("Stored Tartube folder for existing channel {Name}: {Folder} ({Kind})", existing.Name, skippedFolder, resolved.Kind);
                         }
                         _logger?.LogDebug("Skipping duplicate channel: {Name}", tartubeChannel.Name);
                         continue;
                     }
 
-                    // Update existing channel
+                    // Update existing channel (never overwrite a user-set DownloadFolder)
                     existing.Name = tartubeChannel.Nickname ?? tartubeChannel.Name ?? existing.Name;
                     existing.ChannelId = tartubeChannel.ChannelId ?? existing.ChannelId;
                     existing.Description = tartubeChannel.Description ?? existing.Description;
                     existing.ThumbnailUrl = tartubeChannel.ThumbnailUrl ?? existing.ThumbnailUrl;
-                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubeChannel, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubeChannel));
+                    if (string.IsNullOrWhiteSpace(existing.DownloadFolder) && resolved.Folder is { } updatedFolder)
+                    {
+                        existing.DownloadFolder = updatedFolder;
+                        CountCustomDestination(stats, resolved);
+                    }
                     if (options.MarkChannelsAsSubscribed)
                     {
                         existing.IsSubscribed = true;
@@ -500,7 +512,8 @@ public partial class TartubeImportService : ITartubeImportService
                 }
 
                 // Map and add new channel
-                var channel = _mapper.MapChannel(tartubeChannel, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubeChannel));
+                var channel = _mapper.MapChannel(tartubeChannel, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubeChannel), folders);
+                CountCustomDestination(stats, resolved);
                 if (options.MarkChannelsAsSubscribed)
                 {
                     channel.IsSubscribed = true;
@@ -558,6 +571,13 @@ public partial class TartubeImportService : ITartubeImportService
                     continue;
                 }
 
+                var resolved = TartubeDataMapper.ResolveContainerFolder(
+                    tartubePlaylist,
+                    options.TartubeDownloadsPath,
+                    folders,
+                    folders?.DiskParentsOf(tartubePlaylist));
+                LogContainerDestination("playlist", tartubePlaylist, resolved);
+
                 // Check for duplicates
                 var existing = await _playlistRepository.GetByUrlAsync(tartubePlaylist.Source);
                 if (existing != null)
@@ -566,23 +586,27 @@ public partial class TartubeImportService : ITartubeImportService
                     {
                         stats.SkippedPlaylists++;
                         idMapping.AddPlaylistMapping(tartubePlaylist.DbId, existing.Id);
-                        if (string.IsNullOrWhiteSpace(existing.DownloadFolder) &&
-                            TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubePlaylist)) is { } skippedFolder)
+                        if (string.IsNullOrWhiteSpace(existing.DownloadFolder) && resolved.Folder is { } skippedFolder)
                         {
                             existing.DownloadFolder = skippedFolder;
                             await _playlistRepository.UpdateAsync(existing);
-                            _logger?.LogInformation("Stored Tartube folder for existing playlist {Name}: {Folder}", existing.Name, skippedFolder);
+                            CountCustomDestination(stats, resolved);
+                            _logger?.LogInformation("Stored Tartube folder for existing playlist {Name}: {Folder} ({Kind})", existing.Name, skippedFolder, resolved.Kind);
                         }
                         _logger?.LogDebug("Skipping duplicate playlist: {Name}", tartubePlaylist.Name);
                         continue;
                     }
 
-                    // Update existing playlist
+                    // Update existing playlist (never overwrite a user-set DownloadFolder)
                     existing.Name = tartubePlaylist.Nickname ?? tartubePlaylist.Name ?? existing.Name;
                     existing.PlaylistId = tartubePlaylist.PlaylistId ?? existing.PlaylistId;
                     existing.Description = tartubePlaylist.Description ?? existing.Description;
                     existing.ThumbnailUrl = tartubePlaylist.ThumbnailUrl ?? existing.ThumbnailUrl;
-                    existing.DownloadFolder ??= TartubeDataMapper.GetContainerFolder(tartubePlaylist, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubePlaylist));
+                    if (string.IsNullOrWhiteSpace(existing.DownloadFolder) && resolved.Folder is { } updatedFolder)
+                    {
+                        existing.DownloadFolder = updatedFolder;
+                        CountCustomDestination(stats, resolved);
+                    }
                     existing.IsSubscribed = true; // Re-imported playlists are subscribed
                     if (options.PreserveAutoDownloadSettings && tartubePlaylist.AutoDownload == true)
                     {
@@ -597,7 +621,8 @@ public partial class TartubeImportService : ITartubeImportService
                 }
 
                 // Map and add new playlist
-                var playlist = _mapper.MapPlaylist(tartubePlaylist, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubePlaylist));
+                var playlist = _mapper.MapPlaylist(tartubePlaylist, options.TartubeDownloadsPath, folders?.DiskParentsOf(tartubePlaylist), folders);
+                CountCustomDestination(stats, resolved);
 
                 if (!options.PreserveAutoDownloadSettings)
                 {
@@ -619,12 +644,57 @@ public partial class TartubeImportService : ITartubeImportService
         }
     }
 
+    private void LogContainerDestination(string containerType, TartubeMediaObject container, TartubeResolvedDestination resolved)
+    {
+        var label = container.Nickname ?? container.Name;
+        if (!string.IsNullOrEmpty(resolved.FallbackReason))
+        {
+            _logger?.LogWarning(
+                "Tartube {Type} {Name} (dbid {DbId}): {Reason}; falling back to folder-tree destination {Folder}",
+                containerType, label, container.DbId, resolved.FallbackReason, resolved.Folder ?? "(none)");
+            return;
+        }
+
+        switch (resolved.Kind)
+        {
+            case TartubeDestinationKind.ExternalDirectory:
+                _logger?.LogInformation(
+                    "Tartube {Type} {Name} (dbid {DbId}): using external_dir {Folder}",
+                    containerType, label, container.DbId, resolved.Folder);
+                break;
+            case TartubeDestinationKind.AlternativeContainer:
+                _logger?.LogInformation(
+                    "Tartube {Type} {Name} (dbid {DbId}): using alternative destination master_dbid {MasterDbId} -> {Folder}",
+                    containerType, label, container.DbId, resolved.ResolvedMasterDbId, resolved.Folder);
+                break;
+            case TartubeDestinationKind.FolderTree:
+                _logger?.LogDebug(
+                    "Tartube {Type} {Name} (dbid {DbId}): using folder-tree destination {Folder}",
+                    containerType, label, container.DbId, resolved.Folder);
+                break;
+        }
+    }
+
+    private static void CountCustomDestination(ImportStatistics stats, TartubeResolvedDestination resolved)
+    {
+        switch (resolved.Kind)
+        {
+            case TartubeDestinationKind.ExternalDirectory:
+                stats.ExternalDownloadFolders++;
+                break;
+            case TartubeDestinationKind.AlternativeContainer:
+                stats.AlternativeDownloadFolders++;
+                break;
+        }
+    }
+
     private async Task ImportVideosAsync(
         List<(TartubeMediaObject Video, TartubeMediaObject? Parent)> videos,
         ImportOptions options,
         ImportStatistics stats,
         TartubeIdMapping idMapping,
-        IProgress<ImportProgress>? progress)
+        IProgress<ImportProgress>? progress,
+        TartubeFolderTree? folderTree = null)
     {
         const int BatchSize = 500;
         int current = 0;
@@ -693,7 +763,7 @@ public partial class TartubeImportService : ITartubeImportService
                     if (existingVideo != null)
                     {
                         // Map new video data to get updated file paths
-                        var mappedVideo = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, parent, idMapping);
+                        var mappedVideo = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, parent, idMapping, folderTree);
 
                         if (options.RescanFilePaths)
                         {
@@ -750,7 +820,7 @@ public partial class TartubeImportService : ITartubeImportService
                 }
 
                 // Map video with parent context (new video)
-                var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, parent, idMapping);
+                var video = _mapper.MapVideo(tartubeVideo, options.TartubeDownloadsPath, parent, idMapping, folderTree);
                 if (options.ImportUserMarks)
                 {
                     CountMarksOnce(tartubeVideo.Source, TartubeDataMapper.ApplyUserMarks(video, tartubeVideo, importTime, includeNew: true));
@@ -986,7 +1056,7 @@ public partial class TartubeImportService : ITartubeImportService
                     // Import videos
                     if (options.ImportVideos && allVideos.Count > 0)
                     {
-                        await ImportVideosAsync(allVideos, options, stats, idMapping, null);
+                        await ImportVideosAsync(allVideos, options, stats, idMapping, null, folderTree);
                     }
 
                     if (options.ImportFolders)
@@ -1058,8 +1128,11 @@ public partial class TartubeImportService : ITartubeImportService
         var totalImported = stats.ImportedChannels + stats.ImportedPlaylists + stats.ImportedVideos;
         var totalSkipped = stats.SkippedChannels + stats.SkippedPlaylists + stats.SkippedVideos;
         var totalFailed = stats.FailedChannels + stats.FailedPlaylists + stats.FailedVideos;
+        var customDest = stats.TotalCustomDownloadFolders > 0
+            ? $" | Custom destinations: {stats.TotalCustomDownloadFolders} ({stats.ExternalDownloadFolders} external, {stats.AlternativeDownloadFolders} alternative)"
+            : string.Empty;
 
         return $"Imported: {totalImported} ({stats.ImportedChannels} channels, {stats.ImportedPlaylists} playlists, {stats.ImportedVideos} videos) | " +
-               $"Skipped: {totalSkipped} | Failed: {totalFailed} | Duration: {stats.Duration.TotalSeconds:F1}s";
+               $"Skipped: {totalSkipped} | Failed: {totalFailed}{customDest} | Duration: {stats.Duration.TotalSeconds:F1}s";
     }
 }

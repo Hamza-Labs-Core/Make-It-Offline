@@ -41,6 +41,7 @@ public sealed class TartubeFolderTree
     private readonly Dictionary<int, int> _containerFolders = new();
     private readonly Dictionary<int, int> _videoFolders = new();
     private readonly Dictionary<int, IReadOnlyList<string>> _diskParents = new();
+    private readonly Dictionary<int, TartubeMediaObject> _containers = new();
 
     private TartubeFolderTree()
     {
@@ -64,11 +65,15 @@ public sealed class TartubeFolderTree
         _videoFolders.TryGetValue(video.DbId, out var folder) ? folder : null;
 
     /// <summary>
-    /// The Tartube folders a channel or playlist sits in, outermost first. Tartube keeps a container's files in its
-    /// parent's folder on disk: downloads/Music/Channel for a channel inside the folder "Music".
+    /// The Tartube folders a channel, playlist or folder sits in, outermost first. Tartube keeps a container's files
+    /// in its parent's folder on disk: downloads/Music/Channel for a channel inside the folder "Music".
     /// </summary>
     public IReadOnlyList<string> DiskParentsOf(TartubeMediaObject container) =>
         _diskParents.TryGetValue(container.DbId, out var parents) ? parents : [];
+
+    /// <summary>Finds any container (channel, playlist or folder) in the Tartube database by its dbid.</summary>
+    public TartubeMediaObject? ContainerByDbId(int dbId) =>
+        _containers.TryGetValue(dbId, out var container) ? container : null;
 
     /// <summary>Walks the database once.</summary>
     /// <param name="dbDict">The top of Tartube's database.</param>
@@ -109,6 +114,10 @@ public sealed class TartubeFolderTree
             {
                 var name = string.IsNullOrWhiteSpace(item.Name) ? item.Nickname ?? string.Empty : item.Name;
                 var isSkipped = insideSkipped || skip.Contains(name) || string.IsNullOrWhiteSpace(name);
+                _containers.TryAdd(item.DbId, item);
+                if (diskParents.Count > 0)
+                    _diskParents.TryAdd(item.DbId, diskParents);
+
                 int? parentForChildren = importedParent;
                 if (isSkipped)
                 {
@@ -128,6 +137,7 @@ public sealed class TartubeFolderTree
 
             if (item.IsChannel || item.IsPlaylist)
             {
+                _containers.TryAdd(item.DbId, item);
                 if (!insideSkipped && importedParent is { } folder)
                     _containerFolders.TryAdd(item.DbId, folder);
                 if (diskParents.Count > 0)

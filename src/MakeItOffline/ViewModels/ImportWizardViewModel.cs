@@ -429,11 +429,15 @@ public partial class ImportWizardViewModel : ViewModelBase
         if (ImportResult == null)
             return "No results";
 
+        var customDestinations = ImportResult.TotalCustomDownloadFolders > 0
+            ? $", {ImportResult.TotalCustomDownloadFolders} custom download folder{(ImportResult.TotalCustomDownloadFolders == 1 ? "" : "s")} ({ImportResult.ExternalDownloadFolders} external, {ImportResult.AlternativeDownloadFolders} alternative)"
+            : string.Empty;
+
         return $"{ImportResult.TotalImported} items imported " +
                $"({ImportResult.ImportedChannels} channels, " +
                $"{ImportResult.ImportedPlaylists} playlists, " +
                $"{ImportResult.ImportedFolders} folders, " +
-               $"{ImportResult.ImportedVideos} videos)";
+               $"{ImportResult.ImportedVideos} videos{customDestinations})";
     }
 
     private static string GetDefaultTartubeDownloadsPath()

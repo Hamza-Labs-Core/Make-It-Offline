@@ -130,6 +130,98 @@ public sealed class TartubeContainerFolderTests
         TartubeDataMapper.GetContainerFolder(channel, downloads).Should().Be(Path.Combine(downloads, "Band"));
         TartubeDataMapper.GetContainerFolder(channel, null, ["Music"]).Should().BeNull();
     }
+
+    [Fact]
+    public void ExternalDir_ShouldTakePrecedenceOverFolderTree_AndWorkWithoutDownloadsPath()
+    {
+        var extPath = Path.Combine("E:", "Archive", "CustomChannel");
+        var channel = new TartubeMediaObject { Type = "channel", DbId = 10, Name = "Band", ExternalDir = extPath };
+        var downloads = Path.Combine("D:", "tartube-data", "downloads");
+
+        var resolved = TartubeDataMapper.ResolveContainerFolder(channel, downloads, parentFolders: ["Music"]);
+        resolved.Folder.Should().Be(extPath);
+        resolved.Kind.Should().Be(TartubeDestinationKind.ExternalDirectory);
+
+        TartubeDataMapper.GetContainerFolder(channel, null).Should().Be(extPath);
+    }
+
+    [Fact]
+    public void MasterDbId_ShouldResolveAlternativeContainer_Chain_ExternalTarget_Loop_AndMissingTarget()
+    {
+        var downloads = Path.Combine("D:", "tartube-data", "downloads");
+        var extDir = Path.Combine("E:", "SharedMedia", "Lectures");
+
+        var targetChannel = new TartubeMediaObject { Type = "channel", DbId = 10, Name = "MainChannel", Source = "https://www.youtube.com/@main" };
+        var altChannel = new TartubeMediaObject { Type = "channel", DbId = 20, Name = "AltChannel", Source = "https://www.youtube.com/@alt", MasterDbId = 10 };
+        var chainChannel = new TartubeMediaObject { Type = "channel", DbId = 30, Name = "ChainChannel", Source = "https://www.youtube.com/@chain", MasterDbId = 20 };
+        var extTarget = new TartubeMediaObject { Type = "folder", DbId = 40, Name = "ExternalFolder", ExternalDir = extDir };
+        var altToExt = new TartubeMediaObject { Type = "playlist", DbId = 50, Name = "ExtPlaylist", Source = "https://www.youtube.com/playlist?list=ext", MasterDbId = 40 };
+        var loopA = new TartubeMediaObject { Type = "channel", DbId = 60, Name = "LoopA", Source = "https://www.youtube.com/@loopa", MasterDbId = 61 };
+        var loopB = new TartubeMediaObject { Type = "channel", DbId = 61, Name = "LoopB", Source = "https://www.youtube.com/@loopb", MasterDbId = 60 };
+        var selfRef = new TartubeMediaObject { Type = "channel", DbId = 70, Name = "SelfRef", Source = "https://www.youtube.com/@self", MasterDbId = 70 };
+        var missingTarget = new TartubeMediaObject { Type = "channel", DbId = 80, Name = "MissingTarget", Source = "https://www.youtube.com/@missing", MasterDbId = 9999 };
+
+        var root = new Dictionary<string, TartubeMediaObject>
+        {
+            ["1"] = TartubeFolderExport.Folder(1, "Music", targetChannel),
+            ["20"] = altChannel,
+            ["30"] = chainChannel,
+            ["40"] = extTarget,
+            ["50"] = altToExt,
+            ["60"] = loopA,
+            ["61"] = loopB,
+            ["70"] = selfRef,
+            ["80"] = missingTarget
+        };
+        var tree = TartubeFolderTree.Build(root);
+
+        // Alternative destination (direct)
+        var altResolved = TartubeDataMapper.ResolveContainerFolder(altChannel, downloads, tree);
+        altResolved.Kind.Should().Be(TartubeDestinationKind.AlternativeContainer);
+        altResolved.ResolvedMasterDbId.Should().Be(10);
+        altResolved.Folder.Should().Be(Path.Combine(downloads, "Music", "MainChannel"));
+
+        // Chain: 30 -> 20 -> 10
+        var chainResolved = TartubeDataMapper.ResolveContainerFolder(chainChannel, downloads, tree);
+        chainResolved.Kind.Should().Be(TartubeDestinationKind.AlternativeContainer);
+        chainResolved.ResolvedMasterDbId.Should().Be(10);
+        chainResolved.Folder.Should().Be(Path.Combine(downloads, "Music", "MainChannel"));
+
+        // Alternative destination pointing to a folder with external_dir
+        var altExtResolved = TartubeDataMapper.ResolveContainerFolder(altToExt, downloads, tree);
+        altExtResolved.Kind.Should().Be(TartubeDestinationKind.AlternativeContainer);
+        altExtResolved.ResolvedMasterDbId.Should().Be(40);
+        altExtResolved.Folder.Should().Be(extDir);
+
+        // Cycle: 60 -> 61 -> 60 stops safely and falls back to own folder-tree path
+        var loopResolved = TartubeDataMapper.ResolveContainerFolder(loopA, downloads, tree);
+        loopResolved.Kind.Should().Be(TartubeDestinationKind.FolderTree);
+        loopResolved.FallbackReason.Should().Contain("cycle");
+        loopResolved.Folder.Should().Be(Path.Combine(downloads, "LoopA"));
+
+        // Self-reference (master_dbid == own dbid) means no alternative destination
+        var selfResolved = TartubeDataMapper.ResolveContainerFolder(selfRef, downloads, tree);
+        selfResolved.Kind.Should().Be(TartubeDestinationKind.FolderTree);
+        selfResolved.FallbackReason.Should().BeNull();
+        selfResolved.Folder.Should().Be(Path.Combine(downloads, "SelfRef"));
+
+        // Missing target dbid falls back safely with reason
+        var missingResolved = TartubeDataMapper.ResolveContainerFolder(missingTarget, downloads, tree);
+        missingResolved.Kind.Should().Be(TartubeDestinationKind.FolderTree);
+        missingResolved.FallbackReason.Should().Contain("9999");
+        missingResolved.Folder.Should().Be(Path.Combine(downloads, "MissingTarget"));
+    }
+
+    [Fact]
+    public void TartubeMediaObject_ShouldDeserializeMasterDbIdAndExternalDir()
+    {
+        var json = """{"type":"channel","dbid":12,"name":"Chan","master_dbid":5,"external_dir":"/mnt/archive/chan"}""";
+        var obj = System.Text.Json.JsonSerializer.Deserialize<TartubeMediaObject>(json);
+
+        obj.Should().NotBeNull();
+        obj!.MasterDbId.Should().Be(5);
+        obj.ExternalDir.Should().Be("/mnt/archive/chan");
+    }
 }
 
 /// <summary>
@@ -274,5 +366,72 @@ public sealed class TartubeFolderImportTests : IDisposable
             new ImportOptions { TartubeDownloadsPath = _downloads });
 
         stats.TotalFolders.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Import_ShouldApplyExternalDirAndMasterDbId_CountThem_AndNeverOverwriteUserFolder()
+    {
+        var extChannelDir = Path.Combine(_downloads, "external-drive", "ExtChannel");
+        var extPlaylistDir = Path.Combine(_downloads, "external-drive", "ExtPlaylist");
+        var target = TartubeFolderExport.Container("channel", 10, "PrimaryChannel", "https://www.youtube.com/@primary");
+        var altChan = TartubeFolderExport.Container("channel", 20, "SecondaryChannel", "https://www.youtube.com/@secondary");
+        altChan.MasterDbId = 10;
+        var extChan = TartubeFolderExport.Container("channel", 30, "ExternalChannel", "https://www.youtube.com/@external");
+        extChan.ExternalDir = extChannelDir;
+        var altPlaylist = TartubeFolderExport.Container("playlist", 40, "SharedPlaylist", "https://www.youtube.com/playlist?list=shared");
+        altPlaylist.MasterDbId = 20; // Chain: 40 -> 20 -> 10
+        var extPlaylist = TartubeFolderExport.Container("playlist", 50, "ExternalPlaylist", "https://www.youtube.com/playlist?list=extpl");
+        extPlaylist.ExternalDir = extPlaylistDir;
+
+        var export = new TartubeExport
+        {
+            DbDict = new Dictionary<string, TartubeMediaObject>
+            {
+                ["1"] = TartubeFolderExport.Folder(1, "Topic", target),
+                ["20"] = altChan,
+                ["30"] = extChan,
+                ["40"] = altPlaylist,
+                ["50"] = extPlaylist
+            }
+        };
+
+        var result = await Service().ImportAsync(
+            new TartubeExportData { Export = export },
+            new ImportOptions { TartubeDownloadsPath = _downloads });
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.Data!.ExternalDownloadFolders.Should().Be(2);
+        result.Data.AlternativeDownloadFolders.Should().Be(2);
+        result.Data.TotalCustomDownloadFolders.Should().Be(4);
+
+        var primaryPath = Path.Combine(_downloads, "Topic", "PrimaryChannel");
+        await using (var read = Read())
+        {
+            (await read.Channels.SingleAsync(c => c.Name == "PrimaryChannel")).DownloadFolder.Should().Be(primaryPath);
+            (await read.Channels.SingleAsync(c => c.Name == "SecondaryChannel")).DownloadFolder.Should().Be(primaryPath);
+            (await read.Channels.SingleAsync(c => c.Name == "ExternalChannel")).DownloadFolder.Should().Be(extChannelDir);
+            (await read.Playlists.SingleAsync(p => p.Name == "SharedPlaylist")).DownloadFolder.Should().Be(primaryPath);
+            (await read.Playlists.SingleAsync(p => p.Name == "ExternalPlaylist")).DownloadFolder.Should().Be(extPlaylistDir);
+        }
+
+        // User changes ExternalChannel's folder; re-importing (even with SkipDuplicates = false) must keep it
+        var userFolder = Path.Combine(_downloads, "MyCustomFolder");
+        await using (var update = Read())
+        {
+            var ch = await update.Channels.SingleAsync(c => c.Name == "ExternalChannel");
+            ch.DownloadFolder = userFolder;
+            await update.SaveChangesAsync();
+        }
+
+        var reimport = await Service().ImportAsync(
+            new TartubeExportData { Export = export },
+            new ImportOptions { TartubeDownloadsPath = _downloads, SkipDuplicates = false });
+        reimport.Success.Should().BeTrue(reimport.ErrorMessage);
+
+        await using (var verify = Read())
+        {
+            (await verify.Channels.SingleAsync(c => c.Name == "ExternalChannel")).DownloadFolder
+                .Should().Be(userFolder, "an import must never overwrite a download folder the user already set");
+        }
     }
 }
