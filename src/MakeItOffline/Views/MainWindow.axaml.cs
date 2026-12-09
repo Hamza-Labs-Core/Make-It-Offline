@@ -66,10 +66,14 @@ public partial class MainWindow : Window
     }
 
     private void CloseThemeFlyout_Click(object? sender, RoutedEventArgs e) =>
-        this.FindControl<Button>("ThemeSwitcherButton")?.Flyout?.Hide();
+        Dispatcher.UIThread.Post(
+            () => this.FindControl<Button>("ThemeSwitcherButton")?.Flyout?.Hide(),
+            DispatcherPriority.Background);
 
     private void CloseLayoutFlyout_Click(object? sender, RoutedEventArgs e) =>
-        this.FindControl<Button>("LayoutSwitcherButton")?.Flyout?.Hide();
+        Dispatcher.UIThread.Post(
+            () => this.FindControl<Button>("LayoutSwitcherButton")?.Flyout?.Hide(),
+            DispatcherPriority.Background);
 
     /// <summary>Whether the window is shown and focused; read from any thread by the OS notifications.</summary>
     public static bool IsInForeground => _isInForeground;
