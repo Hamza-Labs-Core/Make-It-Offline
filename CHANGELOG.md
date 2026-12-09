@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.26-beta] - 2026-12-09
+
+### Fixed
+- **Top-bar Theme & Layout switcher popovers**: Fixed flyout item bindings so clicking a color theme or layout style from the top bar immediately applies and persists the selection.
+- **Video Inspector spec card**: Long yt-dlp `Quality` and `Format` strings now trim cleanly with an ellipsis and show the full string on hover instead of hiding the label or overflowing the card border.
+- **Library List View metadata**: Wrapped the metadata row (`New`, uploader, file size, duration, tags) so it stays neatly inside the info column and never overlaps the favorite/action icons when the Inspector drawer is open.
+
 ## [0.3.25-beta] - 2026-12-08
 
 ### Added
