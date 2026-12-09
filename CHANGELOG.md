@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.25-beta] - 2026-12-08
+
+### Added
+- **Multi-layout desktop UI redesign** with three live-switchable layout styles from the top bar or Settings → General (persisted in `AppSettings.UiLayout`):
+  - **Cinema Vault (Default)**: Unified left navigation rail (Library, Queue, Subscriptions, System Views, Channels), `Ctrl+K` global command search, compact Featured / Continue Watching cinema banner, 4-column vault cards, and collapsible right-hand Video Inspector.
+  - **Archival Deck**: Attached architectural top tabs, dense 4-column archive grid, maximized canvas with on-demand inspector, and docked quick-action footer bar.
+  - **Three-Pane Studio**: Slim top accent pill tabs, spacious 3-column studio grid, and always-ready right Video Inspector.
+- **Live 7-theme switcher**: Top-bar color theme popover with dual-tone swatches across all 7 built-in themes (Classic Dark, Deep Ocean, Forest Night, Purple Haze, Crimson Dark, Light Modern, High Contrast) backed by semantic chrome tokens.
+- **Find Duplicates overhaul**:
+  - Added **"Check if files exist on disk"** checkbox (on by default, runs asynchronously off the UI thread) with per-row status pills (`On disk`, `Missing on disk`, `DB only`, `Not checked`).
+  - Added **Play** button on playable duplicate rows to open the built-in player directly.
+  - **Show in folder** now reveals and selects the exact file in Explorer (`explorer.exe /select`) on Windows and Finder (`open -R`) on macOS, falling back to the folder if missing.
+  - Clarified removal mode with explicit **`Remove (DB only)`** vs **`Delete DB + file`** button labels and an inline mode hint banner.
+
+### Fixed
+- **Find Duplicates performance & layout**: Replaced non-virtualized nested `ItemsControl`s with a flattened virtualized `ListBox`, offloaded duplicate scanning and disk checks to a background thread, fixed an O(N²) file-size comparison loop, and prevented long titles/paths from cutting off the action buttons.
+- **Library UX**: Wrapped the batch selection toolbar so buttons never clip behind the Inspector drawer, hid the Featured banner during batch selection mode, and reset library scroll position to the top when reloading or changing sort/page/filters.
+
 ## [0.3.24-beta] - 2026-12-07
 
 ### Added
