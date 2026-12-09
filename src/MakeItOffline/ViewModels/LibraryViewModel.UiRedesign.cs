@@ -15,6 +15,11 @@ public partial class LibraryViewModel
     private Func<string>? _getLibraryFolder;
     private bool _hasInitializedLayout;
 
+    /// <summary>Raised after a library page finishes loading so the view can reset scroll to top.</summary>
+    public event EventHandler? PageLoaded;
+
+    internal void NotifyPageLoaded() => PageLoaded?.Invoke(this, EventArgs.Empty);
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCinemaVaultLayout))]
     [NotifyPropertyChangedFor(nameof(IsArchivalDeckLayout))]
@@ -49,10 +54,11 @@ public partial class LibraryViewModel
 
     public bool HasFeaturedVideo => FeaturedVideo != null;
 
-    /// <summary>Direction A shows the Featured / Continue Watching cinema banner above the library when unfiltered.</summary>
+    /// <summary>Direction A shows the Featured / Continue Watching cinema banner above the library when unfiltered and not in batch selection mode.</summary>
     public bool ShowFeaturedBanner => IsCinemaVaultLayout
                                       && HasFeaturedVideo
                                       && !IsFilteredBySource
+                                      && !IsSelectionMode
                                       && string.IsNullOrWhiteSpace(SearchQuery);
 
     /// <summary>Direction B docks quick library actions at the bottom of the library pane.</summary>

@@ -594,6 +594,7 @@ public partial class LibraryViewModel : ViewModelBase
         finally
         {
             IsLoading = false;
+            NotifyPageLoaded();
         }
 
         if (_pendingPage is { } pending)
@@ -1642,6 +1643,7 @@ public partial class LibraryViewModel : ViewModelBase
 
     partial void OnIsSelectionModeChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowFeaturedBanner));
         _logger.LogInformation("Selection mode changed to: {IsSelectionMode}", value);
     }
 
