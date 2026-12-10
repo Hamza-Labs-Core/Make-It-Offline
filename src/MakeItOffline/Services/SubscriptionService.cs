@@ -123,7 +123,8 @@ public class SubscriptionService : ISubscriptionService
     private async Task<RunResult<VideoData>> FetchThroughRouteAsync(
         string url,
         string? vpnRoute,
-        Func<string?, OptionSet> createOptions)
+        Func<string?, OptionSet> createOptions,
+        CancellationToken cancellationToken = default)
     {
         RunResult<VideoData>? last = null;
         var routes = CheckRoutes(vpnRoute, _settings.VpnGateways);
@@ -131,6 +132,7 @@ public class SubscriptionService : ISubscriptionService
         var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var attempt = 0; attempt < routes.Count; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var route = routes[attempt];
             // One job per connection: a check takes a free connection like a download does
             RouteLease? lease = null;
@@ -139,7 +141,7 @@ public class SubscriptionService : ISubscriptionService
                 var candidates = pool.Count > 0 ? pool.Where(name => !tried.Contains(name)).ToList() : [route];
                 if (candidates.Count == 0)
                     break;
-                lease = await _vpnGatewayManager.LeaseRouteAsync(candidates);
+                lease = await _vpnGatewayManager.LeaseRouteAsync(candidates, cancellationToken);
                 route = lease?.Route ?? candidates[0];
             }
             using var held = lease;
@@ -148,7 +150,7 @@ public class SubscriptionService : ISubscriptionService
 
             if (_vpnGatewayManager != null && route != null && !VpnRoutes.IsDirect(route))
             {
-                var started = await _vpnGatewayManager.EnsureRouteRunningAsync(route);
+                var started = await _vpnGatewayManager.EnsureRouteRunningAsync(route, cancellationToken);
                 if (!started.Success)
                 {
                     _logger.LogWarning("Check route unavailable: Route={Route}, URL={Url}, Error={Error}", route, url, started.ErrorMessage ?? "");
@@ -159,7 +161,7 @@ public class SubscriptionService : ISubscriptionService
             }
 
             _logger.LogInformation("Checking through route: Route={Route}, URL={Url}", route ?? VpnRoutes.Direct, url);
-            var result = await _ytdl.RunVideoDataFetchAsync(url, overrideOptions: createOptions(route));
+            var result = await _ytdl.RunVideoDataFetchAsync(url, overrideOptions: createOptions(route), ct: cancellationToken);
             if (result.Success && result.Data != null)
                 return result;
 
@@ -202,11 +204,11 @@ public class SubscriptionService : ISubscriptionService
     /// <see cref="FetchChannelAsync"/>, and where each address's entries start in the merged list, so a check can
     /// count known videos for each address on its own.
     /// </summary>
-    private async Task<(RunResult<VideoData> Result, int[] Starts)> FetchChannelWithStartsAsync(Channel channel)
+    private async Task<(RunResult<VideoData> Result, int[] Starts)> FetchChannelWithStartsAsync(Channel channel, CancellationToken cancellationToken = default)
     {
         var urls = channel.AllUrls;
         if (urls.Count == 1)
-            return (await FetchThroughRouteAsync(urls[0], channel.VpnRoute, CreateFetchOptions), [0]);
+            return (await FetchThroughRouteAsync(urls[0], channel.VpnRoute, CreateFetchOptions, cancellationToken), [0]);
 
         var starts = new List<int>();
 
@@ -216,7 +218,8 @@ public class SubscriptionService : ISubscriptionService
         var errors = new List<string>();
         foreach (var url in urls)
         {
-            var result = await FetchThroughRouteAsync(url, channel.VpnRoute, CreateFetchOptions);
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = await FetchThroughRouteAsync(url, channel.VpnRoute, CreateFetchOptions, cancellationToken);
             if (!result.Success || result.Data == null)
             {
                 _logger.LogWarning("Channel address failed: Channel={Channel}, URL={Url}", channel.Name, url);
@@ -255,9 +258,9 @@ public class SubscriptionService : ISubscriptionService
     /// The channel's fetch for a check, and its missing details (description, picture, ID, followers) filled in from
     /// what the fetch returned, so a channel added without them (by an import, say) gets them with its next check.
     /// </summary>
-    private async Task<(RunResult<VideoData> Result, int[] Starts)> FetchChannelForCheckAsync(Channel channel)
+    private async Task<(RunResult<VideoData> Result, int[] Starts)> FetchChannelForCheckAsync(Channel channel, CancellationToken cancellationToken = default)
     {
-        var fetched = await FetchChannelWithStartsAsync(channel);
+        var fetched = await FetchChannelWithStartsAsync(channel, cancellationToken);
         if (fetched.Result.Success && fetched.Result.Data != null)
             await FillMissingChannelDetailsAsync(channel, fetched.Result.Data);
         return fetched;
@@ -1318,7 +1321,10 @@ public class SubscriptionService : ISubscriptionService
         return result;
     }
 
-    public async Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> output)
+    public Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> output) =>
+        CheckChannelForNewVideosStreamingAsync(channelId, output, CancellationToken.None);
+
+    public async Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> output, CancellationToken cancellationToken)
     {
         var result = new ChannelCheckResult();
         var stopwatch = Stopwatch.StartNew();
@@ -1342,9 +1348,11 @@ public class SubscriptionService : ISubscriptionService
         Log($"[{DateTime.Now:HH:mm:ss}] URL: {string.Join(", ", channel.AllUrls)}");
         Log($"[{DateTime.Now:HH:mm:ss}] Running yt-dlp data fetch (up to {MaxVideosToCheck} videos per address)...");
 
+        var wasCancelled = false;
         try
         {
-            var (fetchResult, starts) = await FetchChannelForCheckAsync(channel);
+            cancellationToken.ThrowIfCancellationRequested();
+            var (fetchResult, starts) = await FetchChannelForCheckAsync(channel, cancellationToken);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -1395,6 +1403,7 @@ public class SubscriptionService : ISubscriptionService
             var limit = new KnownVideoLimit(_settings.StopCheckAfterKnownVideos, starts);
             foreach (var entry in entryList.Take(MaxEntries(channel)))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 processed++;
                 if (!limit.ShouldRead(processed - 1))
                     continue;
@@ -1442,6 +1451,14 @@ public class SubscriptionService : ISubscriptionService
                 Log($"[{DateTime.Now:HH:mm:ss}] {limit.StoppedMessage}");
             }
         }
+        catch (OperationCanceledException)
+        {
+            wasCancelled = true;
+            stopwatch.Stop();
+            Log($"[{DateTime.Now:HH:mm:ss}] Cancelled by user");
+            _logger.LogInformation("Channel check cancelled: {ChannelName} (ID: {ChannelId})", channel.Name, channelId);
+            throw;
+        }
         catch (Exception ex)
         {
             stopwatch.Stop();
@@ -1456,7 +1473,8 @@ public class SubscriptionService : ISubscriptionService
         }
         finally
         {
-            await RecordCheckAsync(_channelRepository.RecordCheckAsync, channel.Id, result.ErrorMessage);
+            if (!wasCancelled)
+                await RecordCheckAsync(_channelRepository.RecordCheckAsync, channel.Id, result.ErrorMessage);
         }
 
         return result;
@@ -1736,7 +1754,10 @@ public class SubscriptionService : ISubscriptionService
         return result;
     }
 
-    public async Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> output)
+    public Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> output) =>
+        CheckPlaylistForNewVideosStreamingAsync(playlistId, output, CancellationToken.None);
+
+    public async Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> output, CancellationToken cancellationToken)
     {
         var result = new ChannelCheckResult();
         var stopwatch = Stopwatch.StartNew();
@@ -1762,9 +1783,11 @@ public class SubscriptionService : ISubscriptionService
         if (PlaylistLimitNote() is { } streamingNote)
             Log($"[{DateTime.Now:HH:mm:ss}] {streamingNote}");
 
+        var wasCancelled = false;
         try
         {
-            var fetchResult = await FetchThroughRouteAsync(playlist.Url, playlist.VpnRoute, CreateFetchOptions);
+            cancellationToken.ThrowIfCancellationRequested();
+            var fetchResult = await FetchThroughRouteAsync(playlist.Url, playlist.VpnRoute, CreateFetchOptions, cancellationToken);
 
             if (fetchResult.ErrorOutput != null && fetchResult.ErrorOutput.Length > 0)
             {
@@ -1815,6 +1838,7 @@ public class SubscriptionService : ISubscriptionService
             int processed = 0;
             foreach (var entry in entryList.Take(MaxVideosToCheck))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 processed++;
                 if (string.IsNullOrEmpty(entry.ID))
                 {
@@ -1886,6 +1910,14 @@ public class SubscriptionService : ISubscriptionService
             Log($"[{DateTime.Now:HH:mm:ss}] Completed in {stopwatch.Elapsed.TotalSeconds:F1}s");
             Log($"[{DateTime.Now:HH:mm:ss}] Summary: {result.NewVideos.Count} new, {result.ExistingVideosSkipped} downloaded, {result.TotalEntriesFound} total");
         }
+        catch (OperationCanceledException)
+        {
+            wasCancelled = true;
+            stopwatch.Stop();
+            Log($"[{DateTime.Now:HH:mm:ss}] Cancelled by user");
+            _logger.LogInformation("Playlist check cancelled: {PlaylistName} (ID: {PlaylistId})", playlist.Name, playlistId);
+            throw;
+        }
         catch (Exception ex)
         {
             stopwatch.Stop();
@@ -1900,7 +1932,8 @@ public class SubscriptionService : ISubscriptionService
         }
         finally
         {
-            await RecordCheckAsync(_playlistRepository.RecordCheckAsync, playlist.Id, result.ErrorMessage);
+            if (!wasCancelled)
+                await RecordCheckAsync(_playlistRepository.RecordCheckAsync, playlist.Id, result.ErrorMessage);
         }
 
         return result;

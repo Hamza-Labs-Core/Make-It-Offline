@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -23,8 +24,10 @@ public partial class SubscriptionsViewModel
     /// <summary>True while a scan runs; one at a time.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanScanFiles))]
-    [NotifyCanExecuteChangedFor(nameof(ScanChannelFilesCommand), nameof(ScanPlaylistFilesCommand), nameof(ScanAllFilesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanChannelFilesCommand), nameof(ScanPlaylistFilesCommand), nameof(ScanAllFilesCommand), nameof(CancelScanFilesCommand))]
     private bool _isScanningFiles;
+
+    private CancellationTokenSource? _scanFilesCts;
 
     /// <summary>What the running scan is doing.</summary>
     [ObservableProperty]
@@ -81,6 +84,24 @@ public partial class SubscriptionsViewModel
     [RelayCommand]
     private void CloseScanFilesResult() => ScanFilesResult = string.Empty;
 
+    [RelayCommand(CanExecute = nameof(IsScanningFiles))]
+    private void CancelScanFiles()
+    {
+        if (!IsScanningFiles)
+            return;
+
+        ScanFilesProgress = "Cancelling scan...";
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "CancelScanFiles" });
+        try
+        {
+            _scanFilesCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already completed and disposed.
+        }
+    }
+
     private string? CurrentLibraryRoot() =>
         LibraryFolder(Channels.Select(c => c.DownloadFolder), AppDownloadFolder, Services.Import.TartubeLocator.FindDataDirectory());
 
@@ -97,6 +118,10 @@ public partial class SubscriptionsViewModel
         if (IsScanningFiles)
             return;
 
+        _scanFilesCts?.Dispose();
+        _scanFilesCts = new CancellationTokenSource();
+        var ct = _scanFilesCts.Token;
+
         IsScanningFiles = true;
         ScanFilesFailed = false;
         ScanFilesResult = string.Empty;
@@ -105,18 +130,18 @@ public partial class SubscriptionsViewModel
         {
             var result = await Task.Run(async () =>
             {
-                await using var db = await DbFactory.CreateDbContextAsync();
+                await using var db = await DbFactory.CreateDbContextAsync(ct);
                 var toScan = await folders(db);
                 _logger.LogInformation("File scan of {What}: Folders={Count}", name ?? "everything", toScan.Count);
                 var loggerFactory = new SerilogLoggerFactory(Serilog.Log.Logger, dispose: false);
                 var scanner = new FileScannerService(db, loggerFactory.CreateLogger<FileScannerService>());
-                var progress = new Progress<FileScanProgress>(p => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                var progress = new Progress<FileScanProgress>(p => PostToUi(() =>
                 {
                     if (IsScanningFiles)
                         ScanFilesProgress = (name == null ? "" : $"{name}: ") + p.Message;
                 }));
-                return await scanner.ScanAndMatchFilesAsync(toScan, scope, progress);
-            });
+                return await scanner.ScanAndMatchFilesAsync(toScan, scope, progress, ct);
+            }, ct);
 
             ScanFilesFailed = !result.Success;
             ScanFilesResult = DescribeScan(name, result);
@@ -128,6 +153,12 @@ public partial class SubscriptionsViewModel
                 await LoadStatsAsync();
             }
         }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("File scan of {What} cancelled by user", name ?? "everything");
+            ScanFilesFailed = false;
+            ScanFilesResult = $"{name ?? "Scan all"}: cancelled.";
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "File scan of {What} failed", name ?? "everything");
@@ -136,6 +167,8 @@ public partial class SubscriptionsViewModel
         }
         finally
         {
+            _scanFilesCts?.Dispose();
+            _scanFilesCts = null;
             IsScanningFiles = false;
             ScanFilesProgress = string.Empty;
         }

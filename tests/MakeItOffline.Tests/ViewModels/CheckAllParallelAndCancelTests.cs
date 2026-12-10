@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels;
+using Microsoft.EntityFrameworkCore;
+using Moq;
+using Xunit;
+
+namespace MakeItOffline.Tests.ViewModels;
+
+public class CheckAllParallelAndCancelTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public CheckAllParallelAndCancelTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"mio_checkall_tests_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempDir))
+                Directory.Delete(_tempDir, true);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private sealed class ParallelTrackingRunner : IChannelCheckRunner
+    {
+        private readonly Func<int, CancellationToken, Task<ChannelCheckRun>> _handler;
+        public int CurrentConcurrent;
+        public int PeakConcurrent;
+        public int StartedCount;
+
+        public ParallelTrackingRunner(Func<int, CancellationToken, Task<ChannelCheckRun>> handler)
+        {
+            _handler = handler;
+        }
+
+        public Task<ChannelCheckRun> CheckChannelAsync(int channelId, CheckTrigger trigger) =>
+            CheckChannelAsync(channelId, trigger, CancellationToken.None);
+
+        public async Task<ChannelCheckRun> CheckChannelAsync(int channelId, CheckTrigger trigger, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref StartedCount);
+            var active = Interlocked.Increment(ref CurrentConcurrent);
+            int observed;
+            do
+            {
+                observed = Volatile.Read(ref PeakConcurrent);
+                if (active <= observed)
+                    break;
+            }
+            while (Interlocked.CompareExchange(ref PeakConcurrent, active, observed) != observed);
+
+            try
+            {
+                return await _handler(channelId, cancellationToken);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref CurrentConcurrent);
+            }
+        }
+
+        public Task<ChannelCheckRun> CheckPlaylistAsync(int playlistId, CheckTrigger trigger) =>
+            CheckPlaylistAsync(playlistId, trigger, CancellationToken.None);
+
+        public Task<ChannelCheckRun> CheckPlaylistAsync(int playlistId, CheckTrigger trigger, CancellationToken cancellationToken) =>
+            CheckChannelAsync(playlistId + 1000, trigger, cancellationToken);
+    }
+
+    private static SubscriptionsViewModel CreateViewModel(
+        IReadOnlyList<Channel> channels,
+        IChannelCheckRunner runner,
+        int maxConcurrent = 3)
+    {
+        var subService = new Mock<ISubscriptionService>();
+        subService.Setup(s => s.GetAllChannelSubscriptionsAsync()).ReturnsAsync(channels);
+        subService.Setup(s => s.GetAllPlaylistSubscriptionsAsync()).ReturnsAsync([]);
+        subService.Setup(s => s.GetSubscriptionStatsAsync()).ReturnsAsync(new SubscriptionStats());
+
+        var settings = new AppSettings { MaxConcurrentDownloads = maxConcurrent };
+        var polling = new BackgroundPollingService(subService.Object, settings);
+        var vm = new SubscriptionsViewModel(subService.Object, polling, settings, checkRunner: runner);
+        vm.Channels.Clear();
+        foreach (var c in channels)
+            vm.Channels.Add(c);
+        return vm;
+    }
+
+    [Fact]
+    public async Task CheckAllNowCommand_RunsChecksInParallel()
+    {
+        var channels = Enumerable.Range(1, 4)
+            .Select(i => new Channel { Id = i, Name = $"Channel {i}", Url = $"https://youtube.com/@c{i}" })
+            .ToList();
+
+        var twoRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inFlight = 0;
+
+        var runner = new ParallelTrackingRunner(async (id, ct) =>
+        {
+            if (Interlocked.Increment(ref inFlight) >= 2)
+                twoRunning.TrySetResult();
+
+            // Wait briefly so another concurrent worker overlaps (proves parallelism)
+            await Task.WhenAny(twoRunning.Task, Task.Delay(2000, ct));
+            return new ChannelCheckRun(
+                new OperationHistoryEntry { OperationType = OperationType.Check, Title = $"Check {id}" },
+                new ChannelCheckResult { Success = true });
+        });
+
+        var vm = CreateViewModel(channels, runner, maxConcurrent: 3);
+
+        await vm.CheckAllNowCommand.ExecuteAsync(null);
+
+        runner.PeakConcurrent.Should().BeGreaterThanOrEqualTo(2, "Check All should check multiple subscriptions in parallel");
+        runner.StartedCount.Should().Be(4);
+        vm.IsCheckingInProgress.Should().BeFalse();
+        vm.IsCheckingSubscriptions.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CancelCheckAllCommand_CancelsInFlightChecksAndSkipsRemaining()
+    {
+        var channels = Enumerable.Range(1, 8)
+            .Select(i => new Channel { Id = i, Name = $"Channel {i}", Url = $"https://youtube.com/@c{i}" })
+            .ToList();
+
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observedCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var runner = new ParallelTrackingRunner(async (id, ct) =>
+        {
+            firstStarted.TrySetResult();
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                observedCancel.TrySetResult();
+                throw;
+            }
+
+            return new ChannelCheckRun(
+                new OperationHistoryEntry { OperationType = OperationType.Check, Title = $"Check {id}" },
+                new ChannelCheckResult { Success = true });
+        });
+
+        var vm = CreateViewModel(channels, runner, maxConcurrent: 2);
+
+        var checkTask = vm.CheckAllNowCommand.ExecuteAsync(null);
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        vm.IsCheckingInProgress.Should().BeTrue();
+        vm.CancelCheckAllCommand.CanExecute(null).Should().BeTrue();
+
+        vm.CancelCheckAllCommand.Execute(null);
+
+        await observedCancel.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await checkTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        vm.IsCheckingInProgress.Should().BeFalse();
+        vm.IsCheckingSubscriptions.Should().BeFalse();
+        vm.IsCancellingCheck.Should().BeFalse();
+        runner.StartedCount.Should().BeLessThan(channels.Count, "cancelling Check All should not start remaining queued channels");
+    }
+
+    [Fact]
+    public async Task FileScannerService_ScansSubdirectoriesInParallelAndMatchesAllVideos()
+    {
+        var dbPath = Path.Combine(_tempDir, "scan.db");
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+            .UseSqlite($"Data Source={dbPath}")
+            .Options;
+
+        var root = Path.Combine(_tempDir, "library");
+        Directory.CreateDirectory(root);
+
+        await using (var setup = new MakeItOfflineDbContext(options))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            for (var i = 1; i <= 6; i++)
+            {
+                var sub = Path.Combine(root, $"Channel_{i}");
+                Directory.CreateDirectory(sub);
+                var vidId = $"dQw4w9WgXc{i}";
+                await File.WriteAllBytesAsync(Path.Combine(sub, $"Episode {i} [{vidId}].mp4"), [1, 2, 3, 4]);
+                setup.Videos.Add(new Video
+                {
+                    Title = $"Episode {i}",
+                    Url = $"https://www.youtube.com/watch?v={vidId}",
+                    Status = MakeItOffline.Avalonia.Models.Data.DownloadStatus.Queued
+                });
+            }
+
+            await setup.SaveChangesAsync();
+        }
+
+        await using var db = new MakeItOfflineDbContext(options);
+        var scanner = new FileScannerService(db);
+        var result = await scanner.ScanAndMatchFilesAsync([root], FileScanScope.All);
+
+        result.Success.Should().BeTrue();
+        result.MatchedVideos.Should().Be(6);
+        result.MatchedById.Should().Be(6);
+    }
+}

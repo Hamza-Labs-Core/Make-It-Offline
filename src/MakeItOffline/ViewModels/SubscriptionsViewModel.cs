@@ -1,8 +1,10 @@
 using Avalonia.Threading;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -98,6 +100,22 @@ public partial class SubscriptionsViewModel : ViewModelBase
     [ObservableProperty]
     private string _checkProgressMessage = string.Empty;
 
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CancelCheckAllCommand))]
+    private bool _isCancellingCheck;
+
+    private CancellationTokenSource? _checkAllCts;
+
+    private int MaxParallelChecks => Math.Clamp(_settings?.MaxConcurrentDownloads ?? 3, 1, 6);
+
+    private static void PostToUi(Action action)
+    {
+        if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
+            Dispatcher.UIThread.Post(action);
+        else
+            action();
+    }
+
     // Filtered collections for search
     public ObservableCollection<Channel> FilteredChannels { get; } = new();
     public ObservableCollection<Playlist> FilteredPlaylists { get; } = new();
@@ -163,28 +181,61 @@ public partial class SubscriptionsViewModel : ViewModelBase
             return;
         }
 
+        _checkAllCts?.Dispose();
+        _checkAllCts = new CancellationTokenSource();
+        var ct = _checkAllCts.Token;
+
         IsCheckingSubscriptions = true;
         IsCheckingInProgress = true;
+        IsCancellingCheck = false;
         CheckProgressTotal = channelIds.Count;
         CheckProgressCurrent = 0;
         var found = 0;
+        var completed = 0;
+        var activeNames = new ConcurrentDictionary<string, byte>();
         try
         {
-            _logger.LogInformation("Checking imported channels: Count={Count}", channelIds.Count);
-            foreach (var id in channelIds)
+            _logger.LogInformation("Checking imported channels in parallel: Count={Count}, Parallelism={Parallelism}",
+                channelIds.Count, MaxParallelChecks);
+
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = MaxParallelChecks,
+                CancellationToken = ct
+            };
+
+            await Parallel.ForEachAsync(channelIds, options, async (id, token) =>
             {
                 var channel = await _subscriptionService.GetChannelByIdAsync(id);
                 if (channel != null)
                 {
-                    CheckProgressMessage = $"Checking {channel.Name}...";
-                    CheckingChannelId = channel.Id;
-                    found += await RunChannelCheckAsync(channel);
+                    var key = $"c:{channel.Id}:{channel.Name}";
+                    activeNames[key] = 0;
+                    UpdateParallelCheckMessage(activeNames);
+                    try
+                    {
+                        var added = await RunChannelCheckAsync(channel, token);
+                        Interlocked.Add(ref found, added);
+                    }
+                    finally
+                    {
+                        activeNames.TryRemove(key, out _);
+                    }
                 }
 
-                CheckProgressCurrent++;
-            }
+                var done = Interlocked.Increment(ref completed);
+                PostToUi(() => CheckProgressCurrent = done);
+                UpdateParallelCheckMessage(activeNames);
+            });
 
             _logger.LogInformation("Checked imported channels: Count={Count}, Found={Found}", channelIds.Count, found);
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Checking imported channels cancelled: Completed={Completed}/{Total}, Found={Found}",
+                completed, channelIds.Count, found);
             await LoadSubscriptionsAsync();
             await LoadStatsAsync();
         }
@@ -194,6 +245,9 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         finally
         {
+            _checkAllCts?.Dispose();
+            _checkAllCts = null;
+            IsCancellingCheck = false;
             CheckingChannelId = null;
             IsCheckingSubscriptions = false;
             IsCheckingInProgress = false;
@@ -1171,9 +1225,11 @@ public partial class SubscriptionsViewModel : ViewModelBase
     /// Checks one channel as its own operation, with its live output in a terminal and a download button for what it finds.
     /// </summary>
     /// <returns>The number of videos found that are not downloaded.</returns>
-    private async Task<int> RunChannelCheckAsync(Channel channel)
+    private async Task<int> RunChannelCheckAsync(Channel channel, CancellationToken cancellationToken = default)
     {
-        var run = await _checkRunner.CheckChannelAsync(channel.Id, CheckTrigger.User);
+        var run = cancellationToken.CanBeCanceled
+            ? await _checkRunner.CheckChannelAsync(channel.Id, CheckTrigger.User, cancellationToken)
+            : await _checkRunner.CheckChannelAsync(channel.Id, CheckTrigger.User);
         return run.Result.NewVideos.Count;
     }
 
@@ -1205,9 +1261,11 @@ public partial class SubscriptionsViewModel : ViewModelBase
     /// Checks one playlist as its own operation, with its live output in a terminal and a download button for what it finds.
     /// </summary>
     /// <returns>The number of videos found that are not downloaded.</returns>
-    private async Task<int> RunPlaylistCheckAsync(Playlist playlist)
+    private async Task<int> RunPlaylistCheckAsync(Playlist playlist, CancellationToken cancellationToken = default)
     {
-        var run = await _checkRunner.CheckPlaylistAsync(playlist.Id, CheckTrigger.User);
+        var run = cancellationToken.CanBeCanceled
+            ? await _checkRunner.CheckPlaylistAsync(playlist.Id, CheckTrigger.User, cancellationToken)
+            : await _checkRunner.CheckPlaylistAsync(playlist.Id, CheckTrigger.User);
         return run.Result.NewVideos.Count;
     }
 
@@ -1285,44 +1343,115 @@ public partial class SubscriptionsViewModel : ViewModelBase
         IsCheckStatusVisible = false;
     }
 
+    private void UpdateParallelCheckMessage(ConcurrentDictionary<string, byte> activeKeys)
+    {
+        var names = activeKeys.Keys
+            .Select(k =>
+            {
+                var idx = k.IndexOf(':', 2);
+                return idx >= 0 && idx + 1 < k.Length ? k[(idx + 1)..] : k;
+            })
+            .Take(3)
+            .ToList();
+        var activeCount = activeKeys.Count;
+        var message = activeCount switch
+        {
+            0 => IsCancellingCheck ? "Cancelling check..." : "Finishing checks...",
+            1 => $"Checking {names[0]}...",
+            _ when activeCount <= 3 => $"Checking {activeCount} in parallel: {string.Join(", ", names)}...",
+            _ => $"Checking {activeCount} in parallel: {string.Join(", ", names)}..."
+        };
+
+        PostToUi(() =>
+        {
+            if (IsCheckingInProgress && !IsCancellingCheck)
+                CheckProgressMessage = message;
+        });
+    }
+
+    private bool CanCancelCheckAll => IsCheckingInProgress && !IsCancellingCheck;
+
+    [RelayCommand(CanExecute = nameof(CanCancelCheckAll))]
+    private void CancelCheckAll()
+    {
+        if (!IsCheckingInProgress || IsCancellingCheck)
+            return;
+
+        IsCancellingCheck = true;
+        CheckProgressMessage = "Cancelling check...";
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "CancelCheckAll" });
+        try
+        {
+            _checkAllCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already completed and disposed.
+        }
+    }
+
     [RelayCommand]
     private async Task CheckAllNowAsync()
     {
         if (IsCheckingSubscriptions || IsCheckingInProgress)
             return;
 
+        _checkAllCts?.Dispose();
+        _checkAllCts = new CancellationTokenSource();
+        var ct = _checkAllCts.Token;
+
         IsCheckingSubscriptions = true;
         IsCheckingInProgress = true;
+        IsCancellingCheck = false;
+        CancelCheckAllCommand.NotifyCanExecuteChanged();
 
         // Each channel and playlist is its own operation with its own terminal (the pool reuses the oldest
-        // finished one) and its own download button for what it finds. The check itself queues nothing.
+        // finished one) and its own download button for what it finds. Checks run in parallel with bounded concurrency.
+        var totalFound = 0;
+        var completed = 0;
+        var channelsList = Channels.ToList();
+        var playlistsList = Playlists.ToList();
+        var totalCount = channelsList.Count + playlistsList.Count;
+        var activeNames = new ConcurrentDictionary<string, byte>();
+
         try
         {
-            var channelsList = Channels.ToList();
-            var playlistsList = Playlists.ToList();
-            CheckProgressTotal = channelsList.Count + playlistsList.Count;
+            CheckProgressTotal = totalCount;
             CheckProgressCurrent = 0;
-            _logger.LogInformation("Checking all subscriptions: Channels={Channels}, Playlists={Playlists}",
-                channelsList.Count, playlistsList.Count);
+            _logger.LogInformation("Checking all subscriptions in parallel: Channels={Channels}, Playlists={Playlists}, Parallelism={Parallelism}",
+                channelsList.Count, playlistsList.Count, MaxParallelChecks);
 
-            var totalFound = 0;
-            foreach (var channel in channelsList)
-            {
-                CheckProgressMessage = $"Checking {channel.Name}...";
-                CheckingChannelId = channel.Id;
-                totalFound += await RunChannelCheckAsync(channel);
-                CheckProgressCurrent++;
-            }
-            CheckingChannelId = null;
+            var workItems = channelsList
+                .Select(c => (IsChannel: true, Channel: (Channel?)c, Playlist: (Playlist?)null, Key: $"c:{c.Id}:{c.Name}"))
+                .Concat(playlistsList.Select(p => (IsChannel: false, Channel: (Channel?)null, Playlist: (Playlist?)p, Key: $"p:{p.Id}:{p.Name}")))
+                .ToList();
 
-            foreach (var playlist in playlistsList)
+            var options = new ParallelOptions
             {
-                CheckProgressMessage = $"Checking {playlist.Name}...";
-                CheckingPlaylistId = playlist.Id;
-                totalFound += await RunPlaylistCheckAsync(playlist);
-                CheckProgressCurrent++;
-            }
-            CheckingPlaylistId = null;
+                MaxDegreeOfParallelism = MaxParallelChecks,
+                CancellationToken = ct
+            };
+
+            await Parallel.ForEachAsync(workItems, options, async (item, token) =>
+            {
+                activeNames[item.Key] = 0;
+                UpdateParallelCheckMessage(activeNames);
+                try
+                {
+                    var found = item.IsChannel
+                        ? await RunChannelCheckAsync(item.Channel!, token)
+                        : await RunPlaylistCheckAsync(item.Playlist!, token);
+                    Interlocked.Add(ref totalFound, found);
+                }
+                finally
+                {
+                    activeNames.TryRemove(item.Key, out _);
+                }
+
+                var done = Interlocked.Increment(ref completed);
+                PostToUi(() => CheckProgressCurrent = done);
+                UpdateParallelCheckMessage(activeNames);
+            });
 
             CheckProgressMessage = totalFound > 0
                 ? $"Found {totalFound} video(s) to download, listed per channel in the Queue"
@@ -1332,8 +1461,17 @@ public partial class SubscriptionsViewModel : ViewModelBase
             await LoadSubscriptionsAsync();
             await LoadStatsAsync();
 
-            // Keep message visible briefly
-            await Task.Delay(2000);
+            // Keep message visible briefly (abort immediately if cancelled)
+            await Task.Delay(2000, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            var cancelledMsg = $"Check cancelled ({completed}/{totalCount} checked, {totalFound} video(s) found)";
+            _logger.LogInformation("Check all subscriptions cancelled: Completed={Completed}/{Total}, Found={Found}",
+                completed, totalCount, totalFound);
+            await LoadSubscriptionsAsync();
+            await LoadStatsAsync();
+            _ = ShowCheckStatusAsync(cancelledMsg, 5000);
         }
         catch (Exception ex)
         {
@@ -1342,11 +1480,15 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         finally
         {
+            _checkAllCts?.Dispose();
+            _checkAllCts = null;
+            IsCancellingCheck = false;
             CheckingChannelId = null;
             CheckingPlaylistId = null;
             IsCheckingSubscriptions = false;
             IsCheckingInProgress = false;
             CheckProgressMessage = string.Empty;
+            CancelCheckAllCommand.NotifyCanExecuteChanged();
         }
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -104,16 +105,32 @@ public class FileScannerService
 
             var videos = await LoadVideosAsync(scope, cancellationToken);
             var firstRoot = roots[0];
-            bool HasExistingFile(Video video)
-            {
-                if (string.IsNullOrWhiteSpace(video.FilePath))
-                    return false;
-                var resolved = VideoPlayerService.ResolveVideoFilePath(video.FilePath, firstRoot) ?? video.FilePath;
-                return File.Exists(resolved);
-            }
+            var maxParallel = Math.Clamp(Environment.ProcessorCount, 2, 8);
+            var hasExisting = new bool[videos.Count];
 
-            var needingFiles = videos.Where(v => !HasExistingFile(v)).ToList();
-            var needingThumbnails = videos.Where(v => HasExistingFile(v) && string.IsNullOrEmpty(v.ThumbnailFilePath)).ToList();
+            // Single-pass parallel File.Exists check avoids checking every video twice sequentially.
+            Parallel.For(
+                0,
+                videos.Count,
+                new ParallelOptions { MaxDegreeOfParallelism = maxParallel, CancellationToken = cancellationToken },
+                i =>
+                {
+                    var video = videos[i];
+                    if (string.IsNullOrWhiteSpace(video.FilePath))
+                        return;
+                    var resolved = VideoPlayerService.ResolveVideoFilePath(video.FilePath, firstRoot) ?? video.FilePath;
+                    hasExisting[i] = File.Exists(resolved);
+                });
+
+            var needingFiles = new List<Video>();
+            var needingThumbnails = new List<Video>();
+            for (var i = 0; i < videos.Count; i++)
+            {
+                if (!hasExisting[i])
+                    needingFiles.Add(videos[i]);
+                else if (string.IsNullOrEmpty(videos[i].ThumbnailFilePath))
+                    needingThumbnails.Add(videos[i]);
+            }
             result.TotalVideosWithoutPaths = needingFiles.Count;
             result.VideosWithMissingThumbnails = needingThumbnails.Count;
             _logger?.LogInformation("File scan: {FileCount} videos without a file, {ThumbCount} with a file but no thumbnail",
@@ -498,82 +515,180 @@ public class FileScannerService
         public string? InfoJsonFor(string videoFile) => InfoJsons.GetValueOrDefault(Stem(videoFile));
     }
 
+    private sealed class FolderScanBucket
+    {
+        public List<string> VideoFiles { get; } = [];
+        public List<(string Stem, string Path)> InfoJsons { get; } = [];
+        public List<(string Stem, string Path, int Priority)> Thumbnails { get; } = [];
+        public int Unfinished { get; set; }
+        public int ThumbnailFiles { get; set; }
+    }
+
     private DiskFiles ReadFolders(IReadOnlyList<string> roots, IProgress<FileScanProgress>? progress, CancellationToken cancellationToken)
     {
         var disk = new DiskFiles();
-        var options = new EnumerationOptions
+        var topOnlyOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.System
+        };
+        var recursiveOptions = new EnumerationOptions
         {
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.System
         };
-        var videoFiles = new List<string>();
-        var seen = 0;
-        string? lastFolder = null;
 
+        // Split roots into parallel scan units: top-level files of each root + each immediate subdirectory
+        // (so even a single outer library root scans channel subfolders concurrently).
+        var workUnits = new List<(string Path, bool Recursive)>();
         foreach (var root in roots)
         {
-            foreach (var file in Directory.EnumerateFiles(root, "*", options))
+            if (cancellationToken.IsCancellationRequested)
+                return disk;
+
+            workUnits.Add((root, false));
+            try
             {
-                if (cancellationToken.IsCancellationRequested)
-                    return disk;
-
-                seen++;
-                var folder = Path.GetDirectoryName(file);
-                if (folder != lastFolder)
-                {
-                    lastFolder = folder;
-                    progress?.Report(new FileScanProgress
-                    {
-                        Stage = ScanStage.ScanningDirectory,
-                        Message = $"Looking through the folders... {seen} files",
-                        ProgressPercent = 10,
-                        FilesScanned = seen,
-                        CurrentDirectory = folder
-                    });
-                }
-
-                if (file.EndsWith(".info.json", StringComparison.OrdinalIgnoreCase))
-                {
-                    disk.InfoJsons[file[..^".info.json".Length]] = file;
-                    continue;
-                }
-
-                var extension = Path.GetExtension(file);
-                if (IsUnfinished(file))
-                {
-                    if (VideoExtensions.Contains(extension) || extension.Equals(".part", StringComparison.OrdinalIgnoreCase) ||
-                        extension.Equals(".m4a", StringComparison.OrdinalIgnoreCase))
-                        disk.Unfinished++;
-                    continue;
-                }
-
-                if (VideoExtensions.Contains(extension))
-                {
-                    videoFiles.Add(file);
-                }
-                else if (ThumbnailExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
-                {
-                    disk.ThumbnailFiles++;
-                    var stem = Path.Combine(folder ?? "", Path.GetFileNameWithoutExtension(file));
-                    // Keep the first, in the order of ThumbnailExtensions (a .jpg before a .png of the same name)
-                    if (!disk.Thumbnails.TryGetValue(stem, out var existing) ||
-                        Array.IndexOf(ThumbnailExtensions, Path.GetExtension(existing).ToLowerInvariant()) >
-                        Array.IndexOf(ThumbnailExtensions, extension.ToLowerInvariant()))
-                        disk.Thumbnails[stem] = file;
-                }
+                foreach (var subDir in Directory.EnumerateDirectories(root, "*", topOnlyOptions))
+                    workUnits.Add((subDir, true));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug("Could not enumerate subdirectories of {Root}: {Error}", root, ex.Message);
             }
         }
 
-        foreach (var file in videoFiles)
+        var maxParallel = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        var buckets = new ConcurrentBag<FolderScanBucket>();
+        var seen = 0;
+
+        Parallel.ForEach(
+            workUnits,
+            new ParallelOptions { MaxDegreeOfParallelism = maxParallel, CancellationToken = cancellationToken },
+            () => new FolderScanBucket(),
+            (unit, state, bucket) =>
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    state.Stop();
+                    return bucket;
+                }
+
+                var enumOpts = unit.Recursive ? recursiveOptions : topOnlyOptions;
+                IEnumerable<string> files;
+                try
+                {
+                    files = Directory.EnumerateFiles(unit.Path, "*", enumOpts);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogDebug("Could not enumerate files in {Folder}: {Error}", unit.Path, ex.Message);
+                    return bucket;
+                }
+
+                foreach (var file in files)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        state.Stop();
+                        return bucket;
+                    }
+
+                    var currentSeen = Interlocked.Increment(ref seen);
+                    if (currentSeen == 1 || currentSeen % 250 == 0)
+                    {
+                        progress?.Report(new FileScanProgress
+                        {
+                            Stage = ScanStage.ScanningDirectory,
+                            Message = $"Looking through the folders... {currentSeen:N0} files",
+                            ProgressPercent = 10,
+                            FilesScanned = currentSeen,
+                            CurrentDirectory = Path.GetDirectoryName(file)
+                        });
+                    }
+
+                    if (file.EndsWith(".info.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bucket.InfoJsons.Add((file[..^".info.json".Length], file));
+                        continue;
+                    }
+
+                    var extension = Path.GetExtension(file);
+                    if (IsUnfinished(file))
+                    {
+                        if (VideoExtensions.Contains(extension) || extension.Equals(".part", StringComparison.OrdinalIgnoreCase) ||
+                            extension.Equals(".m4a", StringComparison.OrdinalIgnoreCase))
+                            bucket.Unfinished++;
+                        continue;
+                    }
+
+                    if (VideoExtensions.Contains(extension))
+                    {
+                        bucket.VideoFiles.Add(file);
+                    }
+                    else
+                    {
+                        var priority = Array.IndexOf(ThumbnailExtensions, extension.ToLowerInvariant());
+                        if (priority >= 0)
+                        {
+                            bucket.ThumbnailFiles++;
+                            var folder = Path.GetDirectoryName(file) ?? string.Empty;
+                            var stem = Path.Combine(folder, Path.GetFileNameWithoutExtension(file));
+                            bucket.Thumbnails.Add((stem, file, priority));
+                        }
+                    }
+                }
+
+                return bucket;
+            },
+            bucket => buckets.Add(bucket));
+
+        if (cancellationToken.IsCancellationRequested)
+            return disk;
+
+        var videoFiles = new List<string>();
+        foreach (var bucket in buckets)
         {
-            var stemName = Path.GetFileNameWithoutExtension(file);
-            var id = disk.InfoJsonFor(file) is { } infoJson ? ReadInfoJsonId(infoJson) : null;
-            id ??= IdInName.Match(stemName) is { Success: true } match ? match.Groups[1].Value : null;
-            var name = NormalizeForMatching(stemName);
-            disk.Add(new DiskVideo(file, name, id, Words(name)));
-            if (id != null)
-                disk.ById.TryAdd(id, file);
+            disk.Unfinished += bucket.Unfinished;
+            disk.ThumbnailFiles += bucket.ThumbnailFiles;
+            videoFiles.AddRange(bucket.VideoFiles);
+
+            foreach (var (stem, path) in bucket.InfoJsons)
+                disk.InfoJsons[stem] = path;
+
+            foreach (var (stem, path, priority) in bucket.Thumbnails)
+            {
+                if (!disk.Thumbnails.TryGetValue(stem, out var existing) ||
+                    Array.IndexOf(ThumbnailExtensions, Path.GetExtension(existing).ToLowerInvariant()) > priority)
+                    disk.Thumbnails[stem] = path;
+            }
+        }
+
+        videoFiles.Sort(StringComparer.OrdinalIgnoreCase);
+
+        // Extract IDs from .info.json files and normalize stems in parallel, then merge in deterministic order.
+        var parsedVideos = new DiskVideo[videoFiles.Count];
+        Parallel.For(
+            0,
+            videoFiles.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = maxParallel, CancellationToken = cancellationToken },
+            i =>
+            {
+                var file = videoFiles[i];
+                var stemName = Path.GetFileNameWithoutExtension(file);
+                var id = disk.InfoJsonFor(file) is { } infoJson ? ReadInfoJsonId(infoJson) : null;
+                id ??= IdInName.Match(stemName) is { Success: true } match ? match.Groups[1].Value : null;
+                var name = NormalizeForMatching(stemName);
+                parsedVideos[i] = new DiskVideo(file, name, id, Words(name));
+            });
+
+        foreach (var parsed in parsedVideos)
+        {
+            disk.Add(parsed);
+            if (parsed.Id != null)
+                disk.ById.TryAdd(parsed.Id, parsed.Path);
         }
 
         return disk;
