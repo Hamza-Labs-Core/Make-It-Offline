@@ -992,6 +992,10 @@ internal sealed class Tour(AppFixture app)
         await ImportDataAsync();
         await DoAsync("click", "button:Rebuild search index");
         await DoAsync("wait", "text:Search index rebuilt");
+        await DoAsync("click", "button:Check database");
+        await DoAsync("wait", "text:Database is healthy");
+        await DoAsync("click", "button:Tidy & compact");
+        await DoAsync("wait", "text:Database tidied and compacted");
         await LookAsync();
 
         await DoAsync("click", "item:Tools & updates");
