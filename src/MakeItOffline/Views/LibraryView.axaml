@@ -187,6 +187,10 @@
                               ToolTip.Tip="Delete old downloaded files of this channel every day"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AutoDeleteChannelCommand}"
                               CommandParameter="{Binding}" />
+                    <MenuItem Header="Mark all as downloaded"
+                              ToolTip.Tip="Mark all undownloaded videos of this channel as downloaded without modifying files on disk"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkChannelDownloadedCommand}"
+                              CommandParameter="{Binding}" />
                     <Separator />
                     <MenuItem Header="Remove from library…"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestRemoveChannelCommand}"
@@ -749,6 +753,11 @@
                 <MenuItem Header="Archive (keep)" Command="{Binding ArchiveCommand}"
                           ToolTip.Tip="Keep the selected videos: archived videos are never auto-deleted. Files do not move." />
                 <MenuItem Header="Unarchive" Command="{Binding UnarchiveCommand}" />
+                <Separator />
+                <MenuItem Header="Mark as downloaded" Command="{Binding MarkDownloadedCommand}"
+                          ToolTip.Tip="Mark the selected videos as Complete without touching files on disk" />
+                <MenuItem Header="Mark as not downloaded" Command="{Binding MarkNotDownloadedCommand}"
+                          ToolTip.Tip="Mark the selected videos as Queued without deleting files on disk" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -918,6 +927,14 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkNotNewCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding IsNew}" />
+                    <MenuItem Header="Mark as downloaded"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkDownloadedCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding !IsDownloaded}" />
+                    <MenuItem Header="Mark as not downloaded"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkNotDownloadedCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding IsDownloaded}" />
                     <Separator />
                     <MenuItem Header="Add to watch later"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AddToWatchLaterCommand}"
@@ -1322,6 +1339,14 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkNotNewCommand}"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding IsNew}" />
+                      <MenuItem Header="Mark as downloaded"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkDownloadedCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding !IsDownloaded}" />
+                      <MenuItem Header="Mark as not downloaded"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkNotDownloadedCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding IsDownloaded}" />
                       <Separator />
                       <MenuItem Header="Add to watch later"
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).AddToWatchLaterCommand}"
