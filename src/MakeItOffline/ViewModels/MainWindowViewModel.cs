@@ -462,6 +462,9 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Rebuild search index, in the Data Management part of Settings.</summary>
     public ViewModels.Settings.SearchIndexSettingsViewModel SearchIndex { get; }
 
+    /// <summary>Database integrity check and VACUUM/tidy, in Settings → Library &amp; storage.</summary>
+    public ViewModels.Settings.DatabaseMaintenanceViewModel DatabaseMaintenance { get; }
+
     /// <summary>Show tray icon is on, but this desktop has no tray to put it in (Linux without a StatusNotifierItem host).</summary>
     public bool IsTrayMissing => Settings.Window.ShowTrayIcon && !TrayViewModel.IsTrayAvailable && !SystemShell.IsSuppressed
                                  && App.ServiceProvider != null;
@@ -591,6 +594,7 @@ public partial class MainWindowViewModel : ViewModelBase
         Backups = new ViewModels.Settings.BackupSettingsViewModel(backups, () => Settings, downloadQueueManager);
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
+        DatabaseMaintenance = new ViewModels.Settings.DatabaseMaintenanceViewModel(_contextFactory);
         InitializeSiteLogins(contextFactory);
         Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
             App.ServiceProvider?.GetService<IAutoDeleteService>() ?? new AutoDeleteService(_contextFactory, () => Settings),
@@ -698,6 +702,7 @@ public partial class MainWindowViewModel : ViewModelBase
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
+        DatabaseMaintenance = new ViewModels.Settings.DatabaseMaintenanceViewModel(_contextFactory);
         InitializeSiteLogins(_contextFactory);
         Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
             new AutoDeleteService(_contextFactory, () => Settings));

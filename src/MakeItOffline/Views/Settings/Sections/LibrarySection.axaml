@@ -57,6 +57,28 @@
             </StackPanel>
         </StackPanel>
 
+        <StackPanel DataContext="{Binding DatabaseMaintenance}" x:DataType="settingsvm:DatabaseMaintenanceViewModel">
+            <settings:SettingRow Title="Database maintenance"
+                                 Description="Checks SQLite integrity and foreign keys, cleans orphaned links, and compacts unused space (VACUUM)."
+                                 Keywords="database integrity check repair tidy compact vacuum sqlite">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Check database" Classes="SecondaryButton"
+                            Command="{Binding CheckDatabaseCommand}"
+                            ToolTip.Tip="Run SQLite integrity, foreign-key and orphan checks"/>
+                    <Button Content="Tidy &amp; compact" Classes="SecondaryButton"
+                            Command="{Binding TidyDatabaseCommand}"
+                            ToolTip.Tip="Clean orphaned links, reclaim unused space (VACUUM) and optimize query stats"/>
+                </StackPanel>
+            </settings:SettingRow>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4"/>
+            <StackPanel Spacing="6"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock x:Name="DatabaseMaintenanceStatus" Text="{Binding StatusText}" Classes="SettingsNote"/>
+                <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy database maintenance result"
+                                     IsVisible="{Binding IsError}"/>
+            </StackPanel>
+        </StackPanel>
+
         <TextBlock Classes="SettingsGroupTitle" Text="Backups"/>
         <StackPanel DataContext="{Binding Backups}" x:DataType="settingsvm:BackupSettingsViewModel">
             <settings:SettingRow Title="Back up the library"
