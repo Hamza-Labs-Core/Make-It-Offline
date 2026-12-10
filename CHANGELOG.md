@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.34-beta] - 2026-12-10
+
+### Added
+- **Parallel Check All & Scan All with Cancel Buttons (`Subscriptions`)**:
+  - **Check All** now checks channels and playlists in parallel (`Parallel.ForEachAsync`, bounded by `MaxConcurrentDownloads`, 1–6) instead of sequentially, with a live **Cancel** button that propagates cancellation end-to-end through `IChannelCheckRunner`, `ISubscriptionService`, `VpnGatewayManager`, and `yt-dlp`.
+  - **Scan All** (`FileScannerService`) now checks file existence, traverses subdirectories, and parses `.info.json` metadata in parallel, with a **Cancel** button in Subscriptions.
+- **yt-dlp Download Archive (`Settings → Downloads`)**:
+  - Added **Use yt-dlp download archive** (`--download-archive`) toggle and configurable archive path under **Settings → Downloads → Advanced** so `yt-dlp` skips previously downloaded video IDs even if files are moved or removed from disk.
+- **Downloader Binary Presets & FFmpeg Installer (`Settings → Tools & updates`)**:
+  - Added quick-pick downloader binary preset chips (`yt-dlp`, `yt-dlp_x86`, `youtube-dl`, `yt-dlc`) under **yt-dlp program**.
+  - Added FFmpeg version detection (**Check**) and one-click static installer (**Install / Update FFmpeg**) pulling official builds from `yt-dlp/FFmpeg-Builds` into the app tools folder.
+
 ## [0.3.33-beta] - 2026-12-10
 
 ### Added
