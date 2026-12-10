@@ -13,7 +13,8 @@ public enum AppShortcutAction
     NavigateSubscriptions,
     ToggleSettings,
     RefreshCurrentView,
-    DismissOverlay
+    DismissOverlay,
+    ShowShortcutsHelp
 }
 
 /// <summary>
@@ -30,9 +31,13 @@ public static class AppShortcutRouter
             {
                 Key.Escape => AppShortcutAction.DismissOverlay,
                 Key.F5 => AppShortcutAction.RefreshCurrentView,
+                Key.F1 => AppShortcutAction.ShowShortcutsHelp,
                 _ => AppShortcutAction.None
             };
         }
+
+        if (modifiers == KeyModifiers.Shift && key == Key.OemQuestion && !isTextInputFocused)
+            return AppShortcutAction.ShowShortcutsHelp;
 
         // Only match primary modifier (Ctrl or Cmd/Meta) without Shift or Alt
         var isPrimaryOnly = modifiers is KeyModifiers.Control or KeyModifiers.Meta;

@@ -103,6 +103,23 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool _isUrlDragOver = false;
 
     [ObservableProperty]
+    private bool _isShortcutsHelpOpen = false;
+
+    [RelayCommand]
+    private void OpenShortcutsHelp()
+    {
+        _logger.LogInformation("Opening Keyboard Shortcuts help overlay");
+        IsShortcutsHelpOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseShortcutsHelp()
+    {
+        _logger.LogDebug("Closing Keyboard Shortcuts help overlay");
+        IsShortcutsHelpOpen = false;
+    }
+
+    [ObservableProperty]
     private string _newDownloadUrl = string.Empty;
 
     public List<string> AvailableVpnRoutes => VpnRoutes.Choices(Settings.VpnGateways);
