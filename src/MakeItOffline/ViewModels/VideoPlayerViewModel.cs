@@ -27,10 +27,12 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
     private readonly AppSettings? _settings;
     private readonly DispatcherTimer _watchHistoryUpdateTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly SemaphoreSlim _watchHistoryLock = new(1, 1);
+    private PlaybackQueue _queue = new([]);
     private Video? _currentVideo;
     private double _resumePosition;
     private bool _isClosing;
     private bool _isDisposed;
+    private bool _isSwitchingVideo;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPlaying))]
@@ -93,6 +95,36 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private int _selectedSubtitleTrack = -1;
+
+    [ObservableProperty]
+    private bool _autoPlayNext = true;
+
+    [ObservableProperty]
+    private bool _isShuffled;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RepeatModeLabel))]
+    private RepeatMode _repeatMode = RepeatMode.Off;
+
+    [ObservableProperty]
+    private bool _hasQueue;
+
+    [ObservableProperty]
+    private string _queuePositionText = string.Empty;
+
+    [ObservableProperty]
+    private string _upNextTitle = string.Empty;
+
+    public string RepeatModeLabel => RepeatMode switch
+    {
+        RepeatMode.All => "Repeat: All",
+        RepeatMode.One => "Repeat: One",
+        _ => "Repeat: Off"
+    };
+
+    public bool CanPlayNext => _queue.CanGoNext;
+
+    public bool CanPlayPrevious => _queue.CanGoPrevious;
 
     public bool IsPlaying => PlayerState == PlayerState.Playing;
     public bool IsPaused => PlayerState == PlayerState.Paused;
@@ -163,7 +195,45 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             : $"The drive holding this video is not responding. Check that it is connected.\n{path}";
     }
 
-    public async Task LoadVideoAsync(Video video, bool autoplay = false)
+    /// <summary>Loads an ordered playback queue and starts playing at <paramref name="startIndex"/>.</summary>
+    public async Task LoadQueueAsync(
+        IReadOnlyList<Video> videos,
+        int startIndex = 0,
+        bool shuffle = false,
+        bool autoplay = false)
+    {
+        var previousRepeat = RepeatMode;
+        _queue = new PlaybackQueue(videos, startIndex, shuffle)
+        {
+            RepeatMode = previousRepeat
+        };
+        SyncQueueState();
+
+        if (_queue.Current is not { } current)
+        {
+            HasError = true;
+            ErrorMessage = "No playable videos in queue.";
+            return;
+        }
+
+        _logger.LogInformation("Loaded playback queue: Count={Count}, StartIndex={StartIndex}, Shuffle={Shuffle}, Starting={Title}",
+            _queue.Count, _queue.CurrentIndex, _queue.IsShuffled, current.Title);
+
+        await LoadVideoInternalAsync(current, autoplay, ignoreSavedPosition: false);
+    }
+
+    public Task LoadVideoAsync(Video video, bool autoplay = false)
+    {
+        var previousRepeat = RepeatMode;
+        _queue = new PlaybackQueue([video], startIndex: 0)
+        {
+            RepeatMode = previousRepeat
+        };
+        SyncQueueState();
+        return LoadVideoInternalAsync(video, autoplay, ignoreSavedPosition: false);
+    }
+
+    private async Task LoadVideoInternalAsync(Video video, bool autoplay, bool ignoreSavedPosition)
     {
         var downloadFolder = (_settings ?? App.ServiceProvider?.GetService<AppSettings>())?.DownloadFolder;
         var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, downloadFolder);
@@ -190,20 +260,30 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             HasError = false;
             ErrorMessage = string.Empty;
 
-            var watchHistory = await _watchHistoryRepository.GetByVideoIdAsync(video.Id);
-            if (_isClosing || _isDisposed)
-                return;
+            if (ignoreSavedPosition)
+            {
+                _resumePosition = 0;
+            }
+            else
+            {
+                var watchHistory = await _watchHistoryRepository.GetByVideoIdAsync(video.Id);
+                if (_isClosing || _isDisposed)
+                    return;
 
-            // Resume unless the video was nearly finished or barely started
-            _resumePosition = watchHistory is { PercentComplete: < 95 } && watchHistory.LastPositionSeconds >= 5
-                ? watchHistory.LastPositionSeconds
-                : 0;
+                // Resume unless the video was nearly finished or barely started
+                _resumePosition = watchHistory is { PercentComplete: < 95 } && watchHistory.LastPositionSeconds >= 5
+                    ? watchHistory.LastPositionSeconds
+                    : 0;
+            }
+
             _lastKnownPosition = 0;
+            Position = 0;
             // Opening the file touches the disk (and subtitle/dub scans); keep it off the UI thread
-            await Task.Run(() => _playerService.LoadMedia(resolvedPath));
+            await Task.Run(() => _playerService.LoadMedia(resolvedPath!));
             if (_isClosing || _isDisposed)
                 return;
             _playerService.Volume = Volume;
+            _playerService.PlaybackSpeed = PlaybackSpeed;
             IsMuted = _playerService.IsMuted;
             _watchHistoryUpdateTimer.Start();
             if (autoplay)
@@ -215,6 +295,95 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             HasError = true;
             ErrorMessage = $"Failed to load video: {ex.Message}";
         }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPlayPrevious))]
+    private async Task PlayPreviousAsync()
+    {
+        if (_isSwitchingVideo || !_queue.CanGoPrevious)
+            return;
+
+        _isSwitchingVideo = true;
+        try
+        {
+            await UpdateWatchHistoryAsync();
+            var prev = _queue.MovePrevious();
+            SyncQueueState();
+            if (prev != null)
+            {
+                _logger.LogInformation("Switching to previous queued video: {Title} ({Position})", prev.Title, QueuePositionText);
+                await LoadVideoInternalAsync(prev, autoplay: true, ignoreSavedPosition: false);
+            }
+        }
+        finally
+        {
+            _isSwitchingVideo = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPlayNext))]
+    private async Task PlayNextAsync()
+    {
+        if (_isSwitchingVideo || !_queue.CanGoNext)
+            return;
+
+        _isSwitchingVideo = true;
+        try
+        {
+            await UpdateWatchHistoryAsync();
+            var next = _queue.MoveNext(fromAutoAdvance: false);
+            SyncQueueState();
+            if (next != null)
+            {
+                _logger.LogInformation("Switching to next queued video: {Title} ({Position})", next.Title, QueuePositionText);
+                await LoadVideoInternalAsync(next, autoplay: true, ignoreSavedPosition: false);
+            }
+        }
+        finally
+        {
+            _isSwitchingVideo = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleShuffle()
+    {
+        if (!_queue.HasQueue)
+            return;
+
+        _queue.SetShuffle(!_queue.IsShuffled);
+        SyncQueueState();
+        _logger.LogInformation("Playback shuffle toggled: IsShuffled={IsShuffled}, Position={Position}", IsShuffled, QueuePositionText);
+    }
+
+    [RelayCommand]
+    private void CycleRepeatMode()
+    {
+        var next = RepeatMode switch
+        {
+            RepeatMode.Off => RepeatMode.All,
+            RepeatMode.All => RepeatMode.One,
+            _ => RepeatMode.Off
+        };
+        _queue.RepeatMode = next;
+        RepeatMode = next;
+        SyncQueueState();
+        _logger.LogInformation("Playback repeat mode changed: {RepeatMode}", next);
+    }
+
+    private void SyncQueueState()
+    {
+        HasQueue = _queue.HasQueue;
+        IsShuffled = _queue.IsShuffled;
+        RepeatMode = _queue.RepeatMode;
+        QueuePositionText = _queue.PositionLabel;
+        UpNextTitle = _queue.UpNext is { } upNext && HasQueue
+            ? $"Up next: {upNext.Title}"
+            : string.Empty;
+        OnPropertyChanged(nameof(CanPlayNext));
+        OnPropertyChanged(nameof(CanPlayPrevious));
+        PlayNextCommand.NotifyCanExecuteChanged();
+        PlayPreviousCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -473,7 +642,63 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
         {
             await WriteWatchHistoryAsync(_currentVideo.Id, id => _watchHistoryRepository.SetWatchedAsync(id, true));
         }
+
+        if (_isClosing || _isDisposed)
+            return;
+
+        if (RepeatMode == RepeatMode.One || (AutoPlayNext && _queue.HasQueue))
+        {
+            await AdvanceAfterEndAsync();
+        }
     });
+
+    private async Task AdvanceAfterEndAsync()
+    {
+        if (_isSwitchingVideo || _isClosing || _isDisposed)
+            return;
+
+        _isSwitchingVideo = true;
+        try
+        {
+            if (RepeatMode == RepeatMode.One)
+            {
+                var same = _queue.MoveNext(fromAutoAdvance: true);
+                SyncQueueState();
+                if (same != null)
+                {
+                    _logger.LogInformation("Repeat One: replaying {Title} from start", same.Title);
+                    await LoadVideoInternalAsync(same, autoplay: true, ignoreSavedPosition: true);
+                }
+                return;
+            }
+
+            var downloadFolder = (_settings ?? App.ServiceProvider?.GetService<AppSettings>())?.DownloadFolder;
+            var attempts = Math.Max(1, _queue.Count);
+            for (var i = 0; i < attempts; i++)
+            {
+                var next = _queue.MoveNext(fromAutoAdvance: true);
+                SyncQueueState();
+                if (next == null)
+                    return;
+
+                var resolvedPath = VideoPlayerService.ResolveVideoFilePath(next.FilePath, downloadFolder);
+                var problem = await CheckVideoFileAsync(resolvedPath);
+                if (problem != null && _queue.CanGoNext && i + 1 < attempts)
+                {
+                    _logger.LogWarning("Auto-advance skipping unplayable queued video {Title}: {Problem}", next.Title, problem);
+                    continue;
+                }
+
+                _logger.LogInformation("Auto-advancing to queued video: {Title} ({Position})", next.Title, QueuePositionText);
+                await LoadVideoInternalAsync(next, autoplay: true, ignoreSavedPosition: false);
+                return;
+            }
+        }
+        finally
+        {
+            _isSwitchingVideo = false;
+        }
+    }
 
     private void DispatchPlayerEvent(Action action)
     {

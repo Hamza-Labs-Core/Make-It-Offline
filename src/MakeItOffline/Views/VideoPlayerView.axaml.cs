@@ -164,6 +164,24 @@ public partial class VideoPlayerView : UserControl
                 viewModel.ToggleFullscreenCommand.Execute(null);
                 break;
 
+            case Key.N:
+                if (viewModel.PlayNextCommand.CanExecute(null))
+                    viewModel.PlayNextCommand.Execute(null);
+                break;
+
+            case Key.P:
+                if (viewModel.PlayPreviousCommand.CanExecute(null))
+                    viewModel.PlayPreviousCommand.Execute(null);
+                break;
+
+            case Key.S:
+                viewModel.ToggleShuffleCommand.Execute(null);
+                break;
+
+            case Key.R:
+                viewModel.CycleRepeatModeCommand.Execute(null);
+                break;
+
             case Key.Escape:
                 if (viewModel.IsFullscreen)
                 {

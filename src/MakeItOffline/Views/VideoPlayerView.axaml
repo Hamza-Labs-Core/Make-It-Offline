@@ -19,10 +19,38 @@
             Background="{DynamicResource OverlayBackgroundBrush}"
             Padding="15,10"
             IsVisible="{Binding ShowControls}">
-      <TextBlock Text="{Binding VideoTitle}"
-                 Foreground="{DynamicResource TextPrimaryBrush}"
-                 FontSize="16"
-                 FontWeight="SemiBold" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding VideoTitle}"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="10"
+                    IsVisible="{Binding HasQueue}"
+                    VerticalAlignment="Center">
+          <Border Background="{DynamicResource PillBackgroundBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="8,2">
+            <TextBlock Text="{Binding QueuePositionText}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}" />
+          </Border>
+          <TextBlock Text="{Binding UpNextTitle}"
+                     MaxWidth="260"
+                     TextTrimming="CharacterEllipsis"
+                     FontSize="12"
+                     Foreground="{DynamicResource TextSecondaryBrush}"
+                     VerticalAlignment="Center"
+                     IsVisible="{Binding UpNextTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Grid>
     </Border>
 
     <!-- Video Display Area -->
@@ -97,7 +125,16 @@
         <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,5">
 
           <!-- Left: Playback Controls -->
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+
+            <!-- Previous in Queue -->
+            <Button Command="{Binding PlayPreviousCommand}"
+                    Width="36" Height="36"
+                    Padding="0"
+                    ToolTip.Tip="Previous video (P)"
+                    AutomationProperties.Name="Previous video">
+              <TextBlock Text="⏮" FontSize="15" />
+            </Button>
 
             <!-- Play/Pause Button -->
             <Button Command="{Binding TogglePlayPauseCommand}"
@@ -106,6 +143,15 @@
                     ToolTip.Tip="Play/Pause (Space)">
               <PathIcon Data="{Binding IsPlaying, Converter={StaticResource PlayPauseIconConverter}}"
                         Width="20" Height="20" />
+            </Button>
+
+            <!-- Next in Queue -->
+            <Button Command="{Binding PlayNextCommand}"
+                    Width="36" Height="36"
+                    Padding="0"
+                    ToolTip.Tip="Next video (N)"
+                    AutomationProperties.Name="Next video">
+              <TextBlock Text="⏭" FontSize="15" />
             </Button>
 
             <!-- Stop Button -->
@@ -237,17 +283,41 @@
 
         </Grid>
 
-        <!-- Audio (dubs) and subtitle choice, enabled when there is more than one -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-          <ComboBox AutomationProperties.Name="Audio track" MinWidth="120" Height="28"
-                    ToolTip.Tip="Audio track (dubbed languages)"
-                    ItemsSource="{Binding AvailableAudioTracks}" SelectedIndex="{Binding SelectedAudioTrack}"
-                    IsEnabled="{Binding HasAudioTrackChoice}" />
-          <ComboBox AutomationProperties.Name="Subtitle track" MinWidth="120" Height="28"
-                    ToolTip.Tip="Subtitle track"
-                    ItemsSource="{Binding AvailableSubtitleTracks}" SelectedIndex="{Binding SelectedSubtitleTrack}"
-                    IsEnabled="{Binding HasSubtitleChoice}" />
-        </StackPanel>
+        <!-- Queue mode controls + Audio (dubs) and subtitle choice -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Content="Shuffle"
+                    Command="{Binding ToggleShuffleCommand}"
+                    IsEnabled="{Binding HasQueue}"
+                    Classes.active="{Binding IsShuffled}"
+                    Height="28"
+                    Padding="10,2"
+                    ToolTip.Tip="Shuffle playback queue (S)"
+                    AutomationProperties.Name="Shuffle queue" />
+            <Button Content="{Binding RepeatModeLabel}"
+                    Command="{Binding CycleRepeatModeCommand}"
+                    Height="28"
+                    Padding="10,2"
+                    ToolTip.Tip="Cycle repeat mode: Off, Repeat All, Repeat One (R)"
+                    AutomationProperties.Name="Repeat mode" />
+            <CheckBox Content="Auto-play next"
+                      IsChecked="{Binding AutoPlayNext}"
+                      IsEnabled="{Binding HasQueue}"
+                      VerticalAlignment="Center"
+                      ToolTip.Tip="Automatically play the next video in the queue when this one finishes" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <ComboBox AutomationProperties.Name="Audio track" MinWidth="120" Height="28"
+                      ToolTip.Tip="Audio track (dubbed languages)"
+                      ItemsSource="{Binding AvailableAudioTracks}" SelectedIndex="{Binding SelectedAudioTrack}"
+                      IsEnabled="{Binding HasAudioTrackChoice}" />
+            <ComboBox AutomationProperties.Name="Subtitle track" MinWidth="120" Height="28"
+                      ToolTip.Tip="Subtitle track"
+                      ItemsSource="{Binding AvailableSubtitleTracks}" SelectedIndex="{Binding SelectedSubtitleTrack}"
+                      IsEnabled="{Binding HasSubtitleChoice}" />
+          </StackPanel>
+        </Grid>
 
       </Grid>
     </Border>

@@ -416,11 +416,32 @@
 
         <Button Classes="ChipButton"
                 Command="{Binding OpenLibraryFolderCommand}"
+                Margin="0,0,4,0"
                 ToolTip.Tip="Open library folder on disk">
           <StackPanel Orientation="Horizontal" Spacing="5">
             <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="13" Height="13"/>
             <TextBlock Text="Open Folder" FontSize="12"/>
           </StackPanel>
+        </Button>
+
+        <Button Classes="ChipButton"
+                Click="PlayAllVideos"
+                IsEnabled="{Binding HasVideos}"
+                Margin="0,0,4,0"
+                ToolTip.Tip="Play downloaded videos in this view continuously"
+                AutomationProperties.Name="Play all videos">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock Text="▶" FontSize="10" VerticalAlignment="Center"/>
+            <TextBlock Text="Play All" FontSize="12"/>
+          </StackPanel>
+        </Button>
+
+        <Button Classes="ChipButton"
+                Click="ShuffleAllVideos"
+                IsEnabled="{Binding HasVideos}"
+                ToolTip.Tip="Play downloaded videos in this view in shuffled order"
+                AutomationProperties.Name="Shuffle videos">
+          <TextBlock Text="Shuffle" FontSize="12"/>
         </Button>
       </WrapPanel>
 
@@ -1630,6 +1651,8 @@
                       Spacing="4"
                       IsVisible="{Binding ShowDockedQuickBar}">
             <Rectangle Width="1" Height="14" Fill="{DynamicResource BorderBrush}" Margin="4,0" VerticalAlignment="Center"/>
+            <Button Classes="ChipButton" Content="Play All" Click="PlayAllVideos" IsEnabled="{Binding HasVideos}" AutomationProperties.Name="Play all videos (dock)" MinHeight="24" Padding="8,2"/>
+            <Button Classes="ChipButton" Content="Shuffle" Click="ShuffleAllVideos" IsEnabled="{Binding HasVideos}" AutomationProperties.Name="Shuffle videos (dock)" MinHeight="24" Padding="8,2"/>
             <Button Classes="ChipButton" Content="Scan Files" Command="{Binding ScanFilesCommand}" MinHeight="24" Padding="8,2"/>
             <Button Classes="ChipButton" Content="Open Folder" Command="{Binding OpenLibraryFolderCommand}" MinHeight="24" Padding="8,2"/>
           </StackPanel>
