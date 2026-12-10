@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.33-beta] - 2026-12-10
+
+### Added
+- **Export & Import Download Profiles (`Settings → Quality & formats`)**:
+  - Added **Export…** and **Import…** buttons in Download Profiles (`ProfilePortabilityService`) to share, back up, and restore download option sets as portable JSON files.
+- **Clip / Time Range Downloads (`Add Download` dialog)**:
+  - Added optional **Clip / Time Range** inputs (`--download-sections`, e.g. `0:30` – `2:15` or `1:05:00`) in the Add Download dialog to download specific segments of a video.
+- **Find Videos Near a Date (`Library → Filters`)**:
+  - Added a **Near date (±N days)** helper in Library Filters to jump to videos uploaded or downloaded within a configurable day window around any target date.
+- **File-Name Template Presets & Live Preview (`Profile Editor`)**:
+  - Added 6 validated yt-dlp file-name template preset chips and a live sample filename preview in the Download Profile Editor that updates automatically with the selected container or audio format.
+
 ## [0.3.32-beta] - 2026-12-10
 
 ### Added
