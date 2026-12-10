@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.30-beta] - 2026-12-10
+
+### Added
+- **Database Maintenance (`Settings → Library & storage`)**:
+  - Added **Check database** (runs SQLite `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, dangling/orphaned link detection, and reports database size & reclaimable freelist space).
+  - Added **Tidy & compact** (cleans orphaned playlist/tag/collection links and dangling references, checkpoints WAL, compacts free pages via `VACUUM`, and refreshes SQLite query planner statistics via `PRAGMA optimize`).
+- **Video Comments Download (`--write-comments`)**:
+  - Added **Video comments** toggle in **Settings → Downloads** to save video comments inside `.info.json` via yt-dlp's `--write-comments` (resettable with Settings → Downloads).
+- **Export Selected Videos (`Library` multi-select)**:
+  - Added **Export…** button to the Library multi-select action bar to export metadata of the selected videos to JSON with inline completion/error feedback.
+
 ## [0.3.29-beta] - 2026-12-10
 
 ### Added
