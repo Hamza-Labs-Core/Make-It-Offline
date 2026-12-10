@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+             xmlns:services="using:MakeItOffline.Avalonia.Services"
              xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
              x:Class="MakeItOffline.Avalonia.Views.Settings.ProfileEditorDialog"
              x:DataType="vm:ProfileEditorViewModel">
@@ -90,10 +91,35 @@
                                        Classes="Meta" TextWrapping="Wrap"/>
                         </StackPanel>
 
-                        <StackPanel Spacing="4">
+                        <StackPanel Spacing="6">
                             <TextBlock Text="File-name template" Classes="SectionHeader"/>
                             <TextBox AutomationProperties.Name="Profile file-name template" Text="{Binding OutputTemplate}"
                                      Watermark="%(title)s.%(ext)s (default)"/>
+                            <ItemsControl ItemsSource="{Binding TemplatePresets}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="services:OutputTemplatePreset">
+                                        <Button Content="{Binding Label}"
+                                                Classes="ChipButton"
+                                                Margin="0,0,6,6"
+                                                Padding="8,3"
+                                                FontSize="11"
+                                                ToolTip.Tip="{Binding Description}"
+                                                Command="{Binding $parent[ItemsControl].((vm:ProfileEditorViewModel)DataContext).ApplyOutputTemplatePresetCommand}"
+                                                CommandParameter="{Binding}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                       AutomationProperties.Name="File-name template preview"
+                                       ToolTip.Tip="{Binding OutputTemplatePreview}">
+                                <Run Text="Preview: "/>
+                                <Run Text="{Binding OutputTemplatePreview}" FontWeight="SemiBold"/>
+                            </TextBlock>
                             <TextBlock Text="The file name only. The folder is always the channel's or playlist's folder."
                                        Classes="Meta" TextWrapping="Wrap"/>
                         </StackPanel>

@@ -56,6 +56,9 @@ public partial class ProfileEditorViewModel : ViewModelBase
 
     public IReadOnlyList<string> SponsorBlockChoices { get; } = [SponsorBlockFromSettings, .. SponsorBlockOptions.Modes];
 
+    /// <summary>Built-in yt-dlp file-name template presets for quick insertion.</summary>
+    public IReadOnlyList<OutputTemplatePreset> TemplatePresets { get; } = OutputTemplatePresets.All;
+
     /// <summary>The profile's own subtitle languages (Custom only).</summary>
     public SubtitleLanguageListViewModel SubtitleLanguages { get; } = new(["en"], "Profile");
 
@@ -102,13 +105,15 @@ public partial class ProfileEditorViewModel : ViewModelBase
     private string _videoQuality = "best";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutputTemplatePreview))]
     private string _container = "mp4";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsVideo))]
+    [NotifyPropertyChangedFor(nameof(IsVideo), nameof(OutputTemplatePreview))]
     private bool _audioOnly;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutputTemplatePreview))]
     private string _audioFormat = "mp3";
 
     [ObservableProperty]
@@ -121,7 +126,7 @@ public partial class ProfileEditorViewModel : ViewModelBase
     private bool _embedMetadata;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ValidationError), nameof(HasValidationError), nameof(CanSave))]
+    [NotifyPropertyChangedFor(nameof(ValidationError), nameof(HasValidationError), nameof(CanSave), nameof(OutputTemplatePreview))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private string? _outputTemplate;
 
@@ -153,6 +158,20 @@ public partial class ProfileEditorViewModel : ViewModelBase
     public bool HasValidationError => ValidationError != null;
 
     public bool CanSave => !IsSaving && ProfileValidator.ValidateName(Name) == null && ValidationError == null;
+
+    /// <summary>Live sample filename rendered from <see cref="OutputTemplate"/> and the chosen format/container.</summary>
+    public string OutputTemplatePreview => OutputTemplatePresets.RenderPreview(
+        OutputTemplate,
+        AudioOnly ? AudioFormat : Container);
+
+    [RelayCommand]
+    private void ApplyOutputTemplatePreset(OutputTemplatePreset? preset)
+    {
+        if (preset == null)
+            return;
+        OutputTemplate = preset.Template;
+        _logger.LogInformation("Applied file-name template preset '{Label}': {Template}", preset.Label, preset.Template);
+    }
 
     /// <summary>An empty profile.</summary>
     public void OpenNew()
