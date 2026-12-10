@@ -8,6 +8,22 @@ using Microsoft.Extensions.Logging;
 
 namespace MakeItOffline.Avalonia.Services.Import;
 
+/// <summary>How a Tartube container's download folder was resolved.</summary>
+public enum TartubeDestinationKind
+{
+    None,
+    FolderTree,
+    ExternalDirectory,
+    AlternativeContainer
+}
+
+/// <summary>Resolved download destination for a Tartube channel, playlist or folder.</summary>
+public sealed record TartubeResolvedDestination(
+    string? Folder,
+    TartubeDestinationKind Kind,
+    int? ResolvedMasterDbId = null,
+    string? FallbackReason = null);
+
 /// <summary>
 /// Maps Tartube JSON models to Make-It-Offline database entities
 /// Supports all 45+ Tartube video fields
@@ -27,7 +43,11 @@ public class TartubeDataMapper
     /// <summary>
     /// Map Tartube media object (channel type) to Make-It-Offline channel entity
     /// </summary>
-    public Channel MapChannel(TartubeMediaObject source, string? tartubeDownloadsPath = null, IReadOnlyList<string>? parentFolders = null)
+    public Channel MapChannel(
+        TartubeMediaObject source,
+        string? tartubeDownloadsPath = null,
+        IReadOnlyList<string>? parentFolders = null,
+        TartubeFolderTree? tree = null)
     {
         var channel = new Channel
         {
@@ -39,7 +59,7 @@ public class TartubeDataMapper
             IsSubscribed = true, // All imported channels marked as subscribed by default
             AutoDownload = source.AutoDownload == true && source.DownloadDisabled != true,
             LastChecked = ParseDateTime(source.LastChecked),
-            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath, parentFolders),
+            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath, parentFolders, tree),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -49,7 +69,11 @@ public class TartubeDataMapper
     /// <summary>
     /// Map Tartube media object (playlist type) to Make-It-Offline playlist entity
     /// </summary>
-    public Playlist MapPlaylist(TartubeMediaObject source, string? tartubeDownloadsPath = null, IReadOnlyList<string>? parentFolders = null)
+    public Playlist MapPlaylist(
+        TartubeMediaObject source,
+        string? tartubeDownloadsPath = null,
+        IReadOnlyList<string>? parentFolders = null,
+        TartubeFolderTree? tree = null)
     {
         var playlist = new Playlist
         {
@@ -61,7 +85,7 @@ public class TartubeDataMapper
             IsSubscribed = true, // All imported playlists marked as subscribed
             AutoDownload = source.AutoDownload == true && source.DownloadDisabled != true,
             LastChecked = ParseDateTime(source.LastChecked),
-            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath, parentFolders),
+            DownloadFolder = GetContainerFolder(source, tartubeDownloadsPath, parentFolders, tree),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -69,13 +93,83 @@ public class TartubeDataMapper
     }
 
     /// <summary>
-    /// The folder Tartube keeps a channel or playlist in: its downloads directory, the Tartube folders it sits in
-    /// (Tartube nests a container's folder inside its parent's), and the container's name (Tartube's folder name,
-    /// not the nickname shown in its window). Null when the downloads directory is unknown, so downloads fall back
-    /// to the app's own folder.
+    /// Resolves the download folder Tartube uses for a channel, playlist or folder:
+    /// 1. <c>external_dir</c> when set (a full path outside Tartube's data folder);
+    /// 2. <c>master_dbid</c> when pointing to another container (follows chains, stops on loops or missing targets);
+    /// 3. otherwise the container's own position in the Tartube folder tree.
+    /// </summary>
+    public static TartubeResolvedDestination ResolveContainerFolder(
+        TartubeMediaObject source,
+        string? tartubeDownloadsPath,
+        TartubeFolderTree? tree = null,
+        IReadOnlyList<string>? parentFolders = null)
+    {
+        var visited = new HashSet<TartubeMediaObject>(ReferenceEqualityComparer.Instance) { source };
+        var current = source;
+
+        while (true)
+        {
+            if (!string.IsNullOrWhiteSpace(current.ExternalDir))
+            {
+                var externalPath = current.ExternalDir.Trim();
+                return ReferenceEquals(current, source)
+                    ? new TartubeResolvedDestination(externalPath, TartubeDestinationKind.ExternalDirectory)
+                    : new TartubeResolvedDestination(externalPath, TartubeDestinationKind.AlternativeContainer, current.DbId);
+            }
+
+            if (current.MasterDbId is { } masterDbId && masterDbId != current.DbId)
+            {
+                var target = tree?.ContainerByDbId(masterDbId);
+                if (target == null)
+                {
+                    var fallback = GetTreeFolder(source, tartubeDownloadsPath, parentFolders ?? tree?.DiskParentsOf(source));
+                    return new TartubeResolvedDestination(
+                        fallback,
+                        fallback == null ? TartubeDestinationKind.None : TartubeDestinationKind.FolderTree,
+                        FallbackReason: $"master_dbid {masterDbId} not found in Tartube export");
+                }
+
+                if (!visited.Add(target))
+                {
+                    var fallback = GetTreeFolder(source, tartubeDownloadsPath, parentFolders ?? tree?.DiskParentsOf(source));
+                    return new TartubeResolvedDestination(
+                        fallback,
+                        fallback == null ? TartubeDestinationKind.None : TartubeDestinationKind.FolderTree,
+                        FallbackReason: $"master_dbid cycle detected at dbid {masterDbId}");
+                }
+
+                current = target;
+                continue;
+            }
+
+            var effectiveParents = ReferenceEquals(current, source)
+                ? parentFolders ?? tree?.DiskParentsOf(source)
+                : tree?.DiskParentsOf(current);
+            var folder = GetTreeFolder(current, tartubeDownloadsPath, effectiveParents);
+            if (folder == null)
+                return new TartubeResolvedDestination(null, TartubeDestinationKind.None);
+
+            return ReferenceEquals(current, source)
+                ? new TartubeResolvedDestination(folder, TartubeDestinationKind.FolderTree)
+                : new TartubeResolvedDestination(folder, TartubeDestinationKind.AlternativeContainer, current.DbId);
+        }
+    }
+
+    /// <summary>
+    /// The folder Tartube keeps a channel or playlist in: its <c>external_dir</c>, its <c>master_dbid</c>
+    /// destination, or its downloads directory + Tartube folder-tree parents + container name.
+    /// Null when none can be determined, so downloads fall back to the app's own folder.
     /// </summary>
     /// <param name="parentFolders">The Tartube folders above the container, outermost first; none at the top.</param>
-    public static string? GetContainerFolder(TartubeMediaObject source, string? tartubeDownloadsPath, IReadOnlyList<string>? parentFolders = null)
+    /// <param name="tree">Optional Tartube folder tree for resolving <c>master_dbid</c> targets.</param>
+    public static string? GetContainerFolder(
+        TartubeMediaObject source,
+        string? tartubeDownloadsPath,
+        IReadOnlyList<string>? parentFolders = null,
+        TartubeFolderTree? tree = null) =>
+        ResolveContainerFolder(source, tartubeDownloadsPath, tree, parentFolders).Folder;
+
+    private static string? GetTreeFolder(TartubeMediaObject source, string? tartubeDownloadsPath, IReadOnlyList<string>? parentFolders)
     {
         var name = string.IsNullOrWhiteSpace(source.Name) ? source.Nickname : source.Name;
         if (string.IsNullOrWhiteSpace(tartubeDownloadsPath) || string.IsNullOrWhiteSpace(name))
@@ -101,7 +195,12 @@ public class TartubeDataMapper
         _ => VideoLiveStatus.NotLive
     };
 
-    public Video MapVideo(TartubeMediaObject source, string? tartubeDownloadsPath, TartubeMediaObject? parent = null, TartubeIdMapping? idMapping = null)
+    public Video MapVideo(
+        TartubeMediaObject source,
+        string? tartubeDownloadsPath,
+        TartubeMediaObject? parent = null,
+        TartubeIdMapping? idMapping = null,
+        TartubeFolderTree? folderTree = null)
     {
         // Log ALL properties from the Tartube database for this video
         _logger?.LogInformation(
@@ -232,13 +331,20 @@ public class TartubeDataMapper
         // Determine file path and download status using EnhancedFileScanner
         if (source.DlFlag == true)
         {
-            // Build directory path from parent hierarchy
-            string? scanDirectory = tartubeDownloadsPath;
-            if (parent != null && !string.IsNullOrWhiteSpace(parent.Name))
+            // Build directory path from parent's resolved Tartube destination (external_dir, master_dbid, or folder tree)
+            var resolvedParent = parent != null
+                ? ResolveContainerFolder(parent, tartubeDownloadsPath, folderTree)
+                : new TartubeResolvedDestination(tartubeDownloadsPath, TartubeDestinationKind.None);
+            string? scanDirectory = resolvedParent.Folder;
+            if (string.IsNullOrWhiteSpace(scanDirectory))
             {
-                scanDirectory = string.IsNullOrEmpty(tartubeDownloadsPath)
-                    ? parent.Name
-                    : Path.Combine(tartubeDownloadsPath, parent.Name);
+                scanDirectory = tartubeDownloadsPath;
+                if (parent != null && !string.IsNullOrWhiteSpace(parent.Name))
+                {
+                    scanDirectory = string.IsNullOrEmpty(tartubeDownloadsPath)
+                        ? parent.Name
+                        : Path.Combine(tartubeDownloadsPath, parent.Name);
+                }
             }
 
             // Use EnhancedFileScanner to find the video file and related metadata
@@ -255,8 +361,8 @@ public class TartubeDataMapper
 
                 if (scanResult.HasVideo)
                 {
-                    // Store the relative path for portability
-                    var relativePath = BuildRelativePathFromFullPath(scanResult.VideoFilePath!, tartubeDownloadsPath);
+                    // Store relative path when inside Tartube's data folder; keep full path for external directories
+                    var relativePath = BuildRelativePathFromFullPath(scanResult.VideoFilePath!, tartubeDownloadsPath, keepFullPathOutsideBase: resolvedParent.Kind is TartubeDestinationKind.ExternalDirectory or TartubeDestinationKind.AlternativeContainer);
                     video.FilePath = relativePath;
                     video.FileSizeBytes = scanResult.FileSizeBytes;
                     video.Status = DownloadStatus.Complete;
@@ -482,14 +588,14 @@ public class TartubeDataMapper
     /// Build relative path from full path by removing the base directory
     /// Used with EnhancedFileScanner results to create portable paths
     /// </summary>
-    private string? BuildRelativePathFromFullPath(string fullPath, string? baseDirectory)
+    private string? BuildRelativePathFromFullPath(string fullPath, string? baseDirectory, bool keepFullPathOutsideBase = false)
     {
         if (string.IsNullOrEmpty(fullPath))
             return null;
 
-        // If no base directory, just return the filename
+        // If no base directory, keep full path when outside base (e.g. external_dir), otherwise filename
         if (string.IsNullOrEmpty(baseDirectory))
-            return Path.GetFileName(fullPath);
+            return keepFullPathOutsideBase ? fullPath : Path.GetFileName(fullPath);
 
         // Make sure paths have consistent directory separators
         fullPath = fullPath.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
@@ -505,8 +611,8 @@ public class TartubeDataMapper
             return fullPath.Substring(baseDirectory.Length);
         }
 
-        // Otherwise just return the filename
-        return Path.GetFileName(fullPath);
+        // Keep full path for external directories outside Tartube's base folder
+        return keepFullPathOutsideBase ? fullPath : Path.GetFileName(fullPath);
     }
 
     /// <summary>

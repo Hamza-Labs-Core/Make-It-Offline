@@ -398,8 +398,8 @@ class TartubeConverter:
             # This ensures we don't lose any data from Tartube
             if hasattr(obj, '__dict__'):
                 for key, value in obj.__dict__.items():
-                    # Skip internal/private fields and parent references
-                    if key.startswith('_') or key == 'parent_obj' or key == 'master_dbid':
+                    # Skip internal/private fields and object parent references (keep master_dbid for alternative destinations)
+                    if key.startswith('_') or key == 'parent_obj':
                         continue
 
                     # Skip already added fields

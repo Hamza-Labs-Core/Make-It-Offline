@@ -198,6 +198,15 @@ public class ImportStatistics
     /// <summary>Channels, playlists and videos put in a library folder by the import.</summary>
     public int ItemsPutInFolders { get; set; }
 
+    /// <summary>Channels and playlists whose download folder came from Tartube's external_dir.</summary>
+    public int ExternalDownloadFolders { get; set; }
+
+    /// <summary>Channels and playlists whose download folder came from Tartube's alternative destination (master_dbid).</summary>
+    public int AlternativeDownloadFolders { get; set; }
+
+    /// <summary>Total containers using a custom Tartube download destination (external_dir or master_dbid).</summary>
+    public int TotalCustomDownloadFolders => ExternalDownloadFolders + AlternativeDownloadFolders;
+
     public int FilesFound { get; set; }
     public int FilesMissing { get; set; }
     public int FilesRescanned { get; set; }

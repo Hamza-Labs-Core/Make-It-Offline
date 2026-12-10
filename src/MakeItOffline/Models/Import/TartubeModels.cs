@@ -142,6 +142,17 @@ public class TartubeMediaObject
     [JsonPropertyName("priv_flag")]
     public bool? PrivFlag { get; set; }
 
+    /// <summary>
+    /// Tartube's alternative download destination: the dbid of the container whose folder is used
+    /// (equals this container's own dbid when there is no alternative destination).
+    /// </summary>
+    [JsonPropertyName("master_dbid")]
+    public int? MasterDbId { get; set; }
+
+    /// <summary>Full path outside Tartube's data folder where this container saves videos, or empty.</summary>
+    [JsonPropertyName("external_dir")]
+    public string? ExternalDir { get; set; }
+
     // Channel/Playlist specific fields
     [JsonPropertyName("channel_id")]
     public string? ChannelId { get; set; }
