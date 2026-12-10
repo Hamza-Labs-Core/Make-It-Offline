@@ -1163,6 +1163,8 @@ public partial class DownloadService
             options.AddCustomOption("--write-comments", true);
         }
 
+        ApplyDownloadArchive(options, _settings.Download);
+
         ApplySubtitleArgs(options, GetSubtitleOptionsFromSettings(profile));
         ApplySponsorBlock(options, profile);
 
@@ -1197,6 +1199,22 @@ public partial class DownloadService
     /// <summary>Shows a notice to the user; the app's notifications by default.</summary>
     internal static Action<string, string> ShowNotice { get; set; } = (title, message) =>
         (App.ServiceProvider?.GetService(typeof(INotificationService)) as INotificationService)?.ShowWarning(title, message, 10);
+
+    /// <summary>
+    /// Adds yt-dlp's <c>--download-archive</c> option when enabled in Settings.
+    /// </summary>
+    internal static void ApplyDownloadArchive(OptionSet options, DownloadSettings? download)
+    {
+        var archivePath = download?.ResolveDownloadArchivePath();
+        if (string.IsNullOrWhiteSpace(archivePath))
+            return;
+
+        var dir = Path.GetDirectoryName(archivePath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        options.AddCustomOption("--download-archive", archivePath);
+    }
 
     /// <summary>
     /// Marks or removes SponsorBlock segments as chosen in Settings, or in the profile (e.g. a channel's profile).
