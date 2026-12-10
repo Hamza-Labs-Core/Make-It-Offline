@@ -290,6 +290,11 @@ public partial class App : Application
             sp.GetRequiredService<Models.AppSettings>(),
             sp.GetRequiredService<ILoggerService>(),
             sp.GetRequiredService<ISplitMediaTool>()));
+        services.AddSingleton<IConversionService>(sp => new ConversionService(
+            sp.GetRequiredService<Models.AppSettings>(),
+            sp.GetRequiredService<IVideoRepository>(),
+            sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<IConversionQueueService, ConversionQueueService>();
         services.AddSingleton<IDuplicateDetectionService>(sp => new DuplicateDetectionService(
             sp.GetRequiredService<IVideoRepository>(),
             sp.GetRequiredService<IHashService>(),

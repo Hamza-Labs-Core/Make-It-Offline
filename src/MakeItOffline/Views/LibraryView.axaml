@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
              xmlns:models="using:MakeItOffline.Avalonia.Models.Data"
+             xmlns:appmodels="using:MakeItOffline.Avalonia.Models"
              xmlns:repositories="using:MakeItOffline.Avalonia.Data.Repositories"
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
@@ -941,6 +942,11 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RefreshMetadataCommand}"
                               CommandParameter="{Binding}"
                               ToolTip.Tip="Fetch the title, description, counts and thumbnail again, without downloading the video" />
+                    <MenuItem Header="Convert format…"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenConvertVideoCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding FilePath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                              ToolTip.Tip="Convert this video to MP4, WebM, MP3, or M4A with FFmpeg" />
                     <MenuItem Header="Record livestream"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RecordLivestreamCommand}"
                               CommandParameter="{Binding}"
@@ -1345,6 +1351,11 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RefreshMetadataCommand}"
                                 CommandParameter="{Binding}"
                                 ToolTip.Tip="Fetch the title, description, counts and thumbnail again, without downloading the video" />
+                      <MenuItem Header="Convert format…"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenConvertVideoCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding FilePath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                ToolTip.Tip="Convert this video to MP4, WebM, MP3, or M4A with FFmpeg" />
                       <MenuItem Header="Record livestream"
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RecordLivestreamCommand}"
                                 CommandParameter="{Binding}"
@@ -2223,5 +2234,87 @@
     </Border>
     <!-- Tags and collections: editor, manager, collection dialog, picker and delete question -->
     <controls:LibraryOrganizeDialogs Grid.Column="0" Grid.ColumnSpan="3" />
+
+    <!-- FFmpeg Format Conversion Dialog -->
+    <Border Grid.Column="0" Grid.ColumnSpan="3"
+            x:Name="ConvertVideoDialog"
+            DataContext="{Binding ConvertDialog}"
+            x:DataType="vm:ConvertVideoDialogViewModel"
+            Background="{DynamicResource OverlayBackgroundBrush}"
+            IsVisible="{Binding IsOpen}">
+      <Border Classes="Dialog"
+              Width="520"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Convert Video Format"
+                     FontSize="18"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding TargetVideoTitle}"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding SourceFilePath}"
+                     FontSize="11"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextTertiaryBrush}" />
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="Output preset" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <ComboBox AutomationProperties.Name="Conversion preset"
+                      HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Presets}"
+                      SelectedItem="{Binding SelectedPreset}"
+                      IsEnabled="{Binding !IsConverting}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="appmodels:ConversionPreset">
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="{Binding PresetSummary}"
+                       FontSize="11"
+                       Foreground="{DynamicResource TextTertiaryBrush}" />
+          </StackPanel>
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="Additional FFmpeg arguments (optional)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <TextBox AutomationProperties.Name="Additional FFmpeg arguments"
+                     Text="{Binding AdditionalArgs}"
+                     Watermark="-preset medium -movflags +faststart"
+                     IsEnabled="{Binding !IsConverting}" />
+          </StackPanel>
+
+          <ProgressBar Value="{Binding Progress}"
+                       Minimum="0"
+                       Maximum="100"
+                       Height="6"
+                       IsVisible="{Binding IsConverting}" />
+
+          <TextBlock Text="{Binding StatusText}"
+                     TextWrapping="Wrap"
+                     FontSize="12"
+                     Foreground="{DynamicResource TextSecondaryBrush}"
+                     IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+            <Button Content="Show output"
+                    Classes="SecondaryButton"
+                    Command="{Binding RevealOutputCommand}"
+                    IsEnabled="{Binding HasOutputFile}"
+                    AutomationProperties.Name="Show converted file" />
+            <Button Content="Close"
+                    Classes="SecondaryButton"
+                    Command="{Binding CloseCommand}"
+                    AutomationProperties.Name="Close convert dialog" />
+            <Button Content="Convert"
+                    Classes="PrimaryButton"
+                    Command="{Binding StartConversionCommand}"
+                    AutomationProperties.Name="Start conversion" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>  <!-- End of Main Layout Grid -->
 </UserControl>

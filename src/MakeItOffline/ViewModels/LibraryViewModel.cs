@@ -208,6 +208,9 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private FolderTreeViewModel? _folderTreeViewModel;
 
+    /// <summary>FFmpeg format conversion modal for a downloaded Library video.</summary>
+    public ConvertVideoDialogViewModel ConvertDialog { get; }
+
     // Channel sidebar properties
     [ObservableProperty]
     private ObservableCollection<Channel> _channels = new();
@@ -283,6 +286,9 @@ public partial class LibraryViewModel : ViewModelBase
         _tagRepository = tagRepository ?? new TagRepository(_contextFactory);
         _collectionRepository = collectionRepository ?? new CollectionRepository(_contextFactory);
         FolderTreeViewModel = new FolderTreeViewModel(folderRepository);
+        ConvertDialog = new ConvertVideoDialogViewModel(() =>
+            App.ServiceProvider?.GetService<IConversionService>()
+            ?? new ConversionService(_settings ?? new AppSettings(), _videoRepository, _logger));
         FolderTreeViewModel.SelectedFolderChanged += OnLibraryFolderChosen;
         FolderTreeViewModel.SourceChosen += OnLibraryFolderSourceChosen;
         FolderTreeViewModel.ContentChanged += (_, _) => _ = LoadPageAsync(CurrentPage);
@@ -1624,6 +1630,13 @@ public partial class LibraryViewModel : ViewModelBase
     {
         ActionResult = null;
         IsActionError = false;
+    }
+
+    /// <summary>Opens the FFmpeg format conversion dialog for a downloaded video.</summary>
+    [RelayCommand]
+    private void OpenConvertVideo(Video? video)
+    {
+        ConvertDialog.Open(video);
     }
 
     [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]
