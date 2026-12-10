@@ -14,8 +14,8 @@
         <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="Your library"/>
         <StackPanel DataContext="{Binding DataTransfer}" x:DataType="settingsvm:DataTransferViewModel">
             <settings:SettingRow Title="Export the library"
-                                 Description="One file with your channels (with their folders and addresses), playlists, videos and their marks, tags, collections, library folders, rules and schedules. Never site logins."
-                                 Keywords="export save json data backup move computer">
+                                 Description="Save as full JSON backup (channels, playlists, videos, marks, tags, folders, rules and schedules — never site logins), CSV spreadsheet, or plain-text URL list."
+                                 Keywords="export save json csv text txt urls spreadsheet data backup move computer">
                 <Button Content="Export Data" Classes="SecondaryButton"
                         Command="{Binding ExportDataCommand}"
                         ToolTip.Tip="Choose where to save the export"/>
