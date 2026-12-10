@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.27-beta] - 2026-12-09
+
+### Added
+- **Repair Split Downloads tool (`Library → Repair Split`)**: Scans your library/channel/playlist folders (or any custom folder) for downloads left as separate video and audio files (both `yt-dlp` format pieces like `.f137.mp4` + `.f140.m4a` / `.f313.webm` + `.f251.webm` and `ffprobe`-verified same-stem video-only + audio-only pairs), merges them losslessly via `ffmpeg -c copy` into an automatically chosen container (`.mp4`, `.webm`, or `.mkv`), verifies output streams before swapping atomically, optionally removes original split files, and updates matching entries in the library database.
+- **Tartube alternative download destination import (#82)**: Imports Tartube's `external_dir` and `master_dbid` (including chains, cycle/missing-target fallback, and preserving user-edited `DownloadFolder` on re-import), fixes `master_dbid` stripping in `tools/convert_tartube_db.py`, scans videos from resolved external destinations, and reports custom destination counts in the import summary.
+
 ## [0.3.26-beta] - 2026-12-09
 
 ### Fixed
