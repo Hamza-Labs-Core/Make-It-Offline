@@ -128,6 +128,38 @@
       </StackPanel>
     </WrapPanel>
 
+    <!-- Find videos near a date (±N days) -->
+    <WrapPanel Orientation="Horizontal">
+      <StackPanel Margin="0,0,12,4">
+        <TextBlock Classes="FilterLabel" Text="Find videos near date" />
+        <DatePicker AutomationProperties.Name="Near date"
+                    SelectedDate="{Binding NearDate}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,12,4">
+        <TextBlock Classes="FilterLabel" Text="Within (± days)" />
+        <NumericUpDown AutomationProperties.Name="Near date window days"
+                       Value="{Binding NearDateDays}"
+                       Minimum="0"
+                       Maximum="3650"
+                       Increment="1"
+                       FormatString="0"
+                       Width="105" />
+      </StackPanel>
+      <StackPanel Margin="0,0,12,4">
+        <TextBlock Classes="FilterLabel" Text="Date type" />
+        <ComboBox AutomationProperties.Name="Near date field"
+                  Width="130"
+                  ItemsSource="{Binding NearDateFieldChoices}"
+                  SelectedItem="{Binding NearDateField}" />
+      </StackPanel>
+      <Button Content="Find near date"
+              VerticalAlignment="Bottom"
+              Margin="0,0,0,4"
+              Command="{Binding ApplyNearDateCommand}"
+              AutomationProperties.Name="Find near date"
+              ToolTip.Tip="Filter videos uploaded or downloaded within ±N days of the chosen date" />
+    </WrapPanel>
+
     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
       <Button Content="Save search…"
               Command="{Binding RequestSaveCommand}"

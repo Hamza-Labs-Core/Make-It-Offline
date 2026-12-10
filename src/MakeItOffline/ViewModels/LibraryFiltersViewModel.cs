@@ -66,6 +66,24 @@ public partial class LibraryFiltersViewModel : ViewModelBase
     [ObservableProperty]
     private string? _format;
 
+    /// <summary>Target date for "Find near date" (±<see cref="NearDateDays"/> days).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApplyNearDate))]
+    [NotifyCanExecuteChangedFor(nameof(ApplyNearDateCommand))]
+    private DateTimeOffset? _nearDate;
+
+    /// <summary>Days before and after <see cref="NearDate"/> to include (default ±7 days).</summary>
+    [ObservableProperty]
+    private decimal? _nearDateDays = 7;
+
+    /// <summary>Which date field "Find near date" filters: "Uploaded" or "Downloaded".</summary>
+    [ObservableProperty]
+    private string _nearDateField = "Uploaded";
+
+    public static string[] NearDateFieldChoices { get; } = ["Uploaded", "Downloaded"];
+
+    public bool CanApplyNearDate => NearDate.HasValue;
+
     /// <summary>The filters in effect: only the advanced parts of a <see cref="LibraryFilter"/> are set.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ActiveCount))]
@@ -126,6 +144,9 @@ public partial class LibraryFiltersViewModel : ViewModelBase
         UploadedBefore = ToDate(filter.UploadedBefore);
         Quality = filter.Quality;
         Format = filter.Format;
+        NearDate = null;
+        NearDateDays = 7;
+        NearDateField = "Uploaded";
         Applied = Build();
         Restored = new LibraryFilter { TagId = filter.TagId, CollectionId = filter.CollectionId };
     }
@@ -135,6 +156,37 @@ public partial class LibraryFiltersViewModel : ViewModelBase
     {
         IsOpen = !IsOpen;
         _logger.LogDebug("Library filters panel {State}", IsOpen ? "opened" : "closed");
+    }
+
+    [RelayCommand(CanExecute = nameof(CanApplyNearDate))]
+    private void ApplyNearDate()
+    {
+        if (NearDate is not { } target)
+            return;
+
+        var days = (int)Math.Clamp(Math.Round(NearDateDays ?? 7), 0, 3650);
+        var center = new DateTimeOffset(DateTime.SpecifyKind(target.Date, DateTimeKind.Unspecified), TimeSpan.Zero);
+        var from = center.AddDays(-days);
+        var to = center.AddDays(days);
+
+        if (string.Equals(NearDateField, "Downloaded", StringComparison.OrdinalIgnoreCase))
+        {
+            DownloadedAfter = from;
+            DownloadedBefore = to;
+            UploadedAfter = null;
+            UploadedBefore = null;
+        }
+        else
+        {
+            UploadedAfter = from;
+            UploadedBefore = to;
+            DownloadedAfter = null;
+            DownloadedBefore = null;
+        }
+
+        _logger.LogInformation("Near-date filter applied: Field={Field}, Date={Date:yyyy-MM-dd}, PlusMinusDays={Days}",
+            NearDateField, center.Date, days);
+        Apply();
     }
 
     [RelayCommand]
