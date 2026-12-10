@@ -10,15 +10,36 @@
         <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="yt-dlp"/>
         <settings:SettingRow Classes="Stacked" Title="yt-dlp program"
                              Description="The downloader. &quot;yt-dlp&quot; uses the one the app installed or the one on the system path."
-                             Keywords="ytdlp youtube-dl path executable exe program"
+                             Keywords="ytdlp youtube-dl path executable exe program fork"
                              Problem="{Binding SettingsScreen.Problems.YtDlpPath}">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Grid.Column="0" AutomationProperties.Name="yt-dlp Path" Text="{Binding Settings.YtDlpPath}"/>
-                <Button Grid.Column="1" Content="Browse…" Classes="SecondaryButton"
-                        AutomationProperties.Name="Browse for yt-dlp"
-                        ToolTip.Tip="Choose the yt-dlp program"
-                        Tag="yt-dlp" Click="BrowseTool_Click"/>
-            </Grid>
+            <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Grid.Column="0" AutomationProperties.Name="yt-dlp Path" Text="{Binding Settings.YtDlpPath}"/>
+                    <Button Grid.Column="1" Content="Browse…" Classes="SecondaryButton"
+                            AutomationProperties.Name="Browse for yt-dlp"
+                            ToolTip.Tip="Choose the yt-dlp program"
+                            Tag="yt-dlp" Click="BrowseTool_Click"/>
+                </Grid>
+                <ItemsControl ItemsSource="{Binding DownloaderPresets}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Button Content="{Binding}"
+                                    Classes="ChipButton"
+                                    Margin="0,0,6,0"
+                                    Padding="8,3"
+                                    FontSize="11"
+                                    ToolTip.Tip="Switch downloader binary to this preset"
+                                    Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).SelectDownloaderPresetCommand}"
+                                    CommandParameter="{Binding}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </settings:SettingRow>
         <settings:SettingRow Title="Installed version"
                              Description="Sites change often; a new yt-dlp usually fixes downloads that stopped working."
@@ -63,6 +84,27 @@
                         Tag="ffmpeg" Click="BrowseTool_Click"/>
             </Grid>
         </settings:SettingRow>
+        <settings:SettingRow Title="Installed FFmpeg"
+                             Description="Check your current FFmpeg version or install the latest static build automatically."
+                             Keywords="ffmpeg version install update download">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
+                           Text="{Binding InstalledFFmpegVersion}"/>
+                <Button Content="Check" Classes="SecondaryButton"
+                        AutomationProperties.Name="Check FFmpeg version"
+                        ToolTip.Tip="Check the configured FFmpeg binary"
+                        Command="{Binding CheckFFmpegVersionCommand}"/>
+                <Button Content="{Binding FFmpegInstallButtonText}" Classes="SecondaryButton"
+                        AutomationProperties.Name="Install or update FFmpeg"
+                        ToolTip.Tip="Download and install the latest static FFmpeg build into Make-It-Offline"
+                        Command="{Binding InstallFFmpegCommand}"/>
+            </StackPanel>
+        </settings:SettingRow>
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsInstallingFFmpeg}" Height="4" Margin="0,4,0,0"/>
+        <TextBlock Classes="SettingsStatus" Classes.Worked="{Binding FFmpegActionWorked}" Classes.Failed="{Binding FFmpegActionFailed}"
+                   Margin="0,6,0,0" Text="{Binding FfmpegStatusText}"
+                   AutomationProperties.Name="FFmpeg status"
+                   IsVisible="{Binding FfmpegStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
 
         <TextBlock Classes="SettingsGroupTitle" Text="Make-It-Offline"/>
         <settings:SettingRow Title="Version"
