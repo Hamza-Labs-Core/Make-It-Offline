@@ -201,4 +201,22 @@ public sealed class ToolTests(AppFixture app) : IAsyncLifetime
             }
         }
     }
+
+    [Fact]
+    public async Task AppShortcuts_ShouldNavigateAndOpenAndDismissAddDownload()
+    {
+        await app.RunAsync("press", "Ctrl+D2");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("Queue & Operations"), "Ctrl+2 opens Queue");
+
+        await app.RunAsync("press", "Ctrl+D3");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("new today"), "Ctrl+3 opens Subscriptions");
+
+        await app.RunAsync("press", "Ctrl+D1");
+        await AppFixture.EventuallyAsync(async () => (await app.RunAsync("text")).Contains("Per page:"), "Ctrl+1 returns to Library");
+
+        await app.RunAsync("press", "Ctrl+N");
+        await app.RunAsync("wait", "textbox:URL");
+        await app.RunAsync("press", "Escape");
+        await app.RunAsync("wait", "textbox:URL", "--gone");
+    }
 }

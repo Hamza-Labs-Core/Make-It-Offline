@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MakeItOffline.Avalonia.Models;
@@ -26,43 +28,184 @@ public partial class MainWindow : Window
         Loaded += OnWindowLoaded;
         Activated += (_, _) => UpdateForeground();
         Deactivated += (_, _) => UpdateForeground();
-        KeyDown += OnWindowKeyDown;
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(DragDrop.DragEnterEvent, OnWindowDragOver);
+        AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnWindowDragLeave);
+        AddHandler(DragDrop.DropEvent, OnWindowDrop);
+    }
+
+    private void OnWindowDragOver(object? sender, DragEventArgs e)
+    {
+        var viewModel = DataContext as MainWindowViewModel ?? _viewModel;
+        if (ExtractDroppedUrls(e.DataTransfer).Count > 0)
+        {
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            if (viewModel != null)
+                viewModel.IsUrlDragOver = true;
+        }
+        else
+        {
+            e.DragEffects = DragDropEffects.None;
+            if (viewModel != null)
+                viewModel.IsUrlDragOver = false;
+        }
+    }
+
+    private void OnWindowDragLeave(object? sender, DragEventArgs e)
+    {
+        var viewModel = DataContext as MainWindowViewModel ?? _viewModel;
+        if (viewModel != null)
+            viewModel.IsUrlDragOver = false;
+    }
+
+    private void OnWindowDrop(object? sender, DragEventArgs e)
+    {
+        var viewModel = DataContext as MainWindowViewModel ?? _viewModel;
+        if (viewModel != null)
+            viewModel.IsUrlDragOver = false;
+
+        var urls = ExtractDroppedUrls(e.DataTransfer);
+        if (urls.Count == 0 || viewModel == null)
+            return;
+
+        e.Handled = true;
+        viewModel.HandleDroppedUrls(urls);
+        FocusAddDownloadInput();
+    }
+
+    private static IReadOnlyList<string> ExtractDroppedUrls(IDataTransfer data)
+    {
+        var text = data.TryGetText();
+        var storageItems = data.TryGetFiles();
+        var files = storageItems?
+            .Select(item => item.TryGetLocalPath())
+            .Where(p => !string.IsNullOrEmpty(p))
+            .Select(p => p!);
+
+        return UrlDropParser.ExtractAll(text, files);
+    }
+
+    private void FocusAddDownloadInput()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var urlBox = this.FindControl<TextBox>("AddDownloadUrlBox");
+            if (urlBox is { IsEffectivelyVisible: true })
+            {
+                urlBox.Focus();
+                urlBox.SelectAll();
+            }
+        }, DispatcherPriority.Input);
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.K && e.KeyModifiers.HasFlag(KeyModifiers.Control))
-        {
-            var searchBox = this.FindControl<TextBox>("GlobalSearchBox");
-            if (searchBox is { IsEffectivelyVisible: true })
-            {
-                searchBox.Focus();
-                searchBox.SelectAll();
-                e.Handled = true;
-                return;
-            }
+        var viewModel = DataContext as MainWindowViewModel ?? _viewModel;
+        if (viewModel == null)
+            return;
 
-            // In Archival Deck and Studio layouts, GlobalSearchBox is hidden; jump to Library's SearchBox instead.
-            var viewModel = DataContext as MainWindowViewModel ?? _viewModel;
-            if (viewModel != null)
-            {
+        var isTextInput = e.Source is TextBox or ComboBox;
+        var action = AppShortcutRouter.Resolve(e.Key, e.KeyModifiers, isTextInput);
+        if (action == AppShortcutAction.None)
+            return;
+
+        switch (action)
+        {
+            case AppShortcutAction.FocusSearch:
+                FocusSearchBox(viewModel);
+                e.Handled = true;
+                break;
+
+            case AppShortcutAction.OpenAddDownload:
+                if (viewModel.IsSettingsOverlayVisible)
+                    _ = viewModel.CloseSettingsOverlayCommand.ExecuteAsync(null);
+                viewModel.ShowAddDownloadDialogCommand.Execute(null);
+                FocusAddDownloadInput();
+                e.Handled = true;
+                break;
+
+            case AppShortcutAction.NavigateLibrary:
+                if (viewModel.IsSettingsOverlayVisible)
+                    _ = viewModel.CloseSettingsOverlayCommand.ExecuteAsync(null);
                 if (!viewModel.IsLibraryActive)
                     viewModel.NavigateToLibraryCommand.Execute(null);
-
-                Dispatcher.UIThread.Post(() =>
-                {
-                    var librarySearch = this.GetVisualDescendants()
-                        .OfType<TextBox>()
-                        .FirstOrDefault(t => t.Name == "SearchBox" && t.IsEffectivelyVisible);
-                    if (librarySearch != null)
-                    {
-                        librarySearch.Focus();
-                        librarySearch.SelectAll();
-                    }
-                }, DispatcherPriority.Input);
                 e.Handled = true;
-            }
+                break;
+
+            case AppShortcutAction.NavigateQueue:
+                if (viewModel.IsSettingsOverlayVisible)
+                    _ = viewModel.CloseSettingsOverlayCommand.ExecuteAsync(null);
+                if (!viewModel.IsQueueActive)
+                    viewModel.NavigateToQueueCommand.Execute(null);
+                e.Handled = true;
+                break;
+
+            case AppShortcutAction.NavigateSubscriptions:
+                if (viewModel.IsSettingsOverlayVisible)
+                    _ = viewModel.CloseSettingsOverlayCommand.ExecuteAsync(null);
+                if (!viewModel.IsSubscriptionsActive)
+                    viewModel.NavigateToSubscriptionsCommand.Execute(null);
+                e.Handled = true;
+                break;
+
+            case AppShortcutAction.ToggleSettings:
+                if (viewModel.IsSettingsOverlayVisible)
+                    _ = viewModel.CloseSettingsOverlayCommand.ExecuteAsync(null);
+                else
+                    viewModel.NavigateToSettingsCommand.Execute(null);
+                e.Handled = true;
+                break;
+
+            case AppShortcutAction.RefreshCurrentView:
+                viewModel.RefreshActiveView();
+                e.Handled = true;
+                break;
+
+            case AppShortcutAction.DismissOverlay:
+                if (viewModel.IsAddDownloadDialogOpen)
+                {
+                    viewModel.CloseAddDownloadDialogCommand.Execute(null);
+                    e.Handled = true;
+                }
+                else if (viewModel.IsSettingsOverlayVisible)
+                {
+                    _ = viewModel.CloseSettingsOverlayCommand.ExecuteAsync(null);
+                    e.Handled = true;
+                }
+                break;
         }
+    }
+
+    private void FocusSearchBox(MainWindowViewModel viewModel)
+    {
+        if (viewModel.IsSettingsOverlayVisible)
+            _ = viewModel.CloseSettingsOverlayCommand.ExecuteAsync(null);
+
+        var searchBox = this.FindControl<TextBox>("GlobalSearchBox");
+        if (searchBox is { IsEffectivelyVisible: true })
+        {
+            searchBox.Focus();
+            searchBox.SelectAll();
+            return;
+        }
+
+        // In Archival Deck and Studio layouts, GlobalSearchBox is hidden; jump to Library's SearchBox instead.
+        if (!viewModel.IsLibraryActive)
+            viewModel.NavigateToLibraryCommand.Execute(null);
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            var librarySearch = this.GetVisualDescendants()
+                .OfType<TextBox>()
+                .FirstOrDefault(t => t.Name == "SearchBox" && t.IsEffectivelyVisible);
+            if (librarySearch != null)
+            {
+                librarySearch.Focus();
+                librarySearch.SelectAll();
+            }
+        }, DispatcherPriority.Input);
     }
 
     private void CloseThemeFlyout_Click(object? sender, RoutedEventArgs e) =>

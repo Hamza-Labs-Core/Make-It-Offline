@@ -100,6 +100,9 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool _isSettingsOverlayVisible = false;
 
     [ObservableProperty]
+    private bool _isUrlDragOver = false;
+
+    [ObservableProperty]
     private string _newDownloadUrl = string.Empty;
 
     public List<string> AvailableVpnRoutes => VpnRoutes.Choices(Settings.VpnGateways);
@@ -955,11 +958,62 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void ShowAddDownloadDialog()
     {
+        OpenAddDownloadWithUrl(string.Empty);
+    }
+
+    /// <summary>Opens the Add Download dialog pre-filled with a URL (e.g. from drag-and-drop).</summary>
+    public void OpenAddDownloadWithUrl(string url)
+    {
         OnPropertyChanged(nameof(AvailableVpnRoutes));
         SelectedVpnRoute = VpnRoutes.Default;
         ProfileChoicesLoaded = LoadProfileChoicesAsync();
         IsAddDownloadDialogOpen = true;
-        NewDownloadUrl = string.Empty;
+        NewDownloadUrl = url?.Trim() ?? string.Empty;
+    }
+
+    /// <summary>Handles URLs dropped onto the main window: 1 URL opens Add Download; 2+ open Queue Add Multiple URLs.</summary>
+    public void HandleDroppedUrls(IReadOnlyList<string> urls)
+    {
+        if (urls.Count == 0)
+            return;
+
+        if (IsSettingsOverlayVisible)
+            _ = CloseSettingsOverlayCommand.ExecuteAsync(null);
+
+        if (urls.Count == 1)
+        {
+            _logger.LogInformation("Dropped 1 URL onto window; opening Add Download dialog: {Url}", urls[0]);
+            OpenAddDownloadWithUrl(urls[0]);
+            return;
+        }
+
+        _logger.LogInformation("Dropped {Count} URLs onto window; opening Queue Add Multiple URLs dialog", urls.Count);
+        NavigateToQueue();
+        if (_queueViewModel != null)
+        {
+            _queueViewModel.MultipleUrls = string.Join(Environment.NewLine, urls);
+            _queueViewModel.IsAddMultipleDialogOpen = true;
+        }
+        else
+        {
+            OpenAddDownloadWithUrl(urls[0]);
+        }
+    }
+
+    /// <summary>Refreshes the active page (Library or Subscriptions) on F5 / Ctrl+R.</summary>
+    public void RefreshActiveView()
+    {
+        if (IsLibraryActive && _libraryViewModel != null)
+        {
+            _logger.LogDebug("Shortcut refresh: Library");
+            _ = _libraryViewModel.RefreshCommand.ExecuteAsync(null);
+        }
+        else if (IsSubscriptionsActive && _subscriptionsViewModel != null)
+        {
+            _logger.LogDebug("Shortcut refresh: Subscriptions");
+            if (_subscriptionsViewModel.RefreshCommand.CanExecute(null))
+                _subscriptionsViewModel.RefreshCommand.Execute(null);
+        }
     }
 
     private async Task LoadProfileChoicesAsync()
