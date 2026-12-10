@@ -165,5 +165,25 @@
                 </StackPanel>
             </settings:SettingRow>
         </StackPanel>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="Confirmations"/>
+        <settings:SettingRow Title="Confirm before removing a video"
+                             Description="Ask before removing a video from the library."
+                             Keywords="confirm prompt dialog delete remove video skip ask">
+            <ToggleSwitch AutomationProperties.Name="Confirm before removing a video" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.ConfirmBeforeDeleteVideo}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Confirm before removing a channel or playlist"
+                             Description="Ask before removing a channel or playlist from the library."
+                             Keywords="confirm prompt dialog delete remove channel playlist subscription skip ask">
+            <ToggleSwitch AutomationProperties.Name="Confirm before removing a channel or playlist" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.ConfirmBeforeRemoveChannel}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Confirm before clearing the download queue"
+                             Description="Ask before clearing all items from the download queue."
+                             Keywords="confirm prompt dialog clear queue skip ask">
+            <ToggleSwitch AutomationProperties.Name="Confirm before clearing the download queue" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.ConfirmBeforeClearQueue}"/>
+        </settings:SettingRow>
     </StackPanel>
 </UserControl>

@@ -24,6 +24,9 @@ public static class SettingsDefaults
                 settings.Theme = defaults.Theme;
                 settings.DarkMode = defaults.DarkMode;
                 settings.UiLayout = defaults.UiLayout;
+                settings.ConfirmBeforeDeleteVideo = defaults.ConfirmBeforeDeleteVideo;
+                settings.ConfirmBeforeRemoveChannel = defaults.ConfirmBeforeRemoveChannel;
+                settings.ConfirmBeforeClearQueue = defaults.ConfirmBeforeClearQueue;
                 ResetClipboard(settings.ClipboardMonitor, defaults.ClipboardMonitor);
                 ResetWindow(settings.Window, defaults.Window);
                 ResetNotifications(settings.Notifications, defaults.Notifications);

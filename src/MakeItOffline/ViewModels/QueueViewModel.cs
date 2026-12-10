@@ -808,14 +808,21 @@ public partial class QueueViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void ShowClearAllConfirmDialog()
+    private async Task ShowClearAllConfirmDialogAsync()
     {
         if (QueueItems.Count == 0)
         {
             return;
         }
 
-        IsClearAllConfirmDialogOpen = true;
+        if (_settings?.ConfirmBeforeClearQueue != false)
+        {
+            IsClearAllConfirmDialogOpen = true;
+            return;
+        }
+
+        _logger.LogInformation("Clearing queue immediately (confirmation skipped)");
+        await ClearAllAsync();
     }
 
     [RelayCommand]
