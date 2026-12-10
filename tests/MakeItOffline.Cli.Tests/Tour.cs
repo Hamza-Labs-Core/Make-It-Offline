@@ -90,6 +90,10 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Close");
 
+        await DoAsync("menu", "#VideoListBox >> row:1", "Convert format…");
+        await LookAsync();
+        await DoAsync("click", "button:Close convert dialog");
+
         // Removing a channel from the library: its menu, then the confirmation (cancelled)
         await DoAsync("contextmenu", "item:Seeded channel");
         await LookAsync();
