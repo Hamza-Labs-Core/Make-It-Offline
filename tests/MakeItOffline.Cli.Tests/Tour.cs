@@ -440,6 +440,21 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("wait", "button:Dismiss");
         await DoAsync("click", "button:Dismiss");
 
+        // Missing mark and the Missing system view's Check missing files button
+        await DoAsync("menu", "#VideoListBox >> row:1", "Mark as missing");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("contextmenu", "#VideoListBox >> row:1");
+        await LookAsync();
+        await DoAsync("press", "Escape");
+        await DoAsync("click", "button:Dismiss");
+        await DoAsync("click", "button:Missing view");
+        await DoAsync("wait", "button:Check missing files");
+        await LookAsync();
+        await DoAsync("click", "button:All videos view");
+        await DoAsync("menu", "#VideoListBox >> row:1", "Clear missing mark");
+        await DoAsync("wait", "button:Dismiss");
+        await DoAsync("click", "button:Dismiss");
+
         // Deleting the folders leaves the videos as they were
         await DoAsync("menu", "treeitem:Tour folder", "Delete…");
         await DoAsync("click", "button:Delete library folder");
