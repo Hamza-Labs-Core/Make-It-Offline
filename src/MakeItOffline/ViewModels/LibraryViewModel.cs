@@ -1113,12 +1113,23 @@ public partial class LibraryViewModel : ViewModelBase
     public bool IsDeleteConfirmOpen => VideoPendingDelete != null;
 
     /// <summary>
-    /// Ask before removing a video: it cannot be undone.
+    /// Ask before removing a video unless confirmation prompts for video removal are disabled in Settings.
     /// </summary>
     [RelayCommand]
-    private void RequestDeleteVideo(Video? video)
+    private async Task RequestDeleteVideoAsync(Video? video)
     {
-        VideoPendingDelete = video ?? SelectedVideo;
+        var target = video ?? SelectedVideo;
+        if (target == null)
+            return;
+
+        if (_settings?.ConfirmBeforeDeleteVideo != false)
+        {
+            VideoPendingDelete = target;
+            return;
+        }
+
+        _logger.LogInformation("Removing video from library (confirmation skipped): {VideoId} {Title}", target.Id, target.Title);
+        await DeleteVideoAsync(target);
     }
 
     [RelayCommand]
@@ -1146,11 +1157,21 @@ public partial class LibraryViewModel : ViewModelBase
 
     public bool IsRemoveChannelConfirmOpen => ChannelPendingRemoval != null;
 
-    /// <summary>Ask before removing a channel from the library: it cannot be undone.</summary>
+    /// <summary>Ask before removing a channel from the library unless confirmation prompts are disabled in Settings.</summary>
     [RelayCommand]
-    private void RequestRemoveChannel(Channel? channel)
+    private async Task RequestRemoveChannelAsync(Channel? channel)
     {
-        ChannelPendingRemoval = channel;
+        if (channel == null)
+            return;
+
+        if (_settings?.ConfirmBeforeRemoveChannel != false)
+        {
+            ChannelPendingRemoval = channel;
+            return;
+        }
+
+        _logger.LogInformation("Removing channel from library (confirmation skipped): {ChannelId} {Name}", channel.Id, channel.Name);
+        await RemoveChannelCoreAsync(channel);
     }
 
     [RelayCommand]
@@ -1171,6 +1192,11 @@ public partial class LibraryViewModel : ViewModelBase
             return;
 
         _logger.LogInformation("Removing channel from library: {ChannelId} {Name}", channel.Id, channel.Name);
+        await RemoveChannelCoreAsync(channel);
+    }
+
+    private async Task RemoveChannelCoreAsync(Channel channel)
+    {
         try
         {
             await new LibraryRemoval(_contextFactory, _logger).RemoveChannelAsync(channel.Id);

@@ -297,4 +297,16 @@ public partial class AppSettings : ObservableObject
     /// </summary>
     [ObservableProperty]
     private LivestreamSettings _livestreams = new LivestreamSettings();
+
+    /// <summary>Ask for confirmation before removing a video from the library.</summary>
+    [ObservableProperty]
+    private bool _confirmBeforeDeleteVideo = true;
+
+    /// <summary>Ask for confirmation before removing a channel or playlist from the library.</summary>
+    [ObservableProperty]
+    private bool _confirmBeforeRemoveChannel = true;
+
+    /// <summary>Ask for confirmation before clearing all items from the download queue.</summary>
+    [ObservableProperty]
+    private bool _confirmBeforeClearQueue = true;
 }

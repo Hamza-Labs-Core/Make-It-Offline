@@ -496,10 +496,36 @@ public partial class SubscriptionsViewModel : ViewModelBase
         : "Remove channel from library?";
 
     [RelayCommand]
-    private void RequestRemoveChannel(Channel? channel) => PendingRemoval = channel;
+    private async Task RequestRemoveChannelAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        if (_settings?.ConfirmBeforeRemoveChannel != false)
+        {
+            PendingRemoval = channel;
+            return;
+        }
+
+        _logger.LogInformation("Removing channel from library (confirmation skipped): {ChannelId} {Name}", channel.Id, channel.Name);
+        await RemovePendingEntryCoreAsync(channel);
+    }
 
     [RelayCommand]
-    private void RequestRemovePlaylist(Playlist? playlist) => PendingRemoval = playlist;
+    private async Task RequestRemovePlaylistAsync(Playlist? playlist)
+    {
+        if (playlist == null)
+            return;
+
+        if (_settings?.ConfirmBeforeRemoveChannel != false)
+        {
+            PendingRemoval = playlist;
+            return;
+        }
+
+        _logger.LogInformation("Removing playlist from library (confirmation skipped): {PlaylistId} {Name}", playlist.Id, playlist.Name);
+        await RemovePendingEntryCoreAsync(playlist);
+    }
 
     [RelayCommand]
     private void CancelRemove() => PendingRemoval = null;
@@ -512,6 +538,14 @@ public partial class SubscriptionsViewModel : ViewModelBase
     {
         var pending = PendingRemoval;
         PendingRemoval = null;
+        await RemovePendingEntryCoreAsync(pending);
+    }
+
+    private async Task RemovePendingEntryCoreAsync(object? pending)
+    {
+        if (pending == null)
+            return;
+
         var removal = new LibraryRemoval(
             App.ServiceProvider?.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>>() ?? new SimpleDbContextFactory(),
             _logger);
@@ -540,7 +574,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to remove {Name} from the library", PendingRemovalName ?? pending?.ToString() ?? "");
+            _logger.LogError(ex, "Failed to remove {Name} from the library", PendingRemovalName ?? pending.ToString() ?? "");
         }
     }
 
