@@ -147,6 +147,7 @@ public static class SettingsDefaults
         target.ShowTrayIcon = defaults.ShowTrayIcon;
         target.MinimizeToTray = defaults.MinimizeToTray;
         target.CloseToTray = defaults.CloseToTray;
+        target.StartWithSystem = defaults.StartWithSystem;
     }
 
     private static void ResetNotifications(NotificationSettings target, NotificationSettings defaults)

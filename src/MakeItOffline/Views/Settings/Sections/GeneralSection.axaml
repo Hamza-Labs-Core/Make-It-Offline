@@ -36,6 +36,12 @@
         </settings:SettingRow>
 
         <TextBlock Classes="SettingsGroupTitle" Text="Notifications"/>
+        <settings:SettingRow Title="Start with the system"
+                             Description="Launch Make-It-Offline automatically when you sign in to your computer."
+                             Keywords="startup boot login autostart launch system">
+            <ToggleSwitch AutomationProperties.Name="Start with the system" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Window.StartWithSystem}"/>
+        </settings:SettingRow>
         <settings:SettingRow Title="Show tray icon"
                              Description="An icon in the system tray (the menu bar on macOS) with a menu. Quit from its menu."
                              Keywords="tray icon system tray menu bar notification area background">
