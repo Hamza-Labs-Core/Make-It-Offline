@@ -85,6 +85,9 @@ public sealed class UrlDropAndShortcutTests : IDisposable
     [InlineData(Key.Escape, KeyModifiers.None, true, AppShortcutAction.DismissOverlay)]
     [InlineData(Key.K, KeyModifiers.Meta, false, AppShortcutAction.FocusSearch)]
     [InlineData(Key.F5, KeyModifiers.None, true, AppShortcutAction.RefreshCurrentView)]
+    [InlineData(Key.F1, KeyModifiers.None, false, AppShortcutAction.ShowShortcutsHelp)]
+    [InlineData(Key.F1, KeyModifiers.None, true, AppShortcutAction.ShowShortcutsHelp)]
+    [InlineData(Key.OemQuestion, KeyModifiers.Shift, false, AppShortcutAction.ShowShortcutsHelp)]
     public void ResolveShortcut_MapsExpectedActions(Key key, KeyModifiers modifiers, bool isTextInputFocused, AppShortcutAction expected)
     {
         AppShortcutRouter.Resolve(key, modifiers, isTextInputFocused).Should().Be(expected);
@@ -96,6 +99,7 @@ public sealed class UrlDropAndShortcutTests : IDisposable
     [InlineData(Key.D, KeyModifiers.Control | KeyModifiers.Shift, false)]
     [InlineData(Key.C, KeyModifiers.Control, true)]
     [InlineData(Key.V, KeyModifiers.Control, true)]
+    [InlineData(Key.OemQuestion, KeyModifiers.Shift, true)]
     public void ResolveShortcut_DoesNotHijackUnrelatedKeysOrTextEditing(Key key, KeyModifiers modifiers, bool isTextInputFocused)
     {
         AppShortcutRouter.Resolve(key, modifiers, isTextInputFocused).Should().Be(AppShortcutAction.None);

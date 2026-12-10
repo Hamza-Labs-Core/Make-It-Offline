@@ -163,8 +163,21 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
 
+            case AppShortcutAction.ShowShortcutsHelp:
+                if (viewModel.IsShortcutsHelpOpen)
+                    viewModel.CloseShortcutsHelpCommand.Execute(null);
+                else
+                    viewModel.OpenShortcutsHelpCommand.Execute(null);
+                e.Handled = true;
+                break;
+
             case AppShortcutAction.DismissOverlay:
-                if (viewModel.IsAddDownloadDialogOpen)
+                if (viewModel.IsShortcutsHelpOpen)
+                {
+                    viewModel.CloseShortcutsHelpCommand.Execute(null);
+                    e.Handled = true;
+                }
+                else if (viewModel.IsAddDownloadDialogOpen)
                 {
                     viewModel.CloseAddDownloadDialogCommand.Execute(null);
                     e.Handled = true;

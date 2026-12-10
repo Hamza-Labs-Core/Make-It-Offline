@@ -297,6 +297,11 @@
                                         <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
+                                <MenuItem Header="Keyboard Shortcuts" Command="{Binding OpenShortcutsHelpCommand}">
+                                    <MenuItem.Icon>
+                                        <PathIcon Data="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z" Width="14" Height="14"/>
+                                    </MenuItem.Icon>
+                                </MenuItem>
                                 <Separator/>
                                 <MenuItem Header="About" Click="About_Click">
                                     <MenuItem.Icon>
@@ -578,6 +583,76 @@
               ZIndex="99">
             <views:NotificationHostView DataContext="{Binding NotificationHostViewModel}"/>
         </Grid>
+
+        <!-- Keyboard Shortcuts Help Overlay -->
+        <Panel Grid.RowSpan="3"
+               IsVisible="{Binding IsShortcutsHelpOpen}"
+               Background="{DynamicResource OverlayBackgroundBrush}"
+               ZIndex="140">
+            <Border Classes="Dialog" Width="560" MaxHeight="620"
+                    VerticalAlignment="Center" HorizontalAlignment="Center">
+                <DockPanel>
+                    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Keyboard Shortcuts &amp; Tips" FontSize="19" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="Press F1 or ? anywhere to toggle this cheat sheet. On macOS, use Cmd instead of Ctrl."
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Close" Classes="SecondaryButton"
+                                VerticalAlignment="Top"
+                                Command="{Binding CloseShortcutsHelpCommand}"
+                                AutomationProperties.Name="Close keyboard shortcuts"/>
+                    </Grid>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="14">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="NAVIGATION" Classes="NavGroupLabel"/>
+                                <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Ctrl+1 / Ctrl+2 / Ctrl+3" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Switch between Library, Queue, and Subscriptions" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Ctrl+," FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Open or close Settings" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Ctrl+K / Ctrl+F" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Focus search bar" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="F5 / Ctrl+R" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Refresh the active view" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="DOWNLOADS &amp; DIALOGS" Classes="NavGroupLabel"/>
+                                <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Ctrl+N / Ctrl+D" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Open Add Download dialog" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Drag &amp; Drop" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Drop browser links, .url/.webloc/.desktop shortcuts, or .txt URL lists" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Escape" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Close active dialog or overlay" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="F1 / ?" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Show or hide Keyboard Shortcuts" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="BUILT-IN VIDEO PLAYER" Classes="NavGroupLabel"/>
+                                <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Space" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Play / Pause" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="N / P" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Next / Previous video in queue" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="S / R" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Toggle Shuffle / Cycle Repeat (Off, All, One)" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="F / M / ← / →" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Fullscreen, Mute, and Seek backward / forward" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Panel>
 
         <!-- URL Drag-and-Drop Overlay -->
         <Border Grid.RowSpan="3"

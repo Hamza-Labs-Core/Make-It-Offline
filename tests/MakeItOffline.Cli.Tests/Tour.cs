@@ -50,7 +50,9 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "More options");
         await LookAsync();
-        await DoAsync("press", "Escape");
+        await DoAsync("click", "menuitem:Keyboard Shortcuts");
+        await LookAsync();
+        await DoAsync("click", "button:Close keyboard shortcuts");
 
         await RedesignChromeAsync();
 
