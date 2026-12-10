@@ -12,6 +12,7 @@ using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Models.Data;
 using MakeItOffline.Avalonia.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MakeItOffline.Avalonia.ViewModels;
@@ -1084,6 +1085,32 @@ public partial class SubscriptionsViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating channel settings: {ChannelId}", channel.Id);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleChannelFavoriteAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        var next = !channel.IsFavorite;
+        try
+        {
+            var factory = App.ServiceProvider?.GetService<Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>>()
+                          ?? new SimpleDbContextFactory();
+            await using var context = await factory.CreateDbContextAsync();
+            await context.Channels
+                .Where(c => c.Id == channel.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsFavorite, next));
+
+            channel.IsFavorite = next;
+            _logger.LogInformation("Channel favourite toggled: ChannelId={ChannelId}, Name={Name}, IsFavorite={IsFavorite}",
+                channel.Id, channel.Name, next);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update favourite state for channel {ChannelId}", channel.Id);
         }
     }
 

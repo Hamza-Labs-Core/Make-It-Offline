@@ -1147,6 +1147,33 @@ public partial class LibraryViewModel : ViewModelBase
         ChannelPendingRemoval = channel;
     }
 
+    /// <summary>
+    /// Marks or unmarks a channel as a favourite so new videos from it are automatically marked as favourites.
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleChannelFavoriteAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        var next = !channel.IsFavorite;
+        try
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            await context.Channels
+                .Where(c => c.Id == channel.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsFavorite, next));
+
+            channel.IsFavorite = next;
+            _logger.LogInformation("Channel favourite toggled from Library: ChannelId={ChannelId}, Name={Name}, IsFavorite={IsFavorite}",
+                channel.Id, channel.Name, next);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to toggle favourite state for channel {ChannelId}", channel.Id);
+        }
+    }
+
     [RelayCommand]
     private void CancelRemoveChannel()
     {
