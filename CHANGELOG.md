@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.32-beta] - 2026-12-10
+
+### Added
+- **Start with the System (`Settings → General`)**:
+  - Added cross-platform OS auto-start support (Windows `HKCU\...\Run`, macOS LaunchAgent plist, Linux XDG `.desktop` autostart) with a toggle in **Settings → General**.
+- **FFmpeg Format Conversion UI (`Library`)**:
+  - Wired `ConversionService` and added a **Convert format…** dialog accessible from Library video menus to transcode downloaded videos (MP4, MKV, WebM, MP3, M4A, FLAC, WAV, etc.) with real-time progress and cancellation.
+- **List Formats (`Add Download` dialog)**:
+  - Added a **List Formats** button (`yt-dlp --list-formats`) in the Add Download dialog to inspect available video/audio streams and pick a format ID before downloading.
+- **Confirmation Prompt Toggles (`Settings → General`)**:
+  - Added **Confirmations** toggles to disable or re-enable confirmation prompts before deleting videos, removing channels, or clearing the download queue.
+- **Favourite Channels (`Subscriptions` & `Library`)**:
+  - Added a **Favourite** channel flag (`Channel.IsFavorite`) with menu toggles and `★` badges; newly discovered videos from favourite channels are automatically marked as favourites.
+- **Live Chat Subtitle Track Toggle (`Settings → Subtitles`)**:
+  - Added an **Include live chat** toggle in **Settings → Subtitles** so users can opt into downloading `live_chat` subtitle tracks alongside standard subtitles.
+
 ## [0.3.31-beta] - 2026-12-10
 
 ### Added
