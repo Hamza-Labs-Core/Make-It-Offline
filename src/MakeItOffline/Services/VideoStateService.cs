@@ -30,6 +30,12 @@ public interface IVideoStateService
 
     /// <summary>Bookmarks the videos or removes their bookmarks. Returns how many changed.</summary>
     Task<int> SetBookmarkedAsync(IReadOnlyCollection<int> videoIds, bool bookmarked);
+
+    /// <summary>Marks the videos as downloaded (<see cref="DownloadStatus.Complete"/>) or not downloaded (<see cref="DownloadStatus.Queued"/>) without touching files on disk. Returns how many changed.</summary>
+    Task<int> SetDownloadedAsync(IReadOnlyCollection<int> videoIds, bool downloaded);
+
+    /// <summary>Marks every undownloaded video of <paramref name="channelId"/> as downloaded without touching files on disk. Returns how many changed.</summary>
+    Task<int> MarkChannelDownloadedAsync(int channelId);
 }
 
 /// <inheritdoc />
@@ -106,6 +112,66 @@ public sealed class VideoStateService : IVideoStateService
 
     public Task<int> SetBookmarkedAsync(IReadOnlyCollection<int> videoIds, bool bookmarked) =>
         SetMarkAsync(videoIds, bookmarked ? "bookmarked" : "not bookmarked", (video, now) => VideoMarks.SetBookmarked(video, bookmarked, now));
+
+    public async Task<int> SetDownloadedAsync(IReadOnlyCollection<int> videoIds, bool downloaded)
+    {
+        var ids = videoIds.Distinct().ToList();
+        var state = downloaded ? "downloaded" : "not downloaded";
+        _logger.LogInformation("Marking {Count} videos as {State}: {Ids}", ids.Count, state, ids);
+        if (ids.Count == 0)
+            return 0;
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var videos = await context.Videos.Where(v => ids.Contains(v.Id)).ToListAsync();
+        var now = DateTime.UtcNow;
+        var changed = 0;
+
+        foreach (var video in videos)
+        {
+            if (downloaded)
+            {
+                if (video.Status == DownloadStatus.Complete)
+                    continue;
+                video.Status = DownloadStatus.Complete;
+                video.DownloadedAt ??= now;
+                video.ErrorMessage = null;
+                changed++;
+            }
+            else
+            {
+                if (video.Status != DownloadStatus.Complete)
+                    continue;
+                video.Status = DownloadStatus.Queued;
+                video.DownloadedAt = null;
+                changed++;
+            }
+        }
+
+        await context.SaveChangesAsync();
+        _logger.LogInformation("Marked {Changed} of {Count} videos as {State}", changed, ids.Count, state);
+        return changed;
+    }
+
+    public async Task<int> MarkChannelDownloadedAsync(int channelId)
+    {
+        _logger.LogInformation("Marking all undownloaded videos of channel {ChannelId} as downloaded", channelId);
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var now = DateTime.UtcNow;
+        var videos = await context.Videos
+            .Where(v => v.ChannelId == channelId && v.Status != DownloadStatus.Complete)
+            .ToListAsync();
+
+        foreach (var video in videos)
+        {
+            video.Status = DownloadStatus.Complete;
+            video.DownloadedAt ??= now;
+            video.ErrorMessage = null;
+        }
+
+        await context.SaveChangesAsync();
+        _logger.LogInformation("Marked {Count} videos of channel {ChannelId} as downloaded", videos.Count, channelId);
+        return videos.Count;
+    }
 
     public async Task<int> ClearNewAsync(Models.LibraryFilter filter)
     {

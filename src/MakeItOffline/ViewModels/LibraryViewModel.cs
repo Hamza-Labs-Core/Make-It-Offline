@@ -1581,6 +1581,62 @@ public partial class LibraryViewModel : ViewModelBase
     [RelayCommand]
     private Task MarkUnwatchedAsync(Video? video) => SetWatchedAsync(video, false);
 
+    /// <summary>Marks one video (from its menu) or the selected videos (from the toolbar) as downloaded without modifying files.</summary>
+    [RelayCommand]
+    private Task MarkDownloadedAsync(Video? video) => SetDownloadedAsync(video, true);
+
+    /// <summary>Marks one video (from its menu) or the selected videos (from the toolbar) as not downloaded without modifying files.</summary>
+    [RelayCommand]
+    private Task MarkNotDownloadedAsync(Video? video) => SetDownloadedAsync(video, false);
+
+    /// <summary>Marks every undownloaded video in a channel as downloaded without modifying files.</summary>
+    [RelayCommand]
+    private async Task MarkChannelDownloadedAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        try
+        {
+            var changed = await _videoStateService.MarkChannelDownloadedAsync(channel.Id);
+            ShowResult(changed == 0
+                ? $"All videos in \"{channel.Name}\" are already marked as downloaded."
+                : $"Marked {changed} {(changed == 1 ? "video" : "videos")} in \"{channel.Name}\" as downloaded.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error marking channel {ChannelId} videos as downloaded", channel.Id);
+            ShowResult($"Could not mark channel videos as downloaded: {ex.Message}", isError: true);
+        }
+
+        await LoadPageAsync(CurrentPage);
+    }
+
+    private async Task SetDownloadedAsync(Video? video, bool downloaded)
+    {
+        var ids = video != null ? [video.Id] : SelectedVideos.Select(v => v.Id).ToList();
+        if (ids.Count == 0)
+            return;
+
+        var state = downloaded ? "downloaded" : "not downloaded";
+        try
+        {
+            var changed = await _videoStateService.SetDownloadedAsync(ids, downloaded);
+            if (video == null)
+                SelectedVideos.Clear();
+            ShowResult(ids.Count == 1 && video != null
+                ? $"Marked \"{video.Title}\" as {state}."
+                : $"Marked {ids.Count} videos as {state} ({changed} changed).");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error marking {Count} videos as {State}", ids.Count, state);
+            ShowResult($"Could not mark the videos as {state}: {ex.Message}", isError: true);
+        }
+
+        await LoadPageAsync(CurrentPage);
+    }
+
     private async Task SetWatchedAsync(Video? video, bool watched)
     {
         var ids = video != null ? [video.Id] : SelectedVideos.Select(v => v.Id).ToList();

@@ -57,6 +57,8 @@ public class Video
 
     // Download tracking
     public DownloadStatus Status { get; set; }
+    [NotMapped]
+    public bool IsDownloaded => Status == DownloadStatus.Complete;
     public DateTime CreatedAt { get; set; }
     public DateTime? DownloadedAt { get; set; }
     public string? ErrorMessage { get; set; }
