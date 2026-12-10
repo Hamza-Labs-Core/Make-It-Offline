@@ -959,7 +959,9 @@ internal sealed class Tour(AppFixture app)
 
         await DoAsync("click", "item:Downloads");
         await DoAsync("set", "expander:Advanced: unfinished files", "on");
+        await DoAsync("set", "Use yt-dlp download archive", "on");
         await LookAsync();
+        await DoAsync("set", "Use yt-dlp download archive", "off");
 
         await DoAsync("click", "item:Quality & formats");
         await ProfilesAsync();
