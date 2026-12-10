@@ -576,6 +576,8 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "tab:Operations");
         await DoAsync("wait", "button:Download All", "--timeout", "30");
         await LookAsync();
+        await DoAsync("click", "tab:Errors");
+        await LookAsync();
         await DoAsync("click", "tab:Downloads");
 
         // The menu of an item, entry by entry
