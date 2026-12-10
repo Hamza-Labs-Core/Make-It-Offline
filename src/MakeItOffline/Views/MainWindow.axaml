@@ -16,6 +16,7 @@
         Height="820"
         MinWidth="800"
         MinHeight="560"
+        DragDrop.AllowDrop="True"
         Background="{DynamicResource AppBackgroundBrush}">
 
     <Design.DataContext>
@@ -409,7 +410,8 @@
                     <StackPanel Margin="18" Spacing="12">
                         <StackPanel Spacing="5">
                             <TextBlock Text="Video or Playlist URL" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBox Text="{Binding NewDownloadUrl}"
+                            <TextBox x:Name="AddDownloadUrlBox"
+                                    Text="{Binding NewDownloadUrl}"
                                     AutomationProperties.Name="URL"
                                     Watermark="https://www.youtube.com/watch?v=..."
                                     Classes="DarkTextBox"
@@ -576,6 +578,33 @@
               ZIndex="99">
             <views:NotificationHostView DataContext="{Binding NotificationHostViewModel}"/>
         </Grid>
+
+        <!-- URL Drag-and-Drop Overlay -->
+        <Border Grid.RowSpan="3"
+                Background="{DynamicResource OverlayBackgroundBrush}"
+                IsVisible="{Binding IsUrlDragOver}"
+                IsHitTestVisible="False"
+                ZIndex="150">
+            <Border Background="{DynamicResource CardBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="2"
+                    CornerRadius="12"
+                    Padding="32,24"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="6" HorizontalAlignment="Center">
+                    <TextBlock Text="Drop link to add download"
+                               FontSize="18"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="Drop a video, playlist, or multiple links to open Add Download"
+                               FontSize="12"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+            </Border>
+        </Border>
 
         <!-- Bottom Status Bar -->
         <views:StatusBarView Grid.Row="2"
