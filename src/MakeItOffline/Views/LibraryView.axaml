@@ -424,7 +424,7 @@
         </Button>
       </WrapPanel>
 
-      <!-- Right: Scan Files, Find Duplicates, Grid/List Segmented Toggle, Inspector Toggle, Refresh -->
+      <!-- Right: Scan Files, Find Duplicates, Repair Split, Grid/List Segmented Toggle, Inspector Toggle, Refresh -->
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <Button Classes="ChipButton"
                 Command="{Binding ScanFilesCommand}"
@@ -435,6 +435,10 @@
                 Content="Find Duplicates"
                 Command="{Binding FindDuplicatesCommand}"
                 ToolTip.Tip="The same video more than once in the library"/>
+        <Button Classes="ChipButton"
+                Content="Repair Split"
+                Command="{Binding RepairSplitDownloadsCommand}"
+                ToolTip.Tip="Find and merge downloads split into separate video and audio files"/>
 
         <!-- List / Gallery View Toggle -->
         <Button Classes="ChipButton"

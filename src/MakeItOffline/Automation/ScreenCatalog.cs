@@ -46,6 +46,7 @@ public sealed class ScreenCatalog
             new("add-subscription", "Add Subscription form", true, () => OpenIn(m => m.NavigateToSubscriptionsCommand, "+ Add")),
             new("import", "Import from Tartube wizard", true, () => Press("Import from Tartube")),
             new("scanner", "File scanner", true, () => Run(m => m.ShowFileScannerCommand)),
+            new("repair-split", "Repair split video + audio downloads", true, () => OpenIn(m => m.NavigateToLibraryCommand, "button:Repair Split")),
             new("about", "About window", true, () => PressMenu("More options", "About")),
             new("welcome", "Welcome window of the first start", true, () =>
                 Show(new WelcomeWindow(new WelcomeViewModel(Get<SettingsService>())))),

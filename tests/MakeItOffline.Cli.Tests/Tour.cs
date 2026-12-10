@@ -64,6 +64,7 @@ internal sealed class Tour(AppFixture app)
         await LibraryFoldersAsync();
         await SearchAndFiltersAsync();
         await DuplicatesAsync();
+        await RepairSplitDownloadsAsync();
 
         await DoAsync("click", "toggle:Select");
         await LookAsync();
@@ -336,6 +337,49 @@ internal sealed class Tour(AppFixture app)
         await using (var context = app.OpenDatabase())
         {
             await context.Videos.Where(v => v.Title.StartsWith("Tour twin")).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
+    /// Library → Repair split downloads: ready pair (Merge + Show in folder), existing-merged pair (Play + Show in folder),
+    /// custom folder controls, and busy/Stop state.
+    /// </summary>
+    private async Task RepairSplitDownloadsAsync()
+    {
+        var splitDir = Path.Combine(app.Downloads, "_tour_split");
+        Directory.CreateDirectory(splitDir);
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour split.f137.mp4"), new byte[1024]);
+            await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour split.f140.m4a"), new byte[512]);
+            await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour existing.f137.mp4"), new byte[1024]);
+            await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour existing.f140.m4a"), new byte[512]);
+            await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour existing.mp4"), new byte[1536]);
+
+            await DoAsync("click", "button:Repair Split");
+            await DoAsync("wait", "text:Tour split", "--timeout", "30");
+            await LookAsync();
+
+            await DoAsync("set", "Scan a specific folder:", "on");
+            await LookAsync();
+            await DoAsync("set", "Scan a specific folder:", "off");
+
+            await DoAsync("vm", "set", "SplitDownloadRepair.IsBusy", "true");
+            await LookAsync();
+            await DoAsync("vm", "set", "SplitDownloadRepair.IsBusy", "false");
+            await DoAsync("click", "button:Close");
+            await DoAsync("wait", "text:Tour split", "--gone");
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(splitDir))
+                    Directory.Delete(splitDir, recursive: true);
+            }
+            catch
+            {
+            }
         }
     }
 
