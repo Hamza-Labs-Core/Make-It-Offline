@@ -26,6 +26,12 @@ public interface IDownloadQueueManager
     /// and the playlist's profile, and is kept across restarts.
     /// </summary>
     Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId);
+
+    /// <summary>
+    /// Adds a download with an optional clip section (<c>--download-sections</c>, e.g. <c>*01:30-03:00</c>).
+    /// </summary>
+    Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections)
+        => AddToQueueAsync(url, priority, vpnRoute, profileId);
     Task AddBatchToQueueAsync(IEnumerable<string> urls, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
 
     /// <summary>

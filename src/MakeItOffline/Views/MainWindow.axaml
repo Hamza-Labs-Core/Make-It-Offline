@@ -455,6 +455,28 @@
                             </StackPanel>
                         </Grid>
 
+                        <StackPanel Spacing="5">
+                            <TextBlock Text="Clip / Time Range (optional)" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+                                <TextBox Grid.Column="0"
+                                         Text="{Binding ClipStartTime}"
+                                         AutomationProperties.Name="Clip start time"
+                                         Watermark="Start (e.g. 0:30)"
+                                         Classes="DarkTextBox"
+                                         Height="32" FontSize="12"/>
+                                <TextBlock Grid.Column="1" Text="–" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBox Grid.Column="2"
+                                         Text="{Binding ClipEndTime}"
+                                         AutomationProperties.Name="Clip end time"
+                                         Watermark="End (e.g. 2:15)"
+                                         Classes="DarkTextBox"
+                                         Height="32" FontSize="12"/>
+                            </Grid>
+                            <TextBlock Text="{Binding ClipRangeError}"
+                                       IsVisible="{Binding HasClipRangeError}"
+                                       FontSize="11" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+
                         <TextBlock Text="App default automatically routes via VPN when needed. Profiles override quality, format, and yt-dlp flags."
                                    FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" TextWrapping="Wrap"/>
                     </StackPanel>

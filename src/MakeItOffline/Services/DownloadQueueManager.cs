@@ -163,10 +163,13 @@ public partial class DownloadQueueManager : IDownloadQueueManager
         => AddToQueueAsync(url, priority, vpnRoute, null);
 
     public Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId)
-        => AddOneAsync(url, priority, vpnRoute, profileId, batchId: null);
+        => AddOneAsync(url, priority, vpnRoute, profileId, batchId: null, downloadSections: null);
+
+    public Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections)
+        => AddOneAsync(url, priority, vpnRoute, profileId, batchId: null, downloadSections: downloadSections);
 
     /// <returns>Whether it was added; false when it is already queued.</returns>
-    private async Task<bool> AddOneAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, Guid? batchId)
+    private async Task<bool> AddOneAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, Guid? batchId, string? downloadSections = null)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("AddToQueueAsync started: URL={Url}, Priority={Priority}, ProfileId={ProfileId}", url, priority, profileId?.ToString() ?? "none");
@@ -186,6 +189,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
                 Url = url,
                 VpnRoute = vpnRoute,
                 ProfileId = profileId,
+                DownloadSections = string.IsNullOrWhiteSpace(downloadSections) ? null : downloadSections.Trim(),
                 BatchId = batchId,
                 Domain = ExtractDomain(url),
                 Status = Models.DownloadStatus.Queued,
@@ -1267,6 +1271,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             Url = item.Url,
             VpnRoute = item.VpnRoute,
             ProfileId = item.ProfileId,
+            DownloadSections = item.DownloadSections,
             Title = item.Title,
             ThumbnailUrl = item.ThumbnailUrl,
             Status = MapToDbStatus(item.Status),
@@ -1329,6 +1334,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             Url = dbItem.Url,
             VpnRoute = dbItem.VpnRoute,
             ProfileId = dbItem.ProfileId,
+            DownloadSections = dbItem.DownloadSections,
             Domain = ExtractDomain(dbItem.Url), // Extract domain from URL
             Title = dbItem.Title ?? "Unknown",
             ThumbnailUrl = dbItem.ThumbnailUrl ?? string.Empty,

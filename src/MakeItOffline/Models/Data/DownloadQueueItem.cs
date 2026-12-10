@@ -14,6 +14,9 @@ public class DownloadQueueItem
 
     /// <summary>The download profile chosen when it was added; null follows Settings. Added by SchemaRepair.</summary>
     public int? ProfileId { get; set; }
+
+    /// <summary>Optional yt-dlp <c>--download-sections</c> range (e.g. <c>*01:30-03:00</c>). Added by SchemaRepair.</summary>
+    public string? DownloadSections { get; set; }
     public string? Title { get; set; }
     public string? ThumbnailUrl { get; set; }
     public DownloadStatus Status { get; set; }
