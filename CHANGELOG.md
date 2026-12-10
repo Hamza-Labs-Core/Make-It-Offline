@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.3.30-beta] - 2026-12-10
 
 ### Added
+- **Keyboard Shortcuts & Tips Help Overlay (`F1` / `?` / More options menu)**:
+  - Added a themed cheat-sheet modal documenting Navigation, Downloads & Dialogs, Drag & Drop, and Built-in Video Player shortcuts, toggleable via `F1`, `?` (outside text inputs), or **More options → Keyboard Shortcuts**, and dismissible via `Escape`.
 - **Database Maintenance (`Settings → Library & storage`)**:
   - Added **Check database** (runs SQLite `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, dangling/orphaned link detection, and reports database size & reclaimable freelist space).
   - Added **Tidy & compact** (cleans orphaned playlist/tag/collection links and dangling references, checkpoints WAL, compacts free pages via `VACUUM`, and refreshes SQLite query planner statistics via `PRAGMA optimize`).
