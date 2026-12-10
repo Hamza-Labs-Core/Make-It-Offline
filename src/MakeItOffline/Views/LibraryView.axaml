@@ -683,6 +683,14 @@
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
                   Classes="OnAccentButton" />
 
+          <Button Content="Export…"
+                  Margin="0,0,6,4"
+                  Click="ExportSelectedVideos"
+                  IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
+                  ToolTip.Tip="Export metadata of the selected videos to JSON"
+                  AutomationProperties.Name="Export selected videos"
+                  Classes="OnAccentButton" />
+
           <Button Content="Add to library folder…"
                   Margin="0,0,6,4"
                   Command="{Binding RequestAddToLibraryFolderCommand}"

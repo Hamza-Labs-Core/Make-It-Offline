@@ -41,6 +41,7 @@ public static class SettingsDefaults
                     download.WriteThumbnail = defaults.Download.WriteThumbnail;
                     download.WriteInfoJson = defaults.Download.WriteInfoJson;
                     download.WriteDescription = defaults.Download.WriteDescription;
+                    download.WriteComments = defaults.Download.WriteComments;
                     download.DownloadDubs = defaults.Download.DownloadDubs;
                 });
                 break;

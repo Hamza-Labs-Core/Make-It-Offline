@@ -79,6 +79,12 @@
             <ToggleSwitch AutomationProperties.Name="Save the video details" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.Download.WriteInfoJson}"/>
         </settings:SettingRow>
+        <settings:SettingRow Title="Video comments"
+                             Description="Saves video comments inside the .info.json file (--write-comments). Slower for videos with many comments."
+                             Keywords="comments discussion write-comments info json">
+            <ToggleSwitch AutomationProperties.Name="Save video comments" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.Download.WriteComments}"/>
+        </settings:SettingRow>
         <settings:SettingRow Title="Dubbed audio tracks"
                              Description="Other-language soundtracks the creator uploaded, as separate audio files."
                              Keywords="dub language audio track">
