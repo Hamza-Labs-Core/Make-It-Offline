@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using MakeItOffline.Avalonia.Models;
 
@@ -27,7 +28,13 @@ public interface IChannelCheckRunner
 {
     Task<ChannelCheckRun> CheckChannelAsync(int channelId, CheckTrigger trigger);
 
+    Task<ChannelCheckRun> CheckChannelAsync(int channelId, CheckTrigger trigger, CancellationToken cancellationToken)
+        => CheckChannelAsync(channelId, trigger);
+
     Task<ChannelCheckRun> CheckPlaylistAsync(int playlistId, CheckTrigger trigger);
+
+    Task<ChannelCheckRun> CheckPlaylistAsync(int playlistId, CheckTrigger trigger, CancellationToken cancellationToken)
+        => CheckPlaylistAsync(playlistId, trigger);
 }
 
 /// <summary>Live output of one check.</summary>

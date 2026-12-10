@@ -97,12 +97,25 @@ public interface ISubscriptionService
     /// Check channel for new videos with streaming output via callback
     /// </summary>
     Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> outputCallback);
+
+    /// <summary>
+    /// Check channel for new videos with streaming output and cancellation support.
+    /// </summary>
+    Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> outputCallback, CancellationToken cancellationToken)
+        => CheckChannelForNewVideosStreamingAsync(channelId, outputCallback);
+
     Task<IEnumerable<Video>> CheckPlaylistForNewVideosAsync(int playlistId);
     Task<ChannelCheckResult> CheckPlaylistForNewVideosWithDetailsAsync(int playlistId);
     /// <summary>
     /// Check playlist for new videos with streaming output via callback
     /// </summary>
     Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> outputCallback);
+
+    /// <summary>
+    /// Check playlist for new videos with streaming output and cancellation support.
+    /// </summary>
+    Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> outputCallback, CancellationToken cancellationToken)
+        => CheckPlaylistForNewVideosStreamingAsync(playlistId, outputCallback);
     Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync();
 
     // Statistics

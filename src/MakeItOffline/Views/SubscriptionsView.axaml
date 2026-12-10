@@ -146,7 +146,7 @@
 
         <!-- A running check -->
         <Border Grid.Row="1" Classes="StatusBar" IsVisible="{Binding IsCheckingInProgress}">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
                 <StackPanel Grid.Column="0" Spacing="5">
                     <TextBlock Text="{Binding CheckProgressMessage}" FontSize="12" TextTrimming="CharacterEllipsis" />
                     <ProgressBar Minimum="0"
@@ -154,22 +154,35 @@
                                  Value="{Binding CheckProgressCurrent}"
                                  Height="6" />
                 </StackPanel>
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0"
+                <TextBlock Grid.Column="1" VerticalAlignment="Center"
                            FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}">
                     <Run Text="{Binding CheckProgressCurrent}"/>
                     <Run Text="/"/>
                     <Run Text="{Binding CheckProgressTotal}"/>
                 </TextBlock>
+                <Button Grid.Column="2" Content="Cancel" Classes="RowAction"
+                        VerticalAlignment="Center"
+                        Command="{Binding CancelCheckAllCommand}"
+                        IsEnabled="{Binding !IsCancellingCheck}"
+                        AutomationProperties.Name="Cancel check all"
+                        ToolTip.Tip="Stop checking remaining subscriptions" />
             </Grid>
         </Border>
 
         <!-- A running scan for files on disk -->
         <Border Grid.Row="2" Classes="StatusBar" IsVisible="{Binding IsScanningFiles}">
-            <StackPanel Spacing="5">
-                <TextBlock Text="{Binding ScanFilesProgress}" FontSize="12" TextTrimming="CharacterEllipsis"
-                           AutomationProperties.Name="Scan progress" />
-                <ProgressBar IsIndeterminate="True" Height="6" />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="5">
+                    <TextBlock Text="{Binding ScanFilesProgress}" FontSize="12" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.Name="Scan progress" />
+                    <ProgressBar IsIndeterminate="True" Height="6" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Cancel" Classes="RowAction"
+                        VerticalAlignment="Center"
+                        Command="{Binding CancelScanFilesCommand}"
+                        AutomationProperties.Name="Cancel file scan"
+                        ToolTip.Tip="Stop scanning folders for files on disk" />
+            </Grid>
         </Border>
 
         <!-- What the last scan found -->
