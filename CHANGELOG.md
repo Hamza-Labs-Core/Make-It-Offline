@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.29-beta] - 2026-12-10
+
+### Added
+- **App-wide Keyboard Shortcuts**:
+  - Added global `Tunnel`-routed keyboard navigation across all layouts: `Ctrl+1` (Library), `Ctrl+2` (Queue), `Ctrl+3` (Subscriptions), `Ctrl+,` (Settings), `Ctrl+N` / `Ctrl+D` (Add Download), `Ctrl+K` / `Ctrl+F` (focus search), `F5` / `Ctrl+R` (refresh current view), and `Escape` (dismiss open dialogs/overlays).
+- **Drag-and-Drop URL Support**:
+  - Dragging links from a browser, selected URL text, internet shortcut files (`.url`, `.webloc`, `.desktop`), or `.txt` URL lists onto the main window displays a drop overlay and opens Add Download pre-filled (or queues all dropped URLs when multiple links are dropped).
+
 ## [0.3.28-beta] - 2026-12-10
 
 ### Added
