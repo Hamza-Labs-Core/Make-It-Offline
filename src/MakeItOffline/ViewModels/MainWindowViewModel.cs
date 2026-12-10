@@ -122,6 +122,42 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private string _newDownloadUrl = string.Empty;
 
+    public ObservableCollection<VideoFormatEntry> AvailableVideoFormats { get; } = new();
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ListFormatsCommand))]
+    private bool _isListingFormats;
+
+    [ObservableProperty]
+    private string? _formatListStatus;
+
+    private bool CanListFormats => !IsListingFormats;
+
+    [RelayCommand(CanExecute = nameof(CanListFormats))]
+    private async Task ListFormatsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(NewDownloadUrl))
+        {
+            FormatListStatus = "Enter a video URL first.";
+            return;
+        }
+
+        IsListingFormats = true;
+        FormatListStatus = "Fetching available formats…";
+        AvailableVideoFormats.Clear();
+        try
+        {
+            var (formats, error) = await FormatListingService.ListFormatsAsync(NewDownloadUrl, Settings);
+            foreach (var f in formats)
+                AvailableVideoFormats.Add(f);
+            FormatListStatus = error ?? $"Found {formats.Count} available format{(formats.Count == 1 ? "" : "s")}.";
+        }
+        finally
+        {
+            IsListingFormats = false;
+        }
+    }
+
     public List<string> AvailableVpnRoutes => VpnRoutes.Choices(Settings.VpnGateways);
 
     [ObservableProperty]
@@ -1000,6 +1036,8 @@ public partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(AvailableVpnRoutes));
         SelectedVpnRoute = VpnRoutes.Default;
         ProfileChoicesLoaded = LoadProfileChoicesAsync();
+        AvailableVideoFormats.Clear();
+        FormatListStatus = null;
         IsAddDownloadDialogOpen = true;
         NewDownloadUrl = url?.Trim() ?? string.Empty;
     }
@@ -1060,6 +1098,8 @@ public partial class MainWindowViewModel : ViewModelBase
     private void CloseAddDownloadDialog()
     {
         IsAddDownloadDialogOpen = false;
+        AvailableVideoFormats.Clear();
+        FormatListStatus = null;
     }
 
     [RelayCommand]
