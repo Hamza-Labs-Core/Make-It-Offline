@@ -665,6 +665,13 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("wait", "text:Seeded channel:", "--timeout", "60");
         await LookAsync();
         await DoAsync("click", "Dismiss scan");
+
+        // Cancel buttons appear in the toolbar while Check All or Scan Files is running
+        await DoAsync("vm", "set", "Subscriptions.IsCheckingAll", "true");
+        await DoAsync("vm", "set", "Subscriptions.IsScanningFiles", "true");
+        await LookAsync();
+        await DoAsync("vm", "set", "Subscriptions.IsCheckingAll", "false");
+        await DoAsync("vm", "set", "Subscriptions.IsScanningFiles", "false");
         await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Download profile…");
         await DoAsync("vm", "set", "Subscriptions.EditProfileError", "Example");
         await LookAsync();
