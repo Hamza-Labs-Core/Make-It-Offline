@@ -248,6 +248,9 @@ public partial class QueueViewModel : ViewModelBase
     // Operations history - shared service
     public ObservableCollection<OperationHistoryEntry> OperationsHistory => OperationsHistoryService.Instance.Operations;
 
+    /// <summary>Aggregated failed downloads and failed background operations shown in the Errors tab.</summary>
+    public ObservableCollection<QueueErrorEntry> ErrorEntries { get; } = new();
+
     // Terminal - shared service for live tool output (multiple terminals)
     public TerminalService TerminalState => TerminalService.Instance;
 
@@ -291,6 +294,11 @@ public partial class QueueViewModel : ViewModelBase
         foreach (var item in _queueItems)
             item.PropertyChanged += OnQueueItemPropertyChanged;
 
+        OperationsHistory.CollectionChanged += OnOperationsHistoryCollectionChanged;
+        foreach (var op in OperationsHistory)
+            op.PropertyChanged += OnOperationEntryPropertyChanged;
+        RefreshErrorEntries();
+
         // Setup statistics timer
         _statisticsTimer = new DispatcherTimer
         {
@@ -318,19 +326,85 @@ public partial class QueueViewModel : ViewModelBase
                 item.PropertyChanged += OnQueueItemPropertyChanged;
         }
         NotifyQueueActionStates();
+        RefreshErrorEntries();
+    }
+
+    private void OnOperationsHistoryCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems != null)
+        {
+            foreach (OperationHistoryEntry op in e.OldItems)
+                op.PropertyChanged -= OnOperationEntryPropertyChanged;
+        }
+        if (e.NewItems != null)
+        {
+            foreach (OperationHistoryEntry op in e.NewItems)
+                op.PropertyChanged += OnOperationEntryPropertyChanged;
+        }
+        RefreshErrorEntries();
+    }
+
+    private void OnOperationEntryPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(OperationHistoryEntry.Status) or nameof(OperationHistoryEntry.ErrorMessage))
+            RefreshErrorEntries();
     }
 
     private void OnQueueItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(DownloadItem.Status))
+        if (e.PropertyName is nameof(DownloadItem.Status) or nameof(DownloadItem.ErrorMessage))
+        {
             NotifyQueueActionStates();
+            RefreshErrorEntries();
+        }
         if (e.PropertyName is nameof(DownloadItem.Status) or nameof(DownloadItem.DownloadSpeedBytesPerSecond))
         {
-            if (Dispatcher.UIThread.CheckAccess())
-                ShowTotalSpeed();
-            else
+            if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
                 Dispatcher.UIThread.Post(ShowTotalSpeed);
+            else
+                ShowTotalSpeed();
         }
+    }
+
+    /// <summary>Rebuilds <see cref="ErrorEntries"/> from failed downloads and failed background operations.</summary>
+    internal void RefreshErrorEntries()
+    {
+        void Rebuild()
+        {
+            var entries = new List<QueueErrorEntry>();
+
+            foreach (var item in QueueItems.Where(i => i.Status == DownloadStatus.Failed))
+            {
+                var title = string.IsNullOrWhiteSpace(item.Title) || item.Title == "Loading..."
+                    ? item.Url
+                    : item.Title;
+                var message = string.IsNullOrWhiteSpace(item.ErrorMessage)
+                    ? "Download failed"
+                    : item.ErrorMessage;
+                var when = item.CompletedDate ?? item.StartedDate ?? item.AddedDate;
+                entries.Add(new QueueErrorEntry("Download", title, message, item.Url, when, item.QueueId));
+            }
+
+            foreach (var op in OperationsHistory.Where(o => o.Status == OperationStatus.Failed))
+            {
+                var message = string.IsNullOrWhiteSpace(op.ErrorMessage)
+                    ? (string.IsNullOrWhiteSpace(op.Description) ? "Operation failed" : op.Description)
+                    : op.ErrorMessage;
+                var when = op.EndTime ?? op.StartTime;
+                entries.Add(new QueueErrorEntry(op.OperationType.ToString(), op.Title, message, null, when, null));
+            }
+
+            entries.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
+
+            ErrorEntries.Clear();
+            foreach (var entry in entries)
+                ErrorEntries.Add(entry);
+        }
+
+        if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
+            Dispatcher.UIThread.Post(Rebuild);
+        else
+            Rebuild();
     }
 
     /// <summary>The sum of the speeds on the running downloads, updated with them so the two always agree.</summary>
@@ -1244,6 +1318,56 @@ public partial class QueueViewModel : ViewModelBase
     private void ClearCompletedHistory()
     {
         OperationsHistoryService.Instance.ClearCompleted();
+    }
+
+    [RelayCommand]
+    private async Task RetryErrorEntryAsync(QueueErrorEntry? entry)
+    {
+        if (entry?.DownloadQueueId is not Guid queueId)
+            return;
+
+        _logger.LogInformation("Retrying failed download from Errors tab: {QueueId}", queueId);
+        await RetryAsync(queueId);
+    }
+
+    [RelayCommand]
+    private async Task CopyErrorEntryAsync(QueueErrorEntry? entry)
+    {
+        if (entry == null)
+            return;
+
+        var lines = new List<string?>
+        {
+            $"[{entry.TimestampFormatted}] [{entry.Source}] {entry.Title}",
+            string.IsNullOrWhiteSpace(entry.Url) ? null : $"URL: {entry.Url}",
+            $"Error: {entry.Message}"
+        };
+        await AppLog.CopyAsync(string.Join(Environment.NewLine, lines.Where(l => l != null)));
+    }
+
+    [RelayCommand]
+    private async Task ClearErrorsAsync()
+    {
+        var failedIds = QueueItems
+            .Where(i => i.Status == DownloadStatus.Failed)
+            .Select(i => i.QueueId)
+            .ToList();
+
+        _logger.LogInformation("Clearing {Count} failed downloads and failed operations from Errors tab", failedIds.Count);
+        foreach (var id in failedIds)
+        {
+            try
+            {
+                await _queueManager.RemoveFromQueueAsync(id);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to remove failed queue item {QueueId}", id);
+            }
+        }
+
+        OperationsHistoryService.Instance.ClearFailed();
+        RefreshErrorEntries();
     }
 
     [RelayCommand]

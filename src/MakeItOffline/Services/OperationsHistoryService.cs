@@ -91,6 +91,29 @@ public class OperationsHistoryService : IOperationsHistoryService
             }
         });
     }
+
+    /// <summary>
+    /// Clears only failed operations from history.
+    /// </summary>
+    public void ClearFailed()
+    {
+        void RemoveFailed()
+        {
+            var toRemove = Operations
+                .Where(o => o.Status == OperationStatus.Failed)
+                .ToList();
+
+            foreach (var item in toRemove)
+            {
+                Operations.Remove(item);
+            }
+        }
+
+        if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
+            Dispatcher.UIThread.Post(RemoveFailed);
+        else
+            RemoveFailed();
+    }
 }
 
 public interface IOperationsHistoryService
