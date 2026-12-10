@@ -401,6 +401,12 @@ public class TartubeDataMapper
                     video.ErrorMessage = source.MissingFlag == true
                         ? "File was marked as missing in Tartube"
                         : "File not found via enhanced scanning";
+                    if (source.MissingFlag == true)
+                    {
+                        video.IsMissing = true;
+                        video.MissingDetectedAt = DateTime.UtcNow;
+                        video.MissingReason = "Marked missing in Tartube";
+                    }
 
                     _logger?.LogWarning(
                         "✗ Enhanced scan FAILED for video {VideoId}: Title=\"{Title}\", " +
@@ -432,6 +438,9 @@ public class TartubeDataMapper
             video.FilePath = null;
             video.Status = DownloadStatus.Failed;
             video.ErrorMessage = "Video was blocked or unavailable in Tartube";
+            video.IsMissing = true;
+            video.MissingDetectedAt = DateTime.UtcNow;
+            video.MissingReason = "Blocked or unavailable in Tartube";
         }
         else
         {

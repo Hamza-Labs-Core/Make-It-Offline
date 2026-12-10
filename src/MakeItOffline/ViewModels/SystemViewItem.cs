@@ -44,6 +44,7 @@ public partial class SystemViewItem : ObservableObject
         new(LibraryShow.Favorites, "Favorites", "Favourite videos"),
         new(LibraryShow.Unwatched, "Unwatched", "Videos not watched yet"),
         new(LibraryShow.Recent, "Recent", $"Downloaded in the last {LibraryShowFilter.RecentDays} days"),
-        new(LibraryShow.Unsorted, "Unsorted", "Videos with no channel and no library folder")
+        new(LibraryShow.Unsorted, "Unsorted", "Videos with no channel and no library folder"),
+        new(LibraryShow.Missing, "Missing", "Videos removed online or whose local file is missing on disk")
     ];
 }

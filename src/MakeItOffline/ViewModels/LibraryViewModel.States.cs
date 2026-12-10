@@ -26,7 +26,11 @@ public partial class LibraryViewModel
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanMarkAllNotNew))]
+    [NotifyPropertyChangedFor(nameof(IsMissingView))]
     private LibraryShow _show = LibraryShow.All;
+
+    [ObservableProperty]
+    private bool _isCheckingMissingFiles;
 
     /// <summary>The system views of the sidebar's Library section, with their counts.</summary>
     public ObservableCollection<SystemViewItem> SystemViews { get; } = new(SystemViewItem.CreateAll());
@@ -42,6 +46,9 @@ public partial class LibraryViewModel
 
     /// <summary>"Mark all as not new" is offered while the New view shows videos.</summary>
     public bool CanMarkAllNotNew => Show == LibraryShow.New && SystemViewCounts.New > 0;
+
+    /// <summary>True when the Missing system view is active.</summary>
+    public bool IsMissingView => Show == LibraryShow.Missing;
 
     private bool _systemViewsOpen = true;
 
@@ -129,7 +136,8 @@ public partial class LibraryViewModel
             WatchLaterOnly = shown.WatchLaterOnly,
             BookmarksOnly = shown.BookmarksOnly,
             DownloadedSince = shown.DownloadedSince,
-            UnsortedOnly = shown.UnsortedOnly
+            UnsortedOnly = shown.UnsortedOnly,
+            MissingOnly = shown.MissingOnly
         };
     }
 
@@ -247,6 +255,43 @@ public partial class LibraryViewModel
     [RelayCommand]
     private Task RemoveBookmarkAsync(Video? video) =>
         ChangeMarkAsync(video, "not bookmarked", subject => $"Removed the bookmark of {subject}.", ids => _videoStateService.SetBookmarkedAsync(ids, false));
+
+    [RelayCommand]
+    private Task MarkMissingAsync(Video? video) =>
+        ChangeMarkAsync(video, "missing", subject => $"Marked {subject} as missing.", ids => _videoStateService.SetMissingAsync(ids, true, "Marked missing"));
+
+    [RelayCommand]
+    private Task ClearMissingAsync(Video? video) =>
+        ChangeMarkAsync(video, "not missing", subject => $"Cleared missing mark on {subject}.", ids => _videoStateService.SetMissingAsync(ids, false));
+
+    /// <summary>Checks downloaded videos in parallel for missing files on disk and unavailable/removed errors.</summary>
+    [RelayCommand]
+    private async Task CheckMissingVideosAsync()
+    {
+        if (IsCheckingMissingFiles)
+            return;
+
+        IsCheckingMissingFiles = true;
+        try
+        {
+            var audit = await _videoStateService.ScanMissingVideosAsync();
+            var summary = audit.NewlyMarkedCount == 0 && audit.RestoredOnDiskIds.Count == 0
+                ? $"Checked {audit.CheckedLocalFiles} downloaded file(s) — no new missing videos found."
+                : $"Checked {audit.CheckedLocalFiles} file(s): {audit.MissingOnDiskIds.Count} missing on disk, {audit.UnavailableOnlineIds.Count} unavailable online, {audit.RestoredOnDiskIds.Count} restored.";
+            ShowResult(summary);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking for missing videos");
+            ShowResult($"Could not check for missing videos: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            IsCheckingMissingFiles = false;
+        }
+
+        await LoadPageAsync(1);
+    }
 
     /// <summary>Changes a mark on one video or the selected ones, shows what happened, and loads the page again.</summary>
     private async Task ChangeMarkAsync(Video? video, string state, Func<string, string> done, Func<IReadOnlyCollection<int>, Task<int>> change)

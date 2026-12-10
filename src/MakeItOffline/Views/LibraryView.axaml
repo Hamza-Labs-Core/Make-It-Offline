@@ -134,6 +134,14 @@
                   ToolTip.Tip="Every new video in this list stops being new"
                   HorizontalAlignment="Left"
                   Margin="8,4,0,0" />
+          <Button Content="Check missing files"
+                  Command="{Binding CheckMissingVideosCommand}"
+                  IsVisible="{Binding IsMissingView}"
+                  IsEnabled="{Binding !IsCheckingMissingFiles}"
+                  ToolTip.Tip="Scan downloaded videos in parallel for missing local files and unavailable online errors"
+                  AutomationProperties.Name="Check missing files"
+                  HorizontalAlignment="Left"
+                  Margin="8,4,0,0" />
         </StackPanel>
       </Expander>
       <Grid RowDefinitions="Auto,Auto,Auto,Auto">
@@ -988,6 +996,14 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding IsArchived}" />
+                    <MenuItem Header="Mark as missing"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkMissingCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding !IsMissing}" />
+                    <MenuItem Header="Clear missing mark"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ClearMissingCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding IsMissing}" />
                     <MenuItem Header="Download again"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
                               CommandParameter="{Binding}"
@@ -1158,6 +1174,20 @@
                         <TextBlock Text="Removed (auto-delete)"
                                    FontSize="11"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
+                      </Border>
+
+                      <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                              BorderBrush="{DynamicResource ErrorBrush}"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="6,1"
+                              Margin="0,0,8,2"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="{Binding MissingReason, FallbackValue='Video is missing on disk or unavailable online'}"
+                              IsVisible="{Binding IsMissing}">
+                        <TextBlock Text="Missing"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource ErrorBrush}" />
                       </Border>
 
                       <TextBlock FontSize="12"
@@ -1405,6 +1435,14 @@
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).UnarchiveCommand}"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding IsArchived}" />
+                      <MenuItem Header="Mark as missing"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).MarkMissingCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding !IsMissing}" />
+                      <MenuItem Header="Clear missing mark"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ClearMissingCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding IsMissing}" />
                       <MenuItem Header="Download again"
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).AddToQueueCommand}"
                                 CommandParameter="{Binding}"
@@ -1518,6 +1556,21 @@
                             <TextBlock Text="Removed (auto-delete)"
                                        FontSize="11"
                                        Foreground="{DynamicResource TextPrimaryBrush}" />
+                          </Border>
+
+                          <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                                  BorderBrush="{DynamicResource ErrorBrush}"
+                                  BorderThickness="1"
+                                  VerticalAlignment="Top"
+                                  HorizontalAlignment="Left"
+                                  Margin="4"
+                                  Padding="4,1"
+                                  CornerRadius="3"
+                                  ToolTip.Tip="{Binding MissingReason, FallbackValue='Video is missing on disk or unavailable online'}"
+                                  IsVisible="{Binding IsMissing}">
+                            <TextBlock Text="Missing"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource ErrorBrush}" />
                           </Border>
 
                           <!-- Duration badge -->

@@ -171,6 +171,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.Property(v => v.Format).HasMaxLength(50);
             entity.Property(v => v.Quality).HasMaxLength(50);
             entity.Property(v => v.Uploader).HasMaxLength(200);
+            entity.Property(v => v.IsMissing).HasDefaultValue(false);
 
             entity.HasIndex(v => v.Url);
             entity.HasIndex(v => v.Status);
@@ -180,6 +181,7 @@ public class MakeItOfflineDbContext : DbContext
             entity.HasIndex(v => v.FavoriteChangedAt);
             entity.HasIndex(v => v.IsArchived);
             entity.HasIndex(v => v.ArchivedAt);
+            entity.HasIndex(v => v.IsMissing);
 
             // Composite indexes for performance with 100k+ videos
             entity.HasIndex(v => new { v.Status, v.CreatedAt });

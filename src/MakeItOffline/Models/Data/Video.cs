@@ -112,6 +112,13 @@ public class Video
     [NotMapped]
     public bool IsFileRemoved => FileRemovedAt != null;
 
+    /// <summary>
+    /// True when the video was removed/made private online by its uploader or its downloaded file is missing on disk.
+    /// </summary>
+    public bool IsMissing { get; set; }
+    public DateTime? MissingDetectedAt { get; set; }
+    public string? MissingReason { get; set; }
+
     // Download profile
     public int? DownloadProfileId { get; set; }
     public DownloadProfile? DownloadProfile { get; set; }

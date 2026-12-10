@@ -80,7 +80,7 @@ public sealed class LibraryViewModelStatesTests : IDisposable
         var library = await CreateAsync();
 
         library.SystemViews.Select(v => v.Name).Should().Equal(
-            "All videos", "New", "Continue watching", "Watch later", "Bookmarks", "Favorites", "Unwatched", "Recent", "Unsorted");
+            "All videos", "New", "Continue watching", "Watch later", "Bookmarks", "Favorites", "Unwatched", "Recent", "Unsorted", "Missing");
         library.SystemViews.Single(v => v.Show == LibraryShow.All).Count.Should().Be(4);
         library.SystemViews.Single(v => v.Show == LibraryShow.New).Count.Should().Be(1);
         library.SystemViews.Single(v => v.Show == LibraryShow.WatchLater).Count.Should().Be(1);
