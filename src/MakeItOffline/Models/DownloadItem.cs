@@ -28,6 +28,14 @@ public partial class DownloadItem : ObservableObject
     /// <summary>The download profile chosen when the download was added, or null to follow Settings.</summary>
     public int? ProfileId { get; init; }
 
+    /// <summary>Optional yt-dlp <c>--download-sections</c> range (e.g. <c>*01:30-03:00</c>) for clip downloads.</summary>
+    public string? DownloadSections { get; init; }
+
+    /// <summary>Human-readable clip badge shown when downloading only a section of a video.</summary>
+    public string? ClipDisplay => string.IsNullOrWhiteSpace(DownloadSections)
+        ? null
+        : $"Clip: {DownloadSections.TrimStart('*')}";
+
     /// <summary>The name of <see cref="ProfileId"/>, looked up when the download is queued or restored.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ProfileDisplay))]

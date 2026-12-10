@@ -736,6 +736,8 @@ public partial class DownloadService
                 options.AddCustomOption("--no-continue", true);
             }
 
+            ApplyDownloadSections(options, item.DownloadSections);
+
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
             var fetchOptions = BuildFetchOptions();
@@ -1197,6 +1199,17 @@ public partial class DownloadService
     /// <summary>Shows a notice to the user; the app's notifications by default.</summary>
     internal static Action<string, string> ShowNotice { get; set; } = (title, message) =>
         (App.ServiceProvider?.GetService(typeof(INotificationService)) as INotificationService)?.ShowWarning(title, message, 10);
+
+    /// <summary>
+    /// Applies an optional clip section (<c>--download-sections</c>) to yt-dlp options.
+    /// </summary>
+    internal static void ApplyDownloadSections(OptionSet options, string? downloadSections)
+    {
+        if (string.IsNullOrWhiteSpace(downloadSections))
+            return;
+
+        options.AddCustomOption("--download-sections", downloadSections.Trim());
+    }
 
     /// <summary>
     /// Marks or removes SponsorBlock segments as chosen in Settings, or in the profile (e.g. a channel's profile).

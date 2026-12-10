@@ -1030,11 +1030,29 @@ public partial class MainWindowViewModel : ViewModelBase
         OpenAddDownloadWithUrl(string.Empty);
     }
 
+    /// <summary>Optional clip start timestamp (e.g. "0:30" or "00:01:15") in Add Download dialog.</summary>
+    [ObservableProperty]
+    private string _clipStartTime = string.Empty;
+
+    /// <summary>Optional clip end timestamp (e.g. "2:00" or blank for end) in Add Download dialog.</summary>
+    [ObservableProperty]
+    private string _clipEndTime = string.Empty;
+
+    /// <summary>Validation error shown when clip start/end timestamps are malformed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasClipRangeError))]
+    private string? _clipRangeError;
+
+    public bool HasClipRangeError => !string.IsNullOrWhiteSpace(ClipRangeError);
+
     /// <summary>Opens the Add Download dialog pre-filled with a URL (e.g. from drag-and-drop).</summary>
     public void OpenAddDownloadWithUrl(string url)
     {
         OnPropertyChanged(nameof(AvailableVpnRoutes));
         SelectedVpnRoute = VpnRoutes.Default;
+        ClipStartTime = string.Empty;
+        ClipEndTime = string.Empty;
+        ClipRangeError = null;
         ProfileChoicesLoaded = LoadProfileChoicesAsync();
         AvailableVideoFormats.Clear();
         FormatListStatus = null;
@@ -1098,6 +1116,9 @@ public partial class MainWindowViewModel : ViewModelBase
     private void CloseAddDownloadDialog()
     {
         IsAddDownloadDialogOpen = false;
+        ClipStartTime = string.Empty;
+        ClipEndTime = string.Empty;
+        ClipRangeError = null;
         AvailableVideoFormats.Clear();
         FormatListStatus = null;
     }
@@ -1108,6 +1129,16 @@ public partial class MainWindowViewModel : ViewModelBase
         if (string.IsNullOrWhiteSpace(NewDownloadUrl))
             return;
 
+        if (!DownloadSectionParser.TryBuild(ClipStartTime, ClipEndTime, out var downloadSections, out var clipError))
+        {
+            ClipRangeError = clipError;
+            _logger.LogWarning("Invalid clip range in Add Download dialog: Start='{Start}', End='{End}' ({Error})",
+                ClipStartTime, ClipEndTime, clipError ?? "");
+            return;
+        }
+
+        ClipRangeError = null;
+
         // The queue shows the progress, and starts by itself
         if (_downloadQueueManager != null)
         {
@@ -1115,9 +1146,13 @@ public partial class MainWindowViewModel : ViewModelBase
             var profile = SelectedProfile ?? ProfileChoice.UseSettings;
             IsAddDownloadDialogOpen = false;
             NewDownloadUrl = string.Empty;
+            ClipStartTime = string.Empty;
+            ClipEndTime = string.Empty;
 
             // Already in the library or queue: the queue's dialog asks Download anyway / Skip / Open folder
-            if (_queueViewModel != null && await _queueViewModel.WarnIfDuplicateAsync(url, SelectedVpnRoute, profile.Id))
+            if (downloadSections == null &&
+                _queueViewModel != null &&
+                await _queueViewModel.WarnIfDuplicateAsync(url, SelectedVpnRoute, profile.Id))
             {
                 _logger.LogInformation("Add download: {Url} is a duplicate; asking in the queue", url);
                 NavigateToQueue();
@@ -1126,11 +1161,21 @@ public partial class MainWindowViewModel : ViewModelBase
 
             try
             {
-                if (profile.Id == null)
+                if (downloadSections != null)
+                {
+                    await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute), profile.Id, downloadSections);
+                }
+                else if (profile.Id == null)
+                {
                     await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute));
+                }
                 else
+                {
                     await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute), profile.Id);
-                _logger.LogInformation("Download added: {Url}, Profile={Profile}", url, profile.Name);
+                }
+
+                _logger.LogInformation("Download added: {Url}, Profile={Profile}, Clip={Clip}",
+                    url, profile.Name, downloadSections ?? "(full)");
                 NavigateToQueue();
             }
             catch (Exception ex)
@@ -1146,6 +1191,7 @@ public partial class MainWindowViewModel : ViewModelBase
             Url = NewDownloadUrl,
             VpnRoute = VpnRoutes.Selection(SelectedVpnRoute),
             ProfileId = SelectedProfile?.Id,
+            DownloadSections = downloadSections,
             Title = "Fetching video info...",
             Status = DownloadStatus.Queued,
             ProgressInfo = "Fetching info..."
