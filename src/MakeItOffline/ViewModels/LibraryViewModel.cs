@@ -172,7 +172,10 @@ public partial class LibraryViewModel : ViewModelBase
     private Models.Data.DownloadStatus? _statusFilter = null;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasVideos))]
     private int _totalCount;
+
+    public bool HasVideos => TotalCount > 0;
 
     [ObservableProperty]
     private int _loadedCount;
@@ -735,6 +738,45 @@ public partial class LibraryViewModel : ViewModelBase
         }
 
         await LoadInitialDataAsync();
+    }
+
+    /// <summary>
+    /// Builds the ordered list of downloaded videos for the active Library view (respecting playlist order,
+    /// active filters, and sort order) so the built-in player can play continuously or shuffled.
+    /// </summary>
+    public async Task<(IReadOnlyList<Video> Videos, int StartIndex)> BuildPlaybackQueueAsync(Video? startingVideo = null, int maxItems = 500)
+    {
+        var baseFilter = CurrentFilter;
+        var playableFilter = baseFilter with { Downloaded = true };
+
+        IReadOnlyList<Video> queue;
+        try
+        {
+            queue = await _videoRepository.GetPageAsync(playableFilter, SelectedSort, SortDescending, skip: 0, take: maxItems);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not build full playback queue from repository ({Error}); falling back to current page", ex.Message);
+            queue = Videos.Where(v => !string.IsNullOrWhiteSpace(v.FilePath)).ToList();
+        }
+
+        if (startingVideo == null)
+        {
+            _logger.LogInformation("Built playback queue: Count={Count}, Starting=First", queue.Count);
+            return (queue, 0);
+        }
+
+        var list = queue.ToList();
+        var index = list.FindIndex(v => v.Id == startingVideo.Id);
+        if (index < 0)
+        {
+            list.Insert(0, startingVideo);
+            index = 0;
+        }
+
+        _logger.LogInformation("Built playback queue: Count={Count}, StartIndex={StartIndex}, Starting={Title}",
+            list.Count, index, startingVideo.Title);
+        return (list, index);
     }
 
     [RelayCommand]

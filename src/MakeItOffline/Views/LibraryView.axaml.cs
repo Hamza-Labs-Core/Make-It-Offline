@@ -49,13 +49,25 @@ public partial class LibraryView : UserControl
 
     private async void PlayVideo(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: Video video } && TopLevel.GetTopLevel(this) is Window owner)
+        try
         {
-            await PlayerWindow.ShowAsync(owner, video);
-
-            // The player remembers how far the video was watched
-            if (DataContext is LibraryViewModel library)
-                await library.RefreshCurrentPageAsync();
+            if (sender is Button { DataContext: Video video } && TopLevel.GetTopLevel(this) is Window owner)
+            {
+                if (DataContext is LibraryViewModel library)
+                {
+                    var (queue, startIndex) = await library.BuildPlaybackQueueAsync(video);
+                    await PlayerWindow.ShowQueueAsync(owner, queue, startIndex, shuffle: false);
+                    await library.RefreshCurrentPageAsync();
+                }
+                else
+                {
+                    await PlayerWindow.ShowAsync(owner, video);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to play video");
         }
     }
 
@@ -65,7 +77,8 @@ public partial class LibraryView : UserControl
         {
             if (DataContext is LibraryViewModel { FeaturedVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
             {
-                await PlayerWindow.ShowAsync(owner, video);
+                var (queue, startIndex) = await library.BuildPlaybackQueueAsync(video);
+                await PlayerWindow.ShowQueueAsync(owner, queue, startIndex, shuffle: false);
                 await library.RefreshCurrentPageAsync();
             }
         }
@@ -81,13 +94,44 @@ public partial class LibraryView : UserControl
         {
             if (DataContext is LibraryViewModel { InspectorVideo: { } video } library && TopLevel.GetTopLevel(this) is Window owner)
             {
-                await PlayerWindow.ShowAsync(owner, video);
+                var (queue, startIndex) = await library.BuildPlaybackQueueAsync(video);
+                await PlayerWindow.ShowQueueAsync(owner, queue, startIndex, shuffle: false);
                 await library.RefreshCurrentPageAsync();
             }
         }
         catch (Exception ex)
         {
             Serilog.Log.Error(ex, "Failed to play inspected video");
+        }
+    }
+
+    private async void PlayAllVideos(object? sender, RoutedEventArgs e)
+    {
+        await PlayCurrentViewQueueAsync(shuffle: false);
+    }
+
+    private async void ShuffleAllVideos(object? sender, RoutedEventArgs e)
+    {
+        await PlayCurrentViewQueueAsync(shuffle: true);
+    }
+
+    private async Task PlayCurrentViewQueueAsync(bool shuffle)
+    {
+        try
+        {
+            if (DataContext is LibraryViewModel library && TopLevel.GetTopLevel(this) is Window owner)
+            {
+                var (queue, _) = await library.BuildPlaybackQueueAsync();
+                if (queue.Count == 0)
+                    return;
+
+                await PlayerWindow.ShowQueueAsync(owner, queue, startIndex: 0, shuffle: shuffle);
+                await library.RefreshCurrentPageAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to start continuous playback (Shuffle={Shuffle})", shuffle);
         }
     }
 
