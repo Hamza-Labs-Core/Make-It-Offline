@@ -914,6 +914,97 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+    // ===== Channel / Playlist download folder =====
+
+    /// <summary>The channel or playlist whose download folder is being edited; the dialog is open while set.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditDownloadFolderOpen))]
+    [NotifyPropertyChangedFor(nameof(EditingDownloadFolderName))]
+    private object? _editingDownloadFolderOf;
+
+    [ObservableProperty]
+    private string _editDownloadFolderPath = string.Empty;
+
+    [ObservableProperty]
+    private string _editDownloadFolderError = string.Empty;
+
+    public bool IsEditDownloadFolderOpen => EditingDownloadFolderOf != null;
+
+    public string EditingDownloadFolderName => EditingDownloadFolderOf switch
+    {
+        Channel channel => channel.Name,
+        Playlist playlist => playlist.Name,
+        _ => string.Empty
+    };
+
+    [RelayCommand]
+    private void EditDownloadFolder(object? subscription)
+    {
+        var (id, name, folder) = subscription switch
+        {
+            Channel channel => (channel.Id, channel.Name, channel.DownloadFolder),
+            Playlist playlist => (playlist.Id, playlist.Name, playlist.DownloadFolder),
+            _ => (0, null, null)
+        };
+        if (id == 0)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "EditDownloadFolder", Type = subscription!.GetType().Name, Id = id, Name = name, Folder = folder });
+        EditDownloadFolderPath = folder ?? string.Empty;
+        EditDownloadFolderError = string.Empty;
+        EditingDownloadFolderOf = subscription;
+    }
+
+    [RelayCommand]
+    private void ClearDownloadFolder()
+    {
+        EditDownloadFolderPath = string.Empty;
+        EditDownloadFolderError = string.Empty;
+    }
+
+    [RelayCommand]
+    private void CancelEditDownloadFolder()
+    {
+        _logger.LogInformation("Download folder dialog closed without saving: {Name}", EditingDownloadFolderName);
+        EditingDownloadFolderOf = null;
+        EditDownloadFolderError = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task SaveDownloadFolderAsync()
+    {
+        var subscription = EditingDownloadFolderOf;
+        if (subscription == null)
+            return;
+
+        var raw = EditDownloadFolderPath;
+        try
+        {
+            if (subscription is Channel channel)
+                await _subscriptionService.SetChannelDownloadFolderAsync(channel.Id, raw);
+            else if (subscription is Playlist playlist)
+                await _subscriptionService.SetPlaylistDownloadFolderAsync(playlist.Id, raw);
+
+            var name = EditingDownloadFolderName;
+            var savedLabel = string.IsNullOrWhiteSpace(raw) ? "default library folder" : raw.Trim();
+            EditingDownloadFolderOf = null;
+            EditDownloadFolderError = string.Empty;
+            await LoadSubscriptionsAsync();
+            _ = ShowCheckStatusAsync($"{name}: folder set to {savedLabel}");
+        }
+        catch (ArgumentException ex)
+        {
+            EditDownloadFolderError = ex.Message.Split(" (Parameter")[0];
+            _logger.LogWarning("Download folder not saved for {Name}: {Error}", EditingDownloadFolderName, EditDownloadFolderError);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving download folder of {Name}", EditingDownloadFolderName);
+            EditDownloadFolderError = $"Could not save: {ex.Message}";
+        }
+    }
+
     // ===== Channel addresses =====
 
     /// <summary>The channel whose addresses are being edited; the dialog is open while set.</summary>

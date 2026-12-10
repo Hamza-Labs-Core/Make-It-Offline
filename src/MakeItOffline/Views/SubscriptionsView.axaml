@@ -302,6 +302,8 @@
                                                             <MenuItem Header="Edit URLs…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditChannelUrlsCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="How its videos are downloaded" />
+                                                            <MenuItem Header="Download folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditDownloadFolderCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Where its videos are saved on disk (can be shared across channels)" />
                                                             <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChooseChannelLibraryFolderCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved." />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeleteChannelCommand}" CommandParameter="{Binding}"
@@ -401,6 +403,7 @@
                                                             <Separator />
                                                             <MenuItem Header="Edit URLs…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditChannelUrlsCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Download folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditDownloadFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChooseChannelLibraryFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeleteChannelCommand}" CommandParameter="{Binding}" />
                                                             <Separator />
@@ -512,6 +515,8 @@
                                                             <Separator />
                                                             <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="How its videos are downloaded" />
+                                                            <MenuItem Header="Download folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditDownloadFolderCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Where its videos are saved on disk (can be shared across channels)" />
                                                             <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChoosePlaylistLibraryFolderCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved." />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeletePlaylistCommand}" CommandParameter="{Binding}"
@@ -600,6 +605,7 @@
                                                             <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistFolderCommand}" CommandParameter="{Binding}" />
                                                             <Separator />
                                                             <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Download folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditDownloadFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChoosePlaylistLibraryFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeletePlaylistCommand}" CommandParameter="{Binding}" />
                                                             <Separator />
@@ -852,6 +858,37 @@
         <controls:LibraryFolderPickerDialog Grid.RowSpan="6"
                                             DataContext="{Binding LibraryFolders}"
                                             IsVisible="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).LibraryFolders.IsOpen, FallbackValue=False}" />
+
+        <!-- Edit Download Folder Dialog -->
+        <Panel Grid.RowSpan="6" IsVisible="{Binding IsEditDownloadFolderOpen}"
+               Background="{DynamicResource OverlayBackgroundBrush}">
+            <Border Classes="Dialog" Width="560" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Download folder" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Text="{Binding EditingDownloadFolderName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="Choose where new downloads for this channel or playlist are saved. Multiple channels or playlists can share the same folder. Leave blank to use the default library folder."
+                               TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0"
+                                 AutomationProperties.Name="Subscription download folder"
+                                 Text="{Binding EditDownloadFolderPath}"
+                                 Watermark="Default library folder (leave blank)" />
+                        <Button Grid.Column="1"
+                                Content="Browse…"
+                                Click="BrowseDownloadFolder_Click"
+                                AutomationProperties.Name="Browse subscription download folder" />
+                    </Grid>
+                    <TextBlock Text="{Binding EditDownloadFolderError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                               IsVisible="{Binding EditDownloadFolderError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Button Content="Use Default" Command="{Binding ClearDownloadFolderCommand}" />
+                        <Button Content="Cancel" Command="{Binding CancelEditDownloadFolderCommand}" />
+                        <Button Content="Save Folder" Classes="PrimaryButton" Command="{Binding SaveDownloadFolderCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Panel>
 
         <!-- Edit Channel URLs Dialog -->
         <Panel Grid.RowSpan="6" IsVisible="{Binding IsEditUrlsOpen}"
