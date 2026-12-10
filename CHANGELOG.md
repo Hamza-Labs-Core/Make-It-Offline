@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.28-beta] - 2026-12-10
+
+### Added
+- **Continuous, Playlist & Shuffle Playback**:
+  - Added a built-in `PlaybackQueue` with sequential playback, Fisher-Yates shuffle (keeping the current track first and restoring original order when disabled), and Repeat modes (`Off`, `All`, `One`).
+  - Added **Play All** and **Shuffle** buttons to the Library toolbar and the Archival Deck docked quick bar; playing any video from the Library now builds a continuous queue matching the active filter, sort, or playlist order.
+  - Upgraded the built-in video player with Previous (`P`), Next (`N`), Shuffle (`S`), Repeat (`R`), and Auto-play next controls, queue position (`3 / 24`) and `Up next` header indicator, automatic window title syncing, missing-file skipping during auto-advance, and `00:00` replay for Repeat One.
+
 ## [0.3.27-beta] - 2026-12-09
 
 ### Added
