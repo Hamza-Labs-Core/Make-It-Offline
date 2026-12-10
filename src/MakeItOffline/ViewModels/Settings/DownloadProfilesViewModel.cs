@@ -1,7 +1,10 @@
 using System;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models.Data;
@@ -103,6 +106,101 @@ public partial class DownloadProfilesViewModel : ViewModelBase
         ClearMessages();
         _logger.LogInformation("User action: new download profile");
         Editor.OpenNew();
+    }
+
+    [RelayCommand]
+    private async Task ExportProfilesAsync()
+    {
+        ClearMessages();
+        var window = (global::Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+        if (window == null)
+            return;
+
+        var path = await FilePickers.PickSaveFileAsync(window, new FilePickerSaveOptions
+        {
+            Title = "Export download profiles",
+            SuggestedFileName = $"download-profiles-{DateTime.Now:yyyyMMdd}.json",
+            DefaultExtension = "json",
+            FileTypeChoices =
+            [
+                new FilePickerFileType("JSON files") { Patterns = ["*.json"] }
+            ]
+        });
+
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        await ExportProfilesToPathAsync(path);
+    }
+
+    internal async Task ExportProfilesToPathAsync(string filePath)
+    {
+        ClearMessages();
+        try
+        {
+            var all = (await _profiles.GetAllProfilesAsync()).ToList();
+            await ProfilePortabilityService.ExportToFileAsync(all, filePath);
+            StatusMessage = $"Exported {all.Count} profile(s) to {Path.GetFileName(filePath)}.";
+            _logger.LogInformation("Exported {Count} download profiles to {FilePath}", all.Count, filePath);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Could not export download profiles: {ex.Message}";
+            _logger.LogError(ex, "Exporting download profiles to {FilePath} failed", filePath);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportProfilesAsync()
+    {
+        ClearMessages();
+        var window = (global::Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+        if (window == null)
+            return;
+
+        var path = await FilePickers.PickFileAsync(window, new FilePickerOpenOptions
+        {
+            Title = "Import download profiles",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("JSON files") { Patterns = ["*.json"] },
+                new FilePickerFileType("All files") { Patterns = ["*.*"] }
+            ]
+        });
+
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        await ImportProfilesFromPathAsync(path);
+    }
+
+    internal async Task ImportProfilesFromPathAsync(string filePath)
+    {
+        ClearMessages();
+        try
+        {
+            var result = await ProfilePortabilityService.ImportFromFileAsync(_profiles, filePath, _logger);
+            await LoadAsync();
+
+            if (result.ImportedCount == 0 && result.SkippedCount == 0)
+            {
+                ErrorMessage = "No download profiles were found in that file.";
+            }
+            else if (result.SkippedCount > 0)
+            {
+                StatusMessage = $"Imported {result.ImportedCount} profile(s); skipped {result.SkippedCount} ({string.Join("; ", result.SkippedReasons.Take(3))}).";
+            }
+            else
+            {
+                StatusMessage = $"Imported {result.ImportedCount} profile(s) from {Path.GetFileName(filePath)}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Could not import download profiles: {ex.Message}";
+            _logger.LogError(ex, "Importing download profiles from {FilePath} failed", filePath);
+        }
     }
 
     [RelayCommand]

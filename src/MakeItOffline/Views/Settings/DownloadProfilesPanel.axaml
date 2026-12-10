@@ -13,10 +13,19 @@
                 <TextBlock Text="Saved choices of quality, format and yt-dlp options. Choose one when adding a download; without one, downloads follow the settings above. Files still go into their channel's or playlist's folder."
                            Classes="SectionDesc" TextWrapping="Wrap"/>
             </StackPanel>
-            <Button Grid.Column="1" Content="New profile" Classes="SecondaryButton" Padding="12,4" Margin="8,0,0,0"
-                    VerticalAlignment="Top"
-                    ToolTip.Tip="Make a profile of your own"
-                    Command="{Binding NewProfileCommand}"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="8,0,0,0" VerticalAlignment="Top">
+                <Button Content="Import…" Classes="SecondaryButton" Padding="10,4"
+                        ToolTip.Tip="Import download profiles from a JSON file"
+                        AutomationProperties.Name="Import download profiles"
+                        Command="{Binding ImportProfilesCommand}"/>
+                <Button Content="Export…" Classes="SecondaryButton" Padding="10,4"
+                        ToolTip.Tip="Export download profiles to a JSON file"
+                        AutomationProperties.Name="Export download profiles"
+                        Command="{Binding ExportProfilesCommand}"/>
+                <Button Content="New profile" Classes="SecondaryButton" Padding="12,4"
+                        ToolTip.Tip="Make a profile of your own"
+                        Command="{Binding NewProfileCommand}"/>
+            </StackPanel>
         </Grid>
 
         <TextBlock Text="{Binding StatusMessage}" Classes="SectionDesc" TextWrapping="Wrap"

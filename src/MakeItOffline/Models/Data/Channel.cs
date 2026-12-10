@@ -50,6 +50,16 @@ public partial class Channel : ObservableObject
     private bool _autoDownload;
 
     /// <summary>
+    /// Favourite channel: new videos discovered for this channel are automatically marked as favourites.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoriteMenuHeader))]
+    private bool _isFavorite;
+
+    [NotMapped]
+    public string FavoriteMenuHeader => IsFavorite ? "Remove from favourites" : "Mark as favourite";
+
+    /// <summary>
     /// More addresses of the same channel, one per line (e.g. its new handle after a rename, or its shorts tab).
     /// Checks read every address and add what they find to this channel.
     /// </summary>

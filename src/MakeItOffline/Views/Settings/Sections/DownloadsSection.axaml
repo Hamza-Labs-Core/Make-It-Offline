@@ -110,8 +110,7 @@
                 </settings:SettingRow>
                 <settings:SettingRow Classes="Nested Stacked" Title="Archive file path"
                                      Description="Leave blank to use download-archive.txt in the app data folder."
-                                     Keywords="download-archive path file location"
-                                     IsVisible="{Binding Settings.Download.UseDownloadArchive}">
+                                     Keywords="download-archive path file location">
                     <TextBox AutomationProperties.Name="Download archive file path"
                              Text="{Binding Settings.Download.DownloadArchivePath}"
                              Watermark="Default: download-archive.txt in app data"/>

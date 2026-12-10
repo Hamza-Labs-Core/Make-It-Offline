@@ -736,6 +736,8 @@ public partial class DownloadService
                 options.AddCustomOption("--no-continue", true);
             }
 
+            ApplyDownloadSections(options, item.DownloadSections);
+
             // Fetch video metadata before download
             _logger.LogInformation("Fetching video metadata before download: DownloadId={DownloadId}", downloadId);
             var fetchOptions = BuildFetchOptions();
@@ -1214,6 +1216,17 @@ public partial class DownloadService
             Directory.CreateDirectory(dir);
 
         options.AddCustomOption("--download-archive", archivePath);
+    }
+
+    /// <summary>
+    /// Applies an optional clip section (<c>--download-sections</c>) to yt-dlp options.
+    /// </summary>
+    internal static void ApplyDownloadSections(OptionSet options, string? downloadSections)
+    {
+        if (string.IsNullOrWhiteSpace(downloadSections))
+            return;
+
+        options.AddCustomOption("--download-sections", downloadSections.Trim());
     }
 
     /// <summary>

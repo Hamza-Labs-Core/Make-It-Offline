@@ -243,6 +243,10 @@
                                                             ToolTip.Tip="New videos are downloaded by themselves">
                                                         <TextBlock Text="Auto-download" />
                                                     </Border>
+                                                    <Border Classes="State" Margin="0,0,6,0" IsVisible="{Binding IsFavorite}"
+                                                            ToolTip.Tip="Favourite channel: new videos from this channel are automatically marked as favourites">
+                                                        <TextBlock Text="★ Favourite" />
+                                                    </Border>
                                                     <Border Classes="State" Margin="0,0,6,0" IsVisible="{Binding AutoDelete}"
                                                             ToolTip.Tip="Old downloaded files are deleted every day while auto-delete is on in Settings">
                                                         <TextBlock Text="Auto-delete" />
@@ -306,6 +310,8 @@
                                                                       ToolTip.Tip="Where its videos are saved on disk (can be shared across channels)" />
                                                             <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChooseChannelLibraryFolderCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved." />
+                                                            <MenuItem Header="{Binding FavoriteMenuHeader}" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ToggleChannelFavoriteCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="New videos from favourite channels are automatically marked as favourites" />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeleteChannelCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="Delete old downloaded files of this channel every day" />
                                                             <MenuItem Header="Schedule checks…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ScheduleChannelCommand}" CommandParameter="{Binding}"
@@ -405,6 +411,8 @@
                                                             <MenuItem Header="Download profile…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditProfileCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Download folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditDownloadFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChooseChannelLibraryFolderCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="{Binding FavoriteMenuHeader}" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ToggleChannelFavoriteCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="New videos from favourite channels are automatically marked as favourites" />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeleteChannelCommand}" CommandParameter="{Binding}" />
                                                             <Separator />
                                                             <MenuItem Header="Refresh metadata of all videos…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RefreshChannelMetadataCommand}" CommandParameter="{Binding}" />

@@ -2081,7 +2081,7 @@ public class SubscriptionService : ISubscriptionService
             ? await DownloadThumbnailAsync(entry.Thumbnail, entry.ID, channel.Name)
             : null;
 
-        var added = await _videoRepository.AddAsync(new Video
+        var newVideo = ApplyChannelFavoriteDefaults(new Video
         {
             Url = videoUrl,
             Title = entry.Title ?? "Untitled",
@@ -2098,9 +2098,26 @@ public class SubscriptionService : ISubscriptionService
             ChannelId = channel.Id,
             Status = Models.Data.DownloadStatus.Queued,
             CreatedAt = DateTime.UtcNow
-        });
+        }, channel);
+
+        var added = await _videoRepository.AddAsync(newVideo);
 
         return (added, true);
+    }
+
+    /// <summary>
+    /// Applies favourite-channel defaults to a newly discovered video so videos from favourite channels
+    /// automatically appear in Favourites.
+    /// </summary>
+    internal static Video ApplyChannelFavoriteDefaults(Video video, Channel channel)
+    {
+        if (channel.IsFavorite)
+        {
+            video.IsFavorite = true;
+            video.FavoriteChangedAt ??= DateTime.UtcNow;
+        }
+
+        return video;
     }
 
     /// <summary>
