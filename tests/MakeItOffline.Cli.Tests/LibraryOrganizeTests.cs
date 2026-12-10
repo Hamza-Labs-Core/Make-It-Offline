@@ -103,6 +103,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         await app.SeedLibraryFolderVideoAsync(null, "Drag parent");
         await app.SeedLibraryFolderVideoAsync(null, "Drag child");
         await ReloadFoldersAsync();
+        await app.RunAsync("vm", "set", "Library.IsSystemViewsSectionOpen", "false");
         try
         {
             await app.RunAsync("drag", "treeitem:Drag child", "treeitem:Drag parent");
@@ -127,6 +128,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
+            await app.RunAsync("vm", "set", "Library.IsSystemViewsSectionOpen", "true");
             await app.ForgetLibraryFoldersAsync("Drag child", "Drag parent");
             await ReloadFoldersAsync();
         }
