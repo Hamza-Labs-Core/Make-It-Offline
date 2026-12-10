@@ -94,13 +94,28 @@
         <TextBlock Classes="SettingsNote" Margin="0,6,0,0"
                    Text="Subtitles have their own page: Settings → Subtitles."/>
 
-        <Expander Classes="SettingsAdvanced" Header="Advanced: unfinished files">
-            <settings:SettingRow Title="Keep unfinished files"
-                                 Description="Keeps the .part file when a download fails or is stopped, so it can continue later instead of starting over."
-                                 Keywords="partial part resume temporary">
-                <ToggleSwitch AutomationProperties.Name="Keep unfinished files" OnContent="" OffContent=""
-                              IsChecked="{Binding Settings.KeepPartialDownloads}"/>
-            </settings:SettingRow>
+        <Expander Classes="SettingsAdvanced" Header="Advanced: unfinished files &amp; archive">
+            <StackPanel>
+                <settings:SettingRow Title="Keep unfinished files"
+                                     Description="Keeps the .part file when a download fails or is stopped, so it can continue later instead of starting over."
+                                     Keywords="partial part resume temporary">
+                    <ToggleSwitch AutomationProperties.Name="Keep unfinished files" OnContent="" OffContent=""
+                                  IsChecked="{Binding Settings.KeepPartialDownloads}"/>
+                </settings:SettingRow>
+                <settings:SettingRow Title="Use yt-dlp download archive"
+                                     Description="Records downloaded video IDs in a text archive file (--download-archive) so yt-dlp skips them even if deleted from disk."
+                                     Keywords="download-archive archive txt skip already downloaded yt-dlp">
+                    <ToggleSwitch AutomationProperties.Name="Use yt-dlp download archive" OnContent="" OffContent=""
+                                  IsChecked="{Binding Settings.Download.UseDownloadArchive}"/>
+                </settings:SettingRow>
+                <settings:SettingRow Classes="Nested Stacked" Title="Archive file path"
+                                     Description="Leave blank to use download-archive.txt in the app data folder."
+                                     Keywords="download-archive path file location">
+                    <TextBox AutomationProperties.Name="Download archive file path"
+                             Text="{Binding Settings.Download.DownloadArchivePath}"
+                             Watermark="Default: download-archive.txt in app data"/>
+                </settings:SettingRow>
+            </StackPanel>
         </Expander>
     </StackPanel>
 </UserControl>

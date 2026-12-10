@@ -105,6 +105,29 @@ public class DownloadSettings
     public string? SponsorBlockApiUrl { get; set; }
 
     /// <summary>
+    /// Record downloaded video IDs in a yt-dlp archive file (<c>--download-archive</c>) and skip videos already listed in it.
+    /// Default: false (the app's library database already tracks downloaded videos).
+    /// </summary>
+    public bool UseDownloadArchive { get; set; }
+
+    /// <summary>
+    /// Path to the yt-dlp download archive file when <see cref="UseDownloadArchive"/> is enabled.
+    /// Blank uses <c>download-archive.txt</c> inside the app data directory.
+    /// </summary>
+    public string? DownloadArchivePath { get; set; }
+
+    /// <summary>Returns the resolved archive file path when enabled, or null when disabled.</summary>
+    public string? ResolveDownloadArchivePath()
+    {
+        if (!UseDownloadArchive)
+            return null;
+
+        return string.IsNullOrWhiteSpace(DownloadArchivePath)
+            ? System.IO.Path.Combine(Services.AppPaths.LocalRoot, "MakeItOffline", "download-archive.txt")
+            : DownloadArchivePath.Trim();
+    }
+
+    /// <summary>
     /// Build yt-dlp cookie authentication options
     /// </summary>
     /// <returns>yt-dlp command line options for cookie authentication</returns>
@@ -196,11 +219,14 @@ public class DownloadSettings
             WriteThumbnail = WriteThumbnail,
             WriteInfoJson = WriteInfoJson,
             WriteDescription = WriteDescription,
+            WriteComments = WriteComments,
             WriteSubtitles = WriteSubtitles,
             DownloadDubs = DownloadDubs,
             SponsorBlockMode = SponsorBlockMode,
             SponsorBlockCategories = [.. SponsorBlockCategories],
-            SponsorBlockApiUrl = SponsorBlockApiUrl
+            SponsorBlockApiUrl = SponsorBlockApiUrl,
+            UseDownloadArchive = UseDownloadArchive,
+            DownloadArchivePath = DownloadArchivePath
         };
     }
 }
