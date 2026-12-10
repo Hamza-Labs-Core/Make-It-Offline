@@ -58,18 +58,40 @@ public partial class DataTransferViewModel : ViewModelBase
             var directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
-            LibraryExport written;
+
+            var ext = Path.GetExtension(path);
+            if (string.Equals(ext, ".csv", StringComparison.OrdinalIgnoreCase))
+            {
+                var written = await export.ExportLibraryToStreamAsync(Stream.Null, includeSettings: false);
+                var csv = LibraryTextExportFormatter.FormatCsv(written);
+                await File.WriteAllTextAsync(path, csv, System.Text.Encoding.UTF8);
+                var message = $"Exported {written.Videos.Count} videos to CSV: {path}";
+                logger.LogInformation("CSV export finished: {Message}", message);
+                return (true, message);
+            }
+
+            if (string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase))
+            {
+                var written = await export.ExportLibraryToStreamAsync(Stream.Null, includeSettings: false);
+                var (text, urlCount) = LibraryTextExportFormatter.FormatPlainTextUrls(written);
+                await File.WriteAllTextAsync(path, text, System.Text.Encoding.UTF8);
+                var message = $"Exported {urlCount} URL{(urlCount == 1 ? "" : "s")} to text file: {path}";
+                logger.LogInformation("Plain-text URL export finished: {Message}", message);
+                return (true, message);
+            }
+
+            LibraryExport jsonWritten;
             await using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write))
             {
                 // Settings stay out: they can hold API keys and tokens. Site logins are never part of an export.
-                written = await export.ExportLibraryToStreamAsync(stream, includeSettings: false);
+                jsonWritten = await export.ExportLibraryToStreamAsync(stream, includeSettings: false);
             }
 
-            var meta = written.Metadata;
-            var message = $"Exported {meta.VideoCount} videos, {meta.ChannelCount} channels, {meta.PlaylistCount} playlists, " +
-                          $"{meta.FolderCount} library folders, {meta.DownloadRuleCount} rules and {meta.ScheduledDownloadCount} schedules to {path}";
-            logger.LogInformation("Export finished: {Message}", message);
-            return (true, message);
+            var meta = jsonWritten.Metadata;
+            var jsonMessage = $"Exported {meta.VideoCount} videos, {meta.ChannelCount} channels, {meta.PlaylistCount} playlists, " +
+                              $"{meta.FolderCount} library folders, {meta.DownloadRuleCount} rules and {meta.ScheduledDownloadCount} schedules to {path}";
+            logger.LogInformation("Export finished: {Message}", jsonMessage);
+            return (true, jsonMessage);
         }
         catch (Exception ex)
         {
@@ -92,7 +114,9 @@ public partial class DataTransferViewModel : ViewModelBase
             DefaultExtension = "json",
             FileTypeChoices =
             [
-                new FilePickerFileType("Make-It-Offline export") { Patterns = ["*.json"] },
+                new FilePickerFileType("Make-It-Offline export (JSON)") { Patterns = ["*.json"] },
+                new FilePickerFileType("CSV spreadsheet") { Patterns = ["*.csv"] },
+                new FilePickerFileType("Plain-text URL list") { Patterns = ["*.txt"] },
                 new FilePickerFileType("All files") { Patterns = ["*.*"] }
             ]
         });
