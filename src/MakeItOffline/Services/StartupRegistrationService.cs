@@ -1,0 +1,184 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Security;
+using System.Text;
+using Serilog;
+
+namespace MakeItOffline.Avalonia.Services;
+
+/// <summary>
+/// Registers or removes Make-It-Offline from the operating system's user login startup entries
+/// (Windows HKCU Run, Linux XDG autostart .desktop, macOS LaunchAgents .plist).
+/// Skips touching real OS entries when <see cref="SystemShell.IsSuppressed"/> is true.
+/// </summary>
+public static class StartupRegistrationService
+{
+    public const string WindowsRunKey = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    public const string WindowsValueName = "MakeItOffline";
+    public const string LinuxDesktopFileName = "make-it-offline.desktop";
+    public const string MacPlistFileName = "com.makeitoffline.app.plist";
+
+    public static bool Apply(bool enable, string? executablePath = null)
+    {
+        if (SystemShell.IsSuppressed)
+        {
+            Log.Information("Startup registration skipped (SystemShell suppressed): Enable={Enable}", enable);
+            return true;
+        }
+
+        var exe = string.IsNullOrWhiteSpace(executablePath) ? Environment.ProcessPath : executablePath;
+        if (enable && string.IsNullOrWhiteSpace(exe))
+        {
+            Log.Warning("Cannot register startup entry: executable path could not be resolved");
+            return false;
+        }
+
+        try
+        {
+            if (OperatingSystem.IsWindows())
+                return ApplyWindows(enable, exe ?? string.Empty);
+
+            if (OperatingSystem.IsMacOS())
+            {
+                var agentsDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Library",
+                    "LaunchAgents");
+                return ApplyMacLaunchAgent(agentsDir, enable, exe ?? string.Empty);
+            }
+
+            if (OperatingSystem.IsLinux())
+            {
+                var configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+                if (string.IsNullOrWhiteSpace(configHome))
+                {
+                    configHome = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        ".config");
+                }
+
+                return ApplyLinuxAutostart(Path.Combine(configHome, "autostart"), enable, exe ?? string.Empty);
+            }
+
+            Log.Warning("Startup registration is not supported on this operating system");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Failed to update OS startup registration (Enable={Enable})", enable);
+            return false;
+        }
+    }
+
+    internal static bool ApplyLinuxAutostart(string autostartDirectory, bool enable, string executablePath)
+    {
+        var path = Path.Combine(autostartDirectory, LinuxDesktopFileName);
+        if (!enable)
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+            Log.Information("Removed Linux autostart entry: {Path}", path);
+            return true;
+        }
+
+        Directory.CreateDirectory(autostartDirectory);
+        File.WriteAllText(path, BuildLinuxDesktopEntry(executablePath), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Log.Information("Wrote Linux autostart entry: {Path}", path);
+        return true;
+    }
+
+    internal static bool ApplyMacLaunchAgent(string launchAgentsDirectory, bool enable, string executablePath)
+    {
+        var path = Path.Combine(launchAgentsDirectory, MacPlistFileName);
+        if (!enable)
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+            Log.Information("Removed macOS LaunchAgent entry: {Path}", path);
+            return true;
+        }
+
+        Directory.CreateDirectory(launchAgentsDirectory);
+        File.WriteAllText(path, BuildMacLaunchAgentPlist(executablePath), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Log.Information("Wrote macOS LaunchAgent entry: {Path}", path);
+        return true;
+    }
+
+    internal static string BuildLinuxDesktopEntry(string executablePath)
+    {
+        var escapedExec = executablePath.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        return string.Join('\n',
+            "[Desktop Entry]",
+            "Type=Application",
+            "Name=Make-It-Offline",
+            "Comment=Offline video library and downloader",
+            $"Exec=\"{escapedExec}\"",
+            "Terminal=false",
+            "X-GNOME-Autostart-enabled=true",
+            string.Empty);
+    }
+
+    internal static string BuildMacLaunchAgentPlist(string executablePath)
+    {
+        var escapedExec = SecurityElement.Escape(executablePath) ?? executablePath;
+        return string.Join('\n',
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+            "<plist version=\"1.0\">",
+            "<dict>",
+            "  <key>Label</key>",
+            "  <string>com.makeitoffline.app</string>",
+            "  <key>ProgramArguments</key>",
+            "  <array>",
+            $"    <string>{escapedExec}</string>",
+            "  </array>",
+            "  <key>RunAtLoad</key>",
+            "  <true/>",
+            "</dict>",
+            "</plist>",
+            string.Empty);
+    }
+
+    private static bool ApplyWindows(bool enable, string executablePath)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "reg.exe",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        if (enable)
+        {
+            psi.ArgumentList.Add("add");
+            psi.ArgumentList.Add(WindowsRunKey);
+            psi.ArgumentList.Add("/v");
+            psi.ArgumentList.Add(WindowsValueName);
+            psi.ArgumentList.Add("/t");
+            psi.ArgumentList.Add("REG_SZ");
+            psi.ArgumentList.Add("/d");
+            psi.ArgumentList.Add($"\"{executablePath}\"");
+            psi.ArgumentList.Add("/f");
+        }
+        else
+        {
+            psi.ArgumentList.Add("delete");
+            psi.ArgumentList.Add(WindowsRunKey);
+            psi.ArgumentList.Add("/v");
+            psi.ArgumentList.Add(WindowsValueName);
+            psi.ArgumentList.Add("/f");
+        }
+
+        using var process = Process.Start(psi);
+        if (process == null)
+            return false;
+
+        process.WaitForExit(5000);
+        var ok = process.ExitCode == 0 || !enable;
+        Log.Information("Updated Windows startup registration: Enable={Enable}, ExitCode={ExitCode}", enable, process.ExitCode);
+        return ok;
+    }
+}

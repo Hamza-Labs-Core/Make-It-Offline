@@ -486,6 +486,15 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool IsTrayMissing => Settings.Window.ShowTrayIcon && !TrayViewModel.IsTrayAvailable && !SystemShell.IsSuppressed
                                  && App.ServiceProvider != null;
 
+    private void ObserveWindowSettings()
+    {
+        Settings.Window.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Models.WindowSettings.StartWithSystem))
+                StartupRegistrationService.Apply(Settings.Window.StartWithSystem);
+        };
+    }
+
     /// <summary>The Site logins part of Settings.</summary>
     public ViewModels.Settings.SiteLoginsViewModel SiteLogins { get; private set; } = null!;
 
@@ -612,6 +621,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
         DatabaseMaintenance = new ViewModels.Settings.DatabaseMaintenanceViewModel(_contextFactory);
+        ObserveWindowSettings();
         InitializeSiteLogins(contextFactory);
         Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
             App.ServiceProvider?.GetService<IAutoDeleteService>() ?? new AutoDeleteService(_contextFactory, () => Settings),
@@ -720,6 +730,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
         DatabaseMaintenance = new ViewModels.Settings.DatabaseMaintenanceViewModel(_contextFactory);
+        ObserveWindowSettings();
         InitializeSiteLogins(_contextFactory);
         Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
             new AutoDeleteService(_contextFactory, () => Settings));
