@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.3.29-beta] - 2026-12-10
 
 ### Added
+- **Editable Channel & Playlist Download Folders (Shared Folders)**:
+  - Added **Download folder…** to channel and playlist menus in **Subscriptions** so you can view, browse, edit, share across multiple subscriptions, or reset to the default library folder without leaving the app.
 - **App-wide Keyboard Shortcuts**:
   - Added global `Tunnel`-routed keyboard navigation across all layouts: `Ctrl+1` (Library), `Ctrl+2` (Queue), `Ctrl+3` (Subscriptions), `Ctrl+,` (Settings), `Ctrl+N` / `Ctrl+D` (Add Download), `Ctrl+K` / `Ctrl+F` (focus search), `F5` / `Ctrl+R` (refresh current view), and `Escape` (dismiss open dialogs/overlays).
 - **Drag-and-Drop URL Support**:
