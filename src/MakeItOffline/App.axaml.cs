@@ -284,6 +284,12 @@ public partial class App : Application
         services.AddSingleton<IHashService, HashService>();
         services.AddSingleton(sp => new LibraryDuplicateFinder(
             sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), sp.GetRequiredService<IHashService>(), sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<ISplitMediaTool>(sp => new FfmpegSplitMediaTool(sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton(sp => new SplitDownloadRepairService(
+            sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(),
+            sp.GetRequiredService<Models.AppSettings>(),
+            sp.GetRequiredService<ILoggerService>(),
+            sp.GetRequiredService<ISplitMediaTool>()));
         services.AddSingleton<IDuplicateDetectionService>(sp => new DuplicateDetectionService(
             sp.GetRequiredService<IVideoRepository>(),
             sp.GetRequiredService<IHashService>(),

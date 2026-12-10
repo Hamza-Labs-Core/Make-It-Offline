@@ -787,6 +787,33 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Shows the Repair split downloads window; replaced in tests.</summary>
+    internal Func<SplitDownloadRepairViewModel, Task>? ShowRepairSplitOverride { get; set; }
+
+    /// <summary>Library → Repair split downloads: finds and merges separate video + audio download files via FFmpeg.</summary>
+    [RelayCommand]
+    private async Task RepairSplitDownloadsAsync()
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", Logging.LogEvents.UserClick, new { Action = "OpenRepairSplitDownloads" });
+        var settings = _settings ?? App.ServiceProvider?.GetService<AppSettings>() ?? new AppSettings();
+        var service = App.ServiceProvider?.GetService<SplitDownloadRepairService>()
+                      ?? new SplitDownloadRepairService(_contextFactory, settings, _logger);
+        var dialog = new SplitDownloadRepairViewModel(service, _logger);
+        dialog.LibraryChanged += () => _ = RefreshAsync();
+        if (ShowRepairSplitOverride != null)
+        {
+            await ShowRepairSplitOverride(dialog);
+            return;
+        }
+
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
+        {
+            var window = new SplitDownloadRepairView(dialog);
+            window.Show(owner);
+            await dialog.ScanCommand.ExecuteAsync(null);
+        }
+    }
+
     // Video action commands
 
     [RelayCommand(CanExecute = nameof(CanExecuteVideoAction))]

@@ -1,0 +1,429 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MakeItOffline.Avalonia.Data;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using DownloadStatus = MakeItOffline.Avalonia.Models.Data.DownloadStatus;
+
+namespace MakeItOffline.Tests.Services;
+
+public sealed class SplitDownloadRepairServiceTests : IDisposable
+{
+    private readonly string _tempRoot;
+    private readonly SqliteConnection _connection;
+    private readonly TestDbContextFactory _contextFactory;
+    private readonly AppSettings _settings;
+    private readonly ILoggerService _logger;
+
+    public SplitDownloadRepairServiceTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"mio-split-repair-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempRoot);
+
+        _connection = new SqliteConnection("Data Source=:memory:");
+        _connection.Open();
+        var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+        using (var init = new MakeItOfflineDbContext(options))
+            init.Database.EnsureCreated();
+
+        _contextFactory = new TestDbContextFactory(options);
+        _settings = new AppSettings
+        {
+            DownloadFolder = _tempRoot,
+            FFmpegPath = "ffmpeg"
+        };
+        _logger = LoggerService.ForContext<SplitDownloadRepairServiceTests>();
+    }
+
+    public void Dispose()
+    {
+        _connection.Dispose();
+        try
+        {
+            if (Directory.Exists(_tempRoot))
+                Directory.Delete(_tempRoot, recursive: true);
+        }
+        catch
+        {
+        }
+    }
+
+    [Fact]
+    public async Task ScanAsync_FindsFormatPiecePairs_AndSelectsLosslessContainer()
+    {
+        var mp4Video = WriteBytes("ChannelA", "Talk [dQw4w9WgXcQ].f137.mp4", 4096);
+        var m4aAudio = WriteBytes("ChannelA", "Talk [dQw4w9WgXcQ].f140.m4a", 1024);
+        var webmVideo = WriteBytes("ChannelB", "Lecture.f313.webm", 8192);
+        var webmAudio = WriteBytes("ChannelB", "Lecture.f251.webm", 2048);
+        var mixedVideo = WriteBytes("ChannelC", "Mixed.f399.mp4", 6144);
+        var mixedAudio = WriteBytes("ChannelC", "Mixed.f251-drc.webm", 1536);
+
+        var tool = new FakeSplitMediaTool();
+        tool.Probes[mp4Video] = new MediaStreamSummary(true, false, "h264", null, 1920, 1080, TimeSpan.FromMinutes(10));
+        tool.Probes[m4aAudio] = new MediaStreamSummary(false, true, null, "aac", null, null, TimeSpan.FromMinutes(10));
+        tool.Probes[webmVideo] = new MediaStreamSummary(true, false, "vp9", null, 3840, 2160, TimeSpan.FromMinutes(20));
+        tool.Probes[webmAudio] = new MediaStreamSummary(false, true, null, "opus", null, null, TimeSpan.FromMinutes(20));
+        tool.Probes[mixedVideo] = new MediaStreamSummary(true, false, "av1", null, 1920, 1080, TimeSpan.FromMinutes(5));
+        tool.Probes[mixedAudio] = new MediaStreamSummary(false, true, null, "opus", null, null, TimeSpan.FromMinutes(5));
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+
+        var result = await service.ScanAsync([_tempRoot], probeStreams: true);
+
+        result.ErrorMessage.Should().BeNull();
+        result.Pairs.Should().HaveCount(3);
+
+        var mp4Pair = result.Pairs.Single(p => p.BaseStem == "Talk [dQw4w9WgXcQ]");
+        mp4Pair.VideoPath.Should().Be(mp4Video);
+        mp4Pair.AudioPath.Should().Be(m4aAudio);
+        mp4Pair.OutputExtension.Should().Be(".mp4");
+        mp4Pair.OutputPath.Should().Be(Path.Combine(Path.GetDirectoryName(mp4Video)!, "Talk [dQw4w9WgXcQ].mp4"));
+        mp4Pair.MergedFileAlreadyExists.Should().BeFalse();
+
+        var webmPair = result.Pairs.Single(p => p.BaseStem == "Lecture");
+        webmPair.VideoPath.Should().Be(webmVideo);
+        webmPair.AudioPath.Should().Be(webmAudio);
+        webmPair.OutputExtension.Should().Be(".webm");
+
+        var mixedPair = result.Pairs.Single(p => p.BaseStem == "Mixed");
+        mixedPair.VideoPath.Should().Be(mixedVideo);
+        mixedPair.AudioPath.Should().Be(mixedAudio);
+        mixedPair.OutputExtension.Should().Be(".mkv");
+    }
+
+    [Fact]
+    public async Task ScanAsync_WithoutProbing_StillClassifiesKnownFormatPiecesAndSkipsPartials()
+    {
+        var webmVideo = WriteBytes("Sub", "Episode.f248.webm", 5000);
+        var webmAudio = WriteBytes("Sub", "Episode.f251.webm", 1200);
+        WriteBytes("Sub", "Incomplete.f137.mp4.part", 500);
+        WriteBytes("Sub", "Incomplete.f140.m4a", 500);
+        WriteBytes("Sub", "Project.final.mp4", 4000);
+        WriteBytes("Sub", "Project.final.m4a", 1000);
+
+        var tool = new FakeSplitMediaTool();
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+
+        var result = await service.ScanAsync([_tempRoot], probeStreams: false);
+
+        result.PartialFilesSkipped.Should().Be(1);
+        result.Pairs.Should().ContainSingle();
+        result.Pairs[0].VideoPath.Should().Be(webmVideo);
+        result.Pairs[0].AudioPath.Should().Be(webmAudio);
+        result.Pairs[0].OutputExtension.Should().Be(".webm");
+    }
+
+    [Fact]
+    public async Task ScanAsync_DetectsSameStemVideoOnlyAndAudioOnly_AndIgnoresAlreadyMuxedVideos()
+    {
+        var splitVideo = WriteBytes("SameStem", "Lesson 01.mp4", 7000);
+        var splitAudio = WriteBytes("SameStem", "Lesson 01.m4a", 1500);
+        var muxedVideo = WriteBytes("SameStem", "Lesson 02.mp4", 9000);
+        var companionAudio = WriteBytes("SameStem", "Lesson 02.m4a", 1500);
+
+        var tool = new FakeSplitMediaTool();
+        tool.Probes[splitVideo] = new MediaStreamSummary(true, false, "h264", null, 1920, 1080, TimeSpan.FromMinutes(30));
+        tool.Probes[splitAudio] = new MediaStreamSummary(false, true, null, "aac", null, null, TimeSpan.FromMinutes(30));
+        tool.Probes[muxedVideo] = new MediaStreamSummary(true, true, "h264", "aac", 1920, 1080, TimeSpan.FromMinutes(30));
+        tool.Probes[companionAudio] = new MediaStreamSummary(false, true, null, "aac", null, null, TimeSpan.FromMinutes(30));
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+
+        var result = await service.ScanAsync([_tempRoot], probeStreams: true);
+
+        result.Pairs.Should().ContainSingle();
+        var pair = result.Pairs[0];
+        pair.SourceKind.Should().Be(SplitPairSourceKind.SameStem);
+        pair.VideoPath.Should().Be(splitVideo);
+        pair.AudioPath.Should().Be(splitAudio);
+        pair.OutputPath.Should().Be(splitVideo);
+        pair.MergedFileAlreadyExists.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ScanAsync_MarksPairWhenMergedFileAlreadyExists()
+    {
+        var video = WriteBytes("Existing", "Clip.f137.mp4", 4000);
+        var audio = WriteBytes("Existing", "Clip.f140.m4a", 1000);
+        var merged = WriteBytes("Existing", "Clip.mp4", 5000);
+
+        var tool = new FakeSplitMediaTool();
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+
+        var result = await service.ScanAsync([_tempRoot], probeStreams: false);
+
+        result.Pairs.Should().ContainSingle();
+        result.Pairs[0].MergedFileAlreadyExists.Should().BeTrue();
+        result.Pairs[0].ExistingMergedPath.Should().Be(merged);
+    }
+
+    [Fact]
+    public async Task RepairPairAsync_MuxesAtomically_UpdatesDatabase_AndRespectsDeleteOriginals()
+    {
+        var videoPath = WriteBytes("Channel", "Demo Video [abc123def45].f137.mp4", 4000);
+        var audioPath = WriteBytes("Channel", "Demo Video [abc123def45].f140.m4a", 1000);
+        var infoJson = WriteBytes("Channel", "Demo Video [abc123def45].info.json", 128);
+
+        await using (var db = _contextFactory.CreateDbContext())
+        {
+            db.Videos.Add(new Video
+            {
+                Url = "https://www.youtube.com/watch?v=abc123def45",
+                Title = "Demo Video",
+                Status = DownloadStatus.Failed,
+                ErrorMessage = "Interrupted before merge",
+                PartialFilePath = videoPath,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var tool = new FakeSplitMediaTool();
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var scan = await service.ScanAsync([_tempRoot], probeStreams: false);
+        var pair = scan.Pairs.Single();
+
+        var repair = await service.RepairPairAsync(pair, deleteOriginals: true, updateDatabase: true);
+
+        repair.Success.Should().BeTrue();
+        repair.DeletedOriginals.Should().BeTrue();
+        repair.OutputPath.Should().Be(pair.OutputPath);
+        File.Exists(pair.OutputPath).Should().BeTrue();
+        File.Exists(videoPath).Should().BeFalse();
+        File.Exists(audioPath).Should().BeFalse();
+        File.Exists(infoJson).Should().BeTrue("sidecar metadata must never be deleted");
+        repair.LinkedVideoId.Should().NotBeNull();
+
+        await using (var db = _contextFactory.CreateDbContext())
+        {
+            var video = await db.Videos.SingleAsync();
+            video.FilePath.Should().Be(pair.OutputPath);
+            video.Status.Should().Be(DownloadStatus.Complete);
+            video.Format.Should().Be("MP4");
+            video.FileSizeBytes.Should().BeGreaterThan(0);
+            video.ErrorMessage.Should().BeNull();
+            video.PartialFilePath.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task RepairPairAsync_WhenKeepOriginals_PreservesSplitFiles()
+    {
+        var videoPath = WriteBytes("Keep", "KeepMe.f137.mp4", 3000);
+        var audioPath = WriteBytes("Keep", "KeepMe.f140.m4a", 900);
+
+        var tool = new FakeSplitMediaTool();
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var pair = (await service.ScanAsync([_tempRoot], probeStreams: false)).Pairs.Single();
+
+        var repair = await service.RepairPairAsync(pair, deleteOriginals: false, updateDatabase: false);
+
+        repair.Success.Should().BeTrue();
+        repair.DeletedOriginals.Should().BeFalse();
+        File.Exists(pair.OutputPath).Should().BeTrue();
+        File.Exists(videoPath).Should().BeTrue();
+        File.Exists(audioPath).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RepairPairAsync_WhenMuxFails_CleansTempFileAndPreservesOriginals()
+    {
+        var videoPath = WriteBytes("Fail", "Broken.f137.mp4", 3000);
+        var audioPath = WriteBytes("Fail", "Broken.f140.m4a", 900);
+
+        var tool = new FakeSplitMediaTool { FailMuxWith = "Invalid data found when processing input" };
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var pair = (await service.ScanAsync([_tempRoot], probeStreams: false)).Pairs.Single();
+
+        var repair = await service.RepairPairAsync(pair, deleteOriginals: true, updateDatabase: true);
+
+        repair.Success.Should().BeFalse();
+        repair.ErrorMessage.Should().Contain("Invalid data");
+        File.Exists(videoPath).Should().BeTrue();
+        File.Exists(audioPath).Should().BeTrue();
+        File.Exists(pair.OutputPath).Should().BeFalse();
+        Directory.GetFiles(Path.GetDirectoryName(videoPath)!, "*.mio-merge-*").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RepairPairAsync_SameStem_ReplacesVideoSafelyViaBackup()
+    {
+        var videoPath = WriteBytes("Swap", "Talk.mp4", 4000);
+        var audioPath = WriteBytes("Swap", "Talk.m4a", 1200);
+
+        var tool = new FakeSplitMediaTool();
+        tool.Probes[videoPath] = new MediaStreamSummary(true, false, "h264", null, 1280, 720, TimeSpan.FromMinutes(2));
+        tool.Probes[audioPath] = new MediaStreamSummary(false, true, null, "aac", null, null, TimeSpan.FromMinutes(2));
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var pair = (await service.ScanAsync([_tempRoot], probeStreams: true)).Pairs.Single();
+
+        var repair = await service.RepairPairAsync(pair, deleteOriginals: true, updateDatabase: false);
+
+        repair.Success.Should().BeTrue();
+        File.Exists(videoPath).Should().BeTrue();
+        File.Exists(audioPath).Should().BeFalse();
+        Directory.GetFiles(Path.GetDirectoryName(videoPath)!, "*.mio-orig.bak").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ViewModel_ScansAndRepairsSelectedPairs_AndNotifiesLibraryChanged()
+    {
+        WriteBytes("VmTest", "ClipOne.f137.mp4", 4000);
+        WriteBytes("VmTest", "ClipOne.f140.m4a", 1000);
+        WriteBytes("VmTest", "ClipTwo.f137.mp4", 4000);
+        WriteBytes("VmTest", "ClipTwo.f140.m4a", 1000);
+        WriteBytes("VmTest", "ClipTwo.mp4", 5000); // already merged!
+
+        var tool = new FakeSplitMediaTool();
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var vm = new SplitDownloadRepairViewModel(service)
+        {
+            UseCustomFolder = true,
+            CustomFolderPath = _tempRoot,
+            ProbeStreams = false,
+            DeleteOriginals = true
+        };
+        var libraryChangedCount = 0;
+        vm.LibraryChanged += () => libraryChangedCount++;
+
+        await vm.ScanCommand.ExecuteAsync(null);
+
+        vm.Rows.Should().HaveCount(2);
+        vm.Rows.Single(r => r.Pair.BaseStem == "ClipOne").IsSelected.Should().BeTrue();
+        vm.Rows.Single(r => r.Pair.BaseStem == "ClipTwo").IsSelected.Should().BeFalse("pairs with an existing merged file default unchecked");
+
+        await vm.RepairSelectedCommand.ExecuteAsync(null);
+
+        vm.Rows.Single(r => r.Pair.BaseStem == "ClipOne").IsRepaired.Should().BeTrue();
+        libraryChangedCount.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task RealFfmpeg_EndToEnd_ProbesAndMergesSyntheticSplitStreams()
+    {
+        var realTool = new FfmpegSplitMediaTool(_logger);
+        if (!realTool.IsFFmpegAvailable(_settings.FFmpegPath))
+            return; // Skip gracefully on environments without ffmpeg installed
+
+        var ffmpeg = realTool.ResolveFFmpegExecutable(_settings.FFmpegPath)!;
+        var dir = Path.Combine(_tempRoot, "RealFfmpeg");
+        Directory.CreateDirectory(dir);
+        var videoFile = Path.Combine(dir, "Synthetic [syn12345678].f137.mp4");
+        var audioFile = Path.Combine(dir, "Synthetic [syn12345678].f140.m4a");
+
+        // Create 1-second video-only MP4 and 1-second audio-only M4A
+        await RunProcessAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=1", "-c:v", "libx264", "-an", videoFile]);
+        await RunProcessAsync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "aac", "-vn", audioFile]);
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, realTool);
+        var scan = await service.ScanAsync([dir], probeStreams: true);
+
+        scan.Pairs.Should().ContainSingle();
+        var pair = scan.Pairs[0];
+        pair.VideoPath.Should().Be(videoFile);
+        pair.AudioPath.Should().Be(audioFile);
+        pair.OutputExtension.Should().Be(".mp4");
+        pair.VideoProbe!.IsVideoOnly.Should().BeTrue();
+        pair.AudioProbe!.IsAudioOnly.Should().BeTrue();
+
+        var repair = await service.RepairPairAsync(pair, deleteOriginals: true, updateDatabase: false);
+
+        repair.Success.Should().BeTrue(repair.ErrorMessage);
+        File.Exists(pair.OutputPath).Should().BeTrue();
+        File.Exists(videoFile).Should().BeFalse();
+        File.Exists(audioFile).Should().BeFalse();
+
+        var mergedProbe = await realTool.ProbeAsync(pair.OutputPath, _settings.FFmpegPath);
+        mergedProbe.Should().NotBeNull();
+        mergedProbe!.HasBoth.Should().BeTrue();
+    }
+
+    private string WriteBytes(string subFolder, string fileName, int length)
+    {
+        var dir = Path.Combine(_tempRoot, subFolder);
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, fileName);
+        File.WriteAllBytes(path, new byte[length]);
+        return path;
+    }
+
+    private static async Task RunProcessAsync(string fileName, IReadOnlyList<string> args)
+    {
+        var psi = new ProcessStartInfo(fileName)
+        {
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var arg in args)
+            psi.ArgumentList.Add(arg);
+
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException($"Could not start {fileName}");
+        var stderr = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"{fileName} exited with {process.ExitCode}: {stderr}");
+    }
+
+    private sealed class TestDbContextFactory(DbContextOptions<MakeItOfflineDbContext> options) : IDbContextFactory<MakeItOfflineDbContext>
+    {
+        public MakeItOfflineDbContext CreateDbContext() => new(options);
+    }
+
+    private sealed class FakeSplitMediaTool : ISplitMediaTool
+    {
+        public bool Available { get; set; } = true;
+        public string? FailMuxWith { get; set; }
+        public Dictionary<string, MediaStreamSummary> Probes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool IsFFmpegAvailable(string? configuredFFmpegPath) => Available;
+        public string? ResolveFFmpegExecutable(string? configuredFFmpegPath) => Available ? "ffmpeg" : null;
+        public string? ResolveFFprobeExecutable(string? configuredFFmpegPath) => Available ? "ffprobe" : null;
+
+        public Task<MediaStreamSummary?> ProbeAsync(string filePath, string? configuredFFmpegPath, CancellationToken cancellationToken = default)
+        {
+            if (Probes.TryGetValue(filePath, out var summary))
+                return Task.FromResult<MediaStreamSummary?>(summary);
+            if (filePath.Contains(".mio-merge-", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult<MediaStreamSummary?>(new MediaStreamSummary(true, true, "h264", "aac", 1920, 1080, TimeSpan.FromMinutes(1)));
+            return Task.FromResult<MediaStreamSummary?>(null);
+        }
+
+        public Task<SplitMuxResult> MuxAsync(
+            string videoPath,
+            string audioPath,
+            string outputPath,
+            string? configuredFFmpegPath,
+            CancellationToken cancellationToken = default)
+        {
+            if (!string.IsNullOrEmpty(FailMuxWith))
+            {
+                // Simulate ffmpeg leaving a partial temp file before failing
+                File.WriteAllBytes(outputPath, [1, 2, 3]);
+                return Task.FromResult(new SplitMuxResult(false, FailMuxWith, "ffmpeg -i ..."));
+            }
+
+            var vBytes = File.ReadAllBytes(videoPath);
+            var aBytes = File.ReadAllBytes(audioPath);
+            var combined = new byte[vBytes.Length + aBytes.Length];
+            Buffer.BlockCopy(vBytes, 0, combined, 0, vBytes.Length);
+            Buffer.BlockCopy(aBytes, 0, combined, vBytes.Length, aBytes.Length);
+            File.WriteAllBytes(outputPath, combined);
+            return Task.FromResult(new SplitMuxResult(true, null, "ffmpeg -c copy"));
+        }
+    }
+}

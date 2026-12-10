@@ -171,4 +171,34 @@ public sealed class ToolTests(AppFixture app) : IAsyncLifetime
             await app.TryRunAsync("click", "Cinema Vault (A)");
         }
     }
+
+    [Fact]
+    public async Task RepairSplitDownloads_ShouldFindSplitPairsAndCloseCleanly()
+    {
+        var splitDir = Path.Combine(app.Downloads, "_e2e_split_test");
+        Directory.CreateDirectory(splitDir);
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(splitDir, "Split Demo.f137.mp4"), new byte[2048]);
+            await File.WriteAllBytesAsync(Path.Combine(splitDir, "Split Demo.f140.m4a"), new byte[1024]);
+
+            await app.RunAsync("click", "button:Repair Split");
+            await app.RunAsync("wait", "text:Split Demo", "--timeout", "30");
+            var text = await app.RunAsync("text");
+            text.Should().Contain("Split Demo");
+            text.Should().Contain("Repair Selected (1)");
+            await app.RunAsync("click", "button:Close");
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(splitDir))
+                    Directory.Delete(splitDir, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
 }
