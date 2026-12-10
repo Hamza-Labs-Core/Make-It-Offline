@@ -1646,13 +1646,17 @@ public partial class LibraryViewModel : ViewModelBase
             var videoIds = SelectedVideos.Select(v => v.Id).ToList();
             var exportedCount = await _batchOperationService.ExportMetadataAsync(videoIds, exportPath, progress);
 
-            _logger.LogInformation("Batch export completed: {ExportedCount} videos exported", exportedCount);
+            _logger.LogInformation("Batch export completed: {ExportedCount} videos exported to {ExportPath}", exportedCount, exportPath);
             SelectedVideos.Clear();
+            IsActionError = false;
+            ActionResult = $"Exported {exportedCount} video{(exportedCount == 1 ? "" : "s")} to {System.IO.Path.GetFileName(exportPath)}.";
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error exporting videos");
             BatchOperationStatus = "Export failed";
+            IsActionError = true;
+            ActionResult = $"Export failed: {ex.Message}";
         }
         finally
         {

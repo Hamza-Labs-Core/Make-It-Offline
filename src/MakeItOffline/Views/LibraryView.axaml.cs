@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MakeItOffline.Avalonia.Models.Data;
 using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
@@ -108,6 +109,34 @@ public partial class LibraryView : UserControl
     private async void PlayAllVideos(object? sender, RoutedEventArgs e)
     {
         await PlayCurrentViewQueueAsync(shuffle: false);
+    }
+
+    private async void ExportSelectedVideos(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (DataContext is not LibraryViewModel library || library.SelectedCount == 0 || TopLevel.GetTopLevel(this) is not TopLevel topLevel)
+                return;
+
+            var path = await FilePickers.PickSaveFileAsync(topLevel, new FilePickerSaveOptions
+            {
+                Title = "Export selected videos metadata",
+                SuggestedFileName = "selected-videos.json",
+                DefaultExtension = "json",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("JSON files") { Patterns = ["*.json"] }
+                ]
+            });
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                await library.ExportSelectedCommand.ExecuteAsync(path);
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "Failed to export selected videos");
+        }
     }
 
     private async void ShuffleAllVideos(object? sender, RoutedEventArgs e)

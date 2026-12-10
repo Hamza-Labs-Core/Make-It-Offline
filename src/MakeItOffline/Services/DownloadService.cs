@@ -1130,7 +1130,7 @@ public partial class DownloadService
     /// <summary>
     /// Build yt-dlp options from a download profile with optional URL for credential lookup
     /// </summary>
-    private OptionSet BuildOptionsFromProfile(DownloadProfile? profile, string? url)
+    internal OptionSet BuildOptionsFromProfile(DownloadProfile? profile, string? url)
     {
         var options = new OptionSet
         {
@@ -1155,6 +1155,12 @@ public partial class DownloadService
         if (_settings.Download?.WriteDescription ?? true)
         {
             options.WriteDescription = true;
+        }
+
+        if (_settings.Download?.WriteComments == true)
+        {
+            options.WriteInfoJson = true;
+            options.AddCustomOption("--write-comments", true);
         }
 
         ApplySubtitleArgs(options, GetSubtitleOptionsFromSettings(profile));

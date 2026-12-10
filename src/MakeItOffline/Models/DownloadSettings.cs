@@ -74,6 +74,12 @@ public class DownloadSettings
     public bool WriteDescription { get; set; } = true;
 
     /// <summary>
+    /// Save video comments inside the .info.json file (<c>--write-comments</c>).
+    /// Default: false (can be slow on videos with many comments).
+    /// </summary>
+    public bool WriteComments { get; set; } = false;
+
+    /// <summary>
     /// The old "Save subtitles (all creator-made languages)" switch. Downloads no longer read it: Settings → Subtitles
     /// (<see cref="AppSettings.Subtitle"/>) is the one choice. It is read once to move an old choice over
     /// (<see cref="AppSettings.MigrateSubtitleChoices"/>) and is written as a copy of "Save subtitles", so older
