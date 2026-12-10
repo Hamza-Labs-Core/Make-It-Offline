@@ -184,6 +184,10 @@
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveChannelFromLibraryFolderCommand}"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding LibraryFolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <MenuItem Header="{Binding FavoriteMenuHeader}"
+                              ToolTip.Tip="New videos from favourite channels are automatically marked as favourites"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ToggleChannelFavoriteCommand}"
+                              CommandParameter="{Binding}" />
                     <MenuItem Header="Auto-delete…"
                               ToolTip.Tip="Delete old downloaded files of this channel every day"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AutoDeleteChannelCommand}"
@@ -228,6 +232,12 @@
 
                 <!-- Channel Name -->
                 <DockPanel Grid.Column="1">
+                  <TextBlock DockPanel.Dock="Right" Text="★" FontSize="11" Margin="4,0,0,0"
+                             VerticalAlignment="Center"
+                             IsVisible="{Binding IsFavorite}"
+                             Foreground="{DynamicResource WarningBrush}"
+                             ToolTip.Tip="Favourite channel (new videos are automatically marked as favourites)"
+                             AutomationProperties.Name="Favourite channel" />
                   <TextBlock DockPanel.Dock="Right" Text="auto-delete" FontSize="10" Margin="4,0,0,0"
                              VerticalAlignment="Center"
                              IsVisible="{Binding AutoDelete}"
