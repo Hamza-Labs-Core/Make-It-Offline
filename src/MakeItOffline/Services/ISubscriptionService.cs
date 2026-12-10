@@ -54,6 +54,16 @@ public interface ISubscriptionService
     /// <exception cref="ArgumentException">The profile does not exist.</exception>
     Task SetPlaylistDownloadProfileAsync(int playlistId, int? profileId);
 
+    /// <summary>
+    /// Sets the custom download folder for a channel (may be shared with other channels); null or blank follows default.
+    /// </summary>
+    Task SetChannelDownloadFolderAsync(int channelId, string? downloadFolder);
+
+    /// <summary>
+    /// Sets the custom download folder for a playlist (may be shared with other playlists/channels); null or blank follows default.
+    /// </summary>
+    Task SetPlaylistDownloadFolderAsync(int playlistId, string? downloadFolder);
+
     // Many at once (imports and several pasted addresses)
 
     /// <summary>

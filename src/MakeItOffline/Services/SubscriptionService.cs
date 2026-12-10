@@ -393,6 +393,34 @@ public class SubscriptionService : ISubscriptionService
             playlistId, profileId?.ToString() ?? "none (Settings)");
     }
 
+    public async Task SetChannelDownloadFolderAsync(int channelId, string? downloadFolder)
+    {
+        var normalized = ValidateDownloadFolder(downloadFolder);
+        await _channelRepository.SetDownloadFolderAsync(channelId, normalized);
+        _logger.LogInformation("Channel download folder set: ChannelId={ChannelId}, Folder={Folder}",
+            channelId, normalized ?? "(default)");
+    }
+
+    public async Task SetPlaylistDownloadFolderAsync(int playlistId, string? downloadFolder)
+    {
+        var normalized = ValidateDownloadFolder(downloadFolder);
+        await _playlistRepository.SetDownloadFolderAsync(playlistId, normalized);
+        _logger.LogInformation("Playlist download folder set: PlaylistId={PlaylistId}, Folder={Folder}",
+            playlistId, normalized ?? "(default)");
+    }
+
+    private static string? ValidateDownloadFolder(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+            return null;
+
+        var trimmed = folder.Trim().Trim('"');
+        if (trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+            throw new ArgumentException("The download folder path contains invalid characters.", nameof(folder));
+
+        return trimmed;
+    }
+
     #region Channel Operations
 
     public Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false)

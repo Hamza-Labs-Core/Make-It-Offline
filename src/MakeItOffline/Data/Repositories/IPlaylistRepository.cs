@@ -36,6 +36,9 @@ public interface IPlaylistRepository
     /// <exception cref="ArgumentException">The profile does not exist.</exception>
     /// <exception cref="InvalidOperationException">The playlist does not exist.</exception>
     Task SetDownloadProfileAsync(int playlistId, int? profileId);
+
+    /// <summary>Sets or clears a playlist's custom download folder; null follows the default library folder.</summary>
+    Task SetDownloadFolderAsync(int playlistId, string? downloadFolder);
     Task<Playlist?> GetAutoDownloadPlaylistForVideoAsync(int videoId);
 
     /// <summary>

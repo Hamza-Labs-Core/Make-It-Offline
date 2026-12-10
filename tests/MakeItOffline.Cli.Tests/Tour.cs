@@ -665,6 +665,10 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("vm", "set", "Subscriptions.EditProfileError", "Example");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
+        await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Download folder…");
+        await DoAsync("vm", "set", "Subscriptions.EditDownloadFolderError", "Example");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
         await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Details…");
         await LookAsync();
         await DoAsync("click", "button:Close");

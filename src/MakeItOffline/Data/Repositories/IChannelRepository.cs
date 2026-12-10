@@ -43,6 +43,9 @@ public interface IChannelRepository
     /// <exception cref="InvalidOperationException">The channel does not exist.</exception>
     Task SetDownloadProfileAsync(int channelId, int? profileId);
 
+    /// <summary>Sets or clears a channel's custom download folder; null follows the default library folder.</summary>
+    Task SetDownloadFolderAsync(int channelId, string? downloadFolder);
+
     /// <summary>
     /// Number of videos per channel ID. Channels without videos are left out.
     /// </summary>
