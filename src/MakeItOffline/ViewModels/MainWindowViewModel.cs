@@ -122,6 +122,42 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private string _newDownloadUrl = string.Empty;
 
+    public ObservableCollection<VideoFormatEntry> AvailableVideoFormats { get; } = new();
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ListFormatsCommand))]
+    private bool _isListingFormats;
+
+    [ObservableProperty]
+    private string? _formatListStatus;
+
+    private bool CanListFormats => !IsListingFormats;
+
+    [RelayCommand(CanExecute = nameof(CanListFormats))]
+    private async Task ListFormatsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(NewDownloadUrl))
+        {
+            FormatListStatus = "Enter a video URL first.";
+            return;
+        }
+
+        IsListingFormats = true;
+        FormatListStatus = "Fetching available formats…";
+        AvailableVideoFormats.Clear();
+        try
+        {
+            var (formats, error) = await FormatListingService.ListFormatsAsync(NewDownloadUrl, Settings);
+            foreach (var f in formats)
+                AvailableVideoFormats.Add(f);
+            FormatListStatus = error ?? $"Found {formats.Count} available format{(formats.Count == 1 ? "" : "s")}.";
+        }
+        finally
+        {
+            IsListingFormats = false;
+        }
+    }
+
     public List<string> AvailableVpnRoutes => VpnRoutes.Choices(Settings.VpnGateways);
 
     [ObservableProperty]
@@ -486,6 +522,15 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool IsTrayMissing => Settings.Window.ShowTrayIcon && !TrayViewModel.IsTrayAvailable && !SystemShell.IsSuppressed
                                  && App.ServiceProvider != null;
 
+    private void ObserveWindowSettings()
+    {
+        Settings.Window.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Models.WindowSettings.StartWithSystem))
+                StartupRegistrationService.Apply(Settings.Window.StartWithSystem);
+        };
+    }
+
     /// <summary>The Site logins part of Settings.</summary>
     public ViewModels.Settings.SiteLoginsViewModel SiteLogins { get; private set; } = null!;
 
@@ -612,6 +657,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
         DatabaseMaintenance = new ViewModels.Settings.DatabaseMaintenanceViewModel(_contextFactory);
+        ObserveWindowSettings();
         InitializeSiteLogins(contextFactory);
         Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
             App.ServiceProvider?.GetService<IAutoDeleteService>() ?? new AutoDeleteService(_contextFactory, () => Settings),
@@ -720,6 +766,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SettingsScreen = CreateSettingsScreen();
         SearchIndex = new ViewModels.Settings.SearchIndexSettingsViewModel(_contextFactory);
         DatabaseMaintenance = new ViewModels.Settings.DatabaseMaintenanceViewModel(_contextFactory);
+        ObserveWindowSettings();
         InitializeSiteLogins(_contextFactory);
         Storage = new ViewModels.Settings.StorageSettingsViewModel(() => Settings, new StorageOverview(_contextFactory),
             new AutoDeleteService(_contextFactory, () => Settings));
@@ -1007,6 +1054,8 @@ public partial class MainWindowViewModel : ViewModelBase
         ClipEndTime = string.Empty;
         ClipRangeError = null;
         ProfileChoicesLoaded = LoadProfileChoicesAsync();
+        AvailableVideoFormats.Clear();
+        FormatListStatus = null;
         IsAddDownloadDialogOpen = true;
         NewDownloadUrl = url?.Trim() ?? string.Empty;
     }
@@ -1070,6 +1119,8 @@ public partial class MainWindowViewModel : ViewModelBase
         ClipStartTime = string.Empty;
         ClipEndTime = string.Empty;
         ClipRangeError = null;
+        AvailableVideoFormats.Clear();
+        FormatListStatus = null;
     }
 
     [RelayCommand]

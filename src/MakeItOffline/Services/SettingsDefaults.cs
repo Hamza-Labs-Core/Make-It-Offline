@@ -24,6 +24,9 @@ public static class SettingsDefaults
                 settings.Theme = defaults.Theme;
                 settings.DarkMode = defaults.DarkMode;
                 settings.UiLayout = defaults.UiLayout;
+                settings.ConfirmBeforeDeleteVideo = defaults.ConfirmBeforeDeleteVideo;
+                settings.ConfirmBeforeRemoveChannel = defaults.ConfirmBeforeRemoveChannel;
+                settings.ConfirmBeforeClearQueue = defaults.ConfirmBeforeClearQueue;
                 ResetClipboard(settings.ClipboardMonitor, defaults.ClipboardMonitor);
                 ResetWindow(settings.Window, defaults.Window);
                 ResetNotifications(settings.Notifications, defaults.Notifications);
@@ -147,6 +150,7 @@ public static class SettingsDefaults
         target.ShowTrayIcon = defaults.ShowTrayIcon;
         target.MinimizeToTray = defaults.MinimizeToTray;
         target.CloseToTray = defaults.CloseToTray;
+        target.StartWithSystem = defaults.StartWithSystem;
     }
 
     private static void ResetNotifications(NotificationSettings target, NotificationSettings defaults)

@@ -208,6 +208,9 @@ public partial class LibraryViewModel : ViewModelBase
     [ObservableProperty]
     private FolderTreeViewModel? _folderTreeViewModel;
 
+    /// <summary>FFmpeg format conversion modal for a downloaded Library video.</summary>
+    public ConvertVideoDialogViewModel ConvertDialog { get; }
+
     // Channel sidebar properties
     [ObservableProperty]
     private ObservableCollection<Channel> _channels = new();
@@ -283,6 +286,9 @@ public partial class LibraryViewModel : ViewModelBase
         _tagRepository = tagRepository ?? new TagRepository(_contextFactory);
         _collectionRepository = collectionRepository ?? new CollectionRepository(_contextFactory);
         FolderTreeViewModel = new FolderTreeViewModel(folderRepository);
+        ConvertDialog = new ConvertVideoDialogViewModel(() =>
+            App.ServiceProvider?.GetService<IConversionService>()
+            ?? new ConversionService(_settings ?? new AppSettings(), _videoRepository, _logger));
         FolderTreeViewModel.SelectedFolderChanged += OnLibraryFolderChosen;
         FolderTreeViewModel.SourceChosen += OnLibraryFolderSourceChosen;
         FolderTreeViewModel.ContentChanged += (_, _) => _ = LoadPageAsync(CurrentPage);
@@ -1107,12 +1113,23 @@ public partial class LibraryViewModel : ViewModelBase
     public bool IsDeleteConfirmOpen => VideoPendingDelete != null;
 
     /// <summary>
-    /// Ask before removing a video: it cannot be undone.
+    /// Ask before removing a video unless confirmation prompts for video removal are disabled in Settings.
     /// </summary>
     [RelayCommand]
-    private void RequestDeleteVideo(Video? video)
+    private async Task RequestDeleteVideoAsync(Video? video)
     {
-        VideoPendingDelete = video ?? SelectedVideo;
+        var target = video ?? SelectedVideo;
+        if (target == null)
+            return;
+
+        if (_settings?.ConfirmBeforeDeleteVideo != false)
+        {
+            VideoPendingDelete = target;
+            return;
+        }
+
+        _logger.LogInformation("Removing video from library (confirmation skipped): {VideoId} {Title}", target.Id, target.Title);
+        await DeleteVideoAsync(target);
     }
 
     [RelayCommand]
@@ -1140,11 +1157,48 @@ public partial class LibraryViewModel : ViewModelBase
 
     public bool IsRemoveChannelConfirmOpen => ChannelPendingRemoval != null;
 
-    /// <summary>Ask before removing a channel from the library: it cannot be undone.</summary>
+    /// <summary>Ask before removing a channel from the library unless confirmation prompts are disabled in Settings.</summary>
     [RelayCommand]
-    private void RequestRemoveChannel(Channel? channel)
+    private async Task RequestRemoveChannelAsync(Channel? channel)
     {
-        ChannelPendingRemoval = channel;
+        if (channel == null)
+            return;
+
+        if (_settings?.ConfirmBeforeRemoveChannel != false)
+        {
+            ChannelPendingRemoval = channel;
+            return;
+        }
+
+        _logger.LogInformation("Removing channel from library (confirmation skipped): {ChannelId} {Name}", channel.Id, channel.Name);
+        await RemoveChannelCoreAsync(channel);
+    }
+
+    /// <summary>
+    /// Marks or unmarks a channel as a favourite so new videos from it are automatically marked as favourites.
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleChannelFavoriteAsync(Channel? channel)
+    {
+        if (channel == null)
+            return;
+
+        var next = !channel.IsFavorite;
+        try
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            await context.Channels
+                .Where(c => c.Id == channel.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsFavorite, next));
+
+            channel.IsFavorite = next;
+            _logger.LogInformation("Channel favourite toggled from Library: ChannelId={ChannelId}, Name={Name}, IsFavorite={IsFavorite}",
+                channel.Id, channel.Name, next);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to toggle favourite state for channel {ChannelId}", channel.Id);
+        }
     }
 
     [RelayCommand]
@@ -1165,6 +1219,11 @@ public partial class LibraryViewModel : ViewModelBase
             return;
 
         _logger.LogInformation("Removing channel from library: {ChannelId} {Name}", channel.Id, channel.Name);
+        await RemoveChannelCoreAsync(channel);
+    }
+
+    private async Task RemoveChannelCoreAsync(Channel channel)
+    {
         try
         {
             await new LibraryRemoval(_contextFactory, _logger).RemoveChannelAsync(channel.Id);
@@ -1680,6 +1739,13 @@ public partial class LibraryViewModel : ViewModelBase
     {
         ActionResult = null;
         IsActionError = false;
+    }
+
+    /// <summary>Opens the FFmpeg format conversion dialog for a downloaded video.</summary>
+    [RelayCommand]
+    private void OpenConvertVideo(Video? video)
+    {
+        ConvertDialog.Open(video);
     }
 
     [RelayCommand(CanExecute = nameof(CanExecuteBatchOperation))]

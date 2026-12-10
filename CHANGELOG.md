@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.31-beta] - 2026-12-10
+
+### Added
+- **Mark Videos / Channel as Downloaded or Not Downloaded (`Library`)**:
+  - Added single-video context menu actions, multi-select batch actions, and channel sidebar actions to mark videos as downloaded (`Complete`) or not downloaded (`Queued`) without re-running downloads.
+- **Queue → Errors Tab**:
+  - Added an **Errors** tab in **Queue** aggregating failed downloads and failed operations (channel/playlist checks, maintenance, conversions) with per-item Retry, Copy error details, and Clear Errors actions.
+- **CSV & Plain-Text URL List Export (`Settings → Library & storage`)**:
+  - Extended **Export Data** to support exporting the library as a RFC-4180 **CSV** spreadsheet or a plain-text **URL list** (`.txt`, one URL per line) in addition to JSON.
+
 ## [0.3.30-beta] - 2026-12-10
 
 ### Added

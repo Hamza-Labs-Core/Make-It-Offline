@@ -3,6 +3,7 @@
         xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
         xmlns:views="using:MakeItOffline.Avalonia.Views"
         xmlns:models="using:MakeItOffline.Avalonia.Models"
+        xmlns:services="using:MakeItOffline.Avalonia.Services"
         xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
         xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -415,12 +416,48 @@
                     <StackPanel Margin="18" Spacing="12">
                         <StackPanel Spacing="5">
                             <TextBlock Text="Video or Playlist URL" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBox x:Name="AddDownloadUrlBox"
-                                    Text="{Binding NewDownloadUrl}"
-                                    AutomationProperties.Name="URL"
-                                    Watermark="https://www.youtube.com/watch?v=..."
-                                    Classes="DarkTextBox"
-                                    Height="34" FontSize="12"/>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <TextBox x:Name="AddDownloadUrlBox"
+                                        Grid.Column="0"
+                                        Text="{Binding NewDownloadUrl}"
+                                        AutomationProperties.Name="URL"
+                                        Watermark="https://www.youtube.com/watch?v=..."
+                                        Classes="DarkTextBox"
+                                        Height="34" FontSize="12"/>
+                                <Button Grid.Column="1"
+                                        Content="List Formats"
+                                        Classes="SecondaryButton"
+                                        Command="{Binding ListFormatsCommand}"
+                                        Height="34" FontSize="12" Padding="10,4"
+                                        ToolTip.Tip="Inspect available video and audio formats with yt-dlp --list-formats"
+                                        AutomationProperties.Name="List available formats"/>
+                            </Grid>
+                            <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsListingFormats}"/>
+                            <TextBlock Text="{Binding FormatListStatus}" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       IsVisible="{Binding FormatListStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                            <Border Background="{DynamicResource AppBackgroundBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="8"
+                                    MaxHeight="150"
+                                    IsVisible="{Binding AvailableVideoFormats.Count}">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding AvailableVideoFormats}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="services:VideoFormatEntry">
+                                                <TextBlock Text="{Binding Summary}"
+                                                           FontFamily="Cascadia Mono, Consolas, monospace"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           Margin="0,1"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
 
                         <StackPanel Spacing="5">

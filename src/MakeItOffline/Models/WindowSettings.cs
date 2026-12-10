@@ -22,4 +22,8 @@ public partial class WindowSettings : ObservableObject
     /// <summary>The one-time notice that the app is still running in the tray has been shown.</summary>
     [ObservableProperty]
     private bool _trayNoticeShown;
+
+    /// <summary>Launch Make-It-Offline automatically when signing in to the operating system.</summary>
+    [ObservableProperty]
+    private bool _startWithSystem;
 }
