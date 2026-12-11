@@ -25,13 +25,48 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
-    <!-- System views in the Library section of the sidebar -->
+    <!-- Horizontal system-view pills in Tier 2 of the Library header -->
     <Style Selector="Button.SystemView">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="99" />
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="MinHeight" Value="25" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.SystemView:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverStateBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
     <Style Selector="Button.SystemView.Selected">
-      <Setter Property="Background" Value="{DynamicResource ControlBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- Inline workspace Organizer drawer tabs -->
+    <Style Selector="Button.OrganizerTab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="CornerRadius" Value="4,4,0,0" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.OrganizerTab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverStateBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.OrganizerTab.Active">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </UserControl.Styles>
@@ -42,345 +77,303 @@
 
   <!-- Main layout with sidebar toggle -->
   <Grid ColumnDefinitions="Auto,Auto,*">
-    <!-- Left Sidebar (Unified Navigation Rail in Cinema Vault A + System Views & Channels) - Resizable -->
+    <!-- Left Sidebar (Libraries ONLY: Channels + standalone Playlists, full height with top search) - Resizable -->
     <Border Grid.Column="0"
             x:Name="SidebarPanel"
             Classes="SidebarRail"
-            Width="228"
-            MinWidth="170"
-            MaxWidth="380"
+            Width="236"
+            MinWidth="180"
+            MaxWidth="400"
             IsVisible="{Binding IsSidebarVisible}">
-      <!-- The whole sidebar scrolls when its sections hold more than the window; the channel list scrolls on its own -->
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-      <DockPanel Margin="10,12">
-      <!-- Primary Navigation inside Unified Rail (Direction A: Cinema Vault) -->
-      <StackPanel DockPanel.Dock="Top"
-                  Spacing="2"
-                  Margin="0,0,0,8"
-                  IsVisible="{Binding ShowUnifiedRailNav}">
-        <Button Classes="RailNavButton Active"
-                Padding="8,5" MinHeight="30"
-                AutomationProperties.Name="Library"
-                IsEnabled="False"
-                Command="{Binding NavigateToShellSectionCommand}"
-                CommandParameter="Library">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-            <PathIcon Grid.Column="0" Data="{StaticResource IconLibrary}" Width="15" Height="15"
-                      Foreground="{DynamicResource AccentBrush}"/>
-            <TextBlock Grid.Column="1" Text="Library" VerticalAlignment="Center"/>
-          </Grid>
-        </Button>
-        <Button Classes="RailNavButton"
-                Padding="8,5" MinHeight="30"
-                AutomationProperties.Name="Queue"
-                Command="{Binding NavigateToShellSectionCommand}"
-                CommandParameter="Queue">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-            <PathIcon Grid.Column="0" Data="{StaticResource IconQueue}" Width="15" Height="15"/>
-            <TextBlock Grid.Column="1" Text="Queue" VerticalAlignment="Center"/>
-            <Border Grid.Column="2" Classes="CountPill Live" IsVisible="{Binding HasShellActiveQueueCount}">
-              <TextBlock Text="{Binding ShellActiveQueueCount}"/>
-            </Border>
-          </Grid>
-        </Button>
-        <Button Classes="RailNavButton"
-                Padding="8,5" MinHeight="30"
-                AutomationProperties.Name="Subscriptions"
-                Command="{Binding NavigateToShellSectionCommand}"
-                CommandParameter="Subscriptions">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-            <PathIcon Grid.Column="0" Data="{StaticResource IconSubscriptions}" Width="15" Height="15"/>
-            <TextBlock Grid.Column="1" Text="Subscriptions" VerticalAlignment="Center"/>
-            <Border Grid.Column="2" Classes="CountPill"
-                    IsVisible="{Binding ShellSubscriptionsCount, Converter={StaticResource GreaterThanZeroConverter}}">
-              <TextBlock Text="{Binding ShellSubscriptionsCount}"/>
-            </Border>
-          </Grid>
-        </Button>
-        <Separator Margin="6,5,6,0"/>
-      </StackPanel>
-      <!-- Library section: system views like Tartube's system folders, with counts -->
-      <Expander DockPanel.Dock="Top"
-                x:Name="SystemViewsSection"
-                Header="Library"
-                IsExpanded="{Binding IsSystemViewsSectionOpen}"
-                ToolTip.Tip="New, watch later, bookmarks and other views of the whole library"
-                HorizontalAlignment="Stretch"
-                Margin="0,0,0,8"
-                Padding="2">
-        <StackPanel Spacing="1">
-          <ItemsControl ItemsSource="{Binding SystemViews}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:SystemViewItem">
-                <Button Classes="SystemView"
-                        Classes.Selected="{Binding IsSelected}"
-                        Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ShowSystemViewCommand}"
-                        CommandParameter="{Binding Show}"
-                        AutomationProperties.Name="{Binding AutomationName}"
-                        ToolTip.Tip="{Binding Tip}"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Stretch"
-                        Padding="8,4">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="1" Text="{Binding Count}" Classes="Meta" Margin="8,0,0,0" />
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Button Content="Mark all as not new"
-                  Command="{Binding MarkAllNotNewCommand}"
-                  IsVisible="{Binding CanMarkAllNotNew}"
-                  ToolTip.Tip="Every new video in this list stops being new"
-                  HorizontalAlignment="Left"
-                  Margin="8,4,0,0" />
-          <Button Content="Check missing files"
-                  Command="{Binding CheckMissingVideosCommand}"
-                  IsVisible="{Binding IsMissingView}"
-                  IsEnabled="{Binding !IsCheckingMissingFiles}"
-                  ToolTip.Tip="Scan downloaded videos in parallel for missing local files and unavailable online errors"
-                  AutomationProperties.Name="Check missing files"
-                  HorizontalAlignment="Left"
-                  Margin="8,4,0,0" />
+      <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="10,10">
+        <!-- Row 0: Primary Navigation inside Unified Rail (Direction A: Cinema Vault) -->
+        <StackPanel Grid.Row="0"
+                    Spacing="2"
+                    Margin="0,0,0,8"
+                    IsVisible="{Binding ShowUnifiedRailNav}">
+          <Button Classes="RailNavButton Active"
+                  Padding="8,5" MinHeight="28"
+                  AutomationProperties.Name="Library"
+                  IsEnabled="False"
+                  Command="{Binding NavigateToShellSectionCommand}"
+                  CommandParameter="Library">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <PathIcon Grid.Column="0" Data="{StaticResource IconLibrary}" Width="14" Height="14"
+                        Foreground="{DynamicResource AccentBrush}"/>
+              <TextBlock Grid.Column="1" Text="Library" FontSize="12.5" VerticalAlignment="Center"/>
+            </Grid>
+          </Button>
+          <Button Classes="RailNavButton"
+                  Padding="8,5" MinHeight="28"
+                  AutomationProperties.Name="Queue"
+                  Command="{Binding NavigateToShellSectionCommand}"
+                  CommandParameter="Queue">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <PathIcon Grid.Column="0" Data="{StaticResource IconQueue}" Width="14" Height="14"/>
+              <TextBlock Grid.Column="1" Text="Queue" FontSize="12.5" VerticalAlignment="Center"/>
+              <Border Grid.Column="2" Classes="CountPill Live" IsVisible="{Binding HasShellActiveQueueCount}">
+                <TextBlock Text="{Binding ShellActiveQueueCount}"/>
+              </Border>
+            </Grid>
+          </Button>
+          <Button Classes="RailNavButton"
+                  Padding="8,5" MinHeight="28"
+                  AutomationProperties.Name="Subscriptions"
+                  Command="{Binding NavigateToShellSectionCommand}"
+                  CommandParameter="Subscriptions">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <PathIcon Grid.Column="0" Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
+              <TextBlock Grid.Column="1" Text="Subscriptions" FontSize="12.5" VerticalAlignment="Center"/>
+              <Border Grid.Column="2" Classes="CountPill"
+                      IsVisible="{Binding ShellSubscriptionsCount, Converter={StaticResource GreaterThanZeroConverter}}">
+                <TextBlock Text="{Binding ShellSubscriptionsCount}"/>
+              </Border>
+            </Grid>
+          </Button>
+          <Separator Margin="4,6,4,0"/>
         </StackPanel>
-      </Expander>
-      <Grid RowDefinitions="Auto,Auto,Auto,Auto">
-        <!-- Header -->
-        <TextBlock Grid.Row="0"
-                   Text="Channels"
-                   Classes="SectionHeader"
-                   Margin="6,4,0,8" />
 
-        <!-- All Videos button (show when channel selected) -->
-        <Button Grid.Row="1"
-                Command="{Binding ClearChannelFilterCommand}"
-                AutomationProperties.Name="All Videos"
-                HorizontalAlignment="Stretch"
-                HorizontalContentAlignment="Left"
-                Margin="0,0,0,4"
-                Padding="8,6"
-                IsVisible="{Binding IsFilteredBySource}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <PathIcon Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"
-                      Width="14" Height="14" />
-            <TextBlock Text="All Videos" FontWeight="Medium" />
-            <TextBlock Text="{Binding SourceName}"
-                       Classes="Meta"
-                       TextTrimming="CharacterEllipsis"
-                       IsVisible="{Binding SourceName, Converter={x:Static ObjectConverters.IsNotNull}}" />
-          </StackPanel>
-        </Button>
+        <!-- Row 1: Top Search for Libraries + All Videos button -->
+        <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+            <TextBox Grid.Column="0"
+                     x:Name="LibrarySidebarSearchBox"
+                     AutomationProperties.Name="Filter libraries"
+                     Text="{Binding LibrarySidebarSearchQuery}"
+                     Watermark="Filter libraries…"
+                     MinHeight="28" Height="28" FontSize="12" Padding="8,4" />
+            <Button Grid.Column="1"
+                    Classes="SmallIconButton"
+                    Width="26" Height="26"
+                    Command="{Binding ClearLibrarySidebarSearchCommand}"
+                    IsVisible="{Binding HasLibrarySidebarSearchQuery}"
+                    ToolTip.Tip="Clear library filter"
+                    AutomationProperties.Name="Clear library filter">
+              <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="10" Height="10"/>
+            </Button>
+          </Grid>
 
-        <!-- Channel List -->
-        <ListBox Grid.Row="2"
-                 MaxHeight="320"
-                 ItemsSource="{Binding Channels}"
-                 SelectedItem="{Binding SelectedChannel}"
-                 Background="Transparent"
-                 BorderThickness="0"
-                 Padding="0">
-          <ListBox.ItemTemplate>
-            <DataTemplate DataType="models:Channel">
-              <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,4" Background="Transparent">
-                <Grid.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="Add channel to library folder…"
-                              ToolTip.Tip="All of its videos show in the library folder, also ones downloaded later. Files on disk are not moved."
-                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestAddChannelToLibraryFolderCommand}"
-                              CommandParameter="{Binding}" />
-                    <MenuItem Header="Remove channel from library folder"
-                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveChannelFromLibraryFolderCommand}"
-                              CommandParameter="{Binding}"
-                              IsEnabled="{Binding LibraryFolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                    <MenuItem Header="{Binding FavoriteMenuHeader}"
-                              ToolTip.Tip="New videos from favourite channels are automatically marked as favourites"
-                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ToggleChannelFavoriteCommand}"
-                              CommandParameter="{Binding}" />
-                    <MenuItem Header="Auto-delete…"
-                              ToolTip.Tip="Delete old downloaded files of this channel every day"
-                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AutoDeleteChannelCommand}"
-                              CommandParameter="{Binding}" />
-                    <MenuItem Header="Mark all as downloaded"
-                              ToolTip.Tip="Mark all undownloaded videos of this channel as downloaded without modifying files on disk"
-                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkChannelDownloadedCommand}"
-                              CommandParameter="{Binding}" />
-                    <Separator />
-                    <MenuItem Header="Remove from library…"
-                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestRemoveChannelCommand}"
-                              CommandParameter="{Binding}" />
-                  </ContextMenu>
-                </Grid.ContextMenu>
-                <!-- Channel Thumbnail - simplified to avoid icon change issues -->
-                <Border Grid.Column="0"
-                        Width="32"
-                        Height="32"
-                        CornerRadius="16"
-                        Background="{DynamicResource ControlBrush}"
-                        ClipToBounds="True"
-                        Margin="0,0,10,0">
-                  <!-- Always show fallback icon in background -->
-                  <Border.Child>
-                    <Panel>
-                      <!-- Fallback icon (always present, behind images) -->
-                      <PathIcon Data="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"
-                                Width="16" Height="16"
-                                Foreground="{DynamicResource TextTertiaryBrush}"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-                      <!-- HTTP thumbnail (overlays fallback when loaded) -->
-                      <Image asyncImageLoader:ImageLoader.Source="{Binding ThumbnailUrl}"
-                             Stretch="UniformToFill" />
-                      <!-- Local file thumbnail -->
-                      <Image behaviors:LocalImage.Path="{Binding ThumbnailFilePath}"
-                             Stretch="UniformToFill"
-                             IsVisible="{Binding ThumbnailFilePath, Converter={StaticResource IsLocalFileConverter}}" />
-                    </Panel>
-                  </Border.Child>
-                </Border>
+          <!-- All Videos item (always reachable at top of libraries list) -->
+          <Button Classes="RailNavButton"
+                  Classes.Active="{Binding !IsFilteredBySource}"
+                  Command="{Binding ClearChannelFilterCommand}"
+                  AutomationProperties.Name="All Videos"
+                  Padding="8,5" MinHeight="30">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+              <PathIcon Grid.Column="0"
+                        Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"
+                        Width="13" Height="13" />
+              <TextBlock Grid.Column="1" Text="All Videos" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="2"
+                         Text="{Binding SourceName}"
+                         Classes="Meta"
+                         MaxWidth="80"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding SourceName, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            </Grid>
+          </Button>
+        </StackPanel>
 
-                <!-- Channel Name -->
-                <DockPanel Grid.Column="1">
-                  <TextBlock DockPanel.Dock="Right" Text="★" FontSize="11" Margin="4,0,0,0"
-                             VerticalAlignment="Center"
-                             IsVisible="{Binding IsFavorite}"
-                             Foreground="{DynamicResource WarningBrush}"
-                             ToolTip.Tip="Favourite channel (new videos are automatically marked as favourites)"
-                             AutomationProperties.Name="Favourite channel" />
-                  <TextBlock DockPanel.Dock="Right" Text="auto-delete" FontSize="10" Margin="4,0,0,0"
-                             VerticalAlignment="Center"
-                             IsVisible="{Binding AutoDelete}"
-                             ToolTip.Tip="Auto-delete on"
-                             AutomationProperties.Name="Auto-delete on"
-                             Foreground="{DynamicResource TextTertiaryBrush}" />
-                  <TextBlock Text="{Binding Name}"
-                             VerticalAlignment="Center"
-                             TextTrimming="CharacterEllipsis"
-                             FontSize="13" />
-                </DockPanel>
+        <!-- Row 2: Libraries Section Label + Count -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="6,0,6,6">
+          <TextBlock Grid.Column="0"
+                     Text="LIBRARIES"
+                     Classes="NavGroupLabel"
+                     Margin="0"
+                     VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1"
+                     Text="{Binding TotalLibrariesCount}"
+                     Classes="Meta"
+                     FontSize="10.5"
+                     VerticalAlignment="Center" />
+        </Grid>
 
-                <!-- New videos of the channel -->
-                <Border Grid.Column="2"
-                        Background="{DynamicResource AccentBrush}"
-                        CornerRadius="8"
-                        Padding="6,0"
-                        Margin="6,0,0,0"
-                        VerticalAlignment="Center"
-                        ToolTip.Tip="New videos">
-                  <Border.IsVisible>
-                    <MultiBinding Converter="{StaticResource ChannelNewCountConverter}">
-                      <Binding Path="Id" />
-                      <Binding Path="$parent[ListBox].((vm:LibraryViewModel)DataContext).NewCountsByChannel" />
-                    </MultiBinding>
-                  </Border.IsVisible>
-                  <TextBlock FontSize="11" Foreground="{DynamicResource OnAccentBrush}">
-                    <TextBlock.Text>
-                      <MultiBinding Converter="{StaticResource ChannelNewCountConverter}">
-                        <Binding Path="Id" />
-                        <Binding Path="$parent[ListBox].((vm:LibraryViewModel)DataContext).NewCountsByChannel" />
-                      </MultiBinding>
-                    </TextBlock.Text>
-                  </TextBlock>
-                </Border>
-              </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-
-          <ListBox.Styles>
-            <Style Selector="ListBoxItem">
-              <Setter Property="Padding" Value="4,2" />
-              <Setter Property="CornerRadius" Value="8" />
-              <Setter Property="Margin" Value="0,1" />
-            </Style>
-          </ListBox.Styles>
-        </ListBox>
-
-        <StackPanel Grid.Row="3">
-        <!-- Library folders: groups of videos inside the app, not folders on disk -->
-        <Expander
-                  x:Name="LibraryFoldersSection"
-                  Header="Library folders"
-                  IsExpanded="{Binding IsLibraryFoldersSectionOpen}"
-                  ToolTip.Tip="Groups videos inside Make-It-Offline. Files on disk are not moved."
-                  HorizontalAlignment="Stretch"
-                  Margin="0,8,0,0"
-                  Padding="6">
-          <StackPanel Spacing="6">
-            <CheckBox Content="Include subfolders"
-                      IsChecked="{Binding IncludeSubfolders}"
-                      ToolTip.Tip="When a library folder is chosen, also show the videos of its subfolders" />
-            <controls:FolderTreeControl DataContext="{Binding FolderTreeViewModel}" />
-            <TextBlock Text="Drag videos or library folders onto a folder to put them in it."
-                       FontSize="11"
-                       TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextTertiaryBrush}" />
-          </StackPanel>
-        </Expander>
-
-        <!-- Saved searches: a click shows what they found -->
-        <Expander
-                  x:Name="SavedSearchesSection"
-                  Header="Saved searches"
-                  IsExpanded="{Binding IsSavedSearchesSectionOpen}"
-                  ToolTip.Tip="Searches and filters saved with Filters, then Save search…"
-                  HorizontalAlignment="Stretch"
-                  Margin="0,8,0,0"
-                  Padding="6">
-          <StackPanel Spacing="4">
-            <TextBlock Text="None yet. Open Filters and choose Save search…"
-                       Classes="Meta"
-                       TextWrapping="Wrap"
-                       IsVisible="{Binding !HasSavedSearches}" />
-            <ItemsControl x:Name="SavedSearchesList" ItemsSource="{Binding SavedSearches}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="search:SavedSearch">
-                  <Button HorizontalAlignment="Stretch"
-                          HorizontalContentAlignment="Left"
-                          Padding="8,4"
-                          Background="Transparent"
-                          AutomationProperties.Name="{Binding Name}"
-                          ToolTip.Tip="{Binding Query}"
-                          Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ApplySavedSearchCommand}"
-                          CommandParameter="{Binding}">
-                    <Button.ContextMenu>
+        <!-- Row 3: Full-Height Virtualized Libraries List (Channels + standalone Playlists) -->
+        <Panel Grid.Row="3">
+          <ListBox x:Name="LibrariesListBox"
+                   AutomationProperties.Name="Libraries list"
+                   ItemsSource="{Binding FilteredLibraries}"
+                   SelectedItem="{Binding SelectedLibraryEntry}"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   Padding="0"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="vm:LibrarySidebarItem">
+                <Panel AutomationProperties.Name="{Binding Name}">
+                  <!-- Channel Row -->
+                  <Grid ColumnDefinitions="Auto,*,Auto"
+                        Margin="4,3"
+                        Background="Transparent"
+                        IsVisible="{Binding IsChannel}">
+                    <Grid.ContextMenu>
                       <ContextMenu>
-                        <MenuItem Header="Rename…"
-                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).RequestRenameSavedSearchCommand}"
+                        <MenuItem Header="Open folder"
+                                  ToolTip.Tip="Open this channel's download folder on disk"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenSidebarItemFolderCommand}"
                                   CommandParameter="{Binding}" />
-                        <MenuItem Header="Pin to top"
-                                  IsVisible="{Binding !IsFavorite}"
-                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleSavedSearchFavoriteCommand}"
-                                  CommandParameter="{Binding}" />
-                        <MenuItem Header="Unpin"
-                                  IsVisible="{Binding IsFavorite}"
-                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleSavedSearchFavoriteCommand}"
-                                  CommandParameter="{Binding}" />
-                        <MenuItem Header="Delete"
-                                  Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).DeleteSavedSearchCommand}"
+                        <Separator />
+                        <MenuItem Header="Add channel to library folder…"
+                                  ToolTip.Tip="All of its videos show in the library folder, also ones downloaded later. Files on disk are not moved."
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestAddChannelToLibraryFolderCommand}"
+                                  CommandParameter="{Binding Channel}" />
+                        <MenuItem Header="Remove channel from library folder"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveChannelFromLibraryFolderCommand}"
+                                  CommandParameter="{Binding Channel}"
+                                  IsEnabled="{Binding Channel.LibraryFolderId, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <MenuItem Header="{Binding Channel.FavoriteMenuHeader}"
+                                  ToolTip.Tip="New videos from favourite channels are automatically marked as favourites"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).ToggleChannelFavoriteCommand}"
+                                  CommandParameter="{Binding Channel}" />
+                        <MenuItem Header="Auto-delete…"
+                                  ToolTip.Tip="Delete old downloaded files of this channel every day"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).AutoDeleteChannelCommand}"
+                                  CommandParameter="{Binding Channel}" />
+                        <MenuItem Header="Mark all as downloaded"
+                                  ToolTip.Tip="Mark all undownloaded videos of this channel as downloaded without modifying files on disk"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).MarkChannelDownloadedCommand}"
+                                  CommandParameter="{Binding Channel}" />
+                        <Separator />
+                        <MenuItem Header="Remove from library…"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestRemoveChannelCommand}"
+                                  CommandParameter="{Binding Channel}" />
+                      </ContextMenu>
+                    </Grid.ContextMenu>
+                    <!-- Circular Channel Avatar -->
+                    <Border Grid.Column="0"
+                            Width="28"
+                            Height="28"
+                            CornerRadius="14"
+                            Background="{DynamicResource ControlBrush}"
+                            ClipToBounds="True"
+                            Margin="0,0,9,0">
+                      <Panel>
+                        <PathIcon Data="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"
+                                  Width="14" Height="14"
+                                  Foreground="{DynamicResource TextTertiaryBrush}"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" />
+                        <Image asyncImageLoader:ImageLoader.Source="{Binding Channel.ThumbnailUrl}"
+                               Stretch="UniformToFill" />
+                        <Image behaviors:LocalImage.Path="{Binding Channel.ThumbnailFilePath}"
+                               Stretch="UniformToFill"
+                               IsVisible="{Binding Channel.ThumbnailFilePath, Converter={StaticResource IsLocalFileConverter}}" />
+                      </Panel>
+                    </Border>
+
+                    <!-- Channel Name + Badges -->
+                    <DockPanel Grid.Column="1">
+                      <TextBlock DockPanel.Dock="Right" Text="★" FontSize="11" Margin="4,0,0,0"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding Channel.IsFavorite}"
+                                 Foreground="{DynamicResource WarningBrush}"
+                                 ToolTip.Tip="Favourite channel (new videos are automatically marked as favourites)"
+                                 AutomationProperties.Name="Favourite channel" />
+                      <TextBlock DockPanel.Dock="Right" Text="auto-delete" FontSize="10" Margin="4,0,0,0"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding Channel.AutoDelete}"
+                                 ToolTip.Tip="Auto-delete on"
+                                 AutomationProperties.Name="Auto-delete on"
+                                 Foreground="{DynamicResource TextTertiaryBrush}" />
+                      <TextBlock Text="{Binding Name}"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 FontSize="12.5" />
+                    </DockPanel>
+
+                    <!-- New videos badge -->
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource AccentBrush}"
+                            CornerRadius="8"
+                            Padding="6,0"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="New videos">
+                      <Border.IsVisible>
+                        <MultiBinding Converter="{StaticResource ChannelNewCountConverter}">
+                          <Binding Path="ChannelId" />
+                          <Binding Path="$parent[ListBox].((vm:LibraryViewModel)DataContext).NewCountsByChannel" />
+                        </MultiBinding>
+                      </Border.IsVisible>
+                      <TextBlock FontSize="10.5" Foreground="{DynamicResource OnAccentBrush}">
+                        <TextBlock.Text>
+                          <MultiBinding Converter="{StaticResource ChannelNewCountConverter}">
+                            <Binding Path="ChannelId" />
+                            <Binding Path="$parent[ListBox].((vm:LibraryViewModel)DataContext).NewCountsByChannel" />
+                          </MultiBinding>
+                        </TextBlock.Text>
+                      </TextBlock>
+                    </Border>
+                  </Grid>
+
+                  <!-- Standalone Playlist Row (only playlists not already inside a channel) -->
+                  <Grid ColumnDefinitions="Auto,*,Auto"
+                        Margin="4,3"
+                        Background="Transparent"
+                        ToolTip.Tip="Standalone playlist"
+                        IsVisible="{Binding IsPlaylist}">
+                    <Grid.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Open folder"
+                                  ToolTip.Tip="Open this playlist's download folder on disk"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenSidebarItemFolderCommand}"
                                   CommandParameter="{Binding}" />
                       </ContextMenu>
-                    </Button.ContextMenu>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <PathIcon Data="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
-                                Width="12" Height="12"
-                                ToolTip.Tip="Pinned to top"
-                                IsVisible="{Binding IsFavorite}"
-                                Foreground="{DynamicResource AccentBrush}" />
-                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </Expander>
-        <!-- Tags and collections: start closed -->
-        <controls:LibraryTagsSection Margin="0,4,0,0" />
-        <controls:LibraryCollectionsSection Margin="0,4,0,0" />
-        </StackPanel>
+                    </Grid.ContextMenu>
+                    <Border Grid.Column="0"
+                            Width="28"
+                            Height="28"
+                            CornerRadius="7"
+                            Background="{DynamicResource ControlBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            Margin="0,0,9,0">
+                      <PathIcon Data="M4 10h12v2H4v-2zm0-4h12v2H4V6zm0 8h8v2H4v-2zm10 0v6l5-3-5-3z"
+                                Width="13" Height="13"
+                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Name}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               FontSize="12.5" />
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource ControlBrush}"
+                            CornerRadius="8"
+                            Padding="6,1"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding HasPlaylistVideoCount}">
+                      <TextBlock Text="{Binding PlaylistVideoCount}"
+                                 FontSize="10.5"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
+                  </Grid>
+                </Panel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Padding" Value="4,2" />
+                <Setter Property="CornerRadius" Value="7" />
+                <Setter Property="Margin" Value="0,1" />
+              </Style>
+            </ListBox.Styles>
+          </ListBox>
+
+          <TextBlock Text="No matching libraries"
+                     FontSize="12"
+                     Foreground="{DynamicResource TextTertiaryBrush}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Top"
+                     Margin="0,24,0,0"
+                     IsVisible="{Binding HasNoMatchingLibraries}" />
+        </Panel>
       </Grid>
-      </DockPanel>
-      </ScrollViewer>
     </Border>
 
     <!-- Resizable Splitter -->
@@ -401,35 +394,69 @@
     <!-- Main Content Area + Collapsible Right Video Inspector (or inline Repair Split tab) -->
     <Panel Grid.Column="2">
     <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsRepairSplitTabOpen}">
-    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
-    <!-- Toolbar Band (Two-row layout so controls never collide even when the Inspector drawer is open) -->
+    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
+    <!-- Decluttered Two-Tier Header Band -->
     <Border Grid.Row="0" Classes="ToolbarBand" Padding="14,8">
-    <StackPanel Spacing="8">
-    <!-- Row 1: View Heading + Quick Actions on Left, Library Tools + View Toggle + Inspector on Right -->
+    <StackPanel Spacing="7">
+    <!-- Tier 1: Compact Single-Row Header (Sidebar toggle + Title + Playback on Left; Select + Organize + Tools menu + View + Inspector + Refresh on Right) -->
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-      <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-        <Button Command="{Binding ToggleSidebarCommand}"
+      <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+        <Button Grid.Column="0"
+                Command="{Binding ToggleSidebarCommand}"
                 Classes="SmallIconButton"
                 Width="28" Height="28"
-                Margin="0,0,6,0"
                 ToolTip.Tip="Toggle channels panel">
           <PathIcon Data="M3 5v14h18V5H3zm6 12H5V7h4v10zm10 0h-8V7h8v10z"
                     Width="15" Height="15" />
         </Button>
 
-        <TextBlock Text="{Binding ActiveHeadingTitle}"
-                   FontSize="14"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextPrimaryBrush}"
-                   VerticalAlignment="Center"
-                   Margin="0,0,8,0"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" MaxWidth="260">
+          <TextBlock Text="{Binding ActiveHeadingTitle}"
+                     FontSize="14"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource TextPrimaryBrush}"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+          <Border Background="{DynamicResource ControlBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="6,1"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding TotalCount}"
+                       FontSize="10.5"
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
+          </Border>
+        </StackPanel>
 
-        <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <Rectangle Grid.Column="2" Width="1" Height="18" Fill="{DynamicResource BorderBrush}" VerticalAlignment="Center" Margin="2,0"/>
 
-        <!-- Selection Mode Toggle -->
+        <Button Grid.Column="3"
+                Classes="ChipButton"
+                Click="PlayAllVideos"
+                IsEnabled="{Binding HasVideos}"
+                ToolTip.Tip="Play downloaded videos in this view continuously"
+                AutomationProperties.Name="Play all videos">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock Text="▶" FontSize="10" VerticalAlignment="Center"/>
+            <TextBlock Text="Play All" FontSize="12"/>
+          </StackPanel>
+        </Button>
+
+        <Button Grid.Column="4"
+                Classes="ChipButton"
+                Click="ShuffleAllVideos"
+                IsEnabled="{Binding HasVideos}"
+                ToolTip.Tip="Play downloaded videos in this view in shuffled order"
+                AutomationProperties.Name="Shuffle videos">
+          <TextBlock Text="Shuffle" FontSize="12"/>
+        </Button>
+      </Grid>
+
+      <!-- Right: Select, Organize drawer toggle, Tools dropdown, View Toggle, Inspector, Refresh -->
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
         <ToggleButton Classes="ChipButton"
                       IsChecked="{Binding IsSelectionMode}"
-                      Margin="0,0,4,0"
                       ToolTip.Tip="Select multiple videos for batch operations">
           <StackPanel Orientation="Horizontal" Spacing="5">
             <PathIcon Data="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
@@ -439,52 +466,43 @@
           </StackPanel>
         </ToggleButton>
 
-        <Button Classes="ChipButton"
-                Command="{Binding OpenLibraryFolderCommand}"
-                Margin="0,0,4,0"
-                ToolTip.Tip="Open library folder on disk">
+        <ToggleButton x:Name="OrganizeToggleButton"
+                      Classes="ChipButton"
+                      IsChecked="{Binding IsOrganizerOpen}"
+                      AutomationProperties.Name="Organize"
+                      ToolTip.Tip="Library folders, saved searches, tags and collections">
           <StackPanel Orientation="Horizontal" Spacing="5">
-            <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" Width="13" Height="13"/>
-            <TextBlock Text="Open Folder" FontSize="12"/>
+            <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+                      Width="13" Height="13" />
+            <TextBlock Text="Organize" FontSize="12" />
           </StackPanel>
-        </Button>
+        </ToggleButton>
 
-        <Button Classes="ChipButton"
-                Click="PlayAllVideos"
-                IsEnabled="{Binding HasVideos}"
-                Margin="0,0,4,0"
-                ToolTip.Tip="Play downloaded videos in this view continuously"
-                AutomationProperties.Name="Play all videos">
+        <Button x:Name="LibraryToolsButton"
+                Classes="ChipButton"
+                AutomationProperties.Name="Tools"
+                ToolTip.Tip="Library folder and maintenance tools">
           <StackPanel Orientation="Horizontal" Spacing="4">
-            <TextBlock Text="▶" FontSize="10" VerticalAlignment="Center"/>
-            <TextBlock Text="Play All" FontSize="12"/>
+            <TextBlock Text="Tools" FontSize="12" />
+            <PathIcon Data="M7 10l5 5 5-5z" Width="11" Height="11" />
           </StackPanel>
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight">
+              <MenuItem Header="Open Folder"
+                        Command="{Binding OpenLibraryFolderCommand}"
+                        ToolTip.Tip="Open library folder on disk" />
+              <MenuItem Header="Scan Files"
+                        Command="{Binding ScanFilesCommand}"
+                        ToolTip.Tip="Scan for video files on disk" />
+              <MenuItem Header="Find Duplicates"
+                        Command="{Binding FindDuplicatesCommand}"
+                        ToolTip.Tip="The same video more than once in the library" />
+              <MenuItem Header="Repair Split"
+                        Command="{Binding RepairSplitDownloadsCommand}"
+                        ToolTip.Tip="Find and merge downloads split into separate video and audio files" />
+            </MenuFlyout>
+          </Button.Flyout>
         </Button>
-
-        <Button Classes="ChipButton"
-                Click="ShuffleAllVideos"
-                IsEnabled="{Binding HasVideos}"
-                ToolTip.Tip="Play downloaded videos in this view in shuffled order"
-                AutomationProperties.Name="Shuffle videos">
-          <TextBlock Text="Shuffle" FontSize="12"/>
-        </Button>
-      </WrapPanel>
-
-      <!-- Right: Scan Files, Find Duplicates, Repair Split, Grid/List Segmented Toggle, Inspector Toggle, Refresh -->
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <Button Classes="ChipButton"
-                Command="{Binding ScanFilesCommand}"
-                ToolTip.Tip="Scan for video files on disk">
-          <TextBlock Text="Scan Files" FontSize="12"/>
-        </Button>
-        <Button Classes="ChipButton"
-                Content="Find Duplicates"
-                Command="{Binding FindDuplicatesCommand}"
-                ToolTip.Tip="The same video more than once in the library"/>
-        <Button Classes="ChipButton"
-                Content="Repair Split"
-                Command="{Binding RepairSplitDownloadsCommand}"
-                ToolTip.Tip="Find and merge downloads split into separate video and audio files"/>
 
         <!-- List / Gallery View Toggle -->
         <Button Classes="ChipButton"
@@ -515,7 +533,52 @@
       </StackPanel>
     </Grid>
 
-    <!-- Row 2: Search, Filters, Sort & Show Dropdowns -->
+    <!-- Tier 2A: Relocated System Views Horizontal Pill Strip + Contextual Actions -->
+    <Grid x:Name="SystemViewsStrip" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <ScrollViewer Grid.Column="0"
+                    HorizontalScrollBarVisibility="Auto"
+                    VerticalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding SystemViews}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="4" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:SystemViewItem">
+              <Button Classes="SystemView"
+                      Classes.Selected="{Binding IsSelected}"
+                      Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ShowSystemViewCommand}"
+                      CommandParameter="{Binding Show}"
+                      AutomationProperties.Name="{Binding AutomationName}"
+                      ToolTip.Tip="{Binding Tip}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Count}" Classes="Meta" FontSize="10.5" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Classes="ChipButton"
+                Content="Mark all as not new"
+                Command="{Binding MarkAllNotNewCommand}"
+                IsVisible="{Binding CanMarkAllNotNew}"
+                ToolTip.Tip="Every new video in this list stops being new" />
+        <Button Classes="ChipButton"
+                Content="Check missing files"
+                Command="{Binding CheckMissingVideosCommand}"
+                IsVisible="{Binding IsMissingView}"
+                IsEnabled="{Binding !IsCheckingMissingFiles}"
+                ToolTip.Tip="Scan downloaded videos in parallel for missing local files and unavailable online errors"
+                AutomationProperties.Name="Check missing files" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Tier 2B: Search, Filters, Sort & Show Dropdowns -->
     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
       <Grid Grid.Column="0" ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
         <TextBox Grid.Column="0"
@@ -629,8 +692,149 @@
     </StackPanel>
     </Border>
 
-    <!-- What the last action on videos did, with the log -->
+    <!-- Relocated Inline Workspace Organizer Drawer (Library folders, Saved searches, Tags, Collections — NO popup) -->
     <Border Grid.Row="1"
+            x:Name="LibraryOrganizerPanel"
+            Background="{DynamicResource SecondaryBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="14,6,14,10"
+            IsVisible="{Binding IsOrganizerOpen}">
+      <StackPanel Spacing="8">
+        <!-- Organizer Tab Strip + Close -->
+        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+            <Button x:Name="OrganizerFoldersTab"
+                    Classes="OrganizerTab"
+                    Classes.Active="{Binding IsOrganizerFoldersActive}"
+                    Content="Library folders"
+                    AutomationProperties.Name="Library folders"
+                    ToolTip.Tip="Groups videos inside Make-It-Offline. Files on disk are not moved."
+                    Command="{Binding SelectOrganizerTabCommand}"
+                    CommandParameter="Folders" />
+            <Button x:Name="OrganizerSavedSearchesTab"
+                    Classes="OrganizerTab"
+                    Classes.Active="{Binding IsOrganizerSavedSearchesActive}"
+                    Content="Saved searches"
+                    AutomationProperties.Name="Saved searches"
+                    ToolTip.Tip="Searches and filters saved with Filters, then Save search…"
+                    Command="{Binding SelectOrganizerTabCommand}"
+                    CommandParameter="SavedSearches" />
+            <Button x:Name="OrganizerTagsTab"
+                    Classes="OrganizerTab"
+                    Classes.Active="{Binding IsOrganizerTagsActive}"
+                    Content="Tags"
+                    AutomationProperties.Name="Tags"
+                    ToolTip.Tip="Labels for videos. A video can have many tags."
+                    Command="{Binding SelectOrganizerTabCommand}"
+                    CommandParameter="Tags" />
+            <Button x:Name="OrganizerCollectionsTab"
+                    Classes="OrganizerTab"
+                    Classes.Active="{Binding IsOrganizerCollectionsActive}"
+                    Content="Collections"
+                    AutomationProperties.Name="Collections"
+                    ToolTip.Tip="Hand-picked lists of videos from any channel. A video can be in many collections."
+                    Command="{Binding SelectOrganizerTabCommand}"
+                    CommandParameter="Collections" />
+          </StackPanel>
+          <Button Grid.Column="1"
+                  Classes="SmallIconButton"
+                  Width="24" Height="24"
+                  Command="{Binding CloseOrganizerCommand}"
+                  ToolTip.Tip="Close organizer"
+                  AutomationProperties.Name="Close organizer">
+            <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="10" Height="10" />
+          </Button>
+        </Grid>
+
+        <!-- Organizer Active Pane -->
+        <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
+          <Panel>
+            <!-- Pane 1: Library folders -->
+            <StackPanel x:Name="LibraryFoldersSection"
+                        Spacing="6"
+                        IsVisible="{Binding IsOrganizerFoldersActive}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <CheckBox Grid.Column="0"
+                          Content="Include subfolders"
+                          IsChecked="{Binding IncludeSubfolders}"
+                          ToolTip.Tip="When a library folder is chosen, also show the videos of its subfolders" />
+                <TextBlock Grid.Column="1"
+                           Text="Drag videos or library folders onto a folder to put them in it. Files on disk are not moved."
+                           FontSize="11"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextTertiaryBrush}" />
+              </Grid>
+              <controls:FolderTreeControl DataContext="{Binding FolderTreeViewModel}" />
+            </StackPanel>
+
+            <!-- Pane 2: Saved searches -->
+            <StackPanel x:Name="SavedSearchesSection"
+                        Spacing="4"
+                        IsVisible="{Binding IsOrganizerSavedSearchesActive}">
+              <TextBlock Text="None yet. Open Filters and choose Save search…"
+                         Classes="Meta"
+                         TextWrapping="Wrap"
+                         IsVisible="{Binding !HasSavedSearches}" />
+              <ItemsControl x:Name="SavedSearchesList" ItemsSource="{Binding SavedSearches}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="search:SavedSearch">
+                    <Button Classes="ChipButton"
+                            Margin="0,0,6,6"
+                            AutomationProperties.Name="{Binding Name}"
+                            ToolTip.Tip="{Binding Query}"
+                            Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ApplySavedSearchCommand}"
+                            CommandParameter="{Binding}">
+                      <Button.ContextMenu>
+                        <ContextMenu>
+                          <MenuItem Header="Rename…"
+                                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).RequestRenameSavedSearchCommand}"
+                                    CommandParameter="{Binding}" />
+                          <MenuItem Header="Pin to top"
+                                    IsVisible="{Binding !IsFavorite}"
+                                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleSavedSearchFavoriteCommand}"
+                                    CommandParameter="{Binding}" />
+                          <MenuItem Header="Unpin"
+                                    IsVisible="{Binding IsFavorite}"
+                                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ToggleSavedSearchFavoriteCommand}"
+                                    CommandParameter="{Binding}" />
+                          <MenuItem Header="Delete"
+                                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).DeleteSavedSearchCommand}"
+                                    CommandParameter="{Binding}" />
+                        </ContextMenu>
+                      </Button.ContextMenu>
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+                                  Width="12" Height="12"
+                                  ToolTip.Tip="Pinned to top"
+                                  IsVisible="{Binding IsFavorite}"
+                                  Foreground="{DynamicResource AccentBrush}" />
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <!-- Pane 3: Tags -->
+            <controls:LibraryTagsSection IsVisible="{Binding IsOrganizerTagsActive}" />
+
+            <!-- Pane 4: Collections -->
+            <controls:LibraryCollectionsSection IsVisible="{Binding IsOrganizerCollectionsActive}" />
+          </Panel>
+        </ScrollViewer>
+      </StackPanel>
+    </Border>
+
+    <!-- What the last action on videos did, with the log -->
+    <Border Grid.Row="2"
             x:Name="LibraryActionResult"
             Classes="Panel"
             Padding="12,8"
@@ -654,7 +858,7 @@
     </Border>
 
     <!-- Batch Action Toolbar (visible when items selected) -->
-    <Border Grid.Row="2"
+    <Border Grid.Row="3"
             Background="{DynamicResource AccentBrush}"
             Padding="14,8"
             CornerRadius="10"
@@ -793,7 +997,7 @@
     </Border>
 
     <!-- Featured Cinema Hero Banner (Direction A: Cinema Vault) -->
-    <Border Grid.Row="3"
+    <Border Grid.Row="4"
             x:Name="FeaturedCinemaBanner"
             Classes="FeaturedBanner"
             Margin="16,10,16,0"
@@ -855,7 +1059,7 @@
     </Border>
 
     <!-- Video Library - List and Gallery Views -->
-    <Border Grid.Row="4" Margin="16,12,0,0">
+    <Border Grid.Row="5" Margin="16,12,0,0">
       <Grid>
         <!-- What a drag would do, while dragging -->
         <Border x:Name="DragHintBanner"
@@ -1744,7 +1948,7 @@
     </Border>
 
     <!-- Footer with Pagination & Docked Quick-Action Bar (Direction B dock style) -->
-    <Border Grid.Row="5" Classes="QuickActionDock">
+    <Border Grid.Row="6" Classes="QuickActionDock">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <!-- Left: Video count + Archival quick actions -->
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -1960,37 +2164,38 @@
                   BorderBrush="{DynamicResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="8"
+                  ClipToBounds="True"
                   Padding="12">
             <StackPanel Spacing="8">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding InspectorVideo.Quality, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Grid.Column="0" Text="Quality" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Quality}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
-                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding InspectorVideo.Quality}"/>
+                           HorizontalAlignment="Stretch" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding InspectorVideo.Quality}"/>
               </Grid>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding InspectorVideo.Format, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Grid.Column="0" Text="Format" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Format}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
-                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding InspectorVideo.Format}"/>
+                           HorizontalAlignment="Stretch" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding InspectorVideo.Format}"/>
               </Grid>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding InspectorVideo.Duration, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Grid.Column="0" Text="Duration" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Duration, StringFormat='{}{0:hh\\:mm\\:ss}'}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
-                           HorizontalAlignment="Right"/>
+                           HorizontalAlignment="Stretch" TextAlignment="Right"/>
               </Grid>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding InspectorVideo.FileSizeBytes, Converter={x:Static ObjectConverters.IsNotNull}}">
                 <TextBlock Grid.Column="0" Text="File Size" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.FileSizeBytes, Converter={StaticResource FileSizeConverter}}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
-                           HorizontalAlignment="Right"/>
+                           HorizontalAlignment="Stretch" TextAlignment="Right"/>
               </Grid>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <TextBlock Grid.Column="0" Text="Status" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.Status}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"
-                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                           HorizontalAlignment="Stretch" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxLines="1"/>
               </Grid>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding InspectorVideo.IsPartlyWatched}">
                 <TextBlock Grid.Column="0" Text="Progress" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding InspectorVideo.WatchPercent, StringFormat='{}{0:F0}%'}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"
-                           HorizontalAlignment="Right"/>
+                           HorizontalAlignment="Stretch" TextAlignment="Right"/>
               </Grid>
             </StackPanel>
           </Border>

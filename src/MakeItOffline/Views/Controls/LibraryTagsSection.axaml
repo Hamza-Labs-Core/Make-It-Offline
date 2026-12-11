@@ -5,70 +5,73 @@
              x:DataType="vm:LibraryViewModel">
 
   <!-- Tags: labels for videos, a video can have many. Clicking one shows its videos together with the other filters. -->
-  <Expander x:Name="TagsSection"
-            Header="Tags"
-            IsExpanded="{Binding IsTagsSectionOpen}"
-            ToolTip.Tip="Labels for videos. A video can have many tags."
-            HorizontalAlignment="Stretch"
-            Padding="6">
-    <StackPanel Spacing="6">
-      <TextBox AutomationProperties.Name="Filter tags"
+  <StackPanel x:Name="TagsSection" Spacing="6">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+      <TextBox Grid.Column="0"
+               AutomationProperties.Name="Filter tags"
                Watermark="Filter tags"
+               MinHeight="28" Height="28" FontSize="12" Padding="8,4"
                Text="{Binding TagSearchQuery}"
                IsVisible="{Binding HasTags}" />
-      <TextBlock Text="No tags yet. Tag videos from their menu (Tags…) or the selection toolbar."
-                 FontSize="12"
-                 TextWrapping="Wrap"
-                 Foreground="{DynamicResource TextTertiaryBrush}"
-                 IsVisible="{Binding !HasTags}" />
-      <ListBox x:Name="TagFilterList"
-               ItemsSource="{Binding FilteredTags}"
-               SelectedItem="{Binding SelectedTagFilter}"
-               Background="Transparent"
-               BorderThickness="0"
-               MaxHeight="220"
-               Padding="0"
-               IsVisible="{Binding HasTags}">
-        <ListBox.ItemTemplate>
-          <DataTemplate DataType="vm:TagViewModel">
-            <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,1">
-              <Border Grid.Column="0"
-                      Width="4" Height="14"
-                      CornerRadius="2"
-                      Margin="0,0,8,0"
-                      Background="{Binding Color, FallbackValue=#94A3B8}"
-                      VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1"
-                         Text="{Binding Name}"
-                         FontSize="13"
-                         VerticalAlignment="Center"
-                         TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="2"
-                         Text="{Binding VideoCount}"
-                         Classes="Meta"
-                         Margin="6,0,0,0"
-                         VerticalAlignment="Center" />
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-        <ListBox.Styles>
-          <Style Selector="ListBoxItem">
-            <Setter Property="Padding" Value="4,2" />
-            <Setter Property="CornerRadius" Value="6" />
-          </Style>
-        </ListBox.Styles>
-      </ListBox>
-      <WrapPanel>
-        <ToggleButton Content="{Binding ShowAllTagsLabel}"
-                      IsChecked="{Binding ShowAllTags}"
-                      IsVisible="{Binding HasMoreTags}"
-                      ToolTip.Tip="Show every tag, not only the most used"
-                      Margin="0,0,6,4" />
-        <Button Content="Manage tags…"
-                Command="{Binding ManageTagsCommand}"
-                ToolTip.Tip="Rename, recolour or delete tags. Deleting a tag keeps its videos."
-                Margin="0,0,0,4" />
-      </WrapPanel>
-    </StackPanel>
-  </Expander>
+      <ToggleButton Grid.Column="1"
+                    Classes="ChipButton"
+                    Content="{Binding ShowAllTagsLabel}"
+                    IsChecked="{Binding ShowAllTags}"
+                    IsVisible="{Binding HasMoreTags}"
+                    ToolTip.Tip="Show every tag, not only the most used" />
+      <Button Grid.Column="2"
+              Classes="ChipButton"
+              Content="Manage tags…"
+              Command="{Binding ManageTagsCommand}"
+              ToolTip.Tip="Rename, recolour or delete tags. Deleting a tag keeps its videos." />
+    </Grid>
+    <TextBlock Text="No tags yet. Tag videos from their menu (Tags…) or the selection toolbar."
+               FontSize="12"
+               TextWrapping="Wrap"
+               Foreground="{DynamicResource TextTertiaryBrush}"
+               IsVisible="{Binding !HasTags}" />
+    <ListBox x:Name="TagFilterList"
+             ItemsSource="{Binding FilteredTags}"
+             SelectedItem="{Binding SelectedTagFilter}"
+             Background="Transparent"
+             BorderThickness="0"
+             MaxHeight="150"
+             Padding="0"
+             IsVisible="{Binding HasTags}">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="vm:TagViewModel">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,2">
+            <Border Grid.Column="0"
+                    Width="4" Height="13"
+                    CornerRadius="2"
+                    Margin="0,0,6,0"
+                    Background="{Binding Color, FallbackValue=#94A3B8}"
+                    VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding Name}"
+                       FontSize="12"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="2"
+                       Text="{Binding VideoCount}"
+                       Classes="Meta"
+                       Margin="6,0,0,0"
+                       VerticalAlignment="Center" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="6,2" />
+          <Setter Property="CornerRadius" Value="99" />
+          <Setter Property="Margin" Value="0,0,4,4" />
+        </Style>
+      </ListBox.Styles>
+    </ListBox>
+  </StackPanel>
 </UserControl>

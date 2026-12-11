@@ -103,9 +103,9 @@ public partial class LibraryViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(SourceName))]
     private FolderViewModel? _selectedLibraryFolder;
 
-    /// <summary>Whether the Library folders section of the sidebar is open.</summary>
+    /// <summary>Whether the Library folders organizer tab is open.</summary>
     [ObservableProperty]
-    private bool _isLibraryFoldersSectionOpen = true;
+    private bool _isLibraryFoldersSectionOpen;
 
     /// <summary>With a library folder chosen: also show the videos of its subfolders.</summary>
     [ObservableProperty]
@@ -345,13 +345,44 @@ public partial class LibraryViewModel : ViewModelBase
                 .OrderBy(c => c.Name)
                 .ToListAsync();
 
+            var standalonePlaylists = await context.Playlists
+                .AsNoTracking()
+                .Where(p => p.ChannelId == null)
+                .OrderBy(p => p.Name)
+                .ToListAsync();
+
+            if (standalonePlaylists.Count > 0)
+            {
+                var playlistIds = standalonePlaylists.Select(p => p.Id).ToList();
+                var counts = await context.PlaylistVideos
+                    .AsNoTracking()
+                    .Where(pv => playlistIds.Contains(pv.PlaylistId))
+                    .GroupBy(pv => pv.PlaylistId)
+                    .Select(g => new { PlaylistId = g.Key, Count = g.Count() })
+                    .ToDictionaryAsync(x => x.PlaylistId, x => x.Count);
+
+                foreach (var playlist in standalonePlaylists)
+                {
+                    if (counts.TryGetValue(playlist.Id, out var count))
+                        playlist.VideoCount = count;
+                }
+            }
+
             Channels.Clear();
             foreach (var channel in channels)
             {
                 Channels.Add(channel);
             }
 
-            _logger.LogInformation("Loaded {Count} channels for sidebar", Channels.Count);
+            StandalonePlaylists.Clear();
+            foreach (var playlist in standalonePlaylists)
+            {
+                StandalonePlaylists.Add(playlist);
+            }
+
+            RebuildAllLibraries();
+            _logger.LogInformation("Loaded {ChannelCount} channels and {PlaylistCount} standalone playlists for sidebar",
+                Channels.Count, StandalonePlaylists.Count);
         }
         catch (Exception ex)
         {
@@ -374,10 +405,16 @@ public partial class LibraryViewModel : ViewModelBase
             });
         }
 
+        SyncSelectedLibraryEntry();
         _logger.LogInformation("Library channel chosen: {ChannelId} {Name}", value?.Id.ToString() ?? "none", value?.Name ?? "(all)");
 
         // Refresh the video list when channel selection changes
         _ = LoadPageAsync(1);
+    }
+
+    partial void OnPlaylistFilterChanged(Playlist? value)
+    {
+        SyncSelectedLibraryEntry();
     }
 
     /// <summary>Changes channel, playlist or library folder without each change reloading.</summary>
@@ -392,6 +429,8 @@ public partial class LibraryViewModel : ViewModelBase
         finally
         {
             _isChangingSource = was;
+            if (!was)
+                SyncSelectedLibraryEntry();
         }
     }
 
@@ -467,6 +506,7 @@ public partial class LibraryViewModel : ViewModelBase
                 if (channel != null)
                 {
                     Channels.Add(channel);
+                    RebuildAllLibraries();
                     SelectedChannel = channel;
                     _logger.LogInformation("Loaded and set channel filter to {ChannelName} (ID: {ChannelId})", channel.Name, channelId);
                 }
@@ -791,6 +831,7 @@ public partial class LibraryViewModel : ViewModelBase
     [RelayCommand]
     private async Task RefreshAsync()
     {
+        await LoadChannelsAsync();
         await LoadInitialDataAsync();
         await LoadTagsAsync();
         await LoadCollectionsAsync();
@@ -1243,6 +1284,7 @@ public partial class LibraryViewModel : ViewModelBase
             if (SelectedChannel?.Id == channel.Id)
                 SelectedChannel = null;
             Channels.Remove(channel);
+            RebuildAllLibraries();
             await LoadPageAsync(1);
         }
         catch (Exception ex)

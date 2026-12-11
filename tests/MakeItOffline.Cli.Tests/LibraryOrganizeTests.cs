@@ -67,6 +67,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
     {
         await app.SeedLibraryFolderVideoAsync(null, "Drop folder");
         await ReloadFoldersAsync();
+        await app.RunAsync("vm", "set", "Library.IsLibraryFoldersSectionOpen", "true");
         try
         {
             await app.RunAsync("drag", $"{List} >> row:A seeded video 03", "treeitem:Drop folder");
@@ -92,6 +93,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
             await app.ForgetLibraryFoldersAsync("Drop folder");
             await ReloadFoldersAsync();
         }
@@ -103,7 +105,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         await app.SeedLibraryFolderVideoAsync(null, "Drag parent");
         await app.SeedLibraryFolderVideoAsync(null, "Drag child");
         await ReloadFoldersAsync();
-        await app.RunAsync("vm", "set", "Library.IsSystemViewsSectionOpen", "false");
+        await app.RunAsync("vm", "set", "Library.IsLibraryFoldersSectionOpen", "true");
         try
         {
             await app.RunAsync("drag", "treeitem:Drag child", "treeitem:Drag parent");
@@ -128,7 +130,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
-            await app.RunAsync("vm", "set", "Library.IsSystemViewsSectionOpen", "true");
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
             await app.ForgetLibraryFoldersAsync("Drag child", "Drag parent");
             await ReloadFoldersAsync();
         }
@@ -183,7 +185,8 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         await app.RunAsync("click", "Refresh library");
         try
         {
-            await app.RunAsync("click", "expander:Tags");
+            await app.RunAsync("click", "toggle:Organize");
+            await app.RunAsync("click", "button:Tags");
             await app.RunAsync("click", "#TagFilterList >> item:filtertag");
             await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length == 2, "the two tagged videos are shown",
                 explain: async () => app.ReadLog("ag") + " | " + string.Join(" / ", await app.RowsAsync(List)));
@@ -222,7 +225,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         {
             await app.ForgetTagsAsync();
             await app.RunAsync("click", "Refresh library");
-            await app.RunAsync("vm", "set", "Library.IsTagsSectionOpen", "false");
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
         }
     }
 
@@ -278,7 +281,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         {
             await app.ForgetCollectionsAsync();
             await app.RunAsync("click", "Refresh library");
-            await app.RunAsync("vm", "set", "Library.IsCollectionsSectionOpen", "false");
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
         }
     }
 
@@ -306,6 +309,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
                 expected = await counting.Videos.CountAsync(v => v.ChannelId == channelId) + 1;
             }
 
+            await app.RunAsync("vm", "set", "Library.IsLibraryFoldersSectionOpen", "true");
             await app.RunAsync("click", "treeitem:Channel folder");
             await AppFixture.EventuallyAsync(
                 async () => (await app.RunAsync("text")).Contains($"{expected} videos"),
@@ -327,6 +331,7 @@ public sealed class LibraryOrganizeTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
             await app.ForgetLibraryFoldersAsync("Channel folder");
             await ReloadFoldersAsync();
             await app.RunAsync("click", "button:Dismiss");

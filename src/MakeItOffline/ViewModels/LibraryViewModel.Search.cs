@@ -39,9 +39,9 @@ public partial class LibraryViewModel
 
     public bool HasSavedSearches => SavedSearches.Count > 0;
 
-    /// <summary>Whether the Saved searches section of the sidebar is open.</summary>
+    /// <summary>Whether the Saved searches organizer tab is open.</summary>
     [ObservableProperty]
-    private bool _isSavedSearchesSectionOpen = true;
+    private bool _isSavedSearchesSectionOpen;
 
     /// <summary>Whether the dialog that asks for a saved search's name is shown.</summary>
     [ObservableProperty]
@@ -286,7 +286,10 @@ public partial class LibraryViewModel
             ChangeSource(() =>
             {
                 if (channel != null && !Channels.Any(c => c.Id == channel.Id))
+                {
                     Channels.Add(channel);
+                    RebuildAllLibraries();
+                }
                 SelectedChannel = channel == null ? null : Channels.First(c => c.Id == channel.Id);
                 PlaylistFilter = playlist;
                 SelectedLibraryFolder = folder;
