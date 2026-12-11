@@ -443,6 +443,7 @@ public partial class LibraryViewModel : ViewModelBase
     {
         try
         {
+            IsRepairSplitTabOpen = false;
             ClearStatusAndSearch();
 
             // Make sure channels are loaded
@@ -491,6 +492,7 @@ public partial class LibraryViewModel : ViewModelBase
     {
         try
         {
+            IsRepairSplitTabOpen = false;
             ClearStatusAndSearch();
 
             await using var context = await _contextFactory.CreateDbContextAsync();
@@ -541,6 +543,7 @@ public partial class LibraryViewModel : ViewModelBase
     [RelayCommand]
     private void ClearChannelFilter()
     {
+        IsRepairSplitTabOpen = false;
         ChangeSource(() =>
         {
             PlaylistFilter = null;

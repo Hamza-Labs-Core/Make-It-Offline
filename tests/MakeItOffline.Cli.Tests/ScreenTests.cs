@@ -38,7 +38,7 @@ public sealed class ScreenTests(AppFixture app)
 
     private async Task LeaveAsync(string screen)
     {
-        if (screen == "settings")
+        if (screen is "settings" or "repair-split")
         {
             await app.RunAsync("click", "button:Close");
         }
