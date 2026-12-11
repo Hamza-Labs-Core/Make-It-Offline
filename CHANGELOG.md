@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.36-beta] - 2026-12-11
+
+### Changed
+- **Repair Split Inline Tab (`Library`)**:
+  - Embedded **Repair Split** as an inline tab inside `LibraryView` instead of opening a separate popup window.
+  - Stopped automatic scanning on open so you can choose a folder and options before clicking **Scan Folders**.
+
+### Added
+- **FFprobe-Verified Split File Cleanup (`Repair Split`)**:
+  - Added **Check & Delete Splits** per row and **Verify & Delete Splits (N)** bulk action to verify existing or newly merged files with `ffprobe` (confirming valid video and audio streams) before deleting leftover `.f###` split source files.
+
 ## [0.3.35-beta] - 2026-12-11
 
 ### Added
