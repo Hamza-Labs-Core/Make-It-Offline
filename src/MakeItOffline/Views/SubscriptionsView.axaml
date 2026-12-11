@@ -333,6 +333,8 @@
                                                             <MenuItem Header="Refresh metadata of all videos…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RefreshChannelMetadataCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Move its videos into its folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).FindMisplacedChannelVideosCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="Move this channel's videos from the app's folder into its folder" />
+                                                            <MenuItem Header="Convert to playlist" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ConvertChannelToPlaylistCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Convert this channel subscription into a playlist subscription, keeping its videos and settings" />
                                                             <Separator />
                                                             <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribeChannelCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemoveChannelCommand}" CommandParameter="{Binding}"
@@ -430,6 +432,8 @@
                                                             <Separator />
                                                             <MenuItem Header="Refresh metadata of all videos…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RefreshChannelMetadataCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Move its videos into its folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).FindMisplacedChannelVideosCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Convert to playlist" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ConvertChannelToPlaylistCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Convert this channel subscription into a playlist subscription, keeping its videos and settings" />
                                                             <Separator />
                                                             <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribeChannelCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemoveChannelCommand}" CommandParameter="{Binding}" />
@@ -542,6 +546,8 @@
                                                                       ToolTip.Tip="Add to a library folder, or take it out. Files on disk are not moved." />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeletePlaylistCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="Delete old downloaded files of this playlist every day" />
+                                                            <MenuItem Header="Convert to channel" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ConvertPlaylistToChannelCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Convert this playlist subscription into a channel subscription, keeping its videos and settings" />
                                                             <Separator />
                                                             <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribePlaylistCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemovePlaylistCommand}" CommandParameter="{Binding}"
@@ -629,6 +635,8 @@
                                                             <MenuItem Header="Download folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).EditDownloadFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Library folder…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ChoosePlaylistLibraryFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Auto-delete…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).AutoDeletePlaylistCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Convert to channel" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ConvertPlaylistToChannelCommand}" CommandParameter="{Binding}"
+                                                                      ToolTip.Tip="Convert this playlist subscription into a channel subscription, keeping its videos and settings" />
                                                             <Separator />
                                                             <MenuItem Header="Unsubscribe" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).UnsubscribePlaylistCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Remove from library…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).RequestRemovePlaylistCommand}" CommandParameter="{Binding}" />
