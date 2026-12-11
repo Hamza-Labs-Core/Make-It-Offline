@@ -113,6 +113,7 @@ public class SettingsService : ISettingsService
         _writeGate.Wait();
         try
         {
+            Settings.Window.CloseToTrayDefaultApplied = true;
             Settings.CopySubtitleChoiceToOldSwitch();
             WriteFile(JsonSerializer.Serialize(Settings, _jsonOptions));
         }
@@ -135,6 +136,7 @@ public class SettingsService : ISettingsService
         await _writeGate.WaitAsync();
         try
         {
+            settings.Window.CloseToTrayDefaultApplied = true;
             // The old subtitle switch is written as a copy of the new one, for older builds
             settings.CopySubtitleChoiceToOldSwitch();
             WriteFile(JsonSerializer.Serialize(settings, _jsonOptions));
@@ -207,6 +209,17 @@ public class SettingsService : ISettingsService
             _logger.LogInformation("Subtitle settings moved to Settings → Subtitles: Save={Save}, AllLanguages={All}, Languages={Languages}, OldSaveAll={OldSaveAll}",
                 settings.Subtitle.AutoDownload, settings.Subtitle.DownloadAllLanguages,
                 string.Join(",", settings.Subtitle.PreferredLanguages), wasSaving ?? false);
+        }
+
+        if (!settings.Window.CloseToTrayDefaultApplied)
+        {
+            if (settings.Window.ShowTrayIcon && !settings.Window.CloseToTray && !settings.Window.TrayNoticeShown)
+            {
+                settings.Window.CloseToTray = true;
+                _logger.LogInformation("Migrated CloseToTray default to enabled for existing settings");
+            }
+
+            settings.Window.CloseToTrayDefaultApplied = true;
         }
 
         return settings;

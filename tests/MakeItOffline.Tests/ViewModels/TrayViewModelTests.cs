@@ -116,4 +116,51 @@ public sealed class TrayViewModelTests
             SystemShell.IsSuppressed = suppressed;
         }
     }
+
+    [Fact]
+    public void WindowSettings_CloseToTray_ShouldDefaultToTrue()
+    {
+        var defaults = new WindowSettings();
+        defaults.ShowTrayIcon.Should().BeTrue();
+        defaults.CloseToTray.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SettingsService_Migrate_ShouldEnableCloseToTrayOnceAndRespectExplicitOptOut()
+    {
+        var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "MakeItOfflineTests", "tray-migrate-" + System.Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(tempDir);
+        var path = System.IO.Path.Combine(tempDir, "settings.json");
+        try
+        {
+            // Legacy settings file from before CloseToTray defaulted to true
+            System.IO.File.WriteAllText(path, """
+            {
+              "Window": {
+                "ShowTrayIcon": true,
+                "MinimizeToTray": false,
+                "CloseToTray": false,
+                "TrayNoticeShown": false
+              }
+            }
+            """);
+
+            var service = new SettingsService(path);
+            service.Settings.Window.CloseToTray.Should().BeTrue("legacy settings inherit CloseToTray = true once");
+            service.Settings.Window.CloseToTrayDefaultApplied.Should().BeTrue();
+
+            // User explicitly turns CloseToTray off and saves
+            service.Settings.Window.CloseToTray = false;
+            service.SaveSettings();
+
+            var reloaded = new SettingsService(path);
+            reloaded.Settings.Window.CloseToTray.Should().BeFalse("explicit opt-out must be respected on reload");
+            reloaded.Settings.Window.CloseToTrayDefaultApplied.Should().BeTrue();
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(tempDir))
+                try { System.IO.Directory.Delete(tempDir, true); } catch { }
+        }
+    }
 }

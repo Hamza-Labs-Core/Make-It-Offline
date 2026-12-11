@@ -9,7 +9,7 @@
         x:Class="MakeItOffline.Avalonia.Views.RestoreBackupDialog"
         x:DataType="vm:RestoreBackupViewModel"
         Title="Restore from backup - Make It Offline"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/make-it-offline.ico"
         Width="640" Height="520"
         MinWidth="480" MinHeight="400"
         WindowStartupLocation="CenterOwner"

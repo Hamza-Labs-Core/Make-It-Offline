@@ -978,11 +978,11 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("open", "settings", "General");
 
         // General: the tray and system notification choices, then the clipboard options that depend on others
-        await DoAsync("set", "Close to tray", "on");
+        await DoAsync("set", "Close to tray", "off");
         await DoAsync("set", "Show system notifications", "off");
         await LookAsync();
         await DoAsync("set", "Show system notifications", "on");
-        await DoAsync("set", "Close to tray", "off");
+        await DoAsync("set", "Close to tray", "on");
 
         var watching = (await app.RunAsync("get", "Watch the clipboard for video links")).Trim();
         await DoAsync("set", "Watch the clipboard for video links", "on");

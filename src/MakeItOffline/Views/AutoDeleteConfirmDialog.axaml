@@ -7,7 +7,7 @@
         x:Class="MakeItOffline.Avalonia.Views.AutoDeleteConfirmDialog"
         x:DataType="vm:AutoDeleteConfirmViewModel"
         Title="{Binding Title}"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/make-it-offline.ico"
         Width="520" SizeToContent="Height" MaxHeight="640"
         MinWidth="420"
         CanResize="False"

@@ -218,6 +218,39 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
 
     partial void OnIsBusyChanged(bool value) => NotifySelectionChanged();
 
+    /// <summary>
+    /// Pre-selects a specific library (channel/playlist) folder when Repair Split is opened from that library,
+    /// or resets to scanning all library folders when opened from All Videos.
+    /// </summary>
+    public void ConfigureTargetFolder(string? folderPath, string? sourceLabel = null)
+    {
+        if (IsBusy)
+            return;
+
+        var normalized = string.IsNullOrWhiteSpace(folderPath) ? string.Empty : folderPath.Trim();
+        var useCustom = !string.IsNullOrEmpty(normalized);
+        var changed = UseCustomFolder != useCustom ||
+                      !string.Equals(CustomFolderPath, normalized, StringComparison.OrdinalIgnoreCase);
+
+        UseCustomFolder = useCustom;
+        CustomFolderPath = normalized;
+
+        if (changed)
+            Rows.Clear();
+
+        if (useCustom)
+        {
+            var label = string.IsNullOrWhiteSpace(sourceLabel) ? normalized : $"{sourceLabel} ({normalized})";
+            StatusText = $"Ready to scan {label}. Click 'Scan Folders' to find split downloads.";
+        }
+        else
+        {
+            StatusText = "Choose a folder or keep the library default, then click 'Scan Folders' to find split downloads.";
+        }
+
+        NotifySelectionChanged();
+    }
+
     private void NotifySelectionChanged()
     {
         OnPropertyChanged(nameof(SelectedCount));

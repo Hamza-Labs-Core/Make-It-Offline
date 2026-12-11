@@ -6,9 +6,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Logging;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
+using Microsoft.EntityFrameworkCore;
 
 namespace MakeItOffline.Avalonia.ViewModels;
 
@@ -44,11 +46,14 @@ public partial class TrayViewModel : ViewModelBase
     private readonly ILoggerService _logger;
 
     private readonly Services.DesktopNotifications.DesktopNotificationGate? _desktop;
+    private readonly IDbContextFactory<MakeItOfflineDbContext>? _contextFactory;
 
     public TrayViewModel(IDownloadQueueManager queue, AppSettings settings, ITrayHost host,
-        Services.DesktopNotifications.DesktopNotificationGate? desktop = null)
+        Services.DesktopNotifications.DesktopNotificationGate? desktop = null,
+        IDbContextFactory<MakeItOfflineDbContext>? contextFactory = null)
     {
         _desktop = desktop;
+        _contextFactory = contextFactory;
         _queue = queue;
         _settings = settings;
         _host = host;
@@ -167,16 +172,54 @@ public partial class TrayViewModel : ViewModelBase
     [RelayCommand]
     private void OpenDownloadsFolder()
     {
-        var folder = DownloadService.AppDownloadFolder(_settings);
+        var appFolder = DownloadService.AppDownloadFolder(_settings);
+        var folder = ResolveLibraryOrDownloadFolder();
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "TrayOpenDownloadsFolder", Folder = folder });
         try
         {
-            Directory.CreateDirectory(folder);
-            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = folder, UseShellExecute = true });
+            string? target;
+            if (string.Equals(folder, appFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.CreateDirectory(folder);
+                target = folder;
+            }
+            else
+            {
+                target = SubscriptionsViewModel.ExistingFolder(folder);
+            }
+
+            if (string.IsNullOrEmpty(target))
+            {
+                _logger.LogWarning("Downloads folder is not available: {Folder}", folder);
+                return;
+            }
+
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = target, UseShellExecute = true });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Could not open the downloads folder {Folder}", folder);
+        }
+    }
+
+    internal string ResolveLibraryOrDownloadFolder(string? tartubeFolderOverride = null)
+    {
+        var appFolder = DownloadService.AppDownloadFolder(_settings);
+        if (_contextFactory == null)
+            return appFolder;
+
+        try
+        {
+            using var context = _contextFactory.CreateDbContext();
+            var folders = context.Channels.AsNoTracking().Select(c => c.DownloadFolder).ToList()
+                .Concat(context.Playlists.AsNoTracking().Where(p => p.ChannelId == null).Select(p => p.DownloadFolder).ToList());
+            var tartubeFolder = tartubeFolderOverride ?? Services.Import.TartubeLocator.FindDataDirectory();
+            return SubscriptionsViewModel.LibraryFolder(folders, appFolder, tartubeFolder);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Could not resolve library folder from database, falling back to app download folder: {Message}", ex.Message);
+            return appFolder;
         }
     }
 

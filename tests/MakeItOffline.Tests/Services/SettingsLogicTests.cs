@@ -334,7 +334,7 @@ public class SettingsDefaultsTests
         var window = settings.Window;
         var notifications = settings.Notifications;
         window.ShowTrayIcon = false;
-        window.CloseToTray = true;
+        window.CloseToTray = false;
         window.TrayNoticeShown = true;
         notifications.Enabled = false;
         notifications.DownloadFinished = false;

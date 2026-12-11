@@ -58,7 +58,15 @@ public sealed class CommandTests(AppFixture app) : IAsyncLifetime
         (await app.FailAsync("set", "Show", "Nonsense")).Should().Contain("Favorites");
         (await app.FailAsync("press", "NoKey")).Should().Contain("is not a key");
         (await app.FailAsync("wait", "No such thing", "--timeout", "0.3")).Should().Contain("in vain");
-        (await app.FailAsync("close")).Should().Contain("main window");
+        await app.RunAsync("vm", "set", "MainWindow.Settings.Window.CloseToTray", "false");
+        try
+        {
+            (await app.FailAsync("close")).Should().Contain("main window");
+        }
+        finally
+        {
+            await app.RunAsync("vm", "set", "MainWindow.Settings.Window.CloseToTray", "true");
+        }
         (await app.FailAsync("get", "e9999")).Should().NotBeEmpty();
         (await app.FailAsync("scroll", "down")).Should().Contain("not a number");
         (await app.FailAsync("vm", "run", "Nothing.Do")).Should().Contain("no view model");
