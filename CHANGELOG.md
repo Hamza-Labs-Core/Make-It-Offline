@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.35-beta] - 2026-12-11
+
+### Added
+- **Missing Videos System View & Parallel Audit (`Library`)**:
+  - Added a **Missing** system view in the Library sidebar (`LibraryShow.Missing`) with live single-pass count, **Missing** warning badge with reason tooltip, and **Mark as missing** / **Clear missing mark** context menu actions.
+  - Added **Check missing files** (`MissingVideoDetector`, `VideoStateService.ScanMissingVideosAsync`) to audit downloaded videos in parallel for vanished local files (auto-restoring videos whose files reappear) and classify uploader-removed/private/deleted errors.
+  - Preserved Tartube `missing_flag` and `block_flag` during Tartube database import.
+- **Convert Channel ↔ Playlist (`Subscriptions`)**:
+  - Added **Convert to playlist** and **Convert to channel** actions in Subscriptions channel/playlist menus (`SubscriptionConversionService`) to convert subscriptions inside a single SQLite transaction while preserving videos, download folder, download profile, library folder, VPN route, auto-download, and auto-delete settings.
+- **Updated Feature Parity Report**:
+  - Updated `docs/feature-parity-report.md` through `v0.3.35-beta` (**122 / 132 Done**).
+
+### Fixed
+- Stabilized two timing-flaky search debounce unit tests in `LibraryViewModelTests`.
+
 ## [0.3.34-beta] - 2026-12-10
 
 ### Added
