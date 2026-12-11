@@ -62,6 +62,9 @@ public sealed partial class SplitDownloadRow : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanMerge))]
     [NotifyPropertyChangedFor(nameof(CanDeleteOriginals))]
+    [NotifyPropertyChangedFor(nameof(CanDeleteSplitFiles))]
+    [NotifyPropertyChangedFor(nameof(CanSelect))]
+    [NotifyPropertyChangedFor(nameof(CanRemove))]
     private bool _isMerging;
 
     [ObservableProperty]
@@ -69,16 +72,22 @@ public sealed partial class SplitDownloadRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanPlay))]
     [NotifyPropertyChangedFor(nameof(HasMergedFile))]
     [NotifyPropertyChangedFor(nameof(CanDeleteOriginals))]
+    [NotifyPropertyChangedFor(nameof(CanDeleteSplitFiles))]
+    [NotifyPropertyChangedFor(nameof(CanSelect))]
+    [NotifyPropertyChangedFor(nameof(IsWarning))]
     private bool _isRepaired;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDeleteOriginals))]
+    [NotifyPropertyChangedFor(nameof(CanDeleteSplitFiles))]
+    [NotifyPropertyChangedFor(nameof(CanSelect))]
     [NotifyPropertyChangedFor(nameof(IsWarning))]
     private bool _originalsDeleted;
 
     public string? PreservedOriginalVideoPath { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWarning))]
     private bool _hasFailed;
 
     [ObservableProperty]
@@ -99,6 +108,12 @@ public sealed partial class SplitDownloadRow : ObservableObject
 
     public bool CanDeleteOriginals => !IsMerging && !OriginalsDeleted && HasMergedFile;
 
+    public bool CanDeleteSplitFiles => !IsMerging && !OriginalsDeleted && !HasMergedFile;
+
+    public bool CanSelect => CanMerge || CanDeleteOriginals || CanDeleteSplitFiles;
+
+    public bool CanRemove => !IsMerging;
+
     public string? PlayPath => !string.IsNullOrEmpty(RepairedOutputPath)
         ? RepairedOutputPath
         : Pair.MergedFileAlreadyExists ? Pair.ExistingMergedPath : null;
@@ -108,6 +123,10 @@ public sealed partial class SplitDownloadRow : ObservableObject
     public string MergeTip => $"Merge {Title} into {Path.GetFileName(Pair.OutputPath)}";
 
     public string DeleteOriginalsTip => $"Verify merged file has no issues and delete split files for {Title}";
+
+    public string DeleteSplitsTip => $"Delete split video and audio files for {Title} from disk";
+
+    public string RemoveTip => $"Remove {Title} from this list without deleting files";
 
     public string ShowInFolderTip => $"Show files for {Title} in folder";
 
@@ -204,13 +223,15 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
 
     public int CleanupEligibleCount => Rows.Count(r => r.CanDeleteOriginals);
 
+    public int SelectedCleanupCount => Rows.Count(r => r.IsSelected && r.CanDeleteOriginals);
+
     public string RepairSelectedLabel => SelectedCount > 0
         ? $"Repair Selected ({SelectedCount})"
         : "Repair Selected";
 
-    public string CleanupAllLabel => CleanupEligibleCount > 0
-        ? $"Verify & Delete Splits ({CleanupEligibleCount})"
-        : "Verify & Delete Splits";
+    public string CleanupAllLabel => SelectedCleanupCount > 0
+        ? $"Verify & Delete Selected ({SelectedCleanupCount})"
+        : "Verify & Delete Selected";
 
     public string OriginalsModeHint => DeleteOriginals
         ? "Deletes the original split video and audio files automatically after the merged file is created and verified (sidecar .info.json and thumbnails are kept)."
@@ -255,6 +276,7 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(CleanupEligibleCount));
+        OnPropertyChanged(nameof(SelectedCleanupCount));
         OnPropertyChanged(nameof(RepairSelectedLabel));
         OnPropertyChanged(nameof(CleanupAllLabel));
         RepairSelectedCommand.NotifyCanExecuteChanged();
@@ -263,7 +285,7 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
 
     private bool CanRepairSelected() => IsNotBusy && IsFFmpegAvailable && SelectedCount > 0;
 
-    private bool CanVerifyAndDeleteAllOriginals() => IsNotBusy && CleanupEligibleCount > 0;
+    private bool CanVerifyAndDeleteAllOriginals() => IsNotBusy && SelectedCleanupCount > 0;
 
     [RelayCommand(CanExecute = nameof(IsNotBusy))]
     private async Task ScanAsync()
@@ -496,12 +518,12 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanVerifyAndDeleteAllOriginals))]
     private async Task VerifyAndDeleteAllOriginalsAsync()
     {
-        var targets = Rows.Where(r => r.CanDeleteOriginals).ToList();
+        var targets = Rows.Where(r => r.IsSelected && r.CanDeleteOriginals).ToList();
         if (targets.Count == 0)
             return;
 
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
-            new { Action = "VerifyAndDeleteAllSplitOriginals", Count = targets.Count });
+            new { Action = "VerifyAndDeleteSelectedSplitOriginals", Count = targets.Count });
 
         await CleanupRowsAsync(targets);
     }
@@ -546,6 +568,7 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
                     totalReclaimed += result.ReclaimedBytes;
                     row.OriginalsDeleted = true;
                     row.IsRepaired = true;
+                    row.IsSelected = false;
                     row.StatusLabel = "Verified & cleaned";
                     var freedText = BackupService.FormatSize(result.ReclaimedBytes);
                     var probeNote = result.MergedProbe != null ? "Merged file passed ffprobe check" : "Merged file verified";
@@ -602,11 +625,77 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private async Task DeleteSplitFilesAsync(SplitDownloadRow? row)
+    {
+        if (row == null || !row.CanDeleteSplitFiles || IsBusy)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "DeleteSplitFiles", Stem = row.Title, VideoPath = row.Pair.VideoPath, AudioPath = row.Pair.AudioPath });
+
+        IsBusy = true;
+        row.IsMerging = true;
+        row.StatusLabel = "Deleting…";
+
+        try
+        {
+            var result = await Task.Run(() => _service.DeleteSplitFiles(row.Pair, row.PreservedOriginalVideoPath));
+            row.IsMerging = false;
+
+            if (result.Success)
+            {
+                Rows.Remove(row);
+                var freedText = BackupService.FormatSize(result.ReclaimedBytes);
+                StatusText = result.DeletedFileCount > 0
+                    ? $"Deleted {result.DeletedFileCount} split file{(result.DeletedFileCount == 1 ? "" : "s")} for '{row.Title}' ({freedText} freed)."
+                    : $"Split files for '{row.Title}' were already removed from disk.";
+            }
+            else
+            {
+                row.HasFailed = true;
+                row.StatusLabel = "Delete failed";
+                row.StatusDetail = result.ErrorMessage;
+                StatusText = result.ErrorMessage ?? $"Could not delete split files for '{row.Title}'.";
+            }
+        }
+        catch (Exception ex)
+        {
+            row.IsMerging = false;
+            row.HasFailed = true;
+            row.StatusLabel = "Delete failed";
+            row.StatusDetail = ex.Message;
+            _logger.LogError(ex, "Could not delete split files for {Stem}", row.Title);
+            StatusText = $"Could not delete split files: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifySelectionChanged();
+        }
+    }
+
+    [RelayCommand]
+    private void RemoveRow(SplitDownloadRow? row)
+    {
+        if (row == null || IsBusy || row.IsMerging)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "RemoveSplitDownloadRow", Stem = row.Title });
+
+        if (Rows.Remove(row))
+        {
+            StatusText = $"Removed '{row.Title}' from the list (files on disk were not modified).";
+            NotifySelectionChanged();
+        }
+    }
+
+    [RelayCommand]
     private void SelectAll()
     {
         foreach (var row in Rows)
         {
-            if (row.CanMerge)
+            if (row.CanSelect)
                 row.IsSelected = true;
         }
 

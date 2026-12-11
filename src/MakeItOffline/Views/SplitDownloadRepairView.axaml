@@ -132,8 +132,8 @@
                     <Button Content="{Binding CleanupAllLabel}"
                             Command="{Binding VerifyAndDeleteAllOriginalsCommand}"
                             Classes="SecondaryButton"
-                            ToolTip.Tip="Check every merged file with ffprobe (video + audio + duration) and delete leftover split source files only when healthy"
-                            AutomationProperties.Name="Verify and delete all leftover split files"
+                            ToolTip.Tip="Check each selected merged file with ffprobe (video + audio + duration) and delete leftover split source files only when healthy"
+                            AutomationProperties.Name="Verify and delete selected leftover split files"
                             Margin="0,0,8,4"
                             Padding="12,5"/>
                     <Button Content="Select All"
@@ -204,7 +204,7 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                                 <CheckBox Grid.Column="0"
                                           IsChecked="{Binding IsSelected}"
-                                          IsEnabled="{Binding CanMerge}"
+                                          IsEnabled="{Binding CanSelect}"
                                           VerticalAlignment="Center"
                                           AutomationProperties.Name="{Binding Title}"/>
 
@@ -289,6 +289,14 @@
                                             AutomationProperties.Name="{Binding DeleteOriginalsTip}"
                                             Command="{Binding $parent[UserControl].((vm:SplitDownloadRepairViewModel)DataContext).VerifyAndDeleteOriginalsCommand}"
                                             CommandParameter="{Binding}"/>
+                                    <Button Content="Delete Splits"
+                                            Classes="DangerButton"
+                                            Padding="10,4"
+                                            IsVisible="{Binding CanDeleteSplitFiles}"
+                                            ToolTip.Tip="{Binding DeleteSplitsTip}"
+                                            AutomationProperties.Name="{Binding DeleteSplitsTip}"
+                                            Command="{Binding $parent[UserControl].((vm:SplitDownloadRepairViewModel)DataContext).DeleteSplitFilesCommand}"
+                                            CommandParameter="{Binding}"/>
                                     <Button Content="Play"
                                             Classes="ChipButton"
                                             Padding="10,4"
@@ -302,6 +310,14 @@
                                             ToolTip.Tip="{Binding ShowInFolderTip}"
                                             AutomationProperties.Name="{Binding ShowInFolderTip}"
                                             Command="{Binding $parent[UserControl].((vm:SplitDownloadRepairViewModel)DataContext).ShowInFolderCommand}"
+                                            CommandParameter="{Binding}"/>
+                                    <Button Content="Remove"
+                                            Classes="ChipButton"
+                                            Padding="10,4"
+                                            IsEnabled="{Binding CanRemove}"
+                                            ToolTip.Tip="{Binding RemoveTip}"
+                                            AutomationProperties.Name="{Binding RemoveTip}"
+                                            Command="{Binding $parent[UserControl].((vm:SplitDownloadRepairViewModel)DataContext).RemoveRowCommand}"
                                             CommandParameter="{Binding}"/>
                                 </StackPanel>
                             </Grid>
