@@ -188,6 +188,7 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("clear", "Search videos...");
             await app.RunAsync("menu", "button:Even seeded", "Delete");
             await app.RunAsync("wait", "button:Even seeded", "--gone");
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
         }
 
         await WaitForCountAsync(await CountAsync());
@@ -468,7 +469,8 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task ScanFiles_ShouldOpenTheScanner()
     {
-        await app.RunAsync("click", "Scan Files");
+        await app.RunAsync("click", "button:Tools");
+        await app.RunAsync("click", "menuitem:Scan Files");
         (await app.RunAsync("windows")).Should().Contain("Scan for Video Files");
         await app.RunAsync("click", "button:Close");
     }
@@ -509,7 +511,8 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task LibraryFolders_ShouldBeCreatedRenamedAndDeleted()
     {
-        (await app.RunAsync("get", "expander:Library folders", "tooltip")).Should().Contain("Files on disk are not moved");
+        await app.RunAsync("click", "toggle:Organize");
+        (await app.RunAsync("get", "button:Library folders", "tooltip")).Should().Contain("Files on disk are not moved");
 
         await app.RunAsync("click", "button:New library folder");
         (await app.RunAsync("text", "#LibraryFolderDialog")).Should().Contain("New library folder").And.Contain("Files on disk are not moved");
@@ -568,6 +571,7 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
         }
 
         File.Exists(Path.Combine(app.Downloads, "A seeded video 08.mp4")).Should().BeTrue("library folders never touch files");
+        await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
     }
 
     [Fact]
@@ -576,6 +580,7 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
         await app.SeedLibraryFolderVideoAsync("A seeded video 05", "Shown folder");
         await app.SeedLibraryFolderVideoAsync("A seeded video 12", "Shown subfolder", parent: "Shown folder");
         await app.RunAsync("vm", "run", "FolderTree.LoadFolders");
+        await app.RunAsync("vm", "set", "Library.IsLibraryFoldersSectionOpen", "true");
         try
         {
             await app.RunAsync("click", "treeitem:Shown folder");
@@ -601,6 +606,7 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
             await DeleteFoldersAsync("Shown subfolder", "Shown folder");
         }
     }
@@ -638,6 +644,7 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
             await app.RunAsync("click", "button:Dismiss");
 
             await app.RunAsync("clear", "Search videos...");
+            await app.RunAsync("vm", "set", "Library.IsLibraryFoldersSectionOpen", "true");
             await app.RunAsync("click", "treeitem:Picked folder");
             await AppFixture.EventuallyAsync(async () => (await app.RowsAsync(List)).Length == 3, "the folder shows the three videos");
             (await app.RunAsync("text", "treeitem:Picked folder")).Should().Contain("3");
@@ -651,6 +658,7 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
         }
         finally
         {
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
             await DeleteFoldersAsync("Picked folder");
         }
     }

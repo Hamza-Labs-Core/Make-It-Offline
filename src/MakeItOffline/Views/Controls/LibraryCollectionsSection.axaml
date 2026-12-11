@@ -5,69 +5,77 @@
              x:DataType="vm:LibraryViewModel">
 
   <!-- Collections: hand-picked lists of videos from any channel; a video can be in many -->
-  <Expander x:Name="CollectionsSection"
-            Header="Collections"
-            IsExpanded="{Binding IsCollectionsSectionOpen}"
-            ToolTip.Tip="Hand-picked lists of videos from any channel. A video can be in many collections."
-            HorizontalAlignment="Stretch"
-            Padding="6">
-    <StackPanel Spacing="6">
-      <TextBlock Text="No collections yet. A collection is a hand-picked list, such as &quot;Best talks&quot;; a video can be in many."
-                 FontSize="12"
+  <StackPanel x:Name="CollectionsSection" Spacing="6">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0"
+                 Text="Hand-picked lists of videos from any channel; a video can be in many."
+                 FontSize="11"
+                 VerticalAlignment="Center"
                  TextWrapping="Wrap"
-                 Foreground="{DynamicResource TextTertiaryBrush}"
-                 IsVisible="{Binding !HasCollections}" />
-      <ListBox x:Name="CollectionList"
-               ItemsSource="{Binding Collections}"
-               SelectedItem="{Binding SelectedCollection}"
-               Background="Transparent"
-               BorderThickness="0"
-               MaxHeight="220"
-               Padding="0"
-               IsVisible="{Binding HasCollections}">
-        <ListBox.ItemTemplate>
-          <DataTemplate DataType="vm:CollectionViewModel">
-            <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,1" Background="Transparent" ToolTip.Tip="{Binding Description}">
-              <Grid.ContextMenu>
-                <ContextMenu>
-                  <MenuItem Header="Rename collection…"
-                            Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RenameCollectionCommand}"
-                            CommandParameter="{Binding}" />
-                  <MenuItem Header="Delete collection…"
-                            Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestDeleteCollectionCommand}"
-                            CommandParameter="{Binding}" />
-                </ContextMenu>
-              </Grid.ContextMenu>
-              <Border Grid.Column="0"
-                      Width="10" Height="10"
-                      CornerRadius="5"
-                      Margin="0,0,8,0"
-                      Background="{Binding Color, FallbackValue=#3B82F6}"
-                      VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1"
-                         Text="{Binding Name}"
-                         FontSize="13"
-                         VerticalAlignment="Center"
-                         TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="2"
-                         Text="{Binding VideoCount}"
-                         Classes="Meta"
-                         Margin="6,0,0,0"
-                         VerticalAlignment="Center" />
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-        <ListBox.Styles>
-          <Style Selector="ListBoxItem">
-            <Setter Property="Padding" Value="4,2" />
-            <Setter Property="CornerRadius" Value="6" />
-          </Style>
-        </ListBox.Styles>
-      </ListBox>
-      <Button Content="New collection…"
+                 Foreground="{DynamicResource TextTertiaryBrush}" />
+      <Button Grid.Column="1"
+              Classes="ChipButton"
+              Content="New collection…"
               Command="{Binding NewCollectionCommand}"
-              ToolTip.Tip="Make a hand-picked list of videos"
-              HorizontalAlignment="Left" />
-    </StackPanel>
-  </Expander>
+              ToolTip.Tip="Make a hand-picked list of videos" />
+    </Grid>
+    <TextBlock Text="No collections yet. Click New collection… or add videos from their menu."
+               FontSize="12"
+               TextWrapping="Wrap"
+               Foreground="{DynamicResource TextTertiaryBrush}"
+               IsVisible="{Binding !HasCollections}" />
+    <ListBox x:Name="CollectionList"
+             ItemsSource="{Binding Collections}"
+             SelectedItem="{Binding SelectedCollection}"
+             Background="Transparent"
+             BorderThickness="0"
+             MaxHeight="150"
+             Padding="0"
+             IsVisible="{Binding HasCollections}">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="vm:CollectionViewModel">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,2" Background="Transparent" ToolTip.Tip="{Binding Description}">
+            <Grid.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Rename collection…"
+                          Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RenameCollectionCommand}"
+                          CommandParameter="{Binding}" />
+                <MenuItem Header="Delete collection…"
+                          Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestDeleteCollectionCommand}"
+                          CommandParameter="{Binding}" />
+              </ContextMenu>
+            </Grid.ContextMenu>
+            <Border Grid.Column="0"
+                    Width="9" Height="9"
+                    CornerRadius="5"
+                    Margin="0,0,7,0"
+                    Background="{Binding Color, FallbackValue=#3B82F6}"
+                    VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding Name}"
+                       FontSize="12"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="2"
+                       Text="{Binding VideoCount}"
+                       Classes="Meta"
+                       Margin="6,0,0,0"
+                       VerticalAlignment="Center" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="6,2" />
+          <Setter Property="CornerRadius" Value="99" />
+          <Setter Property="Margin" Value="0,0,4,4" />
+        </Style>
+      </ListBox.Styles>
+    </ListBox>
+  </StackPanel>
 </UserControl>

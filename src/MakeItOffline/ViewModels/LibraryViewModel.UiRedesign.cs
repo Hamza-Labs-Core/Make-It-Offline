@@ -196,28 +196,7 @@ public partial class LibraryViewModel
     [RelayCommand]
     private void OpenLibraryFolder()
     {
-        var folder = _getLibraryFolder?.Invoke()
-                     ?? _settings?.DownloadFolder
-                     ?? AppPaths.DefaultDownloadFolder;
-
-        if (string.IsNullOrWhiteSpace(folder))
-            return;
-
-        try
-        {
-            if (!Directory.Exists(folder))
-                Directory.CreateDirectory(folder);
-
-            SystemShell.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = folder,
-                UseShellExecute = true
-            });
-            _logger.LogInformation("Opened library folder: {Folder}", folder);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to open library folder: {Folder}", folder);
-        }
+        var folder = ResolveLibraryFolder();
+        OpenExistingFolderOnDisk(folder, "Library");
     }
 }

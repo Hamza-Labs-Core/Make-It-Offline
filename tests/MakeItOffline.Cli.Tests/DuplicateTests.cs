@@ -103,7 +103,8 @@ public sealed class DuplicateTests(AppFixture app) : IAsyncLifetime
         }
 
         await app.RunAsync("home");
-        await app.RunAsync("click", "button:Find duplicates");
+        await app.RunAsync("click", "button:Tools");
+        await app.RunAsync("click", "menuitem:Find Duplicates");
         await app.RunAsync("wait", "text:Twin video second", "--timeout", "30");
         (await app.RunAsync("text")).Should().Contain("Twin video first").And.Contain("Seeded channel");
 

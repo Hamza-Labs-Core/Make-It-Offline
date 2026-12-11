@@ -58,6 +58,10 @@ internal sealed class Tour(AppFixture app)
 
         await SystemViewsAsync();
 
+        await DoAsync("type", "textbox:Filter libraries", "Seeded");
+        await LookAsync();
+        await DoAsync("click", "button:Clear library filter");
+
         await DoAsync("click", "item:Seeded channel");
         await DoAsync("wait", "button:All Videos");
         await LookAsync();
@@ -145,14 +149,10 @@ internal sealed class Tour(AppFixture app)
     }
 
     /// <summary>
-    /// The Library section of the sidebar: closed and opened again, and the New view with "Mark all as not new".
+    /// The horizontal System Views pill strip: the New view with "Mark all as not new".
     /// </summary>
     private async Task SystemViewsAsync()
     {
-        await DoAsync("click", "expander:Library");
-        await LookAsync();
-        await DoAsync("click", "expander:Library");
-
         await using (var context = app.OpenDatabase())
         {
             var video = context.Videos.OrderBy(v => v.Id).First();
@@ -208,9 +208,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("menu", "button:Tour search", "Delete");
         await DoAsync("wait", "button:Tour search", "--gone");
 
-        await DoAsync("click", "expander:Saved searches");
-        await LookAsync();
-        await DoAsync("click", "expander:Saved searches");
+        await DoAsync("click", "button:Close organizer");
         await DoAsync("click", "button:Reset filters");
         await DoAsync("click", "button:Filters");
         await DoAsync("clear", "Search videos...");
@@ -221,9 +219,9 @@ internal sealed class Tour(AppFixture app)
     /// </summary>
     private async Task LibraryFoldersAsync()
     {
-        await DoAsync("click", "expander:Library folders");
+        await DoAsync("click", "toggle:Organize");
+        await DoAsync("click", "button:Library folders");
         await LookAsync();
-        await DoAsync("click", "expander:Library folders");
 
         await DoAsync("click", "button:New library folder");
         await DoAsync("click", "#LibraryFolderDialog >> button:Save");
@@ -292,6 +290,7 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("set", "Include subfolders", "on");
         await DoAsync("click", "button:All Videos");
+        await DoAsync("click", "button:Close organizer");
 
         // Auto-delete… of a channel in the sidebar; Open Settings goes to the master switch
         await DoAsync("menu", "item:Seeded channel", "Auto-delete…");
@@ -324,7 +323,9 @@ internal sealed class Tour(AppFixture app)
             await context.SaveChangesAsync();
         }
 
-        await DoAsync("click", "button:Find duplicates");
+        await DoAsync("click", "button:Tools");
+        await LookAsync();
+        await DoAsync("click", "menuitem:Find Duplicates");
         await DoAsync("wait", "text:Tour twin two", "--timeout", "30");
         await LookAsync();
         await DoAsync("set", "Also delete files", "on");
@@ -362,7 +363,8 @@ internal sealed class Tour(AppFixture app)
             await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour existing.f140.m4a"), new byte[512]);
             await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour existing.mp4"), new byte[1536]);
 
-            await DoAsync("click", "button:Repair Split");
+            await DoAsync("click", "button:Tools");
+            await DoAsync("click", "menuitem:Repair Split");
             await DoAsync("wait", "button:Scan Folders", "--timeout", "30");
             await LookAsync();
             await DoAsync("click", "button:Scan Folders");
@@ -459,12 +461,15 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:Dismiss");
 
         // Deleting the folders leaves the videos as they were
+        await DoAsync("click", "toggle:Organize");
+        await DoAsync("click", "button:Library folders");
         await DoAsync("menu", "treeitem:Tour folder", "Delete…");
         await DoAsync("click", "button:Delete library folder");
         await DoAsync("wait", "treeitem:Tour subfolder");
         await DoAsync("menu", "treeitem:Tour subfolder", "Delete…");
         await DoAsync("click", "button:Delete library folder");
         await DoAsync("wait", "treeitem:Tour subfolder", "--gone");
+        await DoAsync("click", "button:Close organizer");
     }
 
     /// <summary>
@@ -492,7 +497,8 @@ internal sealed class Tour(AppFixture app)
         // More tags than the section shows at first
         await app.SeedTagsAsync("Tour extra tag", 21);
         await DoAsync("click", "Refresh library");
-        await DoAsync("click", "expander:Tags");
+        await DoAsync("click", "toggle:Organize");
+        await DoAsync("click", "button:Tags");
         await DoAsync("wait", "textbox:Filter tags");
         await LookAsync();
         await DoAsync("click", "button:Manage tags…");
@@ -507,7 +513,7 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "#TagManagerDialog >> button:Close");
         await app.ForgetTagsAsync();
         await DoAsync("click", "Refresh library");
-        await DoAsync("click", "expander:Tags");
+        await DoAsync("click", "button:Close organizer");
 
         // A collection made from the picker (a refused name first), shown, and deleted from its menu
         await DoAsync("click", "#VideoListBox >> row:1 >> checkbox:*");
@@ -538,7 +544,7 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "button:Delete collection");
         await DoAsync("wait", "#CollectionList >> item:Tour collection", "--gone");
-        await DoAsync("click", "expander:Collections");
+        await DoAsync("click", "button:Close organizer");
         await DoAsync("vm", "run", "Library.ClearChannelFilter");
     }
 

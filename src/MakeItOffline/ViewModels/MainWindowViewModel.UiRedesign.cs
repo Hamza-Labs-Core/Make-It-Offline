@@ -71,9 +71,18 @@ public partial class MainWindowViewModel
 
         _libraryViewModel.AttachShellNavigation(
             NavigateShellSection,
-            () => string.IsNullOrWhiteSpace(Settings?.DownloadFolder)
-                ? AppPaths.DefaultDownloadFolder
-                : Settings.DownloadFolder);
+            () =>
+            {
+                var appFolder = DownloadService.AppDownloadFolder(Settings);
+                var sourceFolders = _subscriptionsViewModel != null
+                    ? _subscriptionsViewModel.Channels.Select(c => c.DownloadFolder)
+                        .Concat(_subscriptionsViewModel.Playlists.Select(p => p.DownloadFolder))
+                    : Enumerable.Empty<string?>();
+                return SubscriptionsViewModel.LibraryFolder(
+                    sourceFolders,
+                    appFolder,
+                    Services.Import.TartubeLocator.FindDataDirectory());
+            });
 
         if (StatusBarViewModel != null)
             StatusBarViewModel.PropertyChanged += OnShellStatusBarChanged;

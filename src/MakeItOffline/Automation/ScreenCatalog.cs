@@ -46,7 +46,13 @@ public sealed class ScreenCatalog
             new("add-subscription", "Add Subscription form", true, () => OpenIn(m => m.NavigateToSubscriptionsCommand, "+ Add")),
             new("import", "Import from Tartube wizard", true, () => Press("Import from Tartube")),
             new("scanner", "File scanner", true, () => Run(m => m.ShowFileScannerCommand)),
-            new("repair-split", "Repair split video + audio downloads", true, () => OpenIn(m => m.NavigateToLibraryCommand, "button:Repair Split")),
+            new("repair-split", "Repair split video + audio downloads", true, async () =>
+            {
+                await Navigate(m => m.NavigateToLibraryCommand);
+                var library = Main.CurrentContentViewModel as LibraryViewModel
+                    ?? throw new AutomationException("Library view is not active");
+                await library.RepairSplitDownloadsCommand.ExecuteAsync(null);
+            }),
             new("about", "About window", true, () => PressMenu("More options", "About")),
             new("welcome", "Welcome window of the first start", true, () =>
                 Show(new WelcomeWindow(new WelcomeViewModel(Get<SettingsService>())))),
@@ -135,6 +141,8 @@ public sealed class ScreenCatalog
             library.CancelAddToCollectionCommand.Execute(null);
             library.CancelDeleteCollectionCommand.Execute(null);
             library.DismissActionResultCommand.Execute(null);
+            library.IsRepairSplitTabOpen = false;
+            library.IsOrganizerOpen = false;
             library.IsSelectionMode = false;
             if (library.FolderTreeViewModel is { } folders)
             {
@@ -219,6 +227,7 @@ public sealed class ScreenCatalog
     private async Task PressMenu(string button, string entry)
     {
         var window = _getMainWindow() ?? throw new AutomationException("The main window is not ready yet");
+        window.UpdateLayout();
         var control = await new ElementFinder(() => [window]).FindAsync(button);
         await ElementActions.EnsureUsableAsync(control);
         ElementActions.ClickMenuItem(ElementActions.FindMenuItem(control, [entry]));

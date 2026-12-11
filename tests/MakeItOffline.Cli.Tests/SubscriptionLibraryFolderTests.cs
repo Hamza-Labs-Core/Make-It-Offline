@@ -59,8 +59,10 @@ public sealed class SubscriptionLibraryFolderTests(AppFixture app) : IAsyncLifet
 
             // The Library's tree shows the channel inside the folder
             await app.RunAsync("open", "library");
+            await app.RunAsync("vm", "set", "Library.IsLibraryFoldersSectionOpen", "true");
             await app.RunAsync("vm", "run", "FolderTree.ExpandAll");
             await app.RunAsync("wait", "treeitem:Seeded channel");
+            await app.RunAsync("vm", "set", "Library.IsOrganizerOpen", "false");
 
             await app.RunAsync("open", "subscriptions");
             await app.RunAsync("click", "tab:Channels");
