@@ -835,31 +835,41 @@ public partial class LibraryViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Shows the Repair split downloads window; replaced in tests.</summary>
+    /// <summary>Inline Repair Split Downloads tab ViewModel (replaces the old popup window).</summary>
+    [ObservableProperty]
+    private SplitDownloadRepairViewModel? _splitDownloadRepair;
+
+    /// <summary>True while the inline Repair Split Downloads tab is active inside Library.</summary>
+    [ObservableProperty]
+    private bool _isRepairSplitTabOpen;
+
+    /// <summary>Shows the Repair split downloads tab; replaced in unit tests.</summary>
     internal Func<SplitDownloadRepairViewModel, Task>? ShowRepairSplitOverride { get; set; }
 
-    /// <summary>Library → Repair split downloads: finds and merges separate video + audio download files via FFmpeg.</summary>
+    /// <summary>Library → Repair split downloads: opens the inline Repair Split tab without auto-scanning.</summary>
     [RelayCommand]
     private async Task RepairSplitDownloadsAsync()
     {
         _logger.LogInformation("Event: {Event}, Data: {@Data}", Logging.LogEvents.UserClick, new { Action = "OpenRepairSplitDownloads" });
-        var settings = _settings ?? App.ServiceProvider?.GetService<AppSettings>() ?? new AppSettings();
-        var service = App.ServiceProvider?.GetService<SplitDownloadRepairService>()
-                      ?? new SplitDownloadRepairService(_contextFactory, settings, _logger);
-        var dialog = new SplitDownloadRepairViewModel(service, _logger);
-        dialog.LibraryChanged += () => _ = RefreshAsync();
+        if (SplitDownloadRepair == null)
+        {
+            var settings = _settings ?? App.ServiceProvider?.GetService<AppSettings>() ?? new AppSettings();
+            var service = App.ServiceProvider?.GetService<SplitDownloadRepairService>()
+                          ?? new SplitDownloadRepairService(_contextFactory, settings, _logger);
+            var tabVm = new SplitDownloadRepairViewModel(service, _logger);
+            tabVm.LibraryChanged += () => _ = RefreshAsync();
+            tabVm.CloseRequested += () => IsRepairSplitTabOpen = false;
+            SplitDownloadRepair = tabVm;
+        }
+
         if (ShowRepairSplitOverride != null)
         {
-            await ShowRepairSplitOverride(dialog);
+            await ShowRepairSplitOverride(SplitDownloadRepair);
             return;
         }
 
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
-        {
-            var window = new SplitDownloadRepairView(dialog);
-            window.Show(owner);
-            await dialog.ScanCommand.ExecuteAsync(null);
-        }
+        // Open inline as a tab inside the main window — never auto-scan until the user clicks "Scan Folders"
+        IsRepairSplitTabOpen = true;
     }
 
     // Video action commands

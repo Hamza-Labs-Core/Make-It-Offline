@@ -313,6 +313,125 @@ public sealed class SplitDownloadRepairServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifyAndDeleteOriginalsAsync_DeletesSplitsWhenMergedFilePassesFFprobe()
+    {
+        var videoPath = WriteBytes("CleanOk", "Healthy.f137.mp4", 4000);
+        var audioPath = WriteBytes("CleanOk", "Healthy.f140.m4a", 1000);
+        var mergedPath = WriteBytes("CleanOk", "Healthy.mp4", 5000);
+
+        var tool = new FakeSplitMediaTool();
+        tool.Probes[mergedPath] = new MediaStreamSummary(true, true, "h264", "aac", 1920, 1080, TimeSpan.FromMinutes(10));
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var scan = await service.ScanAsync([_tempRoot], probeStreams: false);
+        var pair = scan.Pairs.Single();
+        pair.MergedFileAlreadyExists.Should().BeTrue();
+
+        var cleanup = await service.VerifyAndDeleteOriginalsAsync(pair, updateDatabase: false);
+
+        cleanup.Success.Should().BeTrue(cleanup.ErrorMessage);
+        cleanup.VerifiedHealthy.Should().BeTrue();
+        cleanup.DeletedFileCount.Should().Be(2);
+        cleanup.ReclaimedBytes.Should().Be(5000);
+        File.Exists(mergedPath).Should().BeTrue("merged file must never be deleted");
+        File.Exists(videoPath).Should().BeFalse();
+        File.Exists(audioPath).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false, 600, "no audio stream")]
+    [InlineData(false, true, 600, "no video stream")]
+    [InlineData(true, true, 0, "zero/invalid duration")]
+    public async Task VerifyAndDeleteOriginalsAsync_RefusesToDeleteWhenMergedFileHasStreamOrDurationIssues(
+        bool hasVideo, bool hasAudio, int durationSeconds, string expectedReasonFragment)
+    {
+        var videoPath = WriteBytes("CleanBad", "Broken.f137.mp4", 4000);
+        var audioPath = WriteBytes("CleanBad", "Broken.f140.m4a", 1000);
+        var mergedPath = WriteBytes("CleanBad", "Broken.mp4", 4500);
+
+        var tool = new FakeSplitMediaTool();
+        tool.Probes[mergedPath] = new MediaStreamSummary(hasVideo, hasAudio, "h264", "aac", 1920, 1080, TimeSpan.FromSeconds(durationSeconds));
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var scan = await service.ScanAsync([_tempRoot], probeStreams: false);
+        var pair = scan.Pairs.Single();
+
+        var cleanup = await service.VerifyAndDeleteOriginalsAsync(pair, updateDatabase: false);
+
+        cleanup.Success.Should().BeFalse();
+        cleanup.VerifiedHealthy.Should().BeFalse();
+        cleanup.ErrorMessage.Should().Contain(expectedReasonFragment);
+        File.Exists(videoPath).Should().BeTrue("originals must be preserved when merged file has issues");
+        File.Exists(audioPath).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task VerifyAndDeleteOriginalsAsync_RefusesToDeleteWhenMergedFileIsCorruptOrTruncated()
+    {
+        var videoPath = WriteBytes("CleanTrunc", "Trunc.f137.mp4", 4000);
+        var audioPath = WriteBytes("CleanTrunc", "Trunc.f140.m4a", 1000);
+        var mergedPath = WriteBytes("CleanTrunc", "Trunc.mp4", 2000);
+
+        var tool = new FakeSplitMediaTool();
+        tool.Probes[videoPath] = new MediaStreamSummary(true, false, "h264", null, 1920, 1080, TimeSpan.FromSeconds(100));
+        tool.Probes[audioPath] = new MediaStreamSummary(false, true, null, "aac", null, null, TimeSpan.FromSeconds(100));
+        tool.Probes[mergedPath] = new MediaStreamSummary(true, true, "h264", "aac", 1920, 1080, TimeSpan.FromSeconds(40)); // truncated!
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var scan = await service.ScanAsync([_tempRoot], probeStreams: true);
+        var pair = scan.Pairs.Single();
+
+        var cleanup = await service.VerifyAndDeleteOriginalsAsync(pair, updateDatabase: false);
+
+        cleanup.Success.Should().BeFalse();
+        cleanup.ErrorMessage.Should().Contain("truncated");
+        File.Exists(videoPath).Should().BeTrue();
+        File.Exists(audioPath).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ViewModel_RepairWithoutAutoDelete_AllowsVerifyAndDeleteSplitsAfterwards()
+    {
+        var videoPath = WriteBytes("AfterRepair", "KeepFirst.f137.mp4", 4000);
+        var audioPath = WriteBytes("AfterRepair", "KeepFirst.f140.m4a", 1000);
+
+        var tool = new FakeSplitMediaTool();
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var vm = new SplitDownloadRepairViewModel(service)
+        {
+            UseCustomFolder = true,
+            CustomFolderPath = _tempRoot,
+            ProbeStreams = false,
+            DeleteOriginals = false // user chose to keep originals during merge
+        };
+
+        // Never auto-scans on construction
+        vm.Rows.Should().BeEmpty();
+
+        await vm.ScanCommand.ExecuteAsync(null);
+        var row = vm.Rows.Single();
+        row.CanDeleteOriginals.Should().BeFalse("no merged file exists yet");
+
+        await vm.RepairSelectedCommand.ExecuteAsync(null);
+        row.IsRepaired.Should().BeTrue();
+        row.OriginalsDeleted.Should().BeFalse();
+        row.CanDeleteOriginals.Should().BeTrue("user should be able to verify & delete leftover split files after repairing");
+        vm.CleanupEligibleCount.Should().Be(1);
+        File.Exists(videoPath).Should().BeTrue();
+        File.Exists(audioPath).Should().BeTrue();
+
+        tool.Probes[row.RepairedOutputPath!] = new MediaStreamSummary(true, true, "h264", "aac", 1920, 1080, TimeSpan.FromSeconds(60));
+        await vm.VerifyAndDeleteOriginalsCommand.ExecuteAsync(row);
+
+        row.OriginalsDeleted.Should().BeTrue();
+        row.CanDeleteOriginals.Should().BeFalse();
+        vm.CleanupEligibleCount.Should().Be(0);
+        File.Exists(row.RepairedOutputPath!).Should().BeTrue();
+        File.Exists(videoPath).Should().BeFalse();
+        File.Exists(audioPath).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RealFfmpeg_EndToEnd_ProbesAndMergesSyntheticSplitStreams()
     {
         var realTool = new FfmpegSplitMediaTool(_logger);

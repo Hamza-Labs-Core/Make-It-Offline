@@ -9,6 +9,7 @@
              xmlns:converters="using:MakeItOffline.Avalonia.Converters"
              xmlns:behaviors="using:MakeItOffline.Avalonia.Behaviors"
              xmlns:controls="using:MakeItOffline.Avalonia.Views.Controls"
+             xmlns:views="using:MakeItOffline.Avalonia.Views"
              xmlns:search="using:MakeItOffline.Avalonia.Models.Search"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
@@ -397,8 +398,9 @@
       </Thumb.Template>
     </Thumb>
 
-    <!-- Main Content Area + Collapsible Right Video Inspector -->
-    <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
+    <!-- Main Content Area + Collapsible Right Video Inspector (or inline Repair Split tab) -->
+    <Panel Grid.Column="2">
+    <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsRepairSplitTabOpen}">
     <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
     <!-- Toolbar Band (Two-row layout so controls never collide even when the Inspector drawer is open) -->
     <Border Grid.Row="0" Classes="ToolbarBand" Padding="14,8">
@@ -2013,6 +2015,12 @@
     </Grid>
   </Border>
   </Grid>  <!-- End of Main Content + Inspector Grid -->
+
+    <!-- Inline Repair Split Downloads Tab (no popup window) -->
+    <Panel IsVisible="{Binding IsRepairSplitTabOpen}">
+      <views:SplitDownloadRepairView DataContext="{Binding SplitDownloadRepair}"/>
+    </Panel>
+    </Panel>
 
     <!-- Full-Width Modal & Loading Overlays (span sidebar, main content, and right inspector) -->
     <!-- Add to queue on an upcoming or live stream: record it instead? -->

@@ -8,28 +8,23 @@ using MakeItOffline.Avalonia.ViewModels;
 
 namespace MakeItOffline.Avalonia.Views;
 
-/// <summary>Window for Library → Repair split downloads.</summary>
-public partial class SplitDownloadRepairView : Window
+/// <summary>Inline tab view for Library → Repair split downloads (no popup window).</summary>
+public partial class SplitDownloadRepairView : UserControl
 {
     public SplitDownloadRepairView()
     {
         InitializeComponent();
     }
 
-    public SplitDownloadRepairView(SplitDownloadRepairViewModel viewModel) : this()
-    {
-        DataContext = viewModel;
-        viewModel.CloseRequested += Close;
-    }
-
     private async void BrowseFolder_Click(object? sender, RoutedEventArgs e)
     {
         try
         {
-            if (DataContext is not SplitDownloadRepairViewModel vm)
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel == null || DataContext is not SplitDownloadRepairViewModel vm)
                 return;
 
-            var folder = await FilePickers.PickFolderAsync(this, new FolderPickerOpenOptions
+            var folder = await FilePickers.PickFolderAsync(topLevel, new FolderPickerOpenOptions
             {
                 Title = "Select folder to scan for split downloads",
                 AllowMultiple = false

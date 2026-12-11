@@ -363,6 +363,9 @@ internal sealed class Tour(AppFixture app)
             await File.WriteAllBytesAsync(Path.Combine(splitDir, "Tour existing.mp4"), new byte[1536]);
 
             await DoAsync("click", "button:Repair Split");
+            await DoAsync("wait", "button:Scan Folders", "--timeout", "30");
+            await LookAsync();
+            await DoAsync("click", "button:Scan Folders");
             await DoAsync("wait", "text:Tour split", "--timeout", "30");
             await LookAsync();
 
