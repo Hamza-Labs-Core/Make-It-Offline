@@ -172,17 +172,29 @@ public partial class TrayViewModel : ViewModelBase
     [RelayCommand]
     private void OpenDownloadsFolder()
     {
+        var appFolder = DownloadService.AppDownloadFolder(_settings);
         var folder = ResolveLibraryOrDownloadFolder();
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "TrayOpenDownloadsFolder", Folder = folder });
         try
         {
-            var existing = SubscriptionsViewModel.ExistingFolder(folder);
-            if (existing == null)
+            string? target;
+            if (string.Equals(folder, appFolder, StringComparison.OrdinalIgnoreCase))
             {
                 Directory.CreateDirectory(folder);
-                existing = folder;
+                target = folder;
             }
-            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = existing, UseShellExecute = true });
+            else
+            {
+                target = SubscriptionsViewModel.ExistingFolder(folder);
+            }
+
+            if (string.IsNullOrEmpty(target))
+            {
+                _logger.LogWarning("Downloads folder is not available: {Folder}", folder);
+                return;
+            }
+
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = target, UseShellExecute = true });
         }
         catch (Exception ex)
         {
