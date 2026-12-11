@@ -153,20 +153,23 @@
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <Button Content="Play"
-                                        Classes="RowAction"
+                                        Classes="ChipButton"
+                                        Padding="10,4"
                                         IsVisible="{Binding CanPlay}"
                                         ToolTip.Tip="{Binding PlayTip}"
                                         AutomationProperties.Name="{Binding PlayTip}"
                                         Click="PlayDuplicate_Click"/>
                                 <Button Content="Show in folder"
-                                        Classes="RowAction"
+                                        Classes="ChipButton"
+                                        Padding="10,4"
                                         IsVisible="{Binding HasFolder}"
                                         ToolTip.Tip="{Binding OpenFolderTip}"
                                         AutomationProperties.Name="{Binding OpenFolderTip}"
                                         Command="{Binding $parent[Window].((vm:DuplicatesViewModel)DataContext).OpenFolderCommand}"
                                         CommandParameter="{Binding}"/>
                                 <Button Content="{Binding $parent[Window].((vm:DuplicatesViewModel)DataContext).RemoveActionLabel}"
-                                        Classes="RowAction Danger"
+                                        Classes="DangerButton"
+                                        Padding="10,4"
                                         ToolTip.Tip="{Binding RemoveTip}"
                                         AutomationProperties.Name="{Binding RemoveTip}"
                                         Command="{Binding $parent[Window].((vm:DuplicatesViewModel)DataContext).RemoveCommand}"
