@@ -213,6 +213,10 @@
                                   ToolTip.Tip="Open this channel's download folder on disk"
                                   Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenSidebarItemFolderCommand}"
                                   CommandParameter="{Binding}" />
+                        <MenuItem Header="Repair split downloads…"
+                                  ToolTip.Tip="Find and merge split video and audio files inside this channel's folder"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RepairSplitForSidebarItemCommand}"
+                                  CommandParameter="{Binding}" />
                         <Separator />
                         <MenuItem Header="Add channel to library folder…"
                                   ToolTip.Tip="All of its videos show in the library folder, also ones downloaded later. Files on disk are not moved."
@@ -318,6 +322,10 @@
                         <MenuItem Header="Open folder"
                                   ToolTip.Tip="Open this playlist's download folder on disk"
                                   Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenSidebarItemFolderCommand}"
+                                  CommandParameter="{Binding}" />
+                        <MenuItem Header="Repair split downloads…"
+                                  ToolTip.Tip="Find and merge split video and audio files inside this playlist's folder"
+                                  Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RepairSplitForSidebarItemCommand}"
                                   CommandParameter="{Binding}" />
                       </ContextMenu>
                     </Grid.ContextMenu>

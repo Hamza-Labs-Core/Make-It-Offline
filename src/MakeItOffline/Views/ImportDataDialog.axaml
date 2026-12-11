@@ -8,7 +8,7 @@
         x:Class="MakeItOffline.Avalonia.Views.ImportDataDialog"
         x:DataType="vm:ImportDataViewModel"
         Title="Import Data - Make It Offline"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/make-it-offline.ico"
         Width="620" Height="480"
         MinWidth="460" MinHeight="380"
         WindowStartupLocation="CenterOwner"
@@ -27,7 +27,7 @@
                 <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Text="{Binding FilePath, TargetNullValue='No file chosen'}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <Button Grid.Column="1" Content="Choose export file…" Click="ChooseFile_Click" Margin="8,0,0,0"
+                    <Button Grid.Column="1" Content="Choose export fileâ€¦" Click="ChooseFile_Click" Margin="8,0,0,0"
                             Padding="12,4"/>
                 </Grid>
                 <TextBlock Text="{Binding FileSummary}" FontSize="12" TextWrapping="Wrap"

@@ -23,7 +23,7 @@ public sealed class TrayTests(AppFixture app) : IAsyncLifetime
         await AppFixture.EventuallyAsync(async () => (await app.RunAsync("status")).StartsWith("ready"), "the window is shown");
         await app.DismissNoticesAsync();
         await app.RunAsync("open", "settings", "General");
-        await app.RunAsync("set", "Close to tray", "off");
+        await app.RunAsync("set", "Close to tray", "on");
         await app.RunAsync("set", "Download finished", "on");
         await app.RunAsync("set", "Only when the window is hidden or not focused", "on");
         await app.RunAsync("vm", "run", "MainWindow.SaveSettings");

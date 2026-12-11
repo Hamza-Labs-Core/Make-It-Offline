@@ -12,7 +12,7 @@
         WindowStartupLocation="CenterScreen"
         CanResize="False"
         Background="{DynamicResource SecondaryBackgroundBrush}"
-        Icon="/Assets/avalonia-logo.ico">
+        Icon="/Assets/make-it-offline.ico">
 
     <Window.Styles>
         <!-- Feature Card Hover Effect -->
@@ -82,7 +82,7 @@
                         <!-- Feature 1: Download -->
                         <Border Classes="Card FeatureCard">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="📥" FontSize="24"/>
+                                <TextBlock Text="ðŸ“¥" FontSize="24"/>
                                 <TextBlock Text="Smart Downloads"
                                           FontSize="13"
                                           FontWeight="SemiBold"
@@ -98,7 +98,7 @@
                         <!-- Feature 2: Organize -->
                         <Border Classes="Card FeatureCard">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="📚" FontSize="24"/>
+                                <TextBlock Text="ðŸ“š" FontSize="24"/>
                                 <TextBlock Text="Library Management"
                                           FontSize="13"
                                           FontWeight="SemiBold"
@@ -114,7 +114,7 @@
                         <!-- Feature 3: Subscriptions -->
                         <Border Classes="Card FeatureCard">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="🔔" FontSize="24"/>
+                                <TextBlock Text="ðŸ””" FontSize="24"/>
                                 <TextBlock Text="Subscriptions"
                                           FontSize="13"
                                           FontWeight="SemiBold"
@@ -130,7 +130,7 @@
                         <!-- Feature 4: Performance -->
                         <Border Classes="Card FeatureCard">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="⚡" FontSize="24"/>
+                                <TextBlock Text="âš¡" FontSize="24"/>
                                 <TextBlock Text="High Performance"
                                           FontSize="13"
                                           FontWeight="SemiBold"
@@ -151,7 +151,7 @@
                        Padding="14">
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="💡" FontSize="16" VerticalAlignment="Center"/>
+                            <TextBlock Text="ðŸ’¡" FontSize="16" VerticalAlignment="Center"/>
                             <TextBlock Text="First Time Setup"
                                       FontSize="14"
                                       FontWeight="SemiBold"
@@ -180,7 +180,7 @@
                        IsVisible="{Binding CanMigrateFromTartube}">
                     <StackPanel Spacing="8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="🔄" FontSize="16" VerticalAlignment="Center"/>
+                            <TextBlock Text="ðŸ”„" FontSize="16" VerticalAlignment="Center"/>
                             <TextBlock Text="Migrate from Tartube"
                                       FontSize="14"
                                       FontWeight="SemiBold"

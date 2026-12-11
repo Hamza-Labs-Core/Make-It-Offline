@@ -233,6 +233,65 @@ public class LibrarySidebarNavigationTests : IDisposable
         vm.IsOrganizerSavedSearchesActive.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task RepairSplitDownloads_ShouldPreselectActiveChannelOrPlaylistFolderAndResetForAllVideos()
+    {
+        var channelDir = Path.Combine(_externalLibraryRoot, "Tech Talks");
+        var playlistDir = Path.Combine(_externalLibraryRoot, "Standup Playlist");
+        Directory.CreateDirectory(channelDir);
+        Directory.CreateDirectory(playlistDir);
+
+        await using (var db = _contextFactory.CreateDbContext())
+        {
+            db.Channels.Add(new Channel
+            {
+                Name = "Tech Talks",
+                Url = "https://example.com/@techtalks",
+                DownloadFolder = channelDir,
+                CreatedAt = DateTime.UtcNow
+            });
+            db.Playlists.Add(new Playlist
+            {
+                Name = "Standup Playlist",
+                Url = "https://example.com/playlist?list=PLSTAND",
+                ChannelId = null,
+                DownloadFolder = playlistDir,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var vm = CreateViewModel();
+        await WaitUntilLoadedAsync(vm);
+        vm.ShowRepairSplitOverride = _ => Task.CompletedTask;
+
+        // 1. Selecting a channel and opening Repair Split pre-selects that channel's folder
+        vm.SelectedChannel = vm.Channels.Single(c => c.Name == "Tech Talks");
+        await vm.RepairSplitDownloadsCommand.ExecuteAsync(null);
+        vm.SplitDownloadRepair.Should().NotBeNull();
+        vm.SplitDownloadRepair!.UseCustomFolder.Should().BeTrue();
+        vm.SplitDownloadRepair.CustomFolderPath.Should().Be(channelDir);
+
+        // 2. Switching to a standalone playlist and opening Repair Split pre-selects that playlist's folder
+        var playlistEntry = vm.FilteredLibraries.Single(i => i.IsPlaylist && i.Name == "Standup Playlist");
+        vm.SelectedLibraryEntry = playlistEntry;
+        await vm.RepairSplitDownloadsCommand.ExecuteAsync(null);
+        vm.SplitDownloadRepair.UseCustomFolder.Should().BeTrue();
+        vm.SplitDownloadRepair.CustomFolderPath.Should().Be(playlistDir);
+
+        // 3. Returning to All Videos resets Repair Split to scan all library folders
+        vm.ClearChannelFilterCommand.Execute(null);
+        await vm.RepairSplitDownloadsCommand.ExecuteAsync(null);
+        vm.SplitDownloadRepair.UseCustomFolder.Should().BeFalse();
+        vm.SplitDownloadRepair.CustomFolderPath.Should().BeEmpty();
+
+        // 4. Right-clicking a sidebar channel directly pre-selects its folder
+        var channelEntry = vm.FilteredLibraries.Single(i => i.IsChannel && i.Name == "Tech Talks");
+        await vm.RepairSplitForSidebarItemCommand.ExecuteAsync(channelEntry);
+        vm.SplitDownloadRepair.UseCustomFolder.Should().BeTrue();
+        vm.SplitDownloadRepair.CustomFolderPath.Should().Be(channelDir);
+    }
+
     private sealed class IsolatedDbFactory(string dbPath) : IDbContextFactory<MakeItOfflineDbContext>
     {
         public MakeItOfflineDbContext CreateDbContext()

@@ -890,11 +890,30 @@ public partial class LibraryViewModel : ViewModelBase
     /// <summary>Shows the Repair split downloads tab; replaced in unit tests.</summary>
     internal Func<SplitDownloadRepairViewModel, Task>? ShowRepairSplitOverride { get; set; }
 
-    /// <summary>Library → Repair split downloads: opens the inline Repair Split tab without auto-scanning.</summary>
+    /// <summary>Library → Repair split downloads: opens the inline Repair Split tab without auto-scanning,
+    /// pre-selecting the active channel or playlist folder when a library is selected.</summary>
     [RelayCommand]
     private async Task RepairSplitDownloadsAsync()
     {
-        _logger.LogInformation("Event: {Event}, Data: {@Data}", Logging.LogEvents.UserClick, new { Action = "OpenRepairSplitDownloads" });
+        var (folder, label) = await ResolveActiveLibraryRepairFolderAsync();
+        await OpenRepairSplitTabForFolderAsync(folder, label);
+    }
+
+    /// <summary>Sidebar context menu: open Repair Split pre-targeted to a specific channel or standalone playlist.</summary>
+    [RelayCommand]
+    private async Task RepairSplitForSidebarItemAsync(LibrarySidebarItem? item)
+    {
+        if (item == null)
+            return;
+
+        var (folder, label) = await ResolveSidebarItemRepairFolderAsync(item);
+        await OpenRepairSplitTabForFolderAsync(folder, label);
+    }
+
+    private async Task OpenRepairSplitTabForFolderAsync(string? folder, string? sourceLabel)
+    {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", Logging.LogEvents.UserClick,
+            new { Action = "OpenRepairSplitDownloads", Folder = folder, Source = sourceLabel });
         if (SplitDownloadRepair == null)
         {
             var settings = _settings ?? App.ServiceProvider?.GetService<AppSettings>() ?? new AppSettings();
@@ -906,6 +925,8 @@ public partial class LibraryViewModel : ViewModelBase
             SplitDownloadRepair = tabVm;
         }
 
+        SplitDownloadRepair.ConfigureTargetFolder(folder, sourceLabel);
+
         if (ShowRepairSplitOverride != null)
         {
             await ShowRepairSplitOverride(SplitDownloadRepair);
@@ -914,6 +935,68 @@ public partial class LibraryViewModel : ViewModelBase
 
         // Open inline as a tab inside the main window — never auto-scan until the user clicks "Scan Folders"
         IsRepairSplitTabOpen = true;
+    }
+
+    internal async Task<(string? Folder, string? SourceLabel)> ResolveActiveLibraryRepairFolderAsync(string? tartubeFolderOverride = null)
+    {
+        var settings = _settings ?? App.ServiceProvider?.GetService<AppSettings>();
+        var appFolder = DownloadService.AppDownloadFolder(settings);
+        var tartubeFolder = tartubeFolderOverride ?? Services.Import.TartubeLocator.FindDataDirectory();
+
+        if (SelectedChannel is { } channel)
+        {
+            var folder = channel.DownloadFolder;
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                folder = await new VideoRepository(_contextFactory).GetChannelFolderAsync(channel.Id, appFolder, tartubeFolder);
+                if (!string.IsNullOrWhiteSpace(folder))
+                    channel.DownloadFolder = folder;
+            }
+            return (folder, channel.Name);
+        }
+
+        if (PlaylistFilter is { } playlist)
+        {
+            var folder = playlist.DownloadFolder;
+            if (string.IsNullOrWhiteSpace(folder) && playlist.ChannelId is int channelId)
+            {
+                folder = await new VideoRepository(_contextFactory).GetChannelFolderAsync(channelId, appFolder, tartubeFolder);
+            }
+            return (folder, playlist.Name);
+        }
+
+        return (null, null);
+    }
+
+    private async Task<(string? Folder, string? SourceLabel)> ResolveSidebarItemRepairFolderAsync(LibrarySidebarItem item)
+    {
+        var settings = _settings ?? App.ServiceProvider?.GetService<AppSettings>();
+        var appFolder = DownloadService.AppDownloadFolder(settings);
+        var tartubeFolder = Services.Import.TartubeLocator.FindDataDirectory();
+
+        if (item.Channel is { } channel)
+        {
+            var folder = channel.DownloadFolder;
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                folder = await new VideoRepository(_contextFactory).GetChannelFolderAsync(channel.Id, appFolder, tartubeFolder);
+                if (!string.IsNullOrWhiteSpace(folder))
+                    channel.DownloadFolder = folder;
+            }
+            return (folder, channel.Name);
+        }
+
+        if (item.Playlist is { } playlist)
+        {
+            var folder = playlist.DownloadFolder;
+            if (string.IsNullOrWhiteSpace(folder) && playlist.ChannelId is int channelId)
+            {
+                folder = await new VideoRepository(_contextFactory).GetChannelFolderAsync(channelId, appFolder, tartubeFolder);
+            }
+            return (folder, playlist.Name);
+        }
+
+        return (null, null);
     }
 
     // Video action commands

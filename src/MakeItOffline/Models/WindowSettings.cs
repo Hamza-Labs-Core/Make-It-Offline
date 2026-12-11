@@ -15,9 +15,13 @@ public partial class WindowSettings : ObservableObject
     [ObservableProperty]
     private bool _minimizeToTray;
 
-    /// <summary>Closing the window hides it to the tray instead of quitting; Quit is in the tray menu.</summary>
+    /// <summary>Closing the window hides it to the tray instead of quitting; Quit is in the tray menu. On by default.</summary>
     [ObservableProperty]
-    private bool _closeToTray;
+    private bool _closeToTray = true;
+
+    /// <summary>One-time migration flag so existing installs inherit the new CloseToTray default unless explicitly turned off.</summary>
+    [ObservableProperty]
+    private bool _closeToTrayDefaultApplied;
 
     /// <summary>The one-time notice that the app is still running in the tray has been shown.</summary>
     [ObservableProperty]

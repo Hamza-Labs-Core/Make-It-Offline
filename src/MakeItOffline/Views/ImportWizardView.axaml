@@ -8,6 +8,7 @@
         x:Class="MakeItOffline.Avalonia.Views.ImportWizardView"
         x:DataType="vm:ImportWizardViewModel"
         Title="Import from Tartube"
+        Icon="/Assets/make-it-offline.ico"
         Width="700" Height="550"
         WindowStartupLocation="CenterOwner"
         CanResize="False">
