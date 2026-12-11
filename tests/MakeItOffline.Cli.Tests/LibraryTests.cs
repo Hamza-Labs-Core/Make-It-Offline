@@ -469,7 +469,8 @@ public sealed class LibraryTests(AppFixture app) : IAsyncLifetime
     [Fact]
     public async Task ScanFiles_ShouldOpenTheScanner()
     {
-        await app.RunAsync("click", "Scan Files");
+        await app.RunAsync("click", "button:Tools");
+        await app.RunAsync("click", "menuitem:Scan Files");
         (await app.RunAsync("windows")).Should().Contain("Scan for Video Files");
         await app.RunAsync("click", "button:Close");
     }

@@ -535,32 +535,29 @@
 
     <!-- Tier 2A: Relocated System Views Horizontal Pill Strip + Contextual Actions -->
     <Grid x:Name="SystemViewsStrip" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-      <ScrollViewer Grid.Column="0"
-                    HorizontalScrollBarVisibility="Auto"
-                    VerticalScrollBarVisibility="Disabled">
-        <ItemsControl ItemsSource="{Binding SystemViews}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <StackPanel Orientation="Horizontal" Spacing="4" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate DataType="vm:SystemViewItem">
-              <Button Classes="SystemView"
-                      Classes.Selected="{Binding IsSelected}"
-                      Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ShowSystemViewCommand}"
-                      CommandParameter="{Binding Show}"
-                      AutomationProperties.Name="{Binding AutomationName}"
-                      ToolTip.Tip="{Binding Tip}">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding Count}" Classes="Meta" FontSize="10.5" VerticalAlignment="Center" />
-                </StackPanel>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
+      <ItemsControl Grid.Column="0" ItemsSource="{Binding SystemViews}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:SystemViewItem">
+            <Button Classes="SystemView"
+                    Classes.Selected="{Binding IsSelected}"
+                    Margin="0,0,4,2"
+                    Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ShowSystemViewCommand}"
+                    CommandParameter="{Binding Show}"
+                    AutomationProperties.Name="{Binding AutomationName}"
+                    ToolTip.Tip="{Binding Tip}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Count}" Classes="Meta" FontSize="10.5" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
 
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <Button Classes="ChipButton"
@@ -748,31 +745,31 @@
         </Grid>
 
         <!-- Organizer Active Pane -->
-        <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
-          <Panel>
-            <!-- Pane 1: Library folders -->
-            <StackPanel x:Name="LibraryFoldersSection"
-                        Spacing="6"
-                        IsVisible="{Binding IsOrganizerFoldersActive}">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                <CheckBox Grid.Column="0"
-                          Content="Include subfolders"
-                          IsChecked="{Binding IncludeSubfolders}"
-                          ToolTip.Tip="When a library folder is chosen, also show the videos of its subfolders" />
-                <TextBlock Grid.Column="1"
-                           Text="Drag videos or library folders onto a folder to put them in it. Files on disk are not moved."
-                           FontSize="11"
-                           VerticalAlignment="Center"
-                           TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextTertiaryBrush}" />
-              </Grid>
-              <controls:FolderTreeControl DataContext="{Binding FolderTreeViewModel}" />
-            </StackPanel>
+        <Panel>
+          <!-- Pane 1: Library folders -->
+          <StackPanel x:Name="LibraryFoldersSection"
+                      Spacing="6"
+                      IsVisible="{Binding IsOrganizerFoldersActive}">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+              <CheckBox Grid.Column="0"
+                        Content="Include subfolders"
+                        IsChecked="{Binding IncludeSubfolders}"
+                        ToolTip.Tip="When a library folder is chosen, also show the videos of its subfolders" />
+              <TextBlock Grid.Column="1"
+                         Text="Drag videos or library folders onto a folder to put them in it. Files on disk are not moved."
+                         FontSize="11"
+                         VerticalAlignment="Center"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextTertiaryBrush}" />
+            </Grid>
+            <controls:FolderTreeControl DataContext="{Binding FolderTreeViewModel}" />
+          </StackPanel>
 
-            <!-- Pane 2: Saved searches -->
-            <StackPanel x:Name="SavedSearchesSection"
-                        Spacing="4"
+          <!-- Pane 2: Saved searches -->
+          <ScrollViewer MaxHeight="160"
+                        HorizontalScrollBarVisibility="Disabled"
                         IsVisible="{Binding IsOrganizerSavedSearchesActive}">
+            <StackPanel x:Name="SavedSearchesSection" Spacing="4">
               <TextBlock Text="None yet. Open Filters and choose Save search…"
                          Classes="Meta"
                          TextWrapping="Wrap"
@@ -822,14 +819,14 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
+          </ScrollViewer>
 
-            <!-- Pane 3: Tags -->
-            <controls:LibraryTagsSection IsVisible="{Binding IsOrganizerTagsActive}" />
+          <!-- Pane 3: Tags -->
+          <controls:LibraryTagsSection IsVisible="{Binding IsOrganizerTagsActive}" />
 
-            <!-- Pane 4: Collections -->
-            <controls:LibraryCollectionsSection IsVisible="{Binding IsOrganizerCollectionsActive}" />
-          </Panel>
-        </ScrollViewer>
+          <!-- Pane 4: Collections -->
+          <controls:LibraryCollectionsSection IsVisible="{Binding IsOrganizerCollectionsActive}" />
+        </Panel>
       </StackPanel>
     </Border>
 
