@@ -48,7 +48,12 @@ public sealed class TrayTests(AppFixture app) : IAsyncLifetime
         await AppFixture.EventuallyAsync(async () => (await app.RunAsync("status")).StartsWith("ready"), "the tray shows the window");
 
         await app.RunAsync("vm", "run", "Tray.OpenDownloadsFolder");
-        (await app.RunAsync("opened")).Should().Be(app.Downloads);
+        var opened = await app.RunAsync("opened");
+        await using var context = app.OpenDatabase();
+        var channelFolders = context.Channels.Select(c => c.DownloadFolder).ToList();
+        var expected = MakeItOffline.Avalonia.ViewModels.SubscriptionsViewModel.LibraryFolder(
+            channelFolders, app.Downloads, MakeItOffline.Avalonia.Services.Import.TartubeLocator.FindDataDirectory());
+        opened.Should().Be(expected);
     }
 
     [Fact]

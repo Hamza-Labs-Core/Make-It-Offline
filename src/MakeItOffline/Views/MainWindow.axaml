@@ -501,7 +501,7 @@
                                          Watermark="Start (e.g. 0:30)"
                                          Classes="DarkTextBox"
                                          Height="32" FontSize="12"/>
-                                <TextBlock Grid.Column="1" Text="â€“" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Grid.Column="1" Text="–" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <TextBox Grid.Column="2"
                                          Text="{Binding ClipEndTime}"
                                          AutomationProperties.Name="Clip end time"
@@ -703,7 +703,7 @@
                                     <TextBlock Grid.Row="1" Grid.Column="1" Text="Next / Previous video in queue" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock Grid.Row="2" Grid.Column="0" Text="S / R" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                     <TextBlock Grid.Row="2" Grid.Column="1" Text="Toggle Shuffle / Cycle Repeat (Off, All, One)" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="F / M / â† / â†’" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="F / M / ← / →" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                     <TextBlock Grid.Row="3" Grid.Column="1" Text="Fullscreen, Mute, and Seek backward / forward" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 </Grid>
                             </StackPanel>

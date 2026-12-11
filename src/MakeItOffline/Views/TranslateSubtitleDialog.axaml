@@ -154,12 +154,12 @@
                                             <TextBlock Text="{Binding LanguageName}"
                                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="12" />
-                                            <TextBlock Text="â€¢"
+                                            <TextBlock Text="•"
                                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                                             <TextBlock Text="{Binding Format}"
                                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="12" />
-                                            <TextBlock Text="â€¢"
+                                            <TextBlock Text="•"
                                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                                             <TextBlock Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="12">
