@@ -49,7 +49,9 @@ public sealed class ScreenCatalog
             new("repair-split", "Repair split video + audio downloads", true, async () =>
             {
                 await Navigate(m => m.NavigateToLibraryCommand);
-                await PressMenu("button:Tools", "Repair Split");
+                var library = Main.CurrentContentViewModel as LibraryViewModel
+                    ?? throw new AutomationException("Library view is not active");
+                await library.RepairSplitDownloadsCommand.ExecuteAsync(null);
             }),
             new("about", "About window", true, () => PressMenu("More options", "About")),
             new("welcome", "Welcome window of the first start", true, () =>
