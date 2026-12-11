@@ -615,6 +615,11 @@ public partial class VideoRepository : IVideoRepository
             query = query.Where(v => v.ChannelId == null && v.FolderId == null);
         }
 
+        if (filter.MissingOnly)
+        {
+            query = query.Where(v => v.IsMissing);
+        }
+
         query = filter.WatchState switch
         {
             WatchStateFilter.Watched => query.Where(v => context.WatchHistories.Any(w => w.VideoId == v.Id && w.IsWatched)),
@@ -641,7 +646,8 @@ public partial class VideoRepository : IVideoRepository
             COALESCE(SUM(v."IsFavorite"), 0) AS "Favorites",
             COALESCE(SUM(CASE WHEN COALESCE(w."Watched", 0) = 0 THEN 1 ELSE 0 END), 0) AS "Unwatched",
             COALESCE(SUM(CASE WHEN v."DownloadedAt" IS NOT NULL AND v."DownloadedAt" >= @recentSince THEN 1 ELSE 0 END), 0) AS "Recent",
-            COALESCE(SUM(CASE WHEN v."ChannelId" IS NULL AND v."FolderId" IS NULL THEN 1 ELSE 0 END), 0) AS "Unsorted"
+            COALESCE(SUM(CASE WHEN v."ChannelId" IS NULL AND v."FolderId" IS NULL THEN 1 ELSE 0 END), 0) AS "Unsorted",
+            COALESCE(SUM(v."IsMissing"), 0) AS "Missing"
         FROM "Videos" AS v
         LEFT JOIN (
             SELECT h."VideoId",
@@ -662,7 +668,7 @@ public partial class VideoRepository : IVideoRepository
             .ToListAsync();
         var row = rows.Single();
         return new Models.SystemViewCounts(row.All, row.New, row.ContinueWatching, row.WatchLater, row.Bookmarks,
-            row.Favorites, row.Unwatched, row.Recent, row.Unsorted);
+            row.Favorites, row.Unwatched, row.Recent, row.Unsorted, row.Missing);
     }
 
     /// <summary>One row of <see cref="SystemViewCountsSql"/>.</summary>
@@ -677,6 +683,7 @@ public partial class VideoRepository : IVideoRepository
         public int Unwatched { get; set; }
         public int Recent { get; set; }
         public int Unsorted { get; set; }
+        public int Missing { get; set; }
     }
 
     public async Task<IReadOnlyDictionary<int, int>> GetNewCountsByChannelAsync()

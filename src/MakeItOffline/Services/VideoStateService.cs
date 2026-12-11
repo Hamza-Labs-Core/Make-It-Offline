@@ -36,6 +36,12 @@ public interface IVideoStateService
 
     /// <summary>Marks every undownloaded video of <paramref name="channelId"/> as downloaded without touching files on disk. Returns how many changed.</summary>
     Task<int> MarkChannelDownloadedAsync(int channelId);
+
+    /// <summary>Marks videos as missing (removed online or missing on disk) or clears the missing flag. Returns how many changed.</summary>
+    Task<int> SetMissingAsync(IReadOnlyCollection<int> videoIds, bool isMissing, string? reason = null);
+
+    /// <summary>Audits library videos in parallel for missing local files and unavailable/removed download errors, updating <see cref="Video.IsMissing"/>.</summary>
+    Task<MissingVideoAuditResult> ScanMissingVideosAsync(Func<string, bool>? fileExists = null);
 }
 
 /// <inheritdoc />
@@ -171,6 +177,100 @@ public sealed class VideoStateService : IVideoStateService
         await context.SaveChangesAsync();
         _logger.LogInformation("Marked {Count} videos of channel {ChannelId} as downloaded", videos.Count, channelId);
         return videos.Count;
+    }
+
+    public async Task<int> SetMissingAsync(IReadOnlyCollection<int> videoIds, bool isMissing, string? reason = null)
+    {
+        var ids = videoIds.Distinct().ToList();
+        var state = isMissing ? "missing" : "not missing";
+        _logger.LogInformation("Marking {Count} videos as {State}: {Ids}", ids.Count, state, ids);
+        if (ids.Count == 0)
+            return 0;
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var videos = await context.Videos.Where(v => ids.Contains(v.Id)).ToListAsync();
+        var now = DateTime.UtcNow;
+        var changed = 0;
+
+        foreach (var video in videos)
+        {
+            if (isMissing)
+            {
+                var nextReason = string.IsNullOrWhiteSpace(reason) ? "Marked missing" : reason.Trim();
+                if (video.IsMissing && string.Equals(video.MissingReason, nextReason, StringComparison.Ordinal))
+                    continue;
+                video.IsMissing = true;
+                video.MissingDetectedAt ??= now;
+                video.MissingReason = nextReason;
+                changed++;
+            }
+            else
+            {
+                if (!video.IsMissing && video.MissingDetectedAt == null && video.MissingReason == null)
+                    continue;
+                video.IsMissing = false;
+                video.MissingDetectedAt = null;
+                video.MissingReason = null;
+                changed++;
+            }
+        }
+
+        await context.SaveChangesAsync();
+        _logger.LogInformation("Marked {Changed} of {Count} videos as {State}", changed, ids.Count, state);
+        return changed;
+    }
+
+    public async Task<MissingVideoAuditResult> ScanMissingVideosAsync(Func<string, bool>? fileExists = null)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        _logger.LogInformation("Starting missing videos audit across library");
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var candidates = await context.Videos
+            .AsNoTracking()
+            .Where(v =>
+                (v.Status == DownloadStatus.Complete && v.FileRemovedAt == null && v.FilePath != null && v.FilePath != "")
+                || (v.Status == DownloadStatus.Failed && !v.IsMissing && v.ErrorMessage != null && v.ErrorMessage != ""))
+            .ToListAsync();
+
+        var audit = await Task.Run(() => MissingVideoDetector.Audit(candidates, fileExists));
+        var now = DateTime.UtcNow;
+
+        if (audit.MissingOnDiskIds.Count > 0)
+        {
+            await context.Videos
+                .Where(v => audit.MissingOnDiskIds.Contains(v.Id))
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(v => v.IsMissing, true)
+                    .SetProperty(v => v.MissingDetectedAt, now)
+                    .SetProperty(v => v.MissingReason, MissingVideoDetector.MissingOnDiskReason));
+        }
+
+        if (audit.UnavailableOnlineIds.Count > 0)
+        {
+            await context.Videos
+                .Where(v => audit.UnavailableOnlineIds.Contains(v.Id))
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(v => v.IsMissing, true)
+                    .SetProperty(v => v.MissingDetectedAt, now)
+                    .SetProperty(v => v.MissingReason, MissingVideoDetector.UnavailableOnlineReason));
+        }
+
+        if (audit.RestoredOnDiskIds.Count > 0)
+        {
+            await context.Videos
+                .Where(v => audit.RestoredOnDiskIds.Contains(v.Id))
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(v => v.IsMissing, false)
+                    .SetProperty(v => v.MissingDetectedAt, (DateTime?)null)
+                    .SetProperty(v => v.MissingReason, (string?)null));
+        }
+
+        sw.Stop();
+        _logger.LogInformation(
+            "Missing videos audit finished in {DurationMs}ms: CheckedLocal={Checked}, MissingOnDisk={MissingDisk}, UnavailableOnline={Unavailable}, Restored={Restored}",
+            sw.ElapsedMilliseconds, audit.CheckedLocalFiles, audit.MissingOnDiskIds.Count, audit.UnavailableOnlineIds.Count, audit.RestoredOnDiskIds.Count);
+        return audit;
     }
 
     public async Task<int> ClearNewAsync(Models.LibraryFilter filter)

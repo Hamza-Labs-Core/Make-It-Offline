@@ -24,7 +24,8 @@ public enum LibraryShow
     WatchLater,
     Bookmarks,
     Recent,
-    Unsorted
+    Unsorted,
+    Missing
 }
 
 /// <summary>
@@ -53,7 +54,8 @@ public static class LibraryShowFilter
             WatchLaterOnly = false,
             BookmarksOnly = false,
             DownloadedSince = null,
-            UnsortedOnly = false
+            UnsortedOnly = false,
+            MissingOnly = false
         };
 
         return show switch
@@ -75,6 +77,7 @@ public static class LibraryShowFilter
             LibraryShow.Bookmarks => cleared with { BookmarksOnly = true },
             LibraryShow.Recent => cleared with { DownloadedSince = RecentSince(utcNow) },
             LibraryShow.Unsorted => cleared with { UnsortedOnly = true },
+            LibraryShow.Missing => cleared with { MissingOnly = true },
             _ => cleared
         };
     }
@@ -95,9 +98,10 @@ public sealed record SystemViewCounts(
     int Favorites,
     int Unwatched,
     int Recent,
-    int Unsorted)
+    int Unsorted,
+    int Missing = 0)
 {
-    public static SystemViewCounts Empty { get; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    public static SystemViewCounts Empty { get; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     /// <summary>The count of one view; views without a count give null.</summary>
     public int? For(LibraryShow show) => show switch
@@ -111,6 +115,7 @@ public sealed record SystemViewCounts(
         LibraryShow.Unwatched => Unwatched,
         LibraryShow.Recent => Recent,
         LibraryShow.Unsorted => Unsorted,
+        LibraryShow.Missing => Missing,
         _ => null
     };
 }
