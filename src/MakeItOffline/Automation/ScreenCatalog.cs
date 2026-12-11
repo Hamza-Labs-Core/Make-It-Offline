@@ -139,6 +139,8 @@ public sealed class ScreenCatalog
             library.CancelAddToCollectionCommand.Execute(null);
             library.CancelDeleteCollectionCommand.Execute(null);
             library.DismissActionResultCommand.Execute(null);
+            library.IsRepairSplitTabOpen = false;
+            library.IsOrganizerOpen = false;
             library.IsSelectionMode = false;
             if (library.FolderTreeViewModel is { } folders)
             {
@@ -223,6 +225,7 @@ public sealed class ScreenCatalog
     private async Task PressMenu(string button, string entry)
     {
         var window = _getMainWindow() ?? throw new AutomationException("The main window is not ready yet");
+        window.UpdateLayout();
         var control = await new ElementFinder(() => [window]).FindAsync(button);
         await ElementActions.EnsureUsableAsync(control);
         ElementActions.ClickMenuItem(ElementActions.FindMenuItem(control, [entry]));
