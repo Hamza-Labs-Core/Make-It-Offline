@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.37-beta] - 2026-12-11
+
+### Changed
+- **Full-Height Searchable Libraries Sidebar (`Library`)**:
+  - Dedicated the left sidebar strictly to the **Libraries** list (subscribed Channels plus standalone Playlists not already inside a channel), removing the `MaxHeight="320"` cap and stacked sidebar accordions so the virtualized list uses 100% of available height.
+  - Added a top **Filter libraries…** search input with clear button and an always-reachable **All Videos** item.
+- **Decluttered Two-Tier Library Header & Inline Organizer Drawer**:
+  - Replaced the multi-row wrapped toolbar with a crisp single-line header (`Title + count`, `Play All`, `Shuffle`, `Select`, `Organize`, `Tools ▾` menu [`Open Folder`, `Scan Files`, `Find Duplicates`, `Repair Split`], `Gallery/List`, `Inspector`, `Refresh`).
+  - Moved System Views (`All`, `New`, `Continue watching`, `Watch later`, `Bookmarks`, `Favorites`, `Unwatched`, `Recent`, `Unsorted`, `Missing` + `Mark all as not new` / `Check missing files`) into a clean horizontal pill strip above Search/Filters/Sort.
+  - Relocated `Library folders`, `Saved searches`, `Tags`, and `Collections` into an inline collapsible **Organize** drawer inside the Library workspace (no popup windows).
+
+### Fixed
+- **Library Open Folder Resolution**:
+  - Fixed Library **Open Folder** opening the app's default folder instead of the actual library root folder (now matches Subscriptions via `SubscriptionsViewModel.LibraryFolder` and `ExistingFolder`, and added **Open folder** to sidebar channel & playlist context menus).
+- **Video Inspector Metadata Overflow**:
+  - Clipped and right-aligned Inspector media spec values so long format/quality strings ellipsize cleanly inside the card border.
+
 ## [0.3.36-beta] - 2026-12-11
 
 ### Changed
