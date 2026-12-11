@@ -61,12 +61,22 @@ public sealed partial class SplitDownloadRow : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanMerge))]
+    [NotifyPropertyChangedFor(nameof(CanDeleteOriginals))]
     private bool _isMerging;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanMerge))]
     [NotifyPropertyChangedFor(nameof(CanPlay))]
+    [NotifyPropertyChangedFor(nameof(HasMergedFile))]
+    [NotifyPropertyChangedFor(nameof(CanDeleteOriginals))]
     private bool _isRepaired;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanDeleteOriginals))]
+    [NotifyPropertyChangedFor(nameof(IsWarning))]
+    private bool _originalsDeleted;
+
+    public string? PreservedOriginalVideoPath { get; set; }
 
     [ObservableProperty]
     private bool _hasFailed;
@@ -81,9 +91,13 @@ public sealed partial class SplitDownloadRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanPlay))]
     private string? _repairedOutputPath;
 
-    public bool IsWarning => !IsRepaired && !HasFailed && Pair.MergedFileAlreadyExists;
+    public bool IsWarning => !IsRepaired && !OriginalsDeleted && !HasFailed && Pair.MergedFileAlreadyExists;
 
     public bool CanMerge => !IsMerging && !IsRepaired && !Pair.MergedFileAlreadyExists;
+
+    public bool HasMergedFile => IsRepaired || Pair.MergedFileAlreadyExists;
+
+    public bool CanDeleteOriginals => !IsMerging && !OriginalsDeleted && HasMergedFile;
 
     public string? PlayPath => !string.IsNullOrEmpty(RepairedOutputPath)
         ? RepairedOutputPath
@@ -92,6 +106,8 @@ public sealed partial class SplitDownloadRow : ObservableObject
     public bool CanPlay => !string.IsNullOrEmpty(PlayPath);
 
     public string MergeTip => $"Merge {Title} into {Path.GetFileName(Pair.OutputPath)}";
+
+    public string DeleteOriginalsTip => $"Verify merged file has no issues and delete split files for {Title}";
 
     public string ShowInFolderTip => $"Show files for {Title} in folder";
 
@@ -151,6 +167,7 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     [NotifyCanExecuteChangedFor(nameof(RepairSelectedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(VerifyAndDeleteAllOriginalsCommand))]
     private bool _isBusy;
 
     public bool IsNotBusy => !IsBusy;
@@ -181,28 +198,39 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
     private bool _isIndeterminateProgress = true;
 
     [ObservableProperty]
-    private string _statusText = "Scan your library folders to find downloads split into separate video and audio files.";
+    private string _statusText = "Choose a folder or keep the library default, then click 'Scan Folders' to find split downloads.";
 
     public int SelectedCount => Rows.Count(r => r.IsSelected && r.CanMerge);
+
+    public int CleanupEligibleCount => Rows.Count(r => r.CanDeleteOriginals);
 
     public string RepairSelectedLabel => SelectedCount > 0
         ? $"Repair Selected ({SelectedCount})"
         : "Repair Selected";
 
+    public string CleanupAllLabel => CleanupEligibleCount > 0
+        ? $"Verify & Delete Splits ({CleanupEligibleCount})"
+        : "Verify & Delete Splits";
+
     public string OriginalsModeHint => DeleteOriginals
-        ? "Deletes the original split video and audio files after the merged file is created and verified (sidecar .info.json and thumbnails are kept)."
-        : "Keeps the original split files on disk after merging. Check 'Delete original split files after verified merge' to clean them up automatically.";
+        ? "Deletes the original split video and audio files automatically after the merged file is created and verified (sidecar .info.json and thumbnails are kept)."
+        : "Keeps the original split files on disk after merging. You can verify any merged file with ffprobe and delete leftover split files anytime using 'Check & Delete Splits'.";
 
     partial void OnIsBusyChanged(bool value) => NotifySelectionChanged();
 
     private void NotifySelectionChanged()
     {
         OnPropertyChanged(nameof(SelectedCount));
+        OnPropertyChanged(nameof(CleanupEligibleCount));
         OnPropertyChanged(nameof(RepairSelectedLabel));
+        OnPropertyChanged(nameof(CleanupAllLabel));
         RepairSelectedCommand.NotifyCanExecuteChanged();
+        VerifyAndDeleteAllOriginalsCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanRepairSelected() => IsNotBusy && IsFFmpegAvailable && SelectedCount > 0;
+
+    private bool CanVerifyAndDeleteAllOriginals() => IsNotBusy && CleanupEligibleCount > 0;
 
     [RelayCommand(CanExecute = nameof(IsNotBusy))]
     private async Task ScanAsync()
@@ -365,10 +393,12 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
                     row.IsRepaired = true;
                     row.IsSelected = false;
                     row.RepairedOutputPath = result.OutputPath;
-                    row.StatusLabel = "Repaired";
+                    row.PreservedOriginalVideoPath = result.PreservedOriginalVideoPath;
+                    row.OriginalsDeleted = result.DeletedOriginals;
+                    row.StatusLabel = result.DeletedOriginals ? "Repaired & cleaned" : "Repaired";
                     var sizeText = BackupService.FormatSize(result.OutputSizeBytes);
                     var dbNote = result.LinkedVideoId != null ? " · Linked in library" : string.Empty;
-                    var cleanNote = result.DeletedOriginals ? " · Originals removed" : string.Empty;
+                    var cleanNote = result.DeletedOriginals ? " · Originals removed" : " · Split files kept (click Check & Delete Splits to clean up)";
                     row.StatusDetail = $"Saved {Path.GetFileName(result.OutputPath)} ({sizeText}){dbNote}{cleanNote}";
                 }
                 else
@@ -406,6 +436,126 @@ public partial class SplitDownloadRepairViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Batch split repair failed");
             StatusText = $"Repair stopped with an error: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            ProgressText = null;
+            IsIndeterminateProgress = true;
+            NotifySelectionChanged();
+            _workCts?.Dispose();
+            _workCts = null;
+        }
+    }
+
+    [RelayCommand]
+    private async Task VerifyAndDeleteOriginalsAsync(SplitDownloadRow? row)
+    {
+        if (row == null || !row.CanDeleteOriginals || IsBusy)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "VerifyAndDeleteSingleSplitOriginals", Stem = row.Title });
+
+        await CleanupRowsAsync([row]);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanVerifyAndDeleteAllOriginals))]
+    private async Task VerifyAndDeleteAllOriginalsAsync()
+    {
+        var targets = Rows.Where(r => r.CanDeleteOriginals).ToList();
+        if (targets.Count == 0)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "VerifyAndDeleteAllSplitOriginals", Count = targets.Count });
+
+        await CleanupRowsAsync(targets);
+    }
+
+    private async Task CleanupRowsAsync(IReadOnlyList<SplitDownloadRow> targets)
+    {
+        _workCts = new CancellationTokenSource();
+        IsBusy = true;
+        IsIndeterminateProgress = false;
+        ProgressPercent = 0;
+
+        var cleaned = 0;
+        var refused = 0;
+        long totalReclaimed = 0;
+
+        try
+        {
+            for (var i = 0; i < targets.Count; i++)
+            {
+                _workCts.Token.ThrowIfCancellationRequested();
+                var row = targets[i];
+                row.IsMerging = true;
+                row.HasFailed = false;
+                row.StatusLabel = "Verifying…";
+                row.StatusDetail = null;
+                ProgressText = $"Verifying merged file {i + 1} of {targets.Count}: {row.Title}";
+                ProgressPercent = (double)i / targets.Count * 100.0;
+
+                var result = await Task.Run(
+                    () => _service.VerifyAndDeleteOriginalsAsync(
+                        row.Pair,
+                        row.PlayPath,
+                        row.PreservedOriginalVideoPath,
+                        UpdateDatabase,
+                        _workCts.Token),
+                    _workCts.Token);
+
+                row.IsMerging = false;
+                if (result.Success)
+                {
+                    cleaned++;
+                    totalReclaimed += result.ReclaimedBytes;
+                    row.OriginalsDeleted = true;
+                    row.IsRepaired = true;
+                    row.StatusLabel = "Verified & cleaned";
+                    var freedText = BackupService.FormatSize(result.ReclaimedBytes);
+                    var probeNote = result.MergedProbe != null ? "Merged file passed ffprobe check" : "Merged file verified";
+                    row.StatusDetail = result.DeletedFileCount > 0
+                        ? $"{probeNote} · Deleted {result.DeletedFileCount} split file{(result.DeletedFileCount == 1 ? "" : "s")} ({freedText} freed)"
+                        : $"{probeNote} · Split files were already gone";
+                }
+                else
+                {
+                    refused++;
+                    row.HasFailed = true;
+                    row.StatusLabel = "Check failed";
+                    row.StatusDetail = result.ErrorMessage;
+                }
+
+                ProgressPercent = (double)(i + 1) / targets.Count * 100.0;
+            }
+
+            if (cleaned > 0)
+                LibraryChanged?.Invoke();
+
+            var freedSummary = BackupService.FormatSize(totalReclaimed);
+            StatusText = refused == 0
+                ? $"Verified & cleaned {cleaned} split download{(cleaned == 1 ? "" : "s")} ({freedSummary} freed)."
+                : $"Cleaned {cleaned} ({freedSummary} freed), kept {refused} whose merged file had issues.";
+        }
+        catch (OperationCanceledException)
+        {
+            foreach (var row in targets.Where(r => r.IsMerging))
+            {
+                row.IsMerging = false;
+                row.StatusLabel = row.Pair.MergedFileAlreadyExists ? "Merged exists" : "Repaired";
+            }
+
+            if (cleaned > 0)
+                LibraryChanged?.Invoke();
+
+            StatusText = $"Stopped after cleaning {cleaned} of {targets.Count} item{(targets.Count == 1 ? "" : "s")}.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Split originals verification/cleanup failed");
+            StatusText = $"Cleanup stopped with an error: {ex.Message}";
         }
         finally
         {

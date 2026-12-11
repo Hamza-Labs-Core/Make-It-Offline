@@ -82,6 +82,18 @@ public sealed record SplitRepairItemResult(
     bool DeletedOriginals,
     int? LinkedVideoId,
     string? LinkedVideoTitle,
+    string? ErrorMessage = null,
+    string? PreservedOriginalVideoPath = null);
+
+/// <summary>Outcome of verifying a merged file and deleting leftover split source files.</summary>
+public sealed record SplitOriginalsCleanupResult(
+    SplitDownloadPair Pair,
+    bool Success,
+    bool VerifiedHealthy,
+    int DeletedFileCount,
+    long ReclaimedBytes,
+    MediaStreamSummary? MergedProbe,
+    int? LinkedVideoId = null,
     string? ErrorMessage = null);
 
 /// <summary>Abstraction around FFmpeg / FFprobe for probing streams and lossless muxing.</summary>
@@ -606,6 +618,7 @@ public sealed partial class SplitDownloadRepairService
 
             // Atomically move temp output into final destination
             var deletedOriginals = false;
+            string? preservedOriginalVideoPath = null;
             if (isSameStemInPlace)
             {
                 var backupPath = $"{pair.VideoPath}.mio-orig.bak";
@@ -632,14 +645,16 @@ public sealed partial class SplitDownloadRepairService
                 }
                 else
                 {
-                    var preservedVideoPath = UniquePath(pair.Folder, $"{pair.BaseStem}.video-only", Path.GetExtension(pair.VideoPath));
+                    var candidatePreservedPath = UniquePath(pair.Folder, $"{pair.BaseStem}.video-only", Path.GetExtension(pair.VideoPath));
                     try
                     {
-                        File.Move(backupPath, preservedVideoPath);
-                        _logger.LogInformation("Kept original video-only file at {PreservedPath}", preservedVideoPath);
+                        File.Move(backupPath, candidatePreservedPath);
+                        preservedOriginalVideoPath = candidatePreservedPath;
+                        _logger.LogInformation("Kept original video-only file at {PreservedPath}", candidatePreservedPath);
                     }
                     catch (Exception ex)
                     {
+                        preservedOriginalVideoPath = backupPath;
                         _logger.LogWarning("Could not rename backup {BackupPath}: {Error}", backupPath, ex.Message);
                     }
                 }
@@ -677,7 +692,8 @@ public sealed partial class SplitDownloadRepairService
                 OutputSizeBytes: finalSize,
                 DeletedOriginals: deletedOriginals,
                 LinkedVideoId: linkedId,
-                LinkedVideoTitle: linkedTitle);
+                LinkedVideoTitle: linkedTitle,
+                PreservedOriginalVideoPath: preservedOriginalVideoPath);
         }
         catch (OperationCanceledException)
         {
@@ -690,6 +706,145 @@ public sealed partial class SplitDownloadRepairService
             _logger.LogError(ex, "Split download repair failed for {Stem}", pair.BaseStem);
             return Failure(pair, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Verifies that the merged file exists, is non-empty, and passes ffprobe health checks (both video and audio
+    /// streams, valid duration, not truncated). Only when healthy does it delete the leftover split source files.
+    /// </summary>
+    public async Task<SplitOriginalsCleanupResult> VerifyAndDeleteOriginalsAsync(
+        SplitDownloadPair pair,
+        string? mergedFilePath = null,
+        string? preservedOriginalVideoPath = null,
+        bool updateDatabase = true,
+        CancellationToken cancellationToken = default)
+    {
+        var mergedPath = !string.IsNullOrWhiteSpace(mergedFilePath)
+            ? mergedFilePath
+            : !string.IsNullOrWhiteSpace(pair.ExistingMergedPath)
+                ? pair.ExistingMergedPath
+                : pair.OutputPath;
+
+        _logger.LogInformation(
+            "Verifying merged file before deleting split originals: Stem={Stem}, MergedPath={MergedPath}",
+            pair.BaseStem, mergedPath);
+
+        if (string.IsNullOrWhiteSpace(mergedPath) || !File.Exists(mergedPath))
+        {
+            const string msg = "Merged file does not exist on disk; split files were kept.";
+            _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+            return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, null, ErrorMessage: msg);
+        }
+
+        var mergedSize = SafeFileLength(mergedPath);
+        if (mergedSize <= 0)
+        {
+            const string msg = "Merged file is empty (0 bytes); split files were kept.";
+            _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+            return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, null, ErrorMessage: msg);
+        }
+
+        var hasFFprobe = _mediaTool.ResolveFFprobeExecutable(_settings.FFmpegPath) != null;
+        var probe = await _mediaTool.ProbeAsync(mergedPath, _settings.FFmpegPath, cancellationToken);
+
+        if (probe != null)
+        {
+            if (!probe.HasVideo)
+            {
+                const string msg = "Merged file has no video stream; split files were kept.";
+                _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+                return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, probe, ErrorMessage: msg);
+            }
+
+            if (!probe.HasAudio)
+            {
+                const string msg = "Merged file has no audio stream; split files were kept.";
+                _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+                return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, probe, ErrorMessage: msg);
+            }
+
+            if (probe.Duration is { } mergedDur)
+            {
+                if (mergedDur <= TimeSpan.Zero)
+                {
+                    const string msg = "Merged file has zero/invalid duration; split files were kept.";
+                    _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+                    return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, probe, ErrorMessage: msg);
+                }
+
+                if (pair.VideoProbe?.Duration is { } sourceDur
+                    && sourceDur > TimeSpan.FromSeconds(5)
+                    && mergedDur < TimeSpan.FromTicks((long)(sourceDur.Ticks * 0.90)))
+                {
+                    var msg = $"Merged file appears truncated ({mergedDur:hh\\:mm\\:ss} vs source {sourceDur:hh\\:mm\\:ss}); split files were kept.";
+                    _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+                    return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, probe, ErrorMessage: msg);
+                }
+            }
+        }
+        else if (hasFFprobe)
+        {
+            const string msg = "Merged file failed ffprobe check (corrupt or unreadable); split files were kept.";
+            _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+            return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, null, ErrorMessage: msg);
+        }
+        else
+        {
+            // ffprobe is not installed: require the merged file to be at least half the larger split stream size
+            var minExpectedSize = Math.Max(pair.VideoSizeBytes, pair.AudioSizeBytes) / 2;
+            if (minExpectedSize > 0 && mergedSize < minExpectedSize)
+            {
+                const string msg = "Merged file is much smaller than the split source files (and ffprobe is unavailable); split files were kept.";
+                _logger.LogWarning("Cleanup refused for {Stem}: {Reason}", pair.BaseStem, msg);
+                return new SplitOriginalsCleanupResult(pair, false, false, 0, 0, null, ErrorMessage: msg);
+            }
+        }
+
+        // Collect all split source files, guarding strictly that we NEVER delete the merged file itself
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(preservedOriginalVideoPath))
+            candidates.Add(preservedOriginalVideoPath);
+        else
+            candidates.Add(pair.VideoPath);
+        candidates.Add(pair.AudioPath);
+        candidates.AddRange(pair.ExtraPiecePaths);
+
+        var deletedCount = 0;
+        long reclaimedBytes = 0;
+        foreach (var path in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(path) || PathsEqual(path, mergedPath) || !File.Exists(path))
+                continue;
+
+            var len = SafeFileLength(path);
+            if (TryDeleteFile(path))
+            {
+                deletedCount++;
+                reclaimedBytes += len;
+            }
+        }
+
+        int? linkedId = null;
+        if (updateDatabase)
+        {
+            var effectivePair = PathsEqual(pair.OutputPath, mergedPath)
+                ? pair
+                : pair with { OutputPath = mergedPath, OutputExtension = Path.GetExtension(mergedPath) };
+            (linkedId, _) = await LinkMergedFileInDatabaseAsync(effectivePair, mergedSize, cancellationToken);
+        }
+
+        _logger.LogInformation(
+            "Verified merged file and deleted {Deleted} split file(s) for {Stem}, freed {Bytes} bytes",
+            deletedCount, pair.BaseStem, reclaimedBytes);
+
+        return new SplitOriginalsCleanupResult(
+            pair,
+            Success: true,
+            VerifiedHealthy: true,
+            DeletedFileCount: deletedCount,
+            ReclaimedBytes: reclaimedBytes,
+            MergedProbe: probe,
+            LinkedVideoId: linkedId);
     }
 
     private async Task<List<SplitDownloadPair>> AnalyzeFolderAsync(

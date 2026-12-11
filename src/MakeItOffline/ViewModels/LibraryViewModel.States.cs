@@ -155,6 +155,7 @@ public partial class LibraryViewModel
     private void ShowSystemView(LibraryShow show)
     {
         _logger.LogInformation("Library system view chosen: {Show}", show);
+        IsRepairSplitTabOpen = false;
         ChangeSource(() =>
         {
             PlaylistFilter = null;

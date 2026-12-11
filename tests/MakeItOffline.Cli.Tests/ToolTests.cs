@@ -183,6 +183,11 @@ public sealed class ToolTests(AppFixture app) : IAsyncLifetime
             await File.WriteAllBytesAsync(Path.Combine(splitDir, "Split Demo.f140.m4a"), new byte[1024]);
 
             await app.RunAsync("click", "button:Repair Split");
+            await app.RunAsync("wait", "button:Scan Folders", "--timeout", "30");
+            var beforeScanText = await app.RunAsync("text");
+            beforeScanText.Should().NotContain("Split Demo", "opening Repair Split should not auto-scan before the user clicks Scan Folders");
+
+            await app.RunAsync("click", "button:Scan Folders");
             await app.RunAsync("wait", "text:Split Demo", "--timeout", "30");
             var text = await app.RunAsync("text");
             text.Should().Contain("Split Demo");
