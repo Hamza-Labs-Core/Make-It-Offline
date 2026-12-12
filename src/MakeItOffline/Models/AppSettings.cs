@@ -217,6 +217,12 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty]
     private ProxySettings _proxy = new ProxySettings();
 
+    /// <summary>
+    /// Invidious, Piped, and custom YouTube mirror settings
+    /// </summary>
+    [ObservableProperty]
+    private MirrorSettings _mirror = new MirrorSettings();
+
     [ObservableProperty]
     private string _vpnGateways = string.Empty;
 

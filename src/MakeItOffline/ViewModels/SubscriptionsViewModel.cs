@@ -125,6 +125,13 @@ public partial class SubscriptionsViewModel : ViewModelBase
     public ObservableCollection<Channel> FilteredChannels { get; } = new();
     public ObservableCollection<Playlist> FilteredPlaylists { get; } = new();
 
+    private readonly IMirrorService? _mirrorService;
+
+    /// <summary>True when at least one valid enabled mirror is configured.</summary>
+    public bool HasConfiguredMirror => _mirrorService?.HasConfiguredMirror ?? false;
+
+    public void NotifyMirrorSettingsChanged() => OnPropertyChanged(nameof(HasConfiguredMirror));
+
     public SubscriptionsViewModel(
         ISubscriptionService subscriptionService,
         BackgroundPollingService pollingService,
@@ -135,13 +142,16 @@ public partial class SubscriptionsViewModel : ViewModelBase
         IFolderRepository? folderRepository = null,
         DownloadRulesViewModel? rules = null,
         IDownloadQueueManager? queue = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        IMirrorService? mirrorService = null)
     {
         _profilesService = profilesService;
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         _subscriptionService = subscriptionService;
         _pollingService = pollingService;
         _settings = settings;
+        _mirrorService = mirrorService
+            ?? (settings != null ? new MirrorService(settings, _logger) : App.ServiceProvider?.GetService<IMirrorService>());
         _checkRunner = checkRunner ?? new ChannelCheckRunner(subscriptionService);
         Schedules = schedules;
         _folderRepository = folderRepository;
@@ -695,6 +705,71 @@ public partial class SubscriptionsViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to remove {Name} from the library", PendingRemovalName ?? pending.ToString() ?? "");
+        }
+    }
+
+    // ===== Open in browser / mirror =====
+
+    [RelayCommand]
+    private void OpenChannelInBrowser(Channel? channel)
+    {
+        if (channel == null || string.IsNullOrWhiteSpace(channel.Url))
+            return;
+        OpenWebUrl(channel.Url, useMirrorExplicitly: false, $"channel '{channel.Name}'");
+    }
+
+    [RelayCommand]
+    private void OpenChannelInMirror(Channel? channel)
+    {
+        if (channel == null || string.IsNullOrWhiteSpace(channel.Url))
+            return;
+        OpenWebUrl(channel.Url, useMirrorExplicitly: true, $"channel '{channel.Name}'");
+    }
+
+    [RelayCommand]
+    private void OpenPlaylistInBrowser(Playlist? playlist)
+    {
+        if (playlist == null || string.IsNullOrWhiteSpace(playlist.Url))
+            return;
+        OpenWebUrl(playlist.Url, useMirrorExplicitly: false, $"playlist '{playlist.Name}'");
+    }
+
+    [RelayCommand]
+    private void OpenPlaylistInMirror(Playlist? playlist)
+    {
+        if (playlist == null || string.IsNullOrWhiteSpace(playlist.Url))
+            return;
+        OpenWebUrl(playlist.Url, useMirrorExplicitly: true, $"playlist '{playlist.Name}'");
+    }
+
+    private void OpenWebUrl(string url, bool useMirrorExplicitly, string label)
+    {
+        var targetUrl = useMirrorExplicitly
+            ? _mirrorService?.TryGetMirrorUrl(url)
+            : (_mirrorService?.ResolveBrowserUrl(url) ?? url);
+
+        if (string.IsNullOrWhiteSpace(targetUrl)
+            || !Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("http" or "https"))
+        {
+            _logger.LogWarning("Could not open {Label} URL (explicitMirror={ExplicitMirror}): {Url}",
+                label, useMirrorExplicitly, url);
+            return;
+        }
+
+        try
+        {
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = uri.AbsoluteUri,
+                UseShellExecute = true
+            });
+            _logger.LogInformation("Opened {Label} in browser: {TargetUrl} (Original: {OriginalUrl}, ExplicitMirror={ExplicitMirror})",
+                label, uri.AbsoluteUri, url, useMirrorExplicitly);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open {Label} URL: {Url}", label, targetUrl);
         }
     }
 
