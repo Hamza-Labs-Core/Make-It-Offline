@@ -38,6 +38,7 @@ public partial class LibraryView : UserControl
     private CancellationTokenSource? _activeHoverCts;
     private Image? _activeHoverImage;
     private Panel? _activeHoverPanel;
+    private int? _activeHoverVideoId;
     private Dictionary<string, Bitmap>? _activeHoverBitmaps;
 
     public LibraryView()
@@ -251,9 +252,16 @@ public partial class LibraryView : UserControl
     /// </summary>
     private void OnContainerPrepared(object? sender, ContainerPreparedEventArgs e)
     {
-        // Reset any stale hover preview image on recycled containers
+        // Reset any stale hover preview image on recycled containers, and cancel active hover if recycled to another video
         if (e.Container is Visual container)
         {
+            if (_activeHoverPanel != null &&
+                container.GetVisualDescendants().Any(v => ReferenceEquals(v, _activeHoverPanel)) &&
+                (e.Container.DataContext is not Video video || video.Id != _activeHoverVideoId))
+            {
+                CancelActiveHoverPreview();
+            }
+
             var previewImage = container.GetVisualDescendants().OfType<Image>()
                 .FirstOrDefault(img => img.Name == "HoverPreviewImage");
             if (previewImage != null && !ReferenceEquals(previewImage, _activeHoverImage))
@@ -286,12 +294,25 @@ public partial class LibraryView : UserControl
         if (sender is not ScrollViewer scrollViewer || DataContext is not LibraryViewModel viewModel)
             return;
 
-        if (!viewModel.ContinuousScrollMode || !viewModel.CanLoadMoreChunks)
+        // Gallery view uses a non-virtualized WrapPanel; avoid unbounded auto-append there (user can click Load more).
+        if (ReferenceEquals(scrollViewer, _galleryScrollViewer))
+            return;
+
+        if (!viewModel.ContinuousScrollMode)
             return;
 
         var extentHeight = scrollViewer.Extent.Height;
         var viewportHeight = scrollViewer.Viewport.Height;
         if (extentHeight <= 0 || viewportHeight <= 0)
+            return;
+
+        if (viewModel.HasTrimmedHead && !viewModel.IsLoadingMore && scrollViewer.Offset.Y <= ContinuousScrollPrefetchThresholdPx)
+        {
+            _ = viewModel.LoadPreviousChunkAsync();
+            return;
+        }
+
+        if (!viewModel.CanLoadMoreChunks)
             return;
 
         var distanceFromBottom = extentHeight - (scrollViewer.Offset.Y + viewportHeight);
@@ -325,6 +346,7 @@ public partial class LibraryView : UserControl
         _activeHoverCts = cts;
         _activeHoverImage = previewImage;
         _activeHoverPanel = panel;
+        _activeHoverVideoId = video.Id;
         _activeHoverBitmaps = sessionBitmaps;
 
         _ = RunHoverPreviewAsync(hoverService, video, previewImage, sessionBitmaps, cts);
@@ -413,7 +435,15 @@ public partial class LibraryView : UserControl
 
         if (bitmap == null)
         {
-            bitmap = await Task.Run(() => DecodePreviewBitmap(framePath), token).ConfigureAwait(false);
+            try
+            {
+                bitmap = await Task.Run(() => DecodePreviewBitmap(framePath), token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
             if (bitmap == null)
                 return;
 
@@ -423,6 +453,7 @@ public partial class LibraryView : UserControl
                 return;
             }
 
+            Bitmap? replaced = null;
             lock (sessionBitmaps)
             {
                 if (token.IsCancellationRequested)
@@ -430,8 +461,17 @@ public partial class LibraryView : UserControl
                     bitmap.Dispose();
                     return;
                 }
-                sessionBitmaps[framePath] = bitmap;
+                if (sessionBitmaps.TryGetValue(framePath, out var existing))
+                {
+                    replaced = bitmap;
+                    bitmap = existing;
+                }
+                else
+                {
+                    sessionBitmaps[framePath] = bitmap;
+                }
             }
+            replaced?.Dispose();
         }
 
         var frameBitmap = bitmap;
@@ -471,6 +511,7 @@ public partial class LibraryView : UserControl
         var image = _activeHoverImage;
         _activeHoverImage = null;
         _activeHoverPanel = null;
+        _activeHoverVideoId = null;
 
         if (image != null)
         {
@@ -482,7 +523,7 @@ public partial class LibraryView : UserControl
         _activeHoverBitmaps = null;
         if (bitmaps != null)
         {
-            DisposeBitmaps(bitmaps);
+            Dispatcher.UIThread.Post(() => DisposeBitmaps(bitmaps), DispatcherPriority.Background);
         }
     }
 
@@ -566,6 +607,13 @@ public partial class LibraryView : UserControl
                 _scrollViewer.Offset = Vector.Zero;
             if (_galleryScrollViewer != null)
                 _galleryScrollViewer.Offset = Vector.Zero;
+
+            if (DataContext is LibraryViewModel { ContinuousScrollMode: true, CanLoadMoreChunks: true } vm &&
+                _scrollViewer is { Extent.Height: > 0, Viewport.Height: > 0 } sv &&
+                sv.Extent.Height <= sv.Viewport.Height + ContinuousScrollPrefetchThresholdPx)
+            {
+                _ = vm.LoadNextChunkAsync();
+            }
         }, DispatcherPriority.Loaded);
     }
 

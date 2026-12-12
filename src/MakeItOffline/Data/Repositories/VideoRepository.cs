@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -427,21 +428,21 @@ public partial class VideoRepository : IVideoRepository
         return await GetPageAsync(SearchFilter(searchQuery, statusFilter), sortBy, descending, skip, take);
     }
 
-    public async Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take)
+    public async Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: true);
+            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: true, cancellationToken);
         }
         catch (SqliteException ex) when (!string.IsNullOrWhiteSpace(filter.SearchText))
         {
             LogSearchIndexFailure(ex, filter.SearchText);
-            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: false);
+            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: false, cancellationToken);
         }
     }
 
     private static async Task<IReadOnlyList<Video>> GetPageAsync(
-        MakeItOfflineDbContext context, LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex)
+        MakeItOfflineDbContext context, LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex, CancellationToken cancellationToken = default)
     {
         var (query, relevance) = await BuildQueryAsync(context, filter, useSearchIndex);
 
@@ -483,17 +484,17 @@ public partial class VideoRepository : IVideoRepository
             .Include(v => v.Tags)
             .Skip(skip)
             .Take(take)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         await AddWatchStatesAsync(context, page);
         return page;
     }
 
     private async Task<IReadOnlyList<Video>> GetPageAsync(
-        LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex)
+        LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex, CancellationToken cancellationToken = default)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        return await GetPageAsync(context, filter, sortBy, descending, skip, take, useSearchIndex);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return await GetPageAsync(context, filter, sortBy, descending, skip, take, useSearchIndex, cancellationToken);
     }
 
     public async Task<int> CountAsync(LibraryFilter filter)

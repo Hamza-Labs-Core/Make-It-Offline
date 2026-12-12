@@ -24,10 +24,14 @@ public partial class LibraryViewModel
     private CancellationTokenSource? _chunkLoadCts;
     private AppSettings? _observedSettings;
     private long _feedGeneration;
+    private int _windowStartOffset;
     private int _nextChunkOffset;
     private bool _reachedEndOfFeed;
     private bool _isSyncingContinuousScrollSetting;
     private bool _isInitializingContinuousScroll;
+
+    /// <summary>True when older items were trimmed from the head of the continuous scroll window.</summary>
+    public bool HasTrimmedHead => ContinuousScrollMode && _windowStartOffset > 0;
 
     /// <summary>
     /// Upper bound on in-memory Video items during continuous scroll. When exceeded, oldest items are trimmed from the head.
@@ -176,7 +180,7 @@ public partial class LibraryViewModel
         {
             token.ThrowIfCancellationRequested();
 
-            var chunk = await _videoRepository.GetPageAsync(filter, SelectedSort, SortDescending, offset, chunkSize);
+            var chunk = await _videoRepository.GetPageAsync(filter, SelectedSort, SortDescending, offset, chunkSize, token);
 
             if (token.IsCancellationRequested || generation != _feedGeneration || !ContinuousScrollMode)
             {
@@ -218,8 +222,9 @@ public partial class LibraryViewModel
                     _loadedVideoIds.Remove(removed.Id);
                 }
 
-                _logger.LogDebug("Trimmed {TrimmedCount} oldest videos from continuous scroll window (Cap={Cap})",
-                    excess, MaxInMemoryVideos);
+                _windowStartOffset += excess;
+                _logger.LogDebug("Trimmed {TrimmedCount} oldest videos from continuous scroll window (Cap={Cap}, WindowStart={WindowStart})",
+                    excess, MaxInMemoryVideos, _windowStartOffset);
             }
 
             LoadedCount = Videos.Count;
@@ -241,10 +246,91 @@ public partial class LibraryViewModel
             if (ReferenceEquals(_chunkLoadCts, localCts))
             {
                 _chunkLoadCts = null;
+                IsLoadingMore = false;
+                NotifyContinuousScrollStateChanged();
             }
             localCts.Dispose();
-            IsLoadingMore = false;
-            NotifyContinuousScrollStateChanged();
+        }
+    }
+
+    /// <summary>
+    /// Prepends the previous chunk when scrolling back up into items that were trimmed from the head of the window.
+    /// </summary>
+    public async Task LoadPreviousChunkAsync(CancellationToken cancellationToken = default)
+    {
+        if (!ContinuousScrollMode || IsLoading || IsLoadingMore || _windowStartOffset <= 0)
+            return;
+
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
+        var generation = _feedGeneration;
+        var chunkSize = Math.Max(1, PageSize);
+        var fetchStart = Math.Max(0, _windowStartOffset - chunkSize);
+        var fetchCount = _windowStartOffset - fetchStart;
+        var filter = CurrentFilter;
+
+        CancelInFlightChunkLoad();
+        var localCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _chunkLoadCts = localCts;
+        var token = localCts.Token;
+
+        IsLoadingMore = true;
+        NotifyContinuousScrollStateChanged();
+
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var chunk = await _videoRepository.GetPageAsync(filter, SelectedSort, SortDescending, fetchStart, fetchCount, token);
+
+            if (token.IsCancellationRequested || generation != _feedGeneration || !ContinuousScrollMode)
+                return;
+
+            var insertAt = 0;
+            foreach (var video in chunk)
+            {
+                if (_loadedVideoIds.Add(video.Id))
+                {
+                    Videos.Insert(insertAt++, video);
+                }
+            }
+
+            _windowStartOffset = fetchStart;
+
+            if (MaxInMemoryVideos > 0 && Videos.Count > MaxInMemoryVideos)
+            {
+                var excess = Videos.Count - MaxInMemoryVideos;
+                for (int i = 0; i < excess; i++)
+                {
+                    var lastIndex = Videos.Count - 1;
+                    var removed = Videos[lastIndex];
+                    Videos.RemoveAt(lastIndex);
+                    _loadedVideoIds.Remove(removed.Id);
+                }
+
+                _nextChunkOffset = Math.Max(_windowStartOffset + Videos.Count, _nextChunkOffset - excess);
+                _reachedEndOfFeed = _nextChunkOffset >= TotalCount;
+            }
+
+            LoadedCount = Videos.Count;
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogDebug("Continuous scroll previous chunk load cancelled at offset {Offset}", fetchStart);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading previous continuous scroll chunk at offset {Offset}", fetchStart);
+        }
+        finally
+        {
+            if (ReferenceEquals(_chunkLoadCts, localCts))
+            {
+                _chunkLoadCts = null;
+                IsLoadingMore = false;
+                NotifyContinuousScrollStateChanged();
+            }
+            localCts.Dispose();
         }
     }
 
@@ -252,9 +338,28 @@ public partial class LibraryViewModel
     {
         _feedGeneration++;
         CancelInFlightChunkLoad();
+        IsLoadingMore = false;
         _loadedVideoIds.Clear();
+        _windowStartOffset = 0;
         _nextChunkOffset = 0;
         _reachedEndOfFeed = false;
+    }
+
+    private void RecordDeletedFromContinuousScroll(IEnumerable<int> deletedVideoIds)
+    {
+        var removedCount = 0;
+        foreach (var id in deletedVideoIds)
+        {
+            if (_loadedVideoIds.Remove(id))
+                removedCount++;
+        }
+
+        if (removedCount > 0)
+        {
+            _nextChunkOffset = Math.Max(_windowStartOffset + Videos.Count, _nextChunkOffset - removedCount);
+            _reachedEndOfFeed = _nextChunkOffset >= TotalCount;
+            NotifyContinuousScrollStateChanged();
+        }
     }
 
     private void RecordInitialChunkState(int fetchedCount)
@@ -290,6 +395,7 @@ public partial class LibraryViewModel
     {
         OnPropertyChanged(nameof(IsPagedMode));
         OnPropertyChanged(nameof(HasMoreChunks));
+        OnPropertyChanged(nameof(HasTrimmedHead));
         OnPropertyChanged(nameof(CanLoadMoreChunks));
         OnPropertyChanged(nameof(ContinuousScrollStatusText));
         OnPropertyChanged(nameof(PageSizeLabel));

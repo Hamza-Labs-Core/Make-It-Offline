@@ -1537,8 +1537,9 @@ public partial class LibraryViewModel : ViewModelBase
                 Videos.Remove(video);
             }
 
-            TotalCount -= deletedCount;
+            TotalCount = Math.Max(0, TotalCount - deletedCount);
             LoadedCount = Videos.Count;
+            RecordDeletedFromContinuousScroll(videoIds);
             SelectedVideos.Clear();
 
             _logger.LogInformation("Batch delete completed: {DeletedCount} videos deleted", deletedCount);

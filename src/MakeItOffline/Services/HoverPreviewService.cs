@@ -93,14 +93,22 @@ public sealed class FfmpegHoverPreviewFrameExtractor : IHoverPreviewFrameExtract
         string? configuredFfmpegPath,
         CancellationToken cancellationToken = default)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(PerFrameTimeout);
         try
         {
-            var summary = await _mediaTool.ProbeAsync(videoFilePath, configuredFfmpegPath, cancellationToken).ConfigureAwait(false);
+            var summary = await _mediaTool.ProbeAsync(videoFilePath, configuredFfmpegPath, timeoutCts.Token).ConfigureAwait(false);
             return summary?.Duration is { } d && d > TimeSpan.Zero ? d : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (OperationCanceledException)
         {
-            throw;
+            _logger.LogDebug("Hover preview duration probe timed out after {TimeoutSeconds}s for {FilePath}",
+                PerFrameTimeout.TotalSeconds, videoFilePath);
+            return null;
         }
         catch (Exception ex)
         {
@@ -134,6 +142,7 @@ public sealed class FfmpegHoverPreviewFrameExtractor : IHoverPreviewFrameExtract
             CreateNoWindow = true
         };
 
+        psi.ArgumentList.Add("-nostdin");
         psi.ArgumentList.Add("-hide_banner");
         psi.ArgumentList.Add("-loglevel");
         psi.ArgumentList.Add("error");
@@ -142,10 +151,13 @@ public sealed class FfmpegHoverPreviewFrameExtractor : IHoverPreviewFrameExtract
         psi.ArgumentList.Add(seekSeconds);
         psi.ArgumentList.Add("-i");
         psi.ArgumentList.Add(videoFilePath);
+        psi.ArgumentList.Add("-an");
+        psi.ArgumentList.Add("-sn");
+        psi.ArgumentList.Add("-dn");
         psi.ArgumentList.Add("-vframes");
         psi.ArgumentList.Add("1");
         psi.ArgumentList.Add("-vf");
-        psi.ArgumentList.Add("scale=320:-1");
+        psi.ArgumentList.Add("scale=320:-2");
         psi.ArgumentList.Add("-q:v");
         psi.ArgumentList.Add("6");
         psi.ArgumentList.Add(outputFilePath);
@@ -153,6 +165,8 @@ public sealed class FfmpegHoverPreviewFrameExtractor : IHoverPreviewFrameExtract
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(PerFrameTimeout);
 
+        Task<string>? stderrTask = null;
+        Task<string>? stdoutTask = null;
         try
         {
             using var process = Process.Start(psi);
@@ -160,8 +174,8 @@ public sealed class FfmpegHoverPreviewFrameExtractor : IHoverPreviewFrameExtract
                 return false;
 
             using var reg = timeoutCts.Token.Register(() => TryKill(process));
-            var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
+            stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
             _ = await stdoutTask.ConfigureAwait(false);
             var stderr = await stderrTask.ConfigureAwait(false);
@@ -177,19 +191,32 @@ public sealed class FfmpegHoverPreviewFrameExtractor : IHoverPreviewFrameExtract
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            ObserveTask(stdoutTask);
+            ObserveTask(stderrTask);
             throw;
         }
         catch (OperationCanceledException)
         {
+            ObserveTask(stdoutTask);
+            ObserveTask(stderrTask);
             _logger.LogDebug("FFmpeg hover frame extraction timed out after {TimeoutSeconds}s for {File}",
                 PerFrameTimeout.TotalSeconds, videoFilePath);
             return false;
         }
         catch (Exception ex)
         {
+            ObserveTask(stdoutTask);
+            ObserveTask(stderrTask);
             _logger.LogDebug("FFmpeg hover frame extraction error for {File}: {Error}", videoFilePath, ex.Message);
             return false;
         }
+    }
+
+    private static void ObserveTask(Task? task)
+    {
+        if (task == null)
+            return;
+        _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
     private static void TryKill(Process process)
@@ -197,7 +224,10 @@ public sealed class FfmpegHoverPreviewFrameExtractor : IHoverPreviewFrameExtract
         try
         {
             if (!process.HasExited)
+            {
                 process.Kill(entireProcessTree: true);
+                process.WaitForExit(1000);
+            }
         }
         catch
         {
@@ -217,6 +247,7 @@ public sealed class HoverPreviewService : IHoverPreviewService
     public const long DefaultMaxCacheBytes = 50L * 1024 * 1024; // 50 MB
 
     private const string LruMarkerFileName = ".lru";
+    private const int VideoLockStripeCount = 32;
 
     private readonly AppSettings _settings;
     private readonly IHoverPreviewFrameExtractor _frameExtractor;
@@ -224,7 +255,8 @@ public sealed class HoverPreviewService : IHoverPreviewService
     private readonly int _maxCacheEntries;
     private readonly long _maxCacheBytes;
     private readonly SemaphoreSlim _extractionGate = new(2, 2);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _videoLocks = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim[] _videoLockStripes = Enumerable.Range(0, VideoLockStripeCount).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private readonly ConcurrentDictionary<string, int> _activeKeys = new(StringComparer.Ordinal);
     private readonly object _evictionLock = new();
 
     public HoverPreviewService(
@@ -240,9 +272,10 @@ public sealed class HoverPreviewService : IHoverPreviewService
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _logger = logger ?? LoggerService.ForContext<HoverPreviewService>();
         _frameExtractor = frameExtractor ?? new FfmpegHoverPreviewFrameExtractor(logger: _logger);
-        CacheRoot = string.IsNullOrWhiteSpace(cacheRoot)
+        var rawCacheRoot = string.IsNullOrWhiteSpace(cacheRoot)
             ? Path.Combine(AppPaths.ThumbnailsDir, "hover-cache")
             : cacheRoot;
+        CacheRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rawCacheRoot));
         HoverDebounceDelay = hoverDebounceDelay ?? TimeSpan.FromMilliseconds(350);
         FrameCycleInterval = frameCycleInterval ?? TimeSpan.FromMilliseconds(700);
         _maxCacheEntries = Math.Max(1, maxCacheEntries);
@@ -305,48 +338,56 @@ public sealed class HoverPreviewService : IHoverPreviewService
         var cacheKey = GetCacheKey(video, resolvedPath);
         var videoCacheDir = Path.Combine(CacheRoot, cacheKey);
 
-        // Fast path: reuse existing cached frames without acquiring FFmpeg semaphore
-        var cachedFrames = TryGetCachedFrames(videoCacheDir);
-        if (cachedFrames.Count > 0)
-        {
-            TouchCacheDirectory(videoCacheDir);
-            _logger.LogDebug("Hover preview cache hit: VideoId={VideoId}, CacheKey={CacheKey}, Frames={FrameCount}",
-                video.Id, cacheKey, cachedFrames.Count);
-            return cachedFrames;
-        }
-
-        if (!_frameExtractor.IsAvailable(_settings.FFmpegPath))
-        {
-            _logger.LogDebug("Hover preview skipped: FFmpeg not available at {FFmpegPath}", _settings.FFmpegPath);
-            return [];
-        }
-
-        var videoLock = _videoLocks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
-        await videoLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        AcquireActiveKey(cacheKey);
         try
         {
-            // Double-check cache after acquiring per-video lock
-            cachedFrames = TryGetCachedFrames(videoCacheDir);
+            // Fast path: reuse existing cached frames without acquiring FFmpeg semaphore
+            var cachedFrames = TryGetCachedFrames(videoCacheDir);
             if (cachedFrames.Count > 0)
             {
                 TouchCacheDirectory(videoCacheDir);
+                _logger.LogDebug("Hover preview cache hit: VideoId={VideoId}, CacheKey={CacheKey}, Frames={FrameCount}",
+                    video.Id, cacheKey, cachedFrames.Count);
                 return cachedFrames;
             }
 
-            await _extractionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (!_frameExtractor.IsAvailable(_settings.FFmpegPath))
+            {
+                _logger.LogDebug("Hover preview skipped: FFmpeg not available at {FFmpegPath}", _settings.FFmpegPath);
+                return [];
+            }
+
+            var videoLock = GetVideoLock(cacheKey);
+            await videoLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                return await ExtractAndCacheFramesCoreAsync(video, resolvedPath, cacheKey, videoCacheDir, cancellationToken)
-                    .ConfigureAwait(false);
+                // Double-check cache after acquiring per-video lock
+                cachedFrames = TryGetCachedFrames(videoCacheDir);
+                if (cachedFrames.Count > 0)
+                {
+                    TouchCacheDirectory(videoCacheDir);
+                    return cachedFrames;
+                }
+
+                await _extractionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    return await ExtractAndCacheFramesCoreAsync(video, resolvedPath, cacheKey, videoCacheDir, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    _extractionGate.Release();
+                }
             }
             finally
             {
-                _extractionGate.Release();
+                videoLock.Release();
             }
         }
         finally
         {
-            videoLock.Release();
+            ReleaseActiveKey(cacheKey);
         }
     }
 
@@ -355,17 +396,14 @@ public sealed class HoverPreviewService : IHoverPreviewService
         Action<string?> onFrameChanged,
         CancellationToken cancellationToken = default)
     {
-        if (video == null || onFrameChanged == null || !IsEnabled)
-            return;
-
-        var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, _settings.DownloadFolder);
-        if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
+        if (video == null || onFrameChanged == null || !IsEnabled || string.IsNullOrWhiteSpace(video.FilePath))
             return;
 
         var emittedAnyFrame = false;
+        string? activeKey = null;
         try
         {
-            // Debounce so fast scrolling/mouse sweeps never trigger FFmpeg work
+            // Debounce FIRST so fast scrolling/mouse sweeps never touch slow/sleeping HDDs or trigger FFmpeg work
             if (HoverDebounceDelay > TimeSpan.Zero)
             {
                 await Task.Delay(HoverDebounceDelay, cancellationToken).ConfigureAwait(false);
@@ -373,6 +411,13 @@ public sealed class HoverPreviewService : IHoverPreviewService
 
             if (cancellationToken.IsCancellationRequested || !IsEnabled)
                 return;
+
+            var resolvedPath = VideoPlayerService.ResolveVideoFilePath(video.FilePath, _settings.DownloadFolder);
+            if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
+                return;
+
+            activeKey = GetCacheKey(video, resolvedPath);
+            AcquireActiveKey(activeKey);
 
             var frames = await GetOrCreatePreviewFramesAsync(video, cancellationToken).ConfigureAwait(false);
             if (frames.Count == 0 || cancellationToken.IsCancellationRequested || !IsEnabled)
@@ -406,6 +451,11 @@ public sealed class HoverPreviewService : IHoverPreviewService
         }
         finally
         {
+            if (activeKey != null)
+            {
+                ReleaseActiveKey(activeKey);
+            }
+
             if (emittedAnyFrame)
             {
                 try
@@ -590,7 +640,7 @@ public sealed class HoverPreviewService : IHoverPreviewService
                     return;
 
                 var evictCandidates = entries
-                    .Where(e => !string.Equals(e.Key, protectedKey, StringComparison.Ordinal))
+                    .Where(e => !string.Equals(e.Key, protectedKey, StringComparison.Ordinal) && !IsKeyActive(e.Key))
                     .OrderBy(e => e.LastUsedUtc)
                     .ToList();
 
@@ -663,7 +713,35 @@ public sealed class HoverPreviewService : IHoverPreviewService
         return total;
     }
 
-    private static void CleanupTempFiles(string videoCacheDir)
+    private SemaphoreSlim GetVideoLock(string cacheKey)
+    {
+        var hash = StringComparer.Ordinal.GetHashCode(cacheKey);
+        return _videoLockStripes[(int)((uint)hash % (uint)_videoLockStripes.Length)];
+    }
+
+    private void AcquireActiveKey(string key) =>
+        _activeKeys.AddOrUpdate(key, 1, (_, count) => count + 1);
+
+    private void ReleaseActiveKey(string key)
+    {
+        while (_activeKeys.TryGetValue(key, out var current))
+        {
+            if (current <= 1)
+            {
+                if (_activeKeys.TryRemove(new KeyValuePair<string, int>(key, current)))
+                    return;
+            }
+            else if (_activeKeys.TryUpdate(key, current - 1, current))
+            {
+                return;
+            }
+        }
+    }
+
+    private bool IsKeyActive(string key) =>
+        _activeKeys.TryGetValue(key, out var count) && count > 0;
+
+    private void CleanupTempFiles(string videoCacheDir)
     {
         try
         {
@@ -695,12 +773,29 @@ public sealed class HoverPreviewService : IHoverPreviewService
         }
     }
 
-    private static bool TryDeleteDirectory(string path)
+    private bool TryDeleteDirectory(string path)
     {
         try
         {
-            if (Directory.Exists(path))
-                Directory.Delete(path, recursive: true);
+            var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            var parent = Path.GetDirectoryName(fullPath);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.IsNullOrEmpty(parent) || !string.Equals(parent, CacheRoot, comparison))
+            {
+                _logger.LogWarning("Refused to delete hover cache directory outside CacheRoot: {Path}", fullPath);
+                return false;
+            }
+
+            if (!Directory.Exists(fullPath))
+                return true;
+
+            if ((File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0)
+            {
+                _logger.LogWarning("Refused to recursively delete reparse point inside hover cache: {Path}", fullPath);
+                return false;
+            }
+
+            Directory.Delete(fullPath, recursive: true);
             return true;
         }
         catch

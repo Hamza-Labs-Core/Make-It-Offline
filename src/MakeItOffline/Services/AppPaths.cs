@@ -40,7 +40,7 @@ public static class AppPaths
     public static string DefaultDownloadFolder => Path.Combine(VideosRoot, "Make-It-Offline");
 
     /// <summary>Machine-local directory for thumbnail caches (including hover preview frames).</summary>
-    public static string ThumbnailsDir => Path.Combine(LocalRoot, "MakeItOffline", "thumbnails");
+    public static string ThumbnailsDir => Path.Combine(LocalRoot, "Make-It-Offline", "thumbnails");
 
     private static string Resolve(string overrideFolder, Environment.SpecialFolder defaultFolder)
     {
