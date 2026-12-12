@@ -79,7 +79,48 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             MaxConcurrentDownloads, _throttleService.PerDomainLimit, 3, 5);
 
         // Load persisted queue on startup
-        _ = LoadPersistedQueueAsync();
+        QueueLoaded = LoadPersistedQueueAsync();
+    }
+
+    internal Task QueueLoaded { get; private set; }
+
+    // Keep the processor from claiming an old queue item as the active path changes.
+    // Must stay fast and free of UI callbacks so it can safely execute inside LibraryActivity.WhileIdle.
+    internal void SwitchDatabase(Action activate, bool deferReload = false)
+    {
+        if (!_queueLock.Wait(0))
+            throw new InvalidOperationException("Wait for queue changes to finish before switching libraries.");
+        try
+        {
+            if (!QueueLoaded.IsCompleted || ActiveDownloadCount != 0)
+                throw new InvalidOperationException("Pause downloads and wait for the queue to finish before switching libraries.");
+            activate();
+            _queueCts?.Cancel();
+            _isProcessing = false;
+            _batches.Clear();
+            _logger.LogInformation("DownloadQueueManager switched database (DeferReload={DeferReload})", deferReload);
+        }
+        finally { _queueLock.Release(); }
+
+        if (!deferReload)
+        {
+            QueueLoaded = ClearAndReloadPersistedQueueAsync();
+        }
+    }
+
+    internal Task ClearQueueItemsOnUiAsync() =>
+        RunOnUIThreadAsync(() => QueueItems.Clear());
+
+    internal Task ReloadPersistedQueueAsync()
+    {
+        QueueLoaded = LoadPersistedQueueAsync();
+        return QueueLoaded;
+    }
+
+    private async Task ClearAndReloadPersistedQueueAsync()
+    {
+        await ClearQueueItemsOnUiAsync();
+        await LoadPersistedQueueAsync();
     }
 
     /// <summary>
@@ -956,6 +997,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
         await _queueLock.WaitAsync();
         try
         {
+            if (!_isProcessing) return;
             // Get queued items sorted by priority and intelligent domain spreading
             // Filter out items that are waiting for retry
             var now = DateTime.UtcNow;

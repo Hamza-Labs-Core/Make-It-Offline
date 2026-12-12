@@ -273,6 +273,16 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+    internal async Task ReloadDatabaseAsync()
+    {
+        IsChannelDetailsOpen = false;
+        IsCheckStatusVisible = false;
+        SelectedChannel = null;
+        SelectedPlaylist = null;
+        await RefreshAsync();
+        await (ProfileChoicesLoaded = LoadProfileChoicesAsync());
+    }
+
     private async Task LoadSubscriptionsAsync()
     {
         try

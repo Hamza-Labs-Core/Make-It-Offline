@@ -222,8 +222,14 @@ public partial class App : Application
 
         // Register DbContext Factory for thread-safe database access
         // Each repository creates its own short-lived DbContext per operation
-        services.AddDbContextFactory<MakeItOfflineDbContext>(options =>
-            options.UseSqlite($"Data Source={MakeItOfflineDbContext.GetDatabasePath()}"));
+        services.AddSingleton(sp => new DatabaseProfileService(AppPaths.DatabaseRegistryPath,
+            AppPaths.DefaultDatabasePath, sp.GetRequiredService<ILoggerService>(),
+            getSettings: () => sp.GetRequiredService<Models.AppSettings>()));
+        services.AddSingleton<IDatabaseProfileService>(sp => sp.GetRequiredService<DatabaseProfileService>());
+        services.AddSingleton<IDbContextFactory<MakeItOfflineDbContext>>(sp => sp.GetRequiredService<DatabaseProfileService>());
+
+        // Import services that inject a context directly also need a fresh context after a switch.
+        services.AddTransient(sp => sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>().CreateDbContext());
 
         // Register Repositories as Singleton (they use DbContextFactory internally)
         services.AddSingleton<IChannelRepository, ChannelRepository>();
@@ -249,7 +255,7 @@ public partial class App : Application
 
         // Register other services
         services.AddSingleton<ILoggerService, LoggerService>();
-        services.AddSingleton<DatabaseService>();
+        services.AddTransient<DatabaseService>();
         services.AddSingleton<IBackupService>(sp => new BackupService(
             sp.GetRequiredService<Models.AppSettings>(), sp.GetRequiredService<ILoggerService>()));
         // Export Data / Import Data: one format with channel folders, extra addresses, library folders, rules and
