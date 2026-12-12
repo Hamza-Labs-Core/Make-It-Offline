@@ -38,7 +38,60 @@ public static class ProfileValidator
         ArgumentNullException.ThrowIfNull(profile);
         return ValidateName(profile.Name)
             ?? ValidateOutputTemplate(profile.OutputTemplate)
-            ?? ValidateCustomArguments(profile.CustomArguments);
+            ?? ValidateCustomArguments(profile.CustomArguments)
+            ?? ValidateExternalDownloader(profile.ExternalDownloader)
+            ?? ValidateExternalDownloaderArgs(profile.ExternalDownloaderArgs, profile.ExternalDownloader);
+    }
+
+    public static string? ValidateExternalDownloader(string? downloader)
+    {
+        if (string.IsNullOrWhiteSpace(downloader))
+            return null;
+        var trimmed = downloader.Trim();
+        if (trimmed.Length > MaxTemplateLength)
+            return $"The external downloader path must be {MaxTemplateLength} characters or less.";
+        if (trimmed.IndexOfAny(['"', '\r', '\n', '\0']) >= 0 || trimmed.StartsWith('-'))
+            return "The external downloader cannot start with '-' or contain quotes or control characters.";
+        return null;
+    }
+
+    public static string? ValidateExternalDownloaderArgs(string? arguments, string? downloader = null)
+    {
+        if (string.IsNullOrWhiteSpace(arguments))
+            return null;
+        var trimmed = arguments.Trim();
+        if (trimmed.Length > MaxArgumentsLength)
+            return $"The external downloader arguments must be {MaxArgumentsLength} characters or less.";
+        if (trimmed.IndexOfAny(['"', '\r', '\n', '\0']) >= 0 || trimmed.EndsWith('\\'))
+            return "External downloader arguments cannot contain double quotes, newlines, or end with '\\'. Use single quotes instead.";
+
+        var checkArgs = trimmed;
+        var isStreamlink = downloader != null &&
+            (downloader.Trim().Equals("streamlink", StringComparison.OrdinalIgnoreCase) ||
+             System.IO.Path.GetFileNameWithoutExtension(downloader.Trim()).Equals("streamlink", StringComparison.OrdinalIgnoreCase));
+        if (isStreamlink && checkArgs.StartsWith("streamlink:", StringComparison.OrdinalIgnoreCase))
+            checkArgs = checkArgs["streamlink:".Length..];
+
+        IReadOnlyList<string> tokens;
+        try
+        {
+            tokens = Tokenize(checkArgs);
+        }
+        catch (FormatException ex)
+        {
+            return ex.Message;
+        }
+
+        if (isStreamlink)
+        {
+            foreach (var token in tokens)
+            {
+                if (token == "--" || token == "-o" || token == "--output" || token.StartsWith("--output=", StringComparison.OrdinalIgnoreCase))
+                    return $"'{token}' cannot be used in Streamlink arguments because output capture is managed automatically.";
+            }
+        }
+
+        return null;
     }
 
     public static string? ValidateName(string? name)

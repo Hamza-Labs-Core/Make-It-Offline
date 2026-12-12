@@ -32,6 +32,8 @@ public interface IDownloadQueueManager
     /// </summary>
     Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections)
         => AddToQueueAsync(url, priority, vpnRoute, profileId);
+
+    Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections, bool skipLibrary, string? saveFolder);
     Task AddBatchToQueueAsync(IEnumerable<string> urls, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
 
     /// <summary>

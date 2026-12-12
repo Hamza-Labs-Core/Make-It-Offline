@@ -101,6 +101,9 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isAddDownloadDialogOpen = false;
 
+    [ObservableProperty] private bool _skipLibrary;
+    [ObservableProperty] private string? _saveFolder;
+
     [ObservableProperty]
     private bool _isSettingsWindowOpen = false;
 
@@ -1142,6 +1145,8 @@ public partial class MainWindowViewModel : ViewModelBase
         ProfileChoicesLoaded = LoadProfileChoicesAsync();
         AvailableVideoFormats.Clear();
         FormatListStatus = null;
+        SkipLibrary = false;
+        SaveFolder = DownloadService.AppDownloadFolder(Settings);
         IsAddDownloadDialogOpen = true;
         NewDownloadUrl = url?.Trim() ?? string.Empty;
     }
@@ -1230,13 +1235,15 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             var url = NewDownloadUrl.Trim();
             var profile = SelectedProfile ?? ProfileChoice.UseSettings;
+            var skipLibrary = SkipLibrary;
+            var saveFolder = SaveFolder;
             IsAddDownloadDialogOpen = false;
             NewDownloadUrl = string.Empty;
             ClipStartTime = string.Empty;
             ClipEndTime = string.Empty;
 
             // Already in the library or queue: the queue's dialog asks Download anyway / Skip / Open folder
-            if (downloadSections == null &&
+            if (!skipLibrary && downloadSections == null &&
                 _queueViewModel != null &&
                 await _queueViewModel.WarnIfDuplicateAsync(url, SelectedVpnRoute, profile.Id))
             {
@@ -1247,7 +1254,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
             try
             {
-                if (downloadSections != null)
+                if (skipLibrary || (!string.IsNullOrWhiteSpace(saveFolder) && saveFolder != DownloadService.AppDownloadFolder(Settings)))
+                {
+                    await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute),
+                        profile.Id, downloadSections, skipLibrary, saveFolder);
+                }
+                else if (downloadSections != null)
                 {
                     await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute), profile.Id, downloadSections);
                 }
@@ -1278,6 +1290,8 @@ public partial class MainWindowViewModel : ViewModelBase
             VpnRoute = VpnRoutes.Selection(SelectedVpnRoute),
             ProfileId = SelectedProfile?.Id,
             DownloadSections = downloadSections,
+            SkipLibrary = SkipLibrary,
+            SaveFolder = SaveFolder,
             Title = "Fetching video info...",
             Status = DownloadStatus.Queued,
             ProgressInfo = "Fetching info..."

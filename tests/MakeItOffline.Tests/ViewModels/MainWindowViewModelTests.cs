@@ -297,6 +297,24 @@ public class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task AddDownloadCommand_ClassicAppliesOnceAndLeavesDefaultFolderAlone()
+    {
+        var vm = CreateViewModel();
+        var original = vm.Settings.DownloadFolder;
+        vm.OpenAddDownloadWithUrl("https://example.org/classic");
+        vm.SelectedVpnRoute = VpnRoutes.Direct;
+        vm.SkipLibrary = true;
+        vm.SaveFolder = "one-off";
+        await vm.AddDownloadCommand.ExecuteAsync(null);
+        _mockQueueManager.Verify(q => q.AddToQueueAsync("https://example.org/classic", DownloadPriority.Normal,
+            VpnRoutes.Direct, null, null, true, "one-off"), Times.Once);
+        vm.Settings.DownloadFolder.Should().Be(original);
+        vm.ShowAddDownloadDialogCommand.Execute(null);
+        vm.SkipLibrary.Should().BeFalse();
+        vm.SaveFolder.Should().Be(DownloadService.AppDownloadFolder(vm.Settings));
+    }
+
+    [Fact]
     public async Task AddDownloadCommand_WithDirectRoute_ShouldPassTheSelectionToTheQueue()
     {
         var viewModel = CreateViewModel();

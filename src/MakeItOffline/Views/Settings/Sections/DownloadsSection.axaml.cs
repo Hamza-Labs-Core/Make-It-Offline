@@ -14,6 +14,13 @@ public partial class DownloadsSection : UserControl
         InitializeComponent();
     }
 
+    private async void BrowseDownloader_Click(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is { } owner && DataContext is MainWindowViewModel vm &&
+            await FilePickers.PickFileAsync(owner, new FilePickerOpenOptions { Title = "Choose external downloader" }) is { } file)
+            vm.SettingsScreen.DownloaderPath = file;
+    }
+
     private async void BrowseDownloadFolder_Click(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);

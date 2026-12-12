@@ -48,6 +48,25 @@ public class QueueViewModelTests
     }
 
     [Fact]
+    public async Task ClassicDownload_UsesOnlyQueueFileForPlaybackAndOpenFolder()
+    {
+        var file = System.IO.Path.GetTempFileName();
+        var item = new DownloadItem { Url = "https://example.org/one", SkipLibrary = true, FilePath = file, Status = DownloadStatus.Complete };
+        try
+        {
+            item.CanShowInLibrary.Should().BeFalse();
+            var video = await _viewModel.GetDownloadedVideoAsync(item);
+            video!.Id.Should().Be(0);
+            video.FilePath.Should().Be(file);
+        }
+        finally
+        {
+            System.IO.File.Delete(file);
+        }
+        (await _viewModel.GetDownloadedVideoAsync(item)).Should().BeNull();
+    }
+
+    [Fact]
     public void TotalSpeed_ShouldBeTheSumOfTheSpeedsShownOnTheDownloads()
     {
         var first = new DownloadItem { Url = "a", Status = DownloadStatus.Downloading };

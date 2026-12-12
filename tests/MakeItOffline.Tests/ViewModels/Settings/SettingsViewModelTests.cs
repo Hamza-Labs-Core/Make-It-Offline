@@ -54,6 +54,26 @@ public class SettingsViewModelTests
     }
 
     [Fact]
+    public async Task ExternalDownloader_PresetAndCustomPathAreSaved()
+    {
+        var harness = new Harness();
+        var screen = harness.Create();
+        screen.Open();
+        screen.UseAriaPresetCommand.Execute(null);
+        screen.DownloaderChoice.Should().Be("aria2c");
+        screen.DownloaderArgs.Should().Be("aria2c:-x 8 -s 8 -k 1M");
+        screen.DownloaderChoice = "Custom";
+        screen.DownloaderArgs.Should().BeNull();
+        screen.DownloaderPath = Environment.ProcessPath;
+        screen.DownloaderStatus.Should().StartWith("Found");
+        await screen.CheckForChangesAsync();
+        harness.Saves.Should().Be(1);
+        harness.Settings.Download.Clone().ExternalDownloader.Should().Be(Environment.ProcessPath);
+        screen.DownloaderChoice = "Built-in (yt-dlp)";
+        harness.Settings.Download.ExternalDownloader.Should().BeNull();
+    }
+
+    [Fact]
     public void Categories_ShouldBeInTheOrderOfTheSections()
     {
         var screen = new Harness().Create();
