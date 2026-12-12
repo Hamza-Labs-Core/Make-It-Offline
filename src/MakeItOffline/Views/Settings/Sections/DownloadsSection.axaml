@@ -36,7 +36,9 @@
                 <Grid IsVisible="{Binding SettingsScreen.CanBrowseDownloader}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <TextBox Text="{Binding SettingsScreen.DownloaderPath}" Watermark="Executable path (optional for presets)"
                              AutomationProperties.Name="External downloader path"/>
-                    <Button Grid.Column="1" Classes="SecondaryButton" Content="Browse..." Click="BrowseDownloader_Click"/>
+                    <Button Grid.Column="1" Classes="SecondaryButton" Content="Browse…"
+                            AutomationProperties.Name="Browse external downloader"
+                            Click="BrowseDownloader_Click"/>
                 </Grid>
                 <TextBlock Classes="Meta" Text="{Binding SettingsScreen.DownloaderStatus}" TextWrapping="Wrap"
                            IsVisible="{Binding SettingsScreen.HasDownloader}"/>

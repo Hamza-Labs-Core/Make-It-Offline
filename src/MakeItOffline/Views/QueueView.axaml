@@ -214,7 +214,7 @@
                                                           IsVisible="{Binding Source, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                                 <Border IsVisible="{Binding SkipLibrary}" HorizontalAlignment="Left" CornerRadius="4"
                                                         Background="{DynamicResource AccentBrush}" Padding="6,1">
-                                                    <TextBlock Text="Classic" FontSize="11" Foreground="White"/>
+                                                    <TextBlock Text="Classic" FontSize="11" Foreground="{DynamicResource OnAccentBrush}"/>
                                                 </Border>
                                                 <TextBlock Text="{Binding RecordingText}"
                                                           FontSize="12"

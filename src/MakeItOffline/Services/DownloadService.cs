@@ -612,7 +612,7 @@ public partial class DownloadService
             var fraction = 0.0;
             void ShowSpeed()
             {
-                if (useStreamlink || item.Status != Models.DownloadStatus.Downloading)
+                if (Volatile.Read(ref useStreamlink) || item.Status != Models.DownloadStatus.Downloading)
                 {
                     return;
                 }
@@ -784,18 +784,27 @@ public partial class DownloadService
 
             var downloadStartUtc = DateTime.UtcNow;
             IProgress<string> lineOutput = item.IsLiveRecording ? new LiveRecording.ProgressOutput(item, outputCapture) : outputCapture;
-            useStreamlink = external?.IsStreamlink == true;
-            if (useStreamlink && (activeRoute != null || !string.IsNullOrEmpty(options.Proxy) ||
-                login != null || item.DownloadSections != null || item.IsLiveRecording))
+            var configuredDownloader = string.IsNullOrWhiteSpace(profile?.ExternalDownloader)
+                ? _settings.Download?.ExternalDownloader
+                : profile.ExternalDownloader;
+            if (external == null && !string.IsNullOrWhiteSpace(configuredDownloader) &&
+                !configuredDownloader.Trim().Equals("native", StringComparison.OrdinalIgnoreCase))
             {
-                _logger.LogWarning("Using yt-dlp because Streamlink cannot apply this route, login, clip or recording mode");
-                useStreamlink = false;
+                terminal.AppendLine($"External downloader '{configuredDownloader.Trim()}' was not found; using built-in yt-dlp.");
             }
-            if (external != null && (!external.IsStreamlink || useStreamlink))
+            var runStreamlink = external?.IsStreamlink == true;
+            if (runStreamlink && (login != null || item.DownloadSections != null))
+            {
+                _logger.LogWarning("Using yt-dlp because Streamlink cannot apply site login or clip time-range options");
+                terminal.AppendLine("Using built-in yt-dlp because Streamlink cannot apply site login or clip time-range options.");
+                runStreamlink = false;
+            }
+            Volatile.Write(ref useStreamlink, runStreamlink);
+            if (external != null && (!external.IsStreamlink || runStreamlink))
                 _logger.LogInformation("ExternalDownloader={ExternalDownloader}, Arguments={Arguments}",
                     external.Executable, string.IsNullOrEmpty(external.Arguments) ? "(none)" : "[redacted]");
-            var result = useStreamlink
-                ? await external!.RecordAsync(item, Path.GetDirectoryName(organizedOutput)!, cancellationToken)
+            var result = runStreamlink
+                ? await external!.RecordAsync(item, Path.GetDirectoryName(organizedOutput)!, cancellationToken, options.Proxy, terminal, _logger)
                 : await _ytdl.RunVideoDownloadAsync(item.Url, progress: progressReporter,
                     output: lineOutput, ct: cancellationToken, overrideOptions: options);
 
@@ -831,7 +840,7 @@ public partial class DownloadService
             // reused part files ("has already been downloaded") left by an earlier, unfinished download, which
             // are cut short and fail in every container, so delete them and download them again.
             var reusedParts = outputCapture.GetReusedParts();
-            if (!result.Success && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto, reusedParts.Count > 0))
+            if (!runStreamlink && !result.Success && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto, reusedParts.Count > 0))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, ReusedParts={ReusedParts}, Error={Error}",
@@ -886,7 +895,7 @@ public partial class DownloadService
                 videoEntity.FileSizeBytes = fileSizeBytes;
 
                 DiscoverSidecarFiles(videoEntity, outputPath);
-                if (_settings.Download?.DownloadDubs ?? true)
+                if (!runStreamlink && (_settings.Download?.DownloadDubs ?? true))
                     await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken, login);
 
                 // Use metadata if available

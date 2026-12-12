@@ -355,12 +355,18 @@ public partial class SettingsViewModel : ViewModelBase
 
     public string DownloaderChoice
     {
-        get => Settings.Download.ExternalDownloader switch
+        get
         {
-            null or "" or "native" => _editingCustomPath ? "Custom" : DownloaderChoices[0],
-            "aria2c" or "streamlink" or "ffmpeg" => Settings.Download.ExternalDownloader,
-            _ => "Custom"
-        };
+            if (_editingCustomPath) return "Custom";
+            return Settings.Download.ExternalDownloader?.Trim().ToLowerInvariant() switch
+            {
+                null or "" or "native" => DownloaderChoices[0],
+                "aria2c" => "aria2c",
+                "streamlink" => "streamlink",
+                "ffmpeg" => "ffmpeg",
+                _ => "Custom"
+            };
+        }
         set
         {
             if (value == null || value == DownloaderChoice) return;
@@ -400,7 +406,12 @@ public partial class SettingsViewModel : ViewModelBase
     public string? DownloaderArgs
     {
         get => Settings.Download.ExternalDownloaderArgs;
-        set => Settings.Download.ExternalDownloaderArgs = value;
+        set
+        {
+            if (value == Settings.Download.ExternalDownloaderArgs) return;
+            Settings.Download.ExternalDownloaderArgs = value;
+            OnPropertyChanged();
+        }
     }
 
     public string DownloaderStatus => ExternalDownloaderDetector.Resolve(Settings, null) is { } tool

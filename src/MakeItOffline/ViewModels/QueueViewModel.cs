@@ -1081,7 +1081,7 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private void ShowInLibrary(DownloadItem? item)
     {
-        if (item == null || string.IsNullOrWhiteSpace(item.Title))
+        if (item == null || item.SkipLibrary || string.IsNullOrWhiteSpace(item.Title))
             return;
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ShowDownloadInLibrary", item.QueueId });
         ShowInLibraryRequested?.Invoke(item.Title);

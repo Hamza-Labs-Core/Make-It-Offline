@@ -1362,6 +1362,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             SaveFolder = dbItem.SaveFolder,
             FilePath = dbItem.OutputFilePath,
             Progress = dbItem.Status == Models.Data.DownloadStatus.Complete ? 100 : 0,
+            ProgressInfo = dbItem.Status == Models.Data.DownloadStatus.Complete ? "Complete" : "Queued",
             DownloadedBytes = dbItem.Status == Models.Data.DownloadStatus.Complete ? dbItem.FileSizeBytes ?? 0 : 0,
             TotalBytes = dbItem.FileSizeBytes ?? 0,
             Domain = ExtractDomain(dbItem.Url), // Extract domain from URL
@@ -1375,9 +1376,9 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             StartedDate = dbItem.StartedDate,
             CompletedDate = dbItem.CompletedDate,
             FileSizeBytes = dbItem.FileSizeBytes ?? 0,
-            // After a restart a recording waits for its stream again, whether it has started or not
+            // After a restart a recording waits for its stream again, unless it already completed
             IsLiveRecording = dbItem.IsLiveRecording,
-            IsWaitingForStream = dbItem.IsLiveRecording
+            IsWaitingForStream = dbItem.IsLiveRecording && dbItem.Status != Models.Data.DownloadStatus.Complete
         };
     }
 

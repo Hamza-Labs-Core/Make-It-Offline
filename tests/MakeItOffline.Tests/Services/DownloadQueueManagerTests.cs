@@ -104,12 +104,25 @@ public class DownloadQueueManagerTests : IAsyncLifetime
             Assert.Empty(await _context.Videos.ToListAsync());
 
             var restored = new DownloadQueueManager(_queueRepository, service, _logger, _throttleService, _settings);
-            var completed = Assert.Single(restored.QueueItems);
-            Assert.True(completed.SkipLibrary);
-            Assert.Equal(DownloadStatus.Complete, completed.Status);
-            Assert.Equal(file, completed.FilePath);
-            Assert.Equal(100, completed.Progress);
-            Assert.Equal(item.FileSizeBytes, completed.DownloadedBytes);
+            try
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (restored.QueueItems.Count == 0 && DateTime.UtcNow < deadline)
+                    await Task.Delay(25);
+
+                var completed = Assert.Single(restored.QueueItems);
+                Assert.True(completed.SkipLibrary);
+                Assert.Equal(DownloadStatus.Complete, completed.Status);
+                Assert.Equal("Complete", completed.ProgressInfo);
+                Assert.False(completed.IsWaitingForStream);
+                Assert.Equal(file, completed.FilePath);
+                Assert.Equal(100, completed.Progress);
+                Assert.Equal(item.FileSizeBytes, completed.DownloadedBytes);
+            }
+            finally
+            {
+                await restored.StopQueueAsync();
+            }
         }
         finally
         {

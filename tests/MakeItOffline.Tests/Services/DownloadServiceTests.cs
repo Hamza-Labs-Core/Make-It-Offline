@@ -106,6 +106,44 @@ public class DownloadServiceTests : IDisposable
         CreateService().BuildOptionsFromProfile(null, null).ToString().Should().NotContain("--exec").And.NotContain("--downloader-args");
     }
 
+    [Fact]
+    public void ExternalDownloader_ProfileOverridesAreCaseInsensitiveAndWhitespaceAware()
+    {
+        _testSettings.Download.ExternalDownloader = "aria2c";
+        _testSettings.Download.Aria2Path = Environment.ProcessPath;
+        _testSettings.Download.ExternalDownloaderArgs = "aria2c:-x 8";
+
+        var nativeProfile = new DownloadProfile { Name = "Native", ExternalDownloader = "  Native  " };
+        ExternalDownloaderDetector.Resolve(_testSettings, nativeProfile).Should().BeNull();
+
+        var whitespaceProfile = new DownloadProfile { Name = "Inherit", ExternalDownloader = "   ", Aria2Path = "  ", ExternalDownloaderArgs = " " };
+        var inherited = ExternalDownloaderDetector.Resolve(_testSettings, whitespaceProfile)!;
+        inherited.Executable.Should().Be(Environment.ProcessPath);
+        inherited.Arguments.Should().Be("aria2c:-x 8");
+
+        var mixedCaseProfile = new DownloadProfile { Name = "Aria", ExternalDownloader = "Aria2c" };
+        ExternalDownloaderDetector.Resolve(_testSettings, mixedCaseProfile)!.Executable.Should().Be(Environment.ProcessPath);
+    }
+
+    [Fact]
+    public void ExternalDownloader_StreamlinkPropagatesProxyAndRejectsForbiddenArgsOrUnclosedQuotes()
+    {
+        _testSettings.Download.ExternalDownloader = "streamlink";
+        _testSettings.Download.StreamlinkPath = Environment.ProcessPath;
+        _testSettings.Download.ExternalDownloaderArgs = "streamlink:--retry-streams 3";
+
+        var resolved = ExternalDownloaderDetector.Resolve(_testSettings, null)!;
+        var cmd = resolved.StreamlinkCommand("https://example.org/live", "socks5h://127.0.0.1:1080");
+        cmd.ArgumentList.Should().Equal("--http-proxy", "socks5h://127.0.0.1:1080", "--retry-streams", "3", "--stdout", "--", "https://example.org/live", "best");
+
+        ProfileValidator.ValidateExternalDownloaderArgs("'unclosed", "streamlink").Should().NotBeNull();
+        ProfileValidator.ValidateExternalDownloaderArgs("--output evil.ts", "streamlink").Should().NotBeNull();
+        ProfileValidator.ValidateExternalDownloaderArgs("-- --bad", "streamlink").Should().NotBeNull();
+
+        _testSettings.Download.ExternalDownloaderArgs = "streamlink:--output evil.ts";
+        ExternalDownloaderDetector.Resolve(_testSettings, null)!.Arguments.Should().BeNull();
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_testDownloadFolder))
