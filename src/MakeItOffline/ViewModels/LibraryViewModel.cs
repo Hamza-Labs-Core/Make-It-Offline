@@ -259,6 +259,16 @@ public partial class LibraryViewModel : ViewModelBase
     private readonly IBatchOperationService? _batchOperationService;
     private readonly IVideoStateService _videoStateService;
     private readonly AppSettings? _settings;
+    private readonly IHoverPreviewService? _hoverPreviewService;
+
+    /// <summary>Service providing lightweight debounced video hover previews for downloaded local files.</summary>
+    public IHoverPreviewService HoverPreviewService =>
+        _hoverPreviewService
+        ?? App.ServiceProvider?.GetService<IHoverPreviewService>()
+        ?? (_fallbackHoverPreviewService ??= new HoverPreviewService(CurrentSettings ?? new AppSettings(), logger: _logger));
+
+    private IHoverPreviewService? _fallbackHoverPreviewService;
+
     private readonly IMirrorService? _mirrorService;
 
     /// <summary>True when at least one valid enabled mirror is configured (for "Open via mirror" menu items).</summary>
@@ -279,6 +289,7 @@ public partial class LibraryViewModel : ViewModelBase
         IVideoStateService? videoStateService = null,
         ITagRepository? tagRepository = null,
         ICollectionRepository? collectionRepository = null,
+        IHoverPreviewService? hoverPreviewService = null,
         IMirrorService? mirrorService = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
@@ -286,8 +297,10 @@ public partial class LibraryViewModel : ViewModelBase
         _videoRepository = videoRepository ?? new VideoRepository(_contextFactory);
         _videoStateService = videoStateService ?? new VideoStateService(_contextFactory);
         _settings = settings;
+        _hoverPreviewService = hoverPreviewService;
         _mirrorService = mirrorService
             ?? (settings != null ? new MirrorService(settings, _logger) : App.ServiceProvider?.GetService<IMirrorService>());
+        InitializeContinuousScroll();
 
         // Library folders: the tree in the sidebar, which loads itself
         folderRepository ??= new FolderRepository(_contextFactory);
@@ -633,19 +646,21 @@ public partial class LibraryViewModel : ViewModelBase
 
     private async Task LoadPageAsync(int page)
     {
+        var effectivePage = ContinuousScrollMode ? 1 : page;
         if (IsLoading)
         {
             // Load again with the newest filters when the current load is done
-            _pendingPage = page;
+            _pendingPage = effectivePage;
             return;
         }
 
         IsLoading = true;
+        ResetContinuousScrollFeed();
 
         try
         {
             Videos.Clear();
-            var skip = (page - 1) * PageSize;
+            var skip = (effectivePage - 1) * PageSize;
 
             var filter = CurrentFilter;
             TotalCount = await _videoRepository.CountAsync(filter);
@@ -656,25 +671,27 @@ public partial class LibraryViewModel : ViewModelBase
                 Videos.Add(video);
             }
 
-            CurrentPage = page;
+            CurrentPage = effectivePage;
             TotalPages = Math.Max(1, (int)Math.Ceiling((double)TotalCount / PageSize));
             LoadedCount = Videos.Count;
+            RecordInitialChunkState(pageVideos.Count);
 
             UpdatePaginationCommands();
 
-            _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} of {Total} videos ({Filter})",
-                page, TotalPages, Videos.Count, TotalCount, filter);
+            _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} of {Total} videos (ContinuousScroll={ContinuousScroll}, {Filter})",
+                effectivePage, TotalPages, Videos.Count, TotalCount, ContinuousScrollMode, filter);
 
             // Marks may have changed: count the system views again
             await RefreshSystemViewCountsAsync();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error loading page {Page}", page);
+            _logger.LogError(ex, "Error loading page {Page}", effectivePage);
         }
         finally
         {
             IsLoading = false;
+            NotifyContinuousScrollStateChanged();
             NotifyPageLoaded();
         }
 
@@ -735,6 +752,12 @@ public partial class LibraryViewModel : ViewModelBase
     {
         // Recalculate total pages and reload
         TotalPages = Math.Max(1, (int)Math.Ceiling((double)TotalCount / value));
+        if (ContinuousScrollMode)
+        {
+            _ = LoadPageAsync(1);
+            return;
+        }
+
         // Adjust current page if it exceeds new total
         if (CurrentPage > TotalPages)
             CurrentPage = TotalPages;
@@ -747,7 +770,7 @@ public partial class LibraryViewModel : ViewModelBase
             return;
 
         // Reload data with new sort direction
-        _ = LoadPageAsync(CurrentPage);
+        _ = LoadPageAsync(ContinuousScrollMode ? 1 : CurrentPage);
     }
 
     partial void OnSelectedSortChanged(VideoSortBy value)
@@ -1041,8 +1064,11 @@ public partial class LibraryViewModel : ViewModelBase
         {
             await _videoRepository.DeleteAsync(video.Id);
             Videos.Remove(video);
+            _loadedVideoIds.Remove(video.Id);
+            _nextChunkOffset = Math.Max(0, _nextChunkOffset - 1);
             TotalCount--;
             LoadedCount = Videos.Count;
+            NotifyContinuousScrollStateChanged();
         }
         catch (Exception ex)
         {
@@ -1578,8 +1604,9 @@ public partial class LibraryViewModel : ViewModelBase
                 Videos.Remove(video);
             }
 
-            TotalCount -= deletedCount;
+            TotalCount = Math.Max(0, TotalCount - deletedCount);
             LoadedCount = Videos.Count;
+            RecordDeletedFromContinuousScroll(videoIds);
             SelectedVideos.Clear();
 
             _logger.LogInformation("Batch delete completed: {DeletedCount} videos deleted", deletedCount);
@@ -2049,6 +2076,7 @@ public partial class LibraryViewModel : ViewModelBase
     partial void OnIsLoadingChanged(bool value)
     {
         UpdatePaginationCommands();
+        NotifyContinuousScrollStateChanged();
     }
 
     partial void OnCurrentPageChanged(int value)

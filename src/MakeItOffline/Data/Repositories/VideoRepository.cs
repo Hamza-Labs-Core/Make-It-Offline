@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -427,21 +428,21 @@ public partial class VideoRepository : IVideoRepository
         return await GetPageAsync(SearchFilter(searchQuery, statusFilter), sortBy, descending, skip, take);
     }
 
-    public async Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take)
+    public async Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, CancellationToken cancellationToken = default)
     {
         try
         {
-            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: true);
+            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: true, cancellationToken);
         }
         catch (SqliteException ex) when (!string.IsNullOrWhiteSpace(filter.SearchText))
         {
             LogSearchIndexFailure(ex, filter.SearchText);
-            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: false);
+            return await GetPageAsync(filter, sortBy, descending, skip, take, useSearchIndex: false, cancellationToken);
         }
     }
 
     private static async Task<IReadOnlyList<Video>> GetPageAsync(
-        MakeItOfflineDbContext context, LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex)
+        MakeItOfflineDbContext context, LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex, CancellationToken cancellationToken = default)
     {
         var (query, relevance) = await BuildQueryAsync(context, filter, useSearchIndex);
 
@@ -483,17 +484,17 @@ public partial class VideoRepository : IVideoRepository
             .Include(v => v.Tags)
             .Skip(skip)
             .Take(take)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         await AddWatchStatesAsync(context, page);
         return page;
     }
 
     private async Task<IReadOnlyList<Video>> GetPageAsync(
-        LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex)
+        LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, bool useSearchIndex, CancellationToken cancellationToken = default)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-        return await GetPageAsync(context, filter, sortBy, descending, skip, take, useSearchIndex);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return await GetPageAsync(context, filter, sortBy, descending, skip, take, useSearchIndex, cancellationToken);
     }
 
     public async Task<int> CountAsync(LibraryFilter filter)
@@ -991,41 +992,44 @@ public partial class VideoRepository : IVideoRepository
 
     internal static IQueryable<Video> ApplySorting(IQueryable<Video> query, VideoSortBy sortBy, bool descending)
     {
+        // Note: SQLite sorts NULLs lowest (NULLs last in DESC, first in ASC), which matches HasValue ordering
+        // while allowing SQLite to use B-tree indexes (IX_Videos_DownloadedAt, IX_Videos_FileSizeBytes, etc.)
+        // without a full 100k+ row table scan and temp B-tree sort.
         return sortBy switch
         {
             VideoSortBy.DateDownloaded => descending
-                ? query.OrderByDescending(v => v.DownloadedAt.HasValue).ThenByDescending(v => v.DownloadedAt)
-                : query.OrderBy(v => v.DownloadedAt.HasValue).ThenBy(v => v.DownloadedAt),
+                ? query.OrderByDescending(v => v.DownloadedAt).ThenByDescending(v => v.Id)
+                : query.OrderBy(v => v.DownloadedAt).ThenBy(v => v.Id),
 
             VideoSortBy.DateCreated => descending
-                ? query.OrderByDescending(v => v.CreatedAt)
-                : query.OrderBy(v => v.CreatedAt),
+                ? query.OrderByDescending(v => v.CreatedAt).ThenByDescending(v => v.Id)
+                : query.OrderBy(v => v.CreatedAt).ThenBy(v => v.Id),
 
             VideoSortBy.Title => descending
-                ? query.OrderByDescending(v => v.Title)
-                : query.OrderBy(v => v.Title),
+                ? query.OrderByDescending(v => v.Title).ThenByDescending(v => v.Id)
+                : query.OrderBy(v => v.Title).ThenBy(v => v.Id),
 
             VideoSortBy.FileSize => descending
-                ? query.OrderByDescending(v => v.FileSizeBytes.HasValue).ThenByDescending(v => v.FileSizeBytes)
-                : query.OrderBy(v => v.FileSizeBytes.HasValue).ThenBy(v => v.FileSizeBytes),
+                ? query.OrderByDescending(v => v.FileSizeBytes).ThenByDescending(v => v.Id)
+                : query.OrderBy(v => v.FileSizeBytes).ThenBy(v => v.Id),
 
             VideoSortBy.Duration => descending
-                ? query.OrderByDescending(v => v.Duration.HasValue).ThenByDescending(v => (string)(object)v.Duration!)
-                : query.OrderBy(v => v.Duration.HasValue).ThenBy(v => (string)(object)v.Duration!),
+                ? query.OrderByDescending(v => v.DurationSeconds).ThenByDescending(v => v.Id)
+                : query.OrderBy(v => v.DurationSeconds).ThenBy(v => v.Id),
 
             VideoSortBy.Uploader => descending
-                ? query.OrderByDescending(v => v.Uploader != null).ThenByDescending(v => v.Uploader)
-                : query.OrderBy(v => v.Uploader != null).ThenBy(v => v.Uploader),
+                ? query.OrderByDescending(v => v.Uploader).ThenByDescending(v => v.Id)
+                : query.OrderBy(v => v.Uploader).ThenBy(v => v.Id),
 
             VideoSortBy.HasThumbnail => descending
                 ? query.OrderByDescending(v => v.ThumbnailUrl != null && v.ThumbnailUrl != "")
-                      .ThenByDescending(v => v.DownloadedAt.HasValue).ThenByDescending(v => v.DownloadedAt)
+                      .ThenByDescending(v => v.DownloadedAt).ThenByDescending(v => v.Id)
                 : query.OrderBy(v => v.ThumbnailUrl != null && v.ThumbnailUrl != "")
-                      .ThenBy(v => v.DownloadedAt.HasValue).ThenBy(v => v.DownloadedAt),
+                      .ThenBy(v => v.DownloadedAt).ThenBy(v => v.Id),
 
             _ => descending
-                ? query.OrderByDescending(v => v.DownloadedAt.HasValue).ThenByDescending(v => v.DownloadedAt)
-                : query.OrderBy(v => v.DownloadedAt.HasValue).ThenBy(v => v.DownloadedAt)
+                ? query.OrderByDescending(v => v.DownloadedAt).ThenByDescending(v => v.Id)
+                : query.OrderBy(v => v.DownloadedAt).ThenBy(v => v.Id)
         };
     }
 }

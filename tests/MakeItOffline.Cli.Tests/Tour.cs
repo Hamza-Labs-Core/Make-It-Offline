@@ -82,6 +82,12 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "Toggle between list and gallery view");
 
+        // Continuous scroll mode: inspect the Load more button, then restore default paged mode
+        await DoAsync("click", "toggle:Continuous scroll mode");
+        await DoAsync("wait", "button:Load more");
+        await LookAsync();
+        await DoAsync("click", "toggle:Continuous scroll mode");
+
         await DoAsync("contextmenu", "#VideoListBox >> row:1");
         await LookAsync();
         await DoAsync("press", "Escape");

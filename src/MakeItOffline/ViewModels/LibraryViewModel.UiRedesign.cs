@@ -147,6 +147,7 @@ public partial class LibraryViewModel
     partial void OnTotalCountChanged(int value)
     {
         OnPropertyChanged(nameof(LibrarySummaryText));
+        NotifyContinuousScrollStateChanged();
     }
 
     [RelayCommand]

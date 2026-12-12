@@ -425,6 +425,47 @@ public sealed class ElementFinder
             .ToList();
     }
 
+    private static Control? TryRealizeRowByIndex(Control scope, int index)
+    {
+        if (index < 0)
+            return null;
+
+        foreach (var listBox in GetVisible(scope).Prepend(scope).OfType<ListBox>())
+        {
+            if (index >= listBox.ItemCount)
+                continue;
+
+            listBox.ScrollIntoView(index);
+            (listBox.GetVisualRoot() as Control)?.UpdateLayout();
+            if (listBox.ContainerFromIndex(index) is Control container && container.IsEffectivelyVisible)
+                return container;
+        }
+
+        return null;
+    }
+
+    private static Control? TryRealizeRowByLabel(Control scope, string label)
+    {
+        foreach (var listBox in GetVisible(scope).Prepend(scope).OfType<ListBox>())
+        {
+            var items = listBox.Items;
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                var text = GetItemText(item);
+                if (!text.Contains(label, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                listBox.ScrollIntoView(i);
+                (listBox.GetVisualRoot() as Control)?.UpdateLayout();
+                if (listBox.ContainerFromIndex(i) is Control container && container.IsEffectivelyVisible)
+                    return container;
+            }
+        }
+
+        return null;
+    }
+
     private IEnumerable<Control> FindPart(Control scope, string part, bool includeHidden)
     {
         var position = 0;
@@ -465,12 +506,22 @@ public sealed class ElementFinder
                 var rows = GetRows(scope);
                 if (int.TryParse(label, out var number))
                 {
-                    return number >= 1 && number <= rows.Count
-                        ? [rows[number - 1]]
-                        : throw new AutomationException($"There is no row {number}, there are {rows.Count} rows");
+                    if (number >= 1 && number <= rows.Count)
+                        return [rows[number - 1]];
+
+                    var scrolledByIndex = TryRealizeRowByIndex(scope, number - 1);
+                    if (scrolledByIndex != null)
+                        return [scrolledByIndex];
+
+                    throw new AutomationException($"There is no row {number}, there are {rows.Count} rows");
                 }
 
-                return MatchLabel(rows, label, r => [string.Join(" ", GetVisibleTexts(r))]).Take(1);
+                var matched = MatchLabel(rows, label, r => [string.Join(" ", GetVisibleTexts(r))]).Take(1).ToList();
+                if (matched.Count > 0)
+                    return matched;
+
+                var scrolledByLabel = TryRealizeRowByLabel(scope, label);
+                return scrolledByLabel != null ? [scrolledByLabel] : [];
             }
 
             if (kind == "text")
