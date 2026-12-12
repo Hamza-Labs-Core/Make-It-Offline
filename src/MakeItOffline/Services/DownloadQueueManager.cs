@@ -85,7 +85,8 @@ public partial class DownloadQueueManager : IDownloadQueueManager
     internal Task QueueLoaded { get; private set; }
 
     // Keep the processor from claiming an old queue item as the active path changes.
-    internal void SwitchDatabase(Action activate)
+    // Must stay fast and free of UI callbacks so it can safely execute inside LibraryActivity.WhileIdle.
+    internal void SwitchDatabase(Action activate, bool deferReload = false)
     {
         if (!_queueLock.Wait(0))
             throw new InvalidOperationException("Wait for queue changes to finish before switching libraries.");
@@ -97,10 +98,29 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             _queueCts?.Cancel();
             _isProcessing = false;
             _batches.Clear();
-            QueueItems.Clear();
+            _logger.LogInformation("DownloadQueueManager switched database (DeferReload={DeferReload})", deferReload);
         }
         finally { _queueLock.Release(); }
+
+        if (!deferReload)
+        {
+            QueueLoaded = ClearAndReloadPersistedQueueAsync();
+        }
+    }
+
+    internal Task ClearQueueItemsOnUiAsync() =>
+        RunOnUIThreadAsync(() => QueueItems.Clear());
+
+    internal Task ReloadPersistedQueueAsync()
+    {
         QueueLoaded = LoadPersistedQueueAsync();
+        return QueueLoaded;
+    }
+
+    private async Task ClearAndReloadPersistedQueueAsync()
+    {
+        await ClearQueueItemsOnUiAsync();
+        await LoadPersistedQueueAsync();
     }
 
     /// <summary>

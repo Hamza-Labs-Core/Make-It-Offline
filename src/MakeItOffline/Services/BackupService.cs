@@ -64,10 +64,17 @@ public sealed partial class BackupService : IBackupService
 
     internal static string FolderFor(string path) => FolderFor(path, AppPaths.DefaultDatabasePath);
 
-    internal static string FolderFor(string path, string defaultPath) => path == defaultPath
-        ? Path.Combine(Path.GetDirectoryName(defaultPath)!, "backups")
-        : Path.Combine(Path.GetDirectoryName(defaultPath)!, "library-backups",
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path))));
+    internal static string FolderFor(string path, string defaultPath)
+    {
+        var normalizedDefault = AppPaths.NormalizePath(defaultPath);
+        if (AppPaths.SamePath(path, normalizedDefault))
+            return Path.Combine(Path.GetDirectoryName(normalizedDefault)!, "backups");
+
+        var normalized = AppPaths.NormalizePath(path);
+        var key = OperatingSystem.IsWindows() ? normalized.ToUpperInvariant() : normalized;
+        return Path.Combine(Path.GetDirectoryName(normalizedDefault)!, "library-backups",
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key))));
+    }
 
     public string DatabasePath => _databasePath ?? MakeItOfflineDbContext.GetDatabasePath();
 
@@ -153,16 +160,18 @@ public sealed partial class BackupService : IBackupService
         return CreateAsync(BackupKind.Manual, null, cancellationToken);
     }
 
-    public IReadOnlyList<BackupInfo> ListBackups()
+    public IReadOnlyList<BackupInfo> ListBackups() => ListBackupsInFolder(BackupsFolder);
+
+    private IReadOnlyList<BackupInfo> ListBackupsInFolder(string backupsFolder)
     {
         try
         {
-            if (!Directory.Exists(BackupsFolder))
+            if (!Directory.Exists(backupsFolder))
             {
                 return [];
             }
 
-            return new DirectoryInfo(BackupsFolder).GetFiles(FilePrefix + "*.db")
+            return new DirectoryInfo(backupsFolder).GetFiles(FilePrefix + "*.db")
                 .Select(Describe)
                 .OfType<BackupInfo>()
                 .OrderByDescending(b => b.CreatedAt)
@@ -171,7 +180,7 @@ public sealed partial class BackupService : IBackupService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning("Could not list the backups in {Folder}: {Error}", BackupsFolder, ex.Message);
+            _logger.LogWarning("Could not list the backups in {Folder}: {Error}", backupsFolder, ex.Message);
             return [];
         }
     }
@@ -322,12 +331,13 @@ public sealed partial class BackupService : IBackupService
             : string.Create(CultureInfo.InvariantCulture, $"{size:0.#} {units[unit]}");
     }
 
-    private async Task<BackupResult> CreateAsync(BackupKind kind, string? reason, CancellationToken cancellationToken)
+    private async Task<BackupResult> CreateAsync(BackupKind kind, string? reason, CancellationToken cancellationToken, bool prune = true)
     {
+        using var activity = new LibraryActivity();
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => Create(kind, reason), cancellationToken).ConfigureAwait(false);
+            return await Task.Run(() => Create(kind, reason, prune), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -335,34 +345,39 @@ public sealed partial class BackupService : IBackupService
         }
     }
 
-    private BackupResult Create(BackupKind kind, string? reason)
+    private BackupResult Create(BackupKind kind, string? reason, bool prune = true)
     {
+        var dbPath = DatabasePath;
+        var backupsFolder = _backupsFolder ?? FolderFor(dbPath);
         try
         {
-            if (!File.Exists(DatabasePath))
+            if (!File.Exists(dbPath))
             {
-                return BackupResult.Failed($"There is no database to back up at {DatabasePath}.");
+                return BackupResult.Failed($"There is no database to back up at {dbPath}.");
             }
 
-            Directory.CreateDirectory(BackupsFolder);
-            var target = NewFileName(kind, reason);
+            Directory.CreateDirectory(backupsFolder);
+            var target = NewFileName(backupsFolder, kind, reason);
             var started = DateTime.UtcNow;
-            var error = CopyChecked(DatabasePath, target);
+            var error = CopyChecked(dbPath, target);
             if (error != null)
             {
-                _logger.LogError("Backup of {Database} failed: {Error}", DatabasePath, error);
+                _logger.LogError("Backup of {Database} failed: {Error}", dbPath, error);
                 return BackupResult.Failed($"The backup failed: {error}");
             }
 
             var size = new FileInfo(target).Length;
             _logger.LogInformation("Backed up the database to {Path} ({Size}, {Kind}) in {Ms} ms",
                 target, FormatSize(size), kind, (int)(DateTime.UtcNow - started).TotalMilliseconds);
-            Prune();
+            if (prune)
+            {
+                Prune(backupsFolder);
+            }
             return new BackupResult(true, $"Backed up the library to {Path.GetFileName(target)} ({FormatSize(size)}).", target);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Backup of {Database} to {Folder} failed", DatabasePath, BackupsFolder);
+            _logger.LogError(ex, "Backup of {Database} to {Folder} failed", dbPath, backupsFolder);
             return BackupResult.Failed($"The backup failed: {ex.Message}");
         }
     }
@@ -445,12 +460,12 @@ public sealed partial class BackupService : IBackupService
         }
     }
 
-    // Attaching a library must not apply a staged restore or proceed after a failed backup.
+    // Attaching a library must not apply a staged restore, prune existing backups, or proceed after a failed backup.
     internal async Task BackUpBeforeMigrationAsync()
     {
         var change = FindSchemaChange();
         if (change == null) return;
-        var result = await CreateAsync(BackupKind.BeforeChange, change, CancellationToken.None).ConfigureAwait(false);
+        var result = await CreateAsync(BackupKind.BeforeChange, change, CancellationToken.None, prune: false).ConfigureAwait(false);
         if (!result.Success) throw new IOException(result.Message);
     }
 
@@ -536,9 +551,9 @@ public sealed partial class BackupService : IBackupService
         return null;
     }
 
-    private void Prune()
+    private void Prune(string backupsFolder)
     {
-        var backups = ListBackups();
+        var backups = ListBackupsInFolder(backupsFolder);
         var mode = _settings.Backup.Mode;
         var keep = Math.Max(1, _settings.Backup.KeepCount);
         var keepAutomatic = mode == BackupMode.KeepOne ? 1 : keep;
@@ -557,7 +572,7 @@ public sealed partial class BackupService : IBackupService
         }
     }
 
-    private string NewFileName(BackupKind kind, string? reason)
+    private string NewFileName(string backupsFolder, BackupKind kind, string? reason)
     {
         var suffix = kind switch
         {
@@ -566,10 +581,10 @@ public sealed partial class BackupService : IBackupService
             _ => string.Empty
         };
         var name = FilePrefix + _now().ToString(TimeFormat, CultureInfo.InvariantCulture) + suffix;
-        var path = Path.Combine(BackupsFolder, name + ".db");
+        var path = Path.Combine(backupsFolder, name + ".db");
         for (var n = 2; File.Exists(path); n++)
         {
-            path = Path.Combine(BackupsFolder, $"{name}_{n}.db");
+            path = Path.Combine(backupsFolder, $"{name}_{n}.db");
         }
 
         return path;

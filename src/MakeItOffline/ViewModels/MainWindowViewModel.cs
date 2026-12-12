@@ -47,6 +47,13 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly ViewModels.Settings.DownloadProfilesViewModel _downloadProfiles;
     private AppUpdateCheckResult? _latestAppUpdateCheck;
     private IThemeService? _themeService;
+    private Action? _detachDatabaseSwitched;
+
+    internal void DetachDatabaseProfileEvents()
+    {
+        _detachDatabaseSwitched?.Invoke();
+        _detachDatabaseSwitched = null;
+    }
 
     [ObservableProperty]
     private string _title = "Make-It-Offline";
@@ -722,30 +729,59 @@ public partial class MainWindowViewModel : ViewModelBase
             SettingsScreen.Databases = databases;
             profiles.Queue = downloadQueueManager as DownloadQueueManager;
             profiles.IsBusy = () => !databases.Reloaded.IsCompleted || downloadQueueManager.ActiveDownloadCount > 0
+                || _libraryViewModel.IsLoading
                 || _subscriptionsViewModel.IsCheckingInProgress
                 || _subscriptionsViewModel.IsCheckingChannel || _subscriptionsViewModel.IsCheckingPlaylist
                 || _subscriptionsViewModel.IsCheckingSubscriptions || _backgroundImportService.IsImporting
                 || _subscriptionsViewModel.IsAddingMany || _subscriptionsViewModel.IsMovingVideos
                 || Storage.IsBusy || DatabaseMaintenance.IsBusy || SearchIndex.IsBusy || Backups.IsBusy || DataTransfer.IsBusy;
-            profiles.DatabaseSwitched += (_, _) => databases.Reloaded = ReloadDatabaseAsync();
+            EventHandler onSwitched = (_, _) => databases.Reloaded = ReloadDatabaseAsync();
+            profiles.DatabaseSwitched += onSwitched;
+            _detachDatabaseSwitched = () => profiles.DatabaseSwitched -= onSwitched;
 
             async Task ReloadDatabaseAsync()
             {
-                importService.ChangeDatabase(contextFactory.CreateDbContext());
-                Storage.Candidates.Clear();
-                Storage.PreviewGroups.Clear();
-                Storage.Totals = null;
-                Storage.IsConfirmingDelete = false;
-                Storage.PreviewText = Storage.StatusText = null;
-                SearchIndex.StatusText = DatabaseMaintenance.StatusText = null;
-                Backups.StatusText = null;
-                Backups.Refresh();
-                if (profiles.Queue != null) await profiles.Queue.QueueLoaded;
-                await _profilesService.InitializeDefaultProfilesAsync();
-                await Task.WhenAll(_libraryViewModel.ReloadDatabaseAsync(), _subscriptionsViewModel.ReloadDatabaseAsync(),
-                    _queueViewModel.ReloadDatabaseAsync(), ProfileChoicesLoaded = LoadProfileChoicesAsync(),
-                    _downloadProfiles.LoadAsync(), SiteLogins.LoadAsync(), RefreshProtonServerSummaryAsync(),
-                    _scheduledDownloadViewModel?.ReloadDatabaseAsync() ?? Task.CompletedTask);
+                if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
+                {
+                    await Dispatcher.UIThread.InvokeAsync(ReloadDatabaseAsync);
+                    return;
+                }
+
+                var active = profiles.GetActiveProfile();
+                _logger.LogInformation("Reloading UI for switched database {ProfileId} ({Name}) at {Path}",
+                    active.Id, active.Name, active.DatabasePath);
+                try
+                {
+                    importService.ChangeDatabase(contextFactory.CreateDbContext());
+                    Storage.Candidates.Clear();
+                    Storage.PreviewGroups.Clear();
+                    Storage.Totals = null;
+                    Storage.IsConfirmingDelete = false;
+                    Storage.PreviewText = Storage.StatusText = null;
+                    SearchIndex.StatusText = DatabaseMaintenance.StatusText = null;
+                    Backups.StatusText = null;
+                    Backups.Refresh();
+                    await _profilesService.InitializeDefaultProfilesAsync();
+                    await Task.WhenAll(
+                        _libraryViewModel.ReloadDatabaseAsync(),
+                        _subscriptionsViewModel.ReloadDatabaseAsync(),
+                        _subscriptionsViewModel.Rules?.ReloadDatabaseAsync() ?? Task.CompletedTask,
+                        _queueViewModel.ReloadDatabaseAsync(),
+                        Storage.ReloadDatabaseAsync(),
+                        ProfileChoicesLoaded = LoadProfileChoicesAsync(),
+                        _downloadProfiles.LoadAsync(),
+                        SiteLogins.LoadAsync(),
+                        RefreshProtonServerSummaryAsync(),
+                        _scheduledDownloadViewModel?.ReloadDatabaseAsync() ?? Task.CompletedTask);
+                    if (profiles.Queue != null)
+                        await profiles.Queue.ReloadPersistedQueueAsync();
+                    _logger.LogInformation("Finished reloading UI for database {ProfileId}", active.Id);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to reload UI after switching to database {ProfileId}", active.Id);
+                    throw;
+                }
             }
         }
 

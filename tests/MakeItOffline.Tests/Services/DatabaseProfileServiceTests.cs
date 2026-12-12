@@ -146,6 +146,99 @@ public sealed class DatabaseProfileServiceTests : IDisposable
         Assert.Equal(active, Open().GetActiveProfile());
     }
 
+    [Fact]
+    public async Task LibraryActivityBlocksSwitchingUntilDisposed()
+    {
+        var service = Open();
+        var other = await service.CreateProfileAsync("Other");
+
+        using (new LibraryActivity())
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.SwitchProfileAsync(other.Id));
+        }
+
+        await service.SwitchProfileAsync(other.Id);
+        Assert.Equal(other.Id, service.GetActiveProfile().Id);
+    }
+
+    [Fact]
+    public async Task ValidatesCustomPathsAndCreatesMissingParentDirectory()
+    {
+        var service = Open();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateProfileAsync("Blank", "   "));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateProfileAsync("Relative", "local.db"));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateProfileAsync("Traversal", Path.Combine(_root, "..", "escape.db")));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateProfileAsync("Folder", _root + Path.DirectorySeparatorChar));
+
+        var nestedPath = Path.Combine(_root, "nested", "dir", "custom.db");
+        var created = await service.CreateProfileAsync("Nested", nestedPath);
+        Assert.True(File.Exists(created.DatabasePath));
+        Assert.Equal(Path.GetFullPath(nestedPath), created.DatabasePath);
+    }
+
+    [Fact]
+    public async Task FallsBackToDefaultWhenActiveDatabaseIsMissingAtStartup()
+    {
+        using (var database = new DatabaseService(DefaultPath)) await database.InitializeAsync();
+        SqliteConnection.ClearAllPools();
+
+        var service = Open();
+        var external = await service.CreateProfileAsync("External", Path.Combine(_root, "external.db"));
+        await service.SwitchProfileAsync(external.Id);
+
+        SqliteConnection.ClearAllPools();
+        File.Delete(external.DatabasePath);
+
+        var reopened = Open();
+        Assert.Equal("default", reopened.GetActiveProfile().Id);
+    }
+
+    [Fact]
+    public void RejectsCorruptedRegistryWithInvalidDataException()
+    {
+        var registryPath = Path.Combine(_root, "corrupt.json");
+        File.WriteAllText(registryPath, "{\"ActiveId\":\"missing\",\"Profiles\":[]}");
+
+        Assert.Throws<InvalidDataException>(() =>
+            new DatabaseProfileService(registryPath, DefaultPath, new TestLoggerService()));
+    }
+
+    [Fact]
+    public async Task RemoveProfileWithDeleteRemovesWalAndShmSidecars()
+    {
+        var service = Open();
+        var other = await service.CreateProfileAsync("WithWal");
+        SqliteConnection.ClearAllPools();
+        File.WriteAllText(other.DatabasePath + "-wal", "wal");
+        File.WriteAllText(other.DatabasePath + "-shm", "shm");
+
+        service.RemoveProfile(other.Id, deleteFileOnDisk: true);
+
+        Assert.False(File.Exists(other.DatabasePath));
+        Assert.False(File.Exists(other.DatabasePath + "-wal"));
+        Assert.False(File.Exists(other.DatabasePath + "-shm"));
+    }
+
+    [Fact]
+    public void BackupFolderForNormalizesSlashesAndWindowsCase()
+    {
+        var defaultWithForwardSlashes = DefaultPath.Replace('\\', '/');
+        var expectedDefaultFolder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DefaultPath))!, "backups");
+        Assert.Equal(expectedDefaultFolder, BackupService.FolderFor(DefaultPath, defaultWithForwardSlashes));
+
+        var custom = Path.Combine(_root, "sub", "other.db");
+        var folderA = BackupService.FolderFor(custom, DefaultPath);
+        var folderB = BackupService.FolderFor(custom.Replace('\\', '/'), DefaultPath);
+        Assert.Equal(folderA, folderB);
+
+        if (OperatingSystem.IsWindows())
+        {
+            var folderUpper = BackupService.FolderFor(custom.ToUpperInvariant(), DefaultPath);
+            Assert.Equal(folderA, folderUpper);
+        }
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

@@ -19,7 +19,7 @@ namespace MakeItOffline.Avalonia.ViewModels;
 /// </summary>
 public partial class FileScannerViewModel : ObservableObject
 {
-    private readonly FileScannerService _scannerService;
+    private readonly ILogger<FileScannerService> _scannerLogger;
     private readonly ILogger<FileScannerViewModel>? _logger;
     private CancellationTokenSource? _cancellationTokenSource;
 
@@ -115,16 +115,20 @@ public partial class FileScannerViewModel : ObservableObject
 
     public FileScannerViewModel(ILogger<FileScannerViewModel>? logger = null)
     {
-        var context = new MakeItOfflineDbContext();
-
         // Create logger for FileScannerService (uses Microsoft.Extensions.Logging.ILogger)
         var loggerFactory = new SerilogLoggerFactory(Serilog.Log.Logger, dispose: false);
-        var scannerLogger = loggerFactory.CreateLogger<FileScannerService>();
-
-        _scannerService = new FileScannerService(context, scannerLogger);
+        _scannerLogger = loggerFactory.CreateLogger<FileScannerService>();
         _logger = logger;
 
+        using var context = CreateContext();
         DownloadsPath = DefaultFolder(context);
+    }
+
+    private static MakeItOfflineDbContext CreateContext()
+    {
+        var factory = App.ServiceProvider?.GetService(typeof(Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>))
+            as Microsoft.EntityFrameworkCore.IDbContextFactory<MakeItOfflineDbContext>;
+        return factory != null ? factory.CreateDbContext() : new MakeItOfflineDbContext();
     }
 
     [RelayCommand(CanExecute = nameof(CanStartScan))]
@@ -211,10 +215,15 @@ public partial class FileScannerViewModel : ObservableObject
             try
             {
                 result = await Task.Run(async () =>
-                    await _scannerService.ScanAndMatchFilesAsync(
+                {
+                    using var activity = new LibraryActivity();
+                    await using var context = CreateContext();
+                    var scannerService = new FileScannerService(context, _scannerLogger);
+                    return await scannerService.ScanAndMatchFilesAsync(
                         DownloadsPath,
                         progress,
-                        _cancellationTokenSource.Token));
+                        _cancellationTokenSource.Token);
+                });
             }
             catch (Exception ex)
             {

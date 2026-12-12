@@ -32,21 +32,41 @@ public partial class LibrarySection : UserControl
     private async void BrowseDatabase_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: DatabaseProfilesViewModel vm } || TopLevel.GetTopLevel(this) is not { } top) return;
-        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        try
         {
-            Title = "Choose a new database location", DefaultExtension = "db", FileTypeChoices = [DatabaseFile]
-        });
-        if (file?.TryGetLocalPath() is { } path) vm.Location = path;
+            var path = await FilePickers.PickSaveFileAsync(top, new FilePickerSaveOptions
+            {
+                Title = "Choose a new database location",
+                DefaultExtension = "db",
+                FileTypeChoices = [DatabaseFile]
+            });
+            if (!string.IsNullOrWhiteSpace(path)) vm.Location = path;
+        }
+        catch (System.Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Could not pick a new database location");
+            vm.Message = $"Could not pick a database location: {ex.Message}";
+        }
     }
 
     private async void AddDatabase_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: DatabaseProfilesViewModel vm } || TopLevel.GetTopLevel(this) is not { } top) return;
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        try
         {
-            Title = "Add an existing database", FileTypeFilter = [DatabaseFile], AllowMultiple = false
-        });
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path) await vm.AddAsync(path);
+            var path = await FilePickers.PickFileAsync(top, new FilePickerOpenOptions
+            {
+                Title = "Add an existing database",
+                FileTypeFilter = [DatabaseFile],
+                AllowMultiple = false
+            });
+            if (!string.IsNullOrWhiteSpace(path)) await vm.AddAsync(path);
+        }
+        catch (System.Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Could not add an existing database");
+            vm.Message = $"Could not add database: {ex.Message}";
+        }
     }
 
     private void OpenDataFolder_Click(object? sender, RoutedEventArgs e) =>

@@ -324,6 +324,8 @@ public partial class LibraryViewModel : ViewModelBase
 
     internal async Task ReloadDatabaseAsync()
     {
+        IsRepairSplitTabOpen = false;
+        SplitDownloadRepair = null;
         SelectedVideos.Clear();
         SelectedVideo = null;
         ChangeSource(() =>

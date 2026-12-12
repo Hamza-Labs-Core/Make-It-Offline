@@ -108,6 +108,7 @@ public class SchedulerService : IDisposable
             return 0;
         }
 
+        using var activity = new LibraryActivity();
         var schedules = (await _repository.GetEnabledAsync()).Where(s => s.ScheduleType == ScheduleType.AtStartup).ToList();
         _logger.LogInformation("Running {Count} At-startup schedule(s)", schedules.Count);
         var ran = 0;
@@ -171,6 +172,7 @@ public class SchedulerService : IDisposable
         }
 
         await _semaphore.WaitAsync();
+        using var activity = new LibraryActivity();
         try
         {
             _isProcessing = true;

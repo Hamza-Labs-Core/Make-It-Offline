@@ -42,7 +42,59 @@ public static class AppPaths
     public static string DatabaseRegistryPath => Path.Combine(RoamingRoot, "Make-It-Offline", "databases.json");
     public static string DefaultDatabasePath => Path.Combine(LocalRoot, "Make-It-Offline", "makeitoffline.db");
     public static string DatabasePath => (App.ServiceProvider?.GetService(typeof(IDatabaseProfileService))
-        as IDatabaseProfileService)?.GetActiveProfile().DatabasePath ?? DefaultDatabasePath;
+        as IDatabaseProfileService)?.GetActiveProfile().DatabasePath ?? ResolveActiveDatabasePathFromDisk();
+
+    internal static string NormalizePath(string path) =>
+        Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    internal static bool SamePath(string a, string b)
+    {
+        try
+        {
+            return string.Equals(NormalizePath(a), NormalizePath(b),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static string ResolveActiveDatabasePathFromDisk()
+    {
+        try
+        {
+            var registryPath = DatabaseRegistryPath;
+            if (!File.Exists(registryPath))
+                return DefaultDatabasePath;
+
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(registryPath));
+            if (!doc.RootElement.TryGetProperty("ActiveId", out var activeIdEl) ||
+                !doc.RootElement.TryGetProperty("Profiles", out var profilesEl) ||
+                profilesEl.ValueKind != System.Text.Json.JsonValueKind.Array)
+            {
+                return DefaultDatabasePath;
+            }
+
+            var activeId = activeIdEl.GetString();
+            foreach (var profile in profilesEl.EnumerateArray())
+            {
+                if (profile.TryGetProperty("Id", out var idEl) &&
+                    string.Equals(idEl.GetString(), activeId, StringComparison.Ordinal) &&
+                    profile.TryGetProperty("DatabasePath", out var pathEl) &&
+                    pathEl.GetString() is { Length: > 0 } dbPath)
+                {
+                    return dbPath;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to default when running CLI diagnostics on a broken or absent registry.
+        }
+
+        return DefaultDatabasePath;
+    }
 
     private static string Resolve(string overrideFolder, Environment.SpecialFolder defaultFolder)
     {
