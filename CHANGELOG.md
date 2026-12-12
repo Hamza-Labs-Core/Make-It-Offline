@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.38-beta] - 2026-12-11
+
+### Added
+- **Custom Make-It-Offline App & System Tray Icon**:
+  - Replaced the generic Avalonia logo with a custom multi-resolution Make-It-Offline icon (`16–256px` `make-it-offline.ico` + `make-it-offline.svg`) across the system tray, executable `<ApplicationIcon>`, and all 14 application windows.
+- **Repair Split Active Library Folder Pre-Selection**:
+  - Opening **Repair Split** while viewing a Channel or standalone Playlist now pre-selects that library's download folder by default (and resets to scanning all library folders when opened from All Videos).
+  - Added **Repair split downloads…** directly to sidebar channel and standalone playlist context menus.
+
+### Fixed
+- **Stay in System Tray on Window Close**:
+  - Defaulted `CloseToTray = true` (with a one-time migration for existing installs that haven't explicitly opted out) so closing the main window keeps Make-It-Offline running in the system tray instead of exiting.
+  - Updated **Open downloads folder** in the tray menu to resolve the real Library root folder (matching Subscriptions and Library).
+
 ## [0.3.37-beta] - 2026-12-11
 
 ### Changed
