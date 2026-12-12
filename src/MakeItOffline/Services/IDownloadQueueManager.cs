@@ -39,6 +39,7 @@ public interface IDownloadQueueManager
     /// the batch's waiting videos are taken off the queue (<see cref="DownloadBatch.Stopped"/>).
     /// </summary>
     Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<string> urls, string? vpnRoute, BatchLimits limits);
+    Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<PendingDownload> items, BatchLimits limits);
     Task RemoveFromQueueAsync(Guid queueId);
     Task RemoveBatchFromQueueAsync(IEnumerable<Guid> queueIds);
     Task ClearCompletedAsync();

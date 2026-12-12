@@ -14,9 +14,11 @@ namespace MakeItOffline.Avalonia.Services;
 public interface ISubscriptionService
 {
     /// <summary>
-    /// Raised when the name or other details of a new subscription have arrived. Not raised on the UI thread.
+    /// Raised when subscription details arrive or a streaming check finishes. Not raised on the UI thread.
     /// </summary>
     event EventHandler? DetailsLoaded;
+
+    Task<IReadOnlyList<PendingDownload>> GetPendingDownloadsAsync(int? channelId, int? playlistId);
 
     // Channel subscription operations
     Task<Channel> SubscribeToChannelAsync(string url, bool autoDownload = false);
@@ -133,6 +135,8 @@ public interface ISubscriptionService
 /// </summary>
 public class SubscriptionStats
 {
+    public int TotalPendingDownloads { get; set; }
+    public bool HasPendingDownloads => TotalPendingDownloads > 0;
     public int TotalChannels { get; set; }
     public int SubscribedChannels { get; set; }
     public int TotalPlaylists { get; set; }

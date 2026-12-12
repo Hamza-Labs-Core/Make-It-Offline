@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MakeItOffline.Avalonia.Models;
@@ -9,6 +10,8 @@ namespace MakeItOffline.Avalonia.Models;
 /// </summary>
 public partial class AppSettings : ObservableObject
 {
+    public List<SubscriptionCheckProfile> SubscriptionCheckProfiles { get; set; } = [];
+
     /// <summary>
     /// Take over all values of other settings. Everyone who holds this object sees the new values.
     /// </summary>

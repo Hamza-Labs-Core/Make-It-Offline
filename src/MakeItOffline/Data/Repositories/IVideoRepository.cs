@@ -34,6 +34,9 @@ public sealed record PlaylistProfile(string PlaylistName, DownloadProfile Profil
 /// </summary>
 public interface IVideoRepository
 {
+    Task<IReadOnlyDictionary<int, int>> GetPendingCountsAsync(bool playlists);
+    Task<(int Pending, int Today, int ThisWeek)> GetSubscriptionVideoStatsAsync(DateTime today);
+    Task<IReadOnlyList<Models.PendingDownload>> GetPendingDownloadsAsync(int? channelId, int? playlistId);
     Task<Video?> GetByIdAsync(int id);
     /// <summary>
     /// Get video by ID with change tracking enabled for editing navigation collections.

@@ -129,7 +129,9 @@ public partial class SubscriptionsViewModel : ViewModelBase
         ScheduledDownloadViewModel? schedules = null,
         ProfilesService? profilesService = null,
         IFolderRepository? folderRepository = null,
-        DownloadRulesViewModel? rules = null)
+        DownloadRulesViewModel? rules = null,
+        IDownloadQueueManager? queue = null,
+        ISettingsService? settingsService = null)
     {
         _profilesService = profilesService;
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
@@ -141,8 +143,18 @@ public partial class SubscriptionsViewModel : ViewModelBase
         _folderRepository = folderRepository;
         LibraryFolders = folderRepository == null ? null : new LibraryFolderPickerViewModel(folderRepository);
         Rules = rules;
+        _queue = queue;
+        _settingsService = settingsService;
+        CheckProfiles = new(settings?.SubscriptionCheckProfiles ?? []);
+        if (queue != null)
+            queue.DownloadEnded += (_, _) => PostToUi(() => _ = RefreshAsync());
 
-        _subscriptionService.DetailsLoaded += (_, _) => Dispatcher.UIThread.Post(() => _ = LoadSubscriptionsAsync());
+        _subscriptionService.DetailsLoaded += (_, _) => PostToUi(() =>
+        {
+            // Interactive checks already refresh the whole run at the end.
+            if (!IsCheckingInProgress && !IsCheckingChannel && !IsCheckingPlaylist)
+                _ = RefreshAsync();
+        });
         Import = new SubscriptionImportViewModel(_subscriptionService, settings, checkChannels: CheckImportedChannelsAsync, refresh: RefreshAsync);
 
         // Load initial data
@@ -256,15 +268,20 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+    // A download can finish while a check or another download is refreshing the same rows.
+    private int _rowsVersion;
+    private int _statsVersion;
+
     private async Task LoadSubscriptionsAsync()
     {
         try
         {
+            var version = ++_rowsVersion;
             var channels = await _subscriptionService.GetAllChannelSubscriptionsAsync();
-            Channels = new ObservableCollection<Channel>(channels);
-
             var playlists = await _subscriptionService.GetAllPlaylistSubscriptionsAsync();
-            Playlists = new ObservableCollection<Playlist>(playlists);
+            if (version != _rowsVersion)
+                return;
+            ReplaceRows(channels, playlists);
 
             ApplySearchFilter();
         }
@@ -315,7 +332,10 @@ public partial class SubscriptionsViewModel : ViewModelBase
     {
         try
         {
-            Stats = await _subscriptionService.GetSubscriptionStatsAsync();
+            var version = ++_statsVersion;
+            var stats = await _subscriptionService.GetSubscriptionStatsAsync();
+            if (version == _statsVersion)
+                Stats = stats;
         }
         catch (Exception ex)
         {
@@ -494,6 +514,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         try
         {
             await _subscriptionService.UnsubscribeFromChannelAsync(channel.Id);
+            channel.IsCheckedForRun = false;
+            channel.PropertyChanged -= RowChanged;
             Channels.Remove(channel);
             ApplySearchFilter();
             await LoadStatsAsync();
@@ -519,6 +541,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         try
         {
             await _subscriptionService.UnsubscribeFromPlaylistAsync(playlist.Id);
+            playlist.IsCheckedForRun = false;
+            playlist.PropertyChanged -= RowChanged;
             Playlists.Remove(playlist);
             ApplySearchFilter();
             await LoadStatsAsync();
@@ -612,12 +636,16 @@ public partial class SubscriptionsViewModel : ViewModelBase
                     _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
                         new { Action = "RemoveChannelFromLibrary", ChannelId = channel.Id, ChannelName = channel.Name });
                     await removal.RemoveChannelAsync(channel.Id);
+                    channel.IsCheckedForRun = false;
+                    channel.PropertyChanged -= RowChanged;
                     Channels.Remove(channel);
                     break;
                 case Playlist playlist:
                     _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
                         new { Action = "RemovePlaylistFromLibrary", PlaylistId = playlist.Id, PlaylistName = playlist.Name });
                     await removal.RemovePlaylistAsync(playlist.Id);
+                    playlist.IsCheckedForRun = false;
+                    playlist.PropertyChanged -= RowChanged;
                     Playlists.Remove(playlist);
                     break;
                 default:
@@ -1452,7 +1480,9 @@ public partial class SubscriptionsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task CheckAllNowAsync()
+    private Task CheckAllNowAsync() => RunChecksAsync(Channels.ToList(), Playlists.ToList());
+
+    private async Task RunChecksAsync(List<Channel> channelsList, List<Playlist> playlistsList)
     {
         if (IsCheckingSubscriptions || IsCheckingInProgress)
             return;
@@ -1470,8 +1500,6 @@ public partial class SubscriptionsViewModel : ViewModelBase
         // finished one) and its own download button for what it finds. Checks run in parallel with bounded concurrency.
         var totalFound = 0;
         var completed = 0;
-        var channelsList = Channels.ToList();
-        var playlistsList = Playlists.ToList();
         var totalCount = channelsList.Count + playlistsList.Count;
         var activeNames = new ConcurrentDictionary<string, byte>();
 
@@ -1479,7 +1507,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         {
             CheckProgressTotal = totalCount;
             CheckProgressCurrent = 0;
-            _logger.LogInformation("Checking all subscriptions in parallel: Channels={Channels}, Playlists={Playlists}, Parallelism={Parallelism}",
+            _logger.LogInformation("Checking subscriptions in parallel: Channels={Channels}, Playlists={Playlists}, Parallelism={Parallelism}",
                 channelsList.Count, playlistsList.Count, MaxParallelChecks);
 
             var workItems = channelsList
@@ -1517,7 +1545,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
             CheckProgressMessage = totalFound > 0
                 ? $"Found {totalFound} video(s) to download, listed per channel in the Queue"
                 : "No new videos found";
-            _logger.LogInformation("Checked all subscriptions: Found={Found}", totalFound);
+            _logger.LogInformation("Checked subscriptions: Found={Found}", totalFound);
 
             await LoadSubscriptionsAsync();
             await LoadStatsAsync();
@@ -1528,7 +1556,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         catch (OperationCanceledException)
         {
             var cancelledMsg = $"Check cancelled ({completed}/{totalCount} checked, {totalFound} video(s) found)";
-            _logger.LogInformation("Check all subscriptions cancelled: Completed={Completed}/{Total}, Found={Found}",
+            _logger.LogInformation("Subscription check cancelled: Completed={Completed}/{Total}, Found={Found}",
                 completed, totalCount, totalFound);
             await LoadSubscriptionsAsync();
             await LoadStatsAsync();
@@ -1536,7 +1564,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error checking all subscriptions");
+            _logger.LogError(ex, "Error checking subscriptions");
+            await RefreshAsync();
             CheckProgressMessage = "Error during check";
         }
         finally
