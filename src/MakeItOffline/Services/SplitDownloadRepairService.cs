@@ -96,6 +96,14 @@ public sealed record SplitOriginalsCleanupResult(
     int? LinkedVideoId = null,
     string? ErrorMessage = null);
 
+/// <summary>Outcome of directly deleting split source files (e.g. corrupt or failed-merge splits) from disk.</summary>
+public sealed record SplitFilesDeleteResult(
+    SplitDownloadPair Pair,
+    bool Success,
+    int DeletedFileCount,
+    long ReclaimedBytes,
+    string? ErrorMessage = null);
+
 /// <summary>Abstraction around FFmpeg / FFprobe for probing streams and lossless muxing.</summary>
 public interface ISplitMediaTool
 {
@@ -845,6 +853,64 @@ public sealed partial class SplitDownloadRepairService
             ReclaimedBytes: reclaimedBytes,
             MergedProbe: probe,
             LinkedVideoId: linkedId);
+    }
+
+    /// <summary>
+    /// Deletes the split video/audio source files for a pair directly from disk (e.g. after a failed merge or
+    /// when discarding broken split files). Never deletes an existing merged output file.
+    /// </summary>
+    public SplitFilesDeleteResult DeleteSplitFiles(
+        SplitDownloadPair pair,
+        string? preservedOriginalVideoPath = null)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(preservedOriginalVideoPath))
+            candidates.Add(preservedOriginalVideoPath);
+        else
+            candidates.Add(pair.VideoPath);
+        candidates.Add(pair.AudioPath);
+        candidates.AddRange(pair.ExtraPiecePaths);
+
+        var protectedMergedPath = !string.IsNullOrWhiteSpace(pair.ExistingMergedPath)
+            ? pair.ExistingMergedPath
+            : null;
+
+        var deletedCount = 0;
+        long reclaimedBytes = 0;
+        var failedFiles = new List<string>();
+
+        foreach (var path in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                continue;
+
+            if (protectedMergedPath != null && PathsEqual(path, protectedMergedPath))
+                continue;
+
+            var len = SafeFileLength(path);
+            if (TryDeleteFile(path))
+            {
+                deletedCount++;
+                reclaimedBytes += len;
+            }
+            else
+            {
+                failedFiles.Add(Path.GetFileName(path));
+            }
+        }
+
+        if (failedFiles.Count > 0)
+        {
+            var err = $"Could not delete {string.Join(", ", failedFiles)} (file may be in use).";
+            _logger.LogWarning("Failed to delete split files for {Stem}: {Error}", pair.BaseStem, err);
+            return new SplitFilesDeleteResult(pair, Success: false, deletedCount, reclaimedBytes, err);
+        }
+
+        _logger.LogInformation(
+            "Deleted {Deleted} split file(s) for {Stem}, freed {Bytes} bytes",
+            deletedCount, pair.BaseStem, reclaimedBytes);
+
+        return new SplitFilesDeleteResult(pair, Success: true, deletedCount, reclaimedBytes);
     }
 
     private async Task<List<SplitDownloadPair>> AnalyzeFolderAsync(

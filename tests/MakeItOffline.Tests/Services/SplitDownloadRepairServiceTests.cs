@@ -432,6 +432,141 @@ public sealed class SplitDownloadRepairServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ViewModel_MergedExistsRows_CanBeSelectedAndBatchVerifyDeletesOnlySelectedRows()
+    {
+        var videoA = WriteBytes("SelectClean", "Alpha.f137.mp4", 4000);
+        var audioA = WriteBytes("SelectClean", "Alpha.f140.m4a", 1000);
+        var mergedA = WriteBytes("SelectClean", "Alpha.mp4", 5000);
+
+        var videoB = WriteBytes("SelectClean", "Beta.f137.mp4", 4000);
+        var audioB = WriteBytes("SelectClean", "Beta.f140.m4a", 1000);
+        var mergedB = WriteBytes("SelectClean", "Beta.mp4", 5000);
+
+        var readyVideo = WriteBytes("SelectClean", "Gamma.f137.mp4", 3000);
+        var readyAudio = WriteBytes("SelectClean", "Gamma.f140.m4a", 900);
+
+        var tool = new FakeSplitMediaTool();
+        tool.Probes[mergedA] = new MediaStreamSummary(true, true, "h264", "aac", 1920, 1080, TimeSpan.FromSeconds(60));
+        tool.Probes[mergedB] = new MediaStreamSummary(true, true, "h264", "aac", 1920, 1080, TimeSpan.FromSeconds(60));
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var vm = new SplitDownloadRepairViewModel(service)
+        {
+            UseCustomFolder = true,
+            CustomFolderPath = Path.Combine(_tempRoot, "SelectClean"),
+            ProbeStreams = false
+        };
+
+        await vm.ScanCommand.ExecuteAsync(null);
+        vm.Rows.Should().HaveCount(3);
+
+        var rowA = vm.Rows.Single(r => r.Title == "Alpha");
+        var rowB = vm.Rows.Single(r => r.Title == "Beta");
+        var rowGamma = vm.Rows.Single(r => r.Title == "Gamma");
+
+        rowA.CanSelect.Should().BeTrue("Merged exists rows must be selectable for batch verify & delete");
+        rowB.CanSelect.Should().BeTrue();
+        rowA.IsSelected.Should().BeFalse("Merged exists rows should start unchecked until the user selects them");
+        rowB.IsSelected.Should().BeFalse();
+        vm.SelectedCleanupCount.Should().Be(0);
+        vm.VerifyAndDeleteAllOriginalsCommand.CanExecute(null).Should().BeFalse();
+
+        // Select All selects both Ready and Merged exists rows
+        vm.SelectAllCommand.Execute(null);
+        rowA.IsSelected.Should().BeTrue();
+        rowB.IsSelected.Should().BeTrue();
+        rowGamma.IsSelected.Should().BeTrue();
+        vm.SelectedCleanupCount.Should().Be(2);
+        vm.CleanupAllLabel.Should().Be("Verify & Delete Selected (2)");
+        vm.VerifyAndDeleteAllOriginalsCommand.CanExecute(null).Should().BeTrue();
+
+        // Uncheck Beta so ONLY Alpha is cleaned
+        rowB.IsSelected = false;
+        vm.SelectedCleanupCount.Should().Be(1);
+        vm.CleanupAllLabel.Should().Be("Verify & Delete Selected (1)");
+
+        await vm.VerifyAndDeleteAllOriginalsCommand.ExecuteAsync(null);
+
+        rowA.OriginalsDeleted.Should().BeTrue();
+        rowA.IsSelected.Should().BeFalse();
+        rowA.CanSelect.Should().BeFalse();
+        File.Exists(mergedA).Should().BeTrue();
+        File.Exists(videoA).Should().BeFalse();
+        File.Exists(audioA).Should().BeFalse();
+
+        // Unchecked Beta and Ready Gamma must remain completely untouched
+        rowB.OriginalsDeleted.Should().BeFalse();
+        File.Exists(videoB).Should().BeTrue();
+        File.Exists(audioB).Should().BeTrue();
+        File.Exists(readyVideo).Should().BeTrue();
+        File.Exists(readyAudio).Should().BeTrue();
+        vm.SelectedCleanupCount.Should().Be(0);
+        vm.VerifyAndDeleteAllOriginalsCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ViewModel_FailedMergeRow_AllowsDeletingSplitFilesOrRemovingRow()
+    {
+        var videoA = WriteBytes("FailedRow", "CorruptA.f137.mp4", 4000);
+        var audioA = WriteBytes("FailedRow", "CorruptA.f140.m4a", 1000);
+        var videoB = WriteBytes("FailedRow", "CorruptB.f137.mp4", 4000);
+        var audioB = WriteBytes("FailedRow", "CorruptB.f140.m4a", 1000);
+
+        var tool = new FakeSplitMediaTool { FailMuxWith = "FFmpeg mux failed in 57ms (exit -1094995529)." };
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, tool);
+        var vm = new SplitDownloadRepairViewModel(service)
+        {
+            UseCustomFolder = true,
+            CustomFolderPath = Path.Combine(_tempRoot, "FailedRow"),
+            ProbeStreams = false
+        };
+
+        await vm.ScanCommand.ExecuteAsync(null);
+        vm.Rows.Should().HaveCount(2);
+
+        await vm.RepairSelectedCommand.ExecuteAsync(null);
+
+        var rowA = vm.Rows.Single(r => r.Title == "CorruptA");
+        var rowB = vm.Rows.Single(r => r.Title == "CorruptB");
+        rowA.HasFailed.Should().BeTrue();
+        rowA.CanDeleteSplitFiles.Should().BeTrue("failed merge rows must let the user delete corrupt split files");
+        rowA.CanRemove.Should().BeTrue();
+
+        // Remove CorruptB from list without touching disk
+        vm.RemoveRowCommand.Execute(rowB);
+        vm.Rows.Should().NotContain(rowB);
+        File.Exists(videoB).Should().BeTrue("Remove must not delete files on disk");
+        File.Exists(audioB).Should().BeTrue();
+
+        // Delete Splits on CorruptA deletes both split files and removes the row
+        await vm.DeleteSplitFilesCommand.ExecuteAsync(rowA);
+        vm.Rows.Should().BeEmpty();
+        File.Exists(videoA).Should().BeFalse();
+        File.Exists(audioA).Should().BeFalse();
+        vm.StatusText.Should().Contain("Deleted 2 split files");
+    }
+
+    [Fact]
+    public async Task DeleteSplitFiles_NeverDeletesExistingMergedFile()
+    {
+        var videoPath = WriteBytes("SafeDelete", "KeepMerged.f137.mp4", 3000);
+        var audioPath = WriteBytes("SafeDelete", "KeepMerged.f140.m4a", 1000);
+        var mergedPath = WriteBytes("SafeDelete", "KeepMerged.mp4", 4000);
+
+        var service = new SplitDownloadRepairService(_contextFactory, _settings, _logger, new FakeSplitMediaTool());
+        var scan = await service.ScanAsync([Path.Combine(_tempRoot, "SafeDelete")], probeStreams: false);
+        var pair = scan.Pairs.Single();
+
+        var deleted = service.DeleteSplitFiles(pair);
+
+        deleted.Success.Should().BeTrue();
+        deleted.DeletedFileCount.Should().Be(2);
+        File.Exists(videoPath).Should().BeFalse();
+        File.Exists(audioPath).Should().BeFalse();
+        File.Exists(mergedPath).Should().BeTrue("DeleteSplitFiles must never delete an existing merged file");
+    }
+
+    [Fact]
     public async Task RealFfmpeg_EndToEnd_ProbesAndMergesSyntheticSplitStreams()
     {
         var realTool = new FfmpegSplitMediaTool(_logger);
