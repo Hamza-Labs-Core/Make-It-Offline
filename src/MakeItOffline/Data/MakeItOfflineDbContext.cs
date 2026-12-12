@@ -175,6 +175,7 @@ public class MakeItOfflineDbContext : DbContext
 
             entity.HasIndex(v => v.Url);
             entity.HasIndex(v => v.Status);
+            entity.HasIndex(v => v.CreatedAt);
             entity.HasIndex(v => v.DownloadedAt);
             entity.HasIndex(v => v.ChannelId);
             entity.HasIndex(v => v.IsFavorite);

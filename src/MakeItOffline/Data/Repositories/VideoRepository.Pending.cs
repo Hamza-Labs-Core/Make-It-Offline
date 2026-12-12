@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -9,8 +10,18 @@ namespace MakeItOffline.Avalonia.Data.Repositories;
 
 public partial class VideoRepository
 {
+    // Explicit IN list so SQLite can B-tree seek IX_Videos_Status instead of scanning on Status <> Complete.
+    private static readonly DownloadStatus[] PendingStatuses =
+    [
+        DownloadStatus.Queued,
+        DownloadStatus.Downloading,
+        DownloadStatus.Failed,
+        DownloadStatus.Cancelled,
+        DownloadStatus.Paused
+    ];
+
     private static IQueryable<Video> Pending(MakeItOfflineDbContext context) =>
-        context.Videos.Where(v => v.Status != DownloadStatus.Complete && !v.IsMissing &&
+        context.Videos.Where(v => PendingStatuses.Contains(v.Status) && !v.IsMissing &&
             string.IsNullOrEmpty(v.FilePath) && !string.IsNullOrEmpty(v.Url) &&
             v.LiveStatus != VideoLiveStatus.Upcoming && v.LiveStatus != VideoLiveStatus.Live);
 
@@ -19,24 +30,36 @@ public partial class VideoRepository
         await using var context = await _contextFactory.CreateDbContextAsync();
         var pending = Pending(context);
         var ids = playlists
-            ? pending.SelectMany(v => v.PlaylistVideos.Select(p => p.PlaylistId))
-            : pending.Where(v => v.ChannelId != null).Select(v => v.ChannelId!.Value);
+            ? pending.SelectMany(v => v.PlaylistVideos.Where(p => p.Playlist.IsSubscribed).Select(p => p.PlaylistId))
+            : pending.Where(v => v.ChannelId != null && v.Channel != null && v.Channel.IsSubscribed)
+                .Select(v => v.ChannelId!.Value);
         return await ids.GroupBy(id => id).Select(g => new { Id = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Id, g => g.Count);
     }
 
-    public async Task<(int Pending, int Today, int ThisWeek)> GetSubscriptionVideoStatsAsync(System.DateTime today)
+    public async Task<(int Pending, int Today, int ThisWeek)> GetSubscriptionVideoStatsAsync(DateTime today)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
         var pending = await Pending(context).CountAsync(v => (v.Channel != null && v.Channel.IsSubscribed) ||
             v.PlaylistVideos.Any(p => p.Playlist.IsSubscribed));
         var weekAgo = today.AddDays(-7);
-        return (pending, await context.Videos.CountAsync(v => v.CreatedAt >= today),
-            await context.Videos.CountAsync(v => v.CreatedAt >= weekAgo));
+        var recent = await context.Videos
+            .Where(v => v.CreatedAt >= weekAgo)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                ThisWeek = g.Count(),
+                Today = g.Count(v => v.CreatedAt >= today)
+            })
+            .FirstOrDefaultAsync();
+        return (pending, recent?.Today ?? 0, recent?.ThisWeek ?? 0);
     }
 
     public async Task<IReadOnlyList<PendingDownload>> GetPendingDownloadsAsync(int? channelId, int? playlistId)
     {
+        if (channelId != null && playlistId != null)
+            throw new ArgumentException("Specify either channelId or playlistId, not both.");
+
         await using var context = await _contextFactory.CreateDbContextAsync();
         var pending = Pending(context);
         var items = new List<PendingDownload>();

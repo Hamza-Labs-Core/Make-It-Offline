@@ -79,6 +79,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
     private SubscriptionStats? _stats;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCheckSelected))]
+    [NotifyPropertyChangedFor(nameof(CanCheckProfile))]
     private bool _isCheckingSubscriptions = false;
 
     [ObservableProperty]
@@ -90,6 +92,8 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
     // Check progress tracking
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCheckSelected))]
+    [NotifyPropertyChangedFor(nameof(CanCheckProfile))]
     private bool _isCheckingInProgress = false;
 
     [ObservableProperty]
@@ -147,13 +151,13 @@ public partial class SubscriptionsViewModel : ViewModelBase
         _settingsService = settingsService;
         CheckProfiles = new(settings?.SubscriptionCheckProfiles ?? []);
         if (queue != null)
-            queue.DownloadEnded += (_, _) => PostToUi(() => _ = RefreshAsync());
+            queue.DownloadEnded += (_, _) => PostToUi(RequestCoalescedRefresh);
 
         _subscriptionService.DetailsLoaded += (_, _) => PostToUi(() =>
         {
             // Interactive checks already refresh the whole run at the end.
             if (!IsCheckingInProgress && !IsCheckingChannel && !IsCheckingPlaylist)
-                _ = RefreshAsync();
+                RequestCoalescedRefresh();
         });
         Import = new SubscriptionImportViewModel(_subscriptionService, settings, checkChannels: CheckImportedChannelsAsync, refresh: RefreshAsync);
 
@@ -271,16 +275,49 @@ public partial class SubscriptionsViewModel : ViewModelBase
     // A download can finish while a check or another download is refreshing the same rows.
     private int _rowsVersion;
     private int _statsVersion;
+    private int _refreshInFlight;
+    private int _refreshPending;
+
+    private void RequestCoalescedRefresh()
+    {
+        if (Interlocked.Exchange(ref _refreshInFlight, 1) == 1)
+        {
+            Interlocked.Exchange(ref _refreshPending, 1);
+            return;
+        }
+
+        _ = RunCoalescedRefreshAsync();
+    }
+
+    private async Task RunCoalescedRefreshAsync()
+    {
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _refreshPending, 0);
+                await RefreshAsync();
+            }
+            while (Interlocked.Exchange(ref _refreshPending, 0) == 1);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _refreshInFlight, 0);
+            if (Interlocked.Exchange(ref _refreshPending, 0) == 1)
+                RequestCoalescedRefresh();
+        }
+    }
 
     private async Task LoadSubscriptionsAsync()
     {
         try
         {
-            var version = ++_rowsVersion;
+            var version = Interlocked.Increment(ref _rowsVersion);
             var channels = await _subscriptionService.GetAllChannelSubscriptionsAsync();
             var playlists = await _subscriptionService.GetAllPlaylistSubscriptionsAsync();
-            if (version != _rowsVersion)
+            if (version != Volatile.Read(ref _rowsVersion))
                 return;
+            SyncCheckProfilesFromSettings();
             ReplaceRows(channels, playlists);
 
             ApplySearchFilter();
@@ -332,9 +369,9 @@ public partial class SubscriptionsViewModel : ViewModelBase
     {
         try
         {
-            var version = ++_statsVersion;
+            var version = Interlocked.Increment(ref _statsVersion);
             var stats = await _subscriptionService.GetSubscriptionStatsAsync();
-            if (version == _statsVersion)
+            if (version == Volatile.Read(ref _statsVersion))
                 Stats = stats;
         }
         catch (Exception ex)

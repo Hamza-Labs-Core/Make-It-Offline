@@ -122,6 +122,78 @@ public class SubscriptionsViewModelTests
     }
 
     [Fact]
+    public async Task CheckProfile_EdgeCases_ShouldGuardConcurrentChecksAndDeletedIdsAndDuplicates()
+    {
+        _service.Setup(s => s.GetAllChannelSubscriptionsAsync()).ReturnsAsync([new Channel { Id = 1, Name = "A", Url = "a" }]);
+        _service.Setup(s => s.GetAllPlaylistSubscriptionsAsync()).ReturnsAsync([]);
+        var runner = new Mock<IChannelCheckRunner>();
+        var settings = new AppSettings();
+        var storage = new Mock<ISettingsService>();
+        var vm = new SubscriptionsViewModel(_service.Object, new BackgroundPollingService(_service.Object, settings),
+            settings, runner.Object, settingsService: storage.Object);
+
+        // Blank name or 0 selected rejected without persisting
+        vm.CheckProfileName = "   ";
+        await vm.SaveCheckProfileCommand.ExecuteAsync(null);
+        vm.CheckProfiles.Should().BeEmpty();
+
+        // Save valid profile then reject case-insensitive duplicate
+        vm.SelectAllCommand.Execute(null);
+        vm.CheckProfileName = "Morning";
+        await vm.SaveCheckProfileCommand.ExecuteAsync(null);
+        vm.CheckProfiles.Should().ContainSingle();
+
+        vm.CheckProfileName = "morning";
+        await vm.SaveCheckProfileCommand.ExecuteAsync(null);
+        vm.CheckProfiles.Should().ContainSingle();
+
+        // Profile with only deleted/missing IDs should complete immediately without blocking or calling runner
+        var stale = new SubscriptionCheckProfile(Guid.NewGuid(), "Stale", [999], [888]);
+        vm.CheckProfiles.Add(stale);
+        vm.SelectedCheckProfile = stale;
+        vm.SelectedCheckCount.Should().Be(0);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await vm.CheckProfileCommand.ExecuteAsync(null);
+        sw.ElapsedMilliseconds.Should().BeLessThan(2000);
+        runner.VerifyNoOtherCalls();
+
+        // Concurrent check guard prevents clobbering current selection
+        vm.SelectAllCommand.Execute(null);
+        vm.SelectedCheckCount.Should().Be(1);
+        vm.IsCheckingSubscriptions = true;
+        vm.CanCheckSelected.Should().BeFalse();
+        vm.CanCheckProfile.Should().BeFalse();
+        await vm.CheckProfileCommand.ExecuteAsync(null);
+        vm.SelectedCheckCount.Should().Be(1, "active check guard must prevent clobbering selection");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DownloadPending_WhenItemsAlreadyQueued_ShouldSkipDuplicatesAndReportAccurateCount()
+    {
+        var queue = new Mock<IDownloadQueueManager>();
+        queue.SetupGet(q => q.QueueItems).Returns(
+        [
+            new DownloadItem { Url = "https://youtu.be/already", Status = MakeItOffline.Avalonia.Models.DownloadStatus.Queued }
+        ]);
+        var settings = new AppSettings();
+        var vm = new SubscriptionsViewModel(_service.Object, new BackgroundPollingService(_service.Object, settings),
+            settings, queue: queue.Object);
+        _service.Setup(s => s.GetPendingDownloadsAsync(null, null))
+            .ReturnsAsync([
+                new PendingDownload("https://youtu.be/already", null, null),
+                new PendingDownload("https://youtu.be/fresh", "West", 3)
+            ]);
+
+        await vm.DownloadPendingCommand.ExecuteAsync(null);
+
+        queue.Verify(q => q.AddToQueueAsync("https://youtu.be/fresh", DownloadPriority.Normal, "West", 3), Times.Once);
+        queue.Verify(q => q.AddToQueueAsync("https://youtu.be/already", It.IsAny<DownloadPriority>(), It.IsAny<string?>(), It.IsAny<int?>()), Times.Never);
+        vm.CheckStatusMessage.Should().Contain("Queued 1 of 2");
+        vm.CheckStatusMessage.Should().Contain("1 already in queue");
+    }
+
+    [Fact]
     public async Task OneUrl_ShouldSubscribeAsBefore()
     {
         _service.Setup(s => s.SubscribeToChannelAsync("https://www.youtube.com/@one", true, VpnRoutes.Default))

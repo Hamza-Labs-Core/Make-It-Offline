@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,15 +18,48 @@ public partial class SubscriptionsViewModel
 {
     private readonly IDownloadQueueManager? _queue;
     private readonly ISettingsService? _settingsService;
+    private bool _suppressSelectionEvents;
+    private CancellationTokenSource? _downloadPendingCts;
     public ObservableCollection<SubscriptionCheckProfile> CheckProfiles { get; } = [];
 
-    [ObservableProperty] private SubscriptionCheckProfile? _selectedCheckProfile;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCheckProfile))]
+    private SubscriptionCheckProfile? _selectedCheckProfile;
+
     [ObservableProperty] private string _checkProfileName = string.Empty;
-    [ObservableProperty] private int _selectedCheckCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCheckSelected))]
+    private int _selectedCheckCount;
+
+    public bool CanCheckSelected => SelectedCheckCount > 0 && !IsCheckingSubscriptions && !IsCheckingInProgress;
+
+    public bool CanCheckProfile => SelectedCheckProfile != null && !IsCheckingSubscriptions && !IsCheckingInProgress;
 
     private void LogSelection(string action, object? source = null) =>
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = action, Source = source, SelectedCheckCount, ProfileId = SelectedCheckProfile?.Id });
+
+    private void SyncCheckProfilesFromSettings()
+    {
+        if (_settings == null)
+            return;
+
+        var configured = _settings.SubscriptionCheckProfiles ?? [];
+        if (configured.Count == CheckProfiles.Count &&
+            configured.Zip(CheckProfiles).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name))
+        {
+            return;
+        }
+
+        var selectedId = SelectedCheckProfile?.Id;
+        CheckProfiles.Clear();
+        foreach (var profile in configured)
+            CheckProfiles.Add(profile);
+
+        if (selectedId != null && CheckProfiles.All(p => p.Id != selectedId))
+            SelectedCheckProfile = null;
+    }
 
     private void ReplaceRows(IEnumerable<Channel> channels, IEnumerable<Playlist> playlists)
     {
@@ -47,9 +81,9 @@ public partial class SubscriptionsViewModel
 
     private void RowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(Channel.IsCheckedForRun))
+        if (_suppressSelectionEvents || e.PropertyName != nameof(Channel.IsCheckedForRun))
             return;
-        SelectedCheckCount += sender is Channel { IsCheckedForRun: true } or Playlist { IsCheckedForRun: true } ? 1 : -1;
+        SelectedCheckCount = Channels.Count(c => c.IsCheckedForRun) + Playlists.Count(p => p.IsCheckedForRun);
     }
 
     [RelayCommand]
@@ -60,12 +94,22 @@ public partial class SubscriptionsViewModel
 
     private void SetSelection(bool select, SubscriptionCheckProfile? profile = null)
     {
-        var channels = profile?.ChannelIds.ToHashSet();
-        var playlists = profile?.PlaylistIds.ToHashSet();
-        foreach (var channel in Channels)
-            channel.IsCheckedForRun = channels?.Contains(channel.Id) ?? select;
-        foreach (var playlist in Playlists)
-            playlist.IsCheckedForRun = playlists?.Contains(playlist.Id) ?? select;
+        var channels = profile != null ? (profile.ChannelIds ?? []).ToHashSet() : null;
+        var playlists = profile != null ? (profile.PlaylistIds ?? []).ToHashSet() : null;
+        _suppressSelectionEvents = true;
+        try
+        {
+            foreach (var channel in Channels)
+                channel.IsCheckedForRun = channels?.Contains(channel.Id) ?? select;
+            foreach (var playlist in Playlists)
+                playlist.IsCheckedForRun = playlists?.Contains(playlist.Id) ?? select;
+        }
+        finally
+        {
+            _suppressSelectionEvents = false;
+        }
+
+        SelectedCheckCount = Channels.Count(c => c.IsCheckedForRun) + Playlists.Count(p => p.IsCheckedForRun);
         LogSelection(profile != null ? "ApplyCheckProfile" : select ? "SelectAll" : "SelectNone");
     }
 
@@ -78,6 +122,12 @@ public partial class SubscriptionsViewModel
     [RelayCommand]
     private Task CheckSelectedAsync()
     {
+        if (IsCheckingSubscriptions || IsCheckingInProgress)
+        {
+            _logger.LogWarning("CheckSelected ignored while a subscription check is already running.");
+            return Task.CompletedTask;
+        }
+
         LogSelection("CheckSelected");
         return SelectedCheckCount == 0 ? Task.CompletedTask : RunChecksAsync(
             Channels.Where(c => c.IsCheckedForRun).ToList(), Playlists.Where(p => p.IsCheckedForRun).ToList());
@@ -88,10 +138,24 @@ public partial class SubscriptionsViewModel
     {
         if (SelectedCheckProfile == null)
             return Task.CompletedTask;
+
+        if (IsCheckingSubscriptions || IsCheckingInProgress)
+        {
+            _logger.LogWarning("CheckProfile ignored while a subscription check is already running. ProfileId={ProfileId}",
+                SelectedCheckProfile.Id);
+            return Task.CompletedTask;
+        }
+
         LogSelection("CheckProfile");
         SetSelection(false, SelectedCheckProfile);
         if (SelectedCheckCount == 0)
-            return ShowCheckStatusAsync("No subscriptions from this profile remain.");
+        {
+            _logger.LogWarning("CheckProfile had no remaining subscribed items. ProfileId={ProfileId}, ProfileName={ProfileName}",
+                SelectedCheckProfile.Id, SelectedCheckProfile.Name);
+            _ = ShowCheckStatusAsync("No subscriptions from this profile remain.");
+            return Task.CompletedTask;
+        }
+
         return CheckSelectedAsync();
     }
 
@@ -102,11 +166,14 @@ public partial class SubscriptionsViewModel
         LogSelection("SaveCheckProfile");
         if (name.Length == 0 || SelectedCheckCount == 0)
         {
+            _logger.LogWarning("SaveCheckProfile rejected: NameLength={NameLength}, SelectedCheckCount={Count}",
+                name.Length, SelectedCheckCount);
             _ = ShowCheckStatusAsync("Select subscriptions and enter a profile name.");
             return;
         }
         if (CheckProfiles.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
+            _logger.LogWarning("SaveCheckProfile rejected: duplicate profile name '{ProfileName}'", name);
             _ = ShowCheckStatusAsync("That check profile name is already in use.");
             return;
         }
@@ -118,6 +185,8 @@ public partial class SubscriptionsViewModel
             CheckProfiles.Add(profile);
             SelectedCheckProfile = profile;
             CheckProfileName = string.Empty;
+            _logger.LogInformation("Saved check profile {ProfileId} ('{ProfileName}'): Channels={ChannelCount}, Playlists={PlaylistCount}",
+                profile.Id, profile.Name, profile.ChannelIds.Count, profile.PlaylistIds.Count);
         }
     }
 
@@ -131,13 +200,17 @@ public partial class SubscriptionsViewModel
         {
             SelectedCheckProfile = null;
             CheckProfiles.Remove(profile);
+            _logger.LogInformation("Deleted check profile {ProfileId} ('{ProfileName}')", profile.Id, profile.Name);
         }
     }
 
     private async Task<bool> PersistProfilesAsync(List<SubscriptionCheckProfile> profiles)
     {
         if (_settings == null)
+        {
+            _logger.LogWarning("PersistProfilesAsync skipped: AppSettings unavailable.");
             return false;
+        }
         var previous = _settings.SubscriptionCheckProfiles;
         try
         {
@@ -159,33 +232,65 @@ public partial class SubscriptionsViewModel
     private async Task DownloadPendingAsync(object? row)
     {
         if (_queue == null)
+        {
+            _logger.LogWarning("DownloadPending skipped: queue manager unavailable.");
             return;
+        }
+
         var channelId = (row as Channel)?.Id;
         var playlistId = (row as Playlist)?.Id;
         LogSelection("DownloadPending", new { ChannelId = channelId, PlaylistId = playlistId });
+
+        _downloadPendingCts?.Cancel();
+        _downloadPendingCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _downloadPendingCts = cts;
+        var ct = cts.Token;
+
         try
         {
             var items = await _subscriptionService.GetPendingDownloadsAsync(channelId, playlistId);
+            ct.ThrowIfCancellationRequested();
+
             var limits = _settings == null ? BatchLimits.None : BatchLimits.FromSettings(_settings);
             if (items.Count == 0)
             {
                 await RefreshAsync();
+                _logger.LogInformation("DownloadPending found 0 pending videos for ChannelId={ChannelId}, PlaylistId={PlaylistId}",
+                    channelId ?? 0, playlistId ?? 0);
                 _ = ShowCheckStatusAsync("No downloads pending.");
                 return;
             }
             if (!limits.IsOff)
             {
                 var batch = await _queue.AddBatchToQueueAsync(items, limits);
+                _logger.LogInformation("DownloadPending batch queued {Queued} of {Total} videos ({Limits})",
+                    batch.Queued, items.Count, limits.Describe());
                 _ = ShowCheckStatusAsync($"Queued {batch.Queued} of {items.Count} videos ({limits.Describe()}).");
                 return;
             }
 
+            var activeUrls = (_queue.QueueItems ?? [])
+                .Where(q => q.Status is Models.DownloadStatus.Queued or Models.DownloadStatus.Downloading or Models.DownloadStatus.Paused)
+                .Select(q => q.Url)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var queued = 0;
+            var alreadyQueued = 0;
             var failed = 0;
             foreach (var item in items)
             {
+                ct.ThrowIfCancellationRequested();
+                if (!activeUrls.Add(item.Url))
+                {
+                    alreadyQueued++;
+                    continue;
+                }
+
                 try
                 {
                     await _queue.AddToQueueAsync(item.Url, Models.DownloadPriority.Normal, item.VpnRoute, item.ProfileId);
+                    queued++;
                 }
                 catch (Exception ex)
                 {
@@ -193,12 +298,29 @@ public partial class SubscriptionsViewModel
                     _logger.LogError(ex, "Could not queue pending video {Url}", item.Url);
                 }
             }
-            _ = ShowCheckStatusAsync($"Sent {items.Count - failed} of {items.Count} pending videos to the queue.");
+
+            _logger.LogInformation("DownloadPending finished: Queued={Queued}, AlreadyQueued={AlreadyQueued}, Failed={Failed}, Total={Total}",
+                queued, alreadyQueued, failed, items.Count);
+
+            var summary = alreadyQueued > 0
+                ? $"Queued {queued} of {items.Count} pending videos ({alreadyQueued} already in queue)."
+                : $"Queued {queued} of {items.Count} pending videos.";
+            _ = ShowCheckStatusAsync(summary);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("DownloadPending cancelled.");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Could not queue pending subscription downloads");
             _ = ShowCheckStatusAsync("Could not queue all pending downloads.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_downloadPendingCts, cts))
+                _downloadPendingCts = null;
+            cts.Dispose();
         }
     }
 }

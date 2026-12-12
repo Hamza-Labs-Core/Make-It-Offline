@@ -145,21 +145,21 @@
             </Grid>
         </Border>
 
-        <WrapPanel>
-            <Button Classes="ChipButton" Margin="0,2,6,2" Content="Select All" Command="{Binding SelectAllCommand}" />
-            <Button Classes="ChipButton" Margin="0,2,6,2" Content="Select None" Command="{Binding SelectNoneCommand}" />
+        <WrapPanel Margin="12,0,12,0">
+            <Button Classes="ChipButton" Margin="0,2,6,2" Content="Tick All" Command="{Binding SelectAllCommand}" />
+            <Button Classes="ChipButton" Margin="0,2,6,2" Content="Clear Ticks" Command="{Binding SelectNoneCommand}" />
             <Button Classes="ChipButton" Margin="0,2,12,2" Content="{Binding SelectedCheckCount, StringFormat='Check Selected ({0})'}"
-                    IsEnabled="{Binding SelectedCheckCount}" Command="{Binding CheckSelectedCommand}" />
+                    IsEnabled="{Binding CanCheckSelected}" Command="{Binding CheckSelectedCommand}" />
             <ComboBox Width="150" Margin="0,2,6,2" PlaceholderText="Check profiles" AutomationProperties.Name="Check profiles"
                       ItemsSource="{Binding CheckProfiles}" SelectedItem="{Binding SelectedCheckProfile, Mode=TwoWay}" />
             <Button Classes="ChipButton" Margin="0,2,6,2" Content="Check Profile" Command="{Binding CheckProfileCommand}"
-                    IsEnabled="{Binding SelectedCheckProfile, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <Button Classes="ChipButton" Margin="0,2,12,2" Content="Delete Profile" Command="{Binding DeleteCheckProfileCommand}"
+                    IsEnabled="{Binding CanCheckProfile}" />
+            <Button Classes="ChipButton" Margin="0,2,12,2" Content="Delete Check Profile" Command="{Binding DeleteCheckProfileCommand}"
                     IsEnabled="{Binding SelectedCheckProfile, Converter={x:Static ObjectConverters.IsNotNull}}" />
             <TextBox Width="150" Margin="0,2,6,2" Watermark="Check profile name" Text="{Binding CheckProfileName, Mode=TwoWay}" />
-            <Button Classes="ChipButton" Margin="0,2,12,2" Content="Save Profile" Command="{Binding SaveCheckProfileCommand}" />
-            <Button Classes="ChipButton" Margin="0,2,0,2" Content="{Binding Stats.TotalPendingDownloads, StringFormat='Download Pending ({0})'}"
-                    IsVisible="{Binding Stats.HasPendingDownloads}" Command="{Binding DownloadPendingCommand}" />
+            <Button Classes="ChipButton" Margin="0,2,12,2" Content="Save Check Profile" Command="{Binding SaveCheckProfileCommand}" />
+            <Button Classes="ChipButton" Margin="0,2,0,2" Content="{Binding Stats.TotalPendingDownloads, FallbackValue=0, StringFormat='Download Pending ({0})'}"
+                    IsVisible="{Binding Stats.HasPendingDownloads, FallbackValue=False}" Command="{Binding DownloadPendingCommand}" />
         </WrapPanel>
         </DockPanel>
 
