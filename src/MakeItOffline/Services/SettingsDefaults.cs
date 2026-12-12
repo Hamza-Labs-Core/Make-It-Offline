@@ -27,6 +27,8 @@ public static class SettingsDefaults
                 settings.ConfirmBeforeDeleteVideo = defaults.ConfirmBeforeDeleteVideo;
                 settings.ConfirmBeforeRemoveChannel = defaults.ConfirmBeforeRemoveChannel;
                 settings.ConfirmBeforeClearQueue = defaults.ConfirmBeforeClearQueue;
+                settings.ContinuousScrollMode = defaults.ContinuousScrollMode;
+                settings.EnableHoverPreview = defaults.EnableHoverPreview;
                 ResetClipboard(settings.ClipboardMonitor, defaults.ClipboardMonitor);
                 ResetWindow(settings.Window, defaults.Window);
                 ResetNotifications(settings.Notifications, defaults.Notifications);
@@ -41,6 +43,10 @@ public static class SettingsDefaults
                 settings.KeepPartialDownloads = defaults.KeepPartialDownloads;
                 settings.Download = Change(settings.Download, download =>
                 {
+                    download.ExternalDownloader = defaults.Download.ExternalDownloader;
+                    download.ExternalDownloaderArgs = defaults.Download.ExternalDownloaderArgs;
+                    download.Aria2Path = defaults.Download.Aria2Path;
+                    download.StreamlinkPath = defaults.Download.StreamlinkPath;
                     download.WriteThumbnail = defaults.Download.WriteThumbnail;
                     download.WriteInfoJson = defaults.Download.WriteInfoJson;
                     download.WriteDescription = defaults.Download.WriteDescription;

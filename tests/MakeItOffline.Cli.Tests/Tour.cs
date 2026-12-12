@@ -82,6 +82,12 @@ internal sealed class Tour(AppFixture app)
         await LookAsync();
         await DoAsync("click", "Toggle between list and gallery view");
 
+        // Continuous scroll mode: inspect the Load more button, then restore default paged mode
+        await DoAsync("click", "toggle:Continuous scroll mode");
+        await DoAsync("wait", "button:Load more");
+        await LookAsync();
+        await DoAsync("click", "toggle:Continuous scroll mode");
+
         await DoAsync("contextmenu", "#VideoListBox >> row:1");
         await LookAsync();
         await DoAsync("press", "Escape");
@@ -995,7 +1001,9 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "item:Downloads");
         await DoAsync("set", "expander:Advanced: unfinished files", "on");
         await DoAsync("set", "Use yt-dlp download archive", "on");
+        await DoAsync("click", "button:aria2c (8 connections)");
         await LookAsync();
+        await DoAsync("set", "External downloader", "Built-in (yt-dlp)");
         await DoAsync("set", "Use yt-dlp download archive", "off");
 
         await DoAsync("click", "item:Quality & formats");

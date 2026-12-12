@@ -39,6 +39,9 @@ public static class AppPaths
     /// <summary>Where downloads go until the user chooses another folder.</summary>
     public static string DefaultDownloadFolder => Path.Combine(VideosRoot, "Make-It-Offline");
 
+    /// <summary>Machine-local directory for thumbnail caches (including hover preview frames).</summary>
+    public static string ThumbnailsDir => Path.Combine(LocalRoot, "Make-It-Offline", "thumbnails");
+
     public static string DatabaseRegistryPath => Path.Combine(RoamingRoot, "Make-It-Offline", "databases.json");
     public static string DefaultDatabasePath => Path.Combine(LocalRoot, "Make-It-Offline", "makeitoffline.db");
     public static string DatabasePath => (App.ServiceProvider?.GetService(typeof(IDatabaseProfileService))

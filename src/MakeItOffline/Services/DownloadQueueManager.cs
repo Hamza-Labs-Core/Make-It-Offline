@@ -150,8 +150,8 @@ public partial class DownloadQueueManager : IDownloadQueueManager
                     await _queueRepository.UpdateAsync(dbItem);
                 }
 
-                // Skip completed items (they're in the library now)
-                if (dbItem.Status == Models.Data.DownloadStatus.Complete)
+                // Classic downloads remain accessible here because they have no library row.
+                if (!dbItem.SkipLibrary && dbItem.Status == Models.Data.DownloadStatus.Complete)
                     continue;
 
                 var queueItem = MapToDownloadItem(dbItem);
@@ -209,8 +209,11 @@ public partial class DownloadQueueManager : IDownloadQueueManager
     public Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections)
         => AddOneAsync(url, priority, vpnRoute, profileId, batchId: null, downloadSections: downloadSections);
 
+    public Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections, bool skipLibrary, string? saveFolder)
+        => AddOneAsync(url, priority, vpnRoute, profileId, null, downloadSections, skipLibrary, saveFolder);
+
     /// <returns>Whether it was added; false when it is already queued.</returns>
-    private async Task<bool> AddOneAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, Guid? batchId, string? downloadSections = null)
+    private async Task<bool> AddOneAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, Guid? batchId, string? downloadSections = null, bool skipLibrary = false, string? saveFolder = null)
     {
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("AddToQueueAsync started: URL={Url}, Priority={Priority}, ProfileId={ProfileId}", url, priority, profileId?.ToString() ?? "none");
@@ -230,6 +233,8 @@ public partial class DownloadQueueManager : IDownloadQueueManager
                 Url = url,
                 VpnRoute = vpnRoute,
                 ProfileId = profileId,
+                SkipLibrary = skipLibrary,
+                SaveFolder = saveFolder,
                 DownloadSections = string.IsNullOrWhiteSpace(downloadSections) ? null : downloadSections.Trim(),
                 BatchId = batchId,
                 Domain = ExtractDomain(url),
@@ -927,23 +932,35 @@ public partial class DownloadQueueManager : IDownloadQueueManager
 
     public async Task<DownloadQueueStatistics> GetStatisticsAsync()
     {
+        // Statistics can be requested while another producer is adding a download.
+        List<DownloadItem> items;
+        await _queueLock.WaitAsync();
+        try
+        {
+            items = QueueItems.ToList();
+        }
+        finally
+        {
+            _queueLock.Release();
+        }
+
         // Get per-domain queue counts
-        var domainQueueCounts = QueueItems
+        var domainQueueCounts = items
             .Where(q => q.Status == Models.DownloadStatus.Queued && !string.IsNullOrEmpty(q.Domain))
             .GroupBy(q => q.Domain)
             .ToDictionary(g => g.Key, g => g.Count());
 
         return new DownloadQueueStatistics
         {
-            TotalItems = QueueItems.Count,
-            QueuedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Queued),
-            ActiveItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Downloading),
-            CompletedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Complete),
-            FailedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Failed),
-            PausedItems = QueueItems.Count(q => q.Status == Models.DownloadStatus.Paused),
-            TotalDownloadedBytes = QueueItems.Sum(q => q.DownloadedBytes),
-            TotalFileSizeBytes = QueueItems.Sum(q => q.FileSizeBytes),
-            TotalSpeed = QueueItems.Where(q => q.Status == Models.DownloadStatus.Downloading).Sum(q => q.DownloadSpeedBytesPerSecond),
+            TotalItems = items.Count,
+            QueuedItems = items.Count(q => q.Status == Models.DownloadStatus.Queued),
+            ActiveItems = items.Count(q => q.Status == Models.DownloadStatus.Downloading),
+            CompletedItems = items.Count(q => q.Status == Models.DownloadStatus.Complete),
+            FailedItems = items.Count(q => q.Status == Models.DownloadStatus.Failed),
+            PausedItems = items.Count(q => q.Status == Models.DownloadStatus.Paused),
+            TotalDownloadedBytes = items.Sum(q => q.DownloadedBytes),
+            TotalFileSizeBytes = items.Sum(q => q.FileSizeBytes),
+            TotalSpeed = items.Where(q => q.Status == Models.DownloadStatus.Downloading).Sum(q => q.DownloadSpeedBytesPerSecond),
             DomainStatistics = _throttleService.GetDomainStatistics(),
             ActiveDomains = _throttleService.GetActiveDownloadDomains(),
             DomainQueueCounts = domainQueueCounts
@@ -1085,6 +1102,9 @@ public partial class DownloadQueueManager : IDownloadQueueManager
         }
     }
 
+    internal Func<string, Task<TerminalInstance?>> AcquireTerminalAsync { get; init; } =
+        TerminalService.Instance.AcquireTerminalAsync;
+
     private async Task DownloadItemAsync(DownloadItem item)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -1092,7 +1112,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             item.QueueId, item.Url, item.Priority);
 
         // Acquire terminal slot for this download
-        var terminal = await TerminalService.Instance.AcquireTerminalAsync(DownloadService.GetInitialTerminalTitle(item))
+        var terminal = await AcquireTerminalAsync(DownloadService.GetInitialTerminalTitle(item))
                        ?? StandaloneRecordingTerminal(item);
         if (terminal == null)
         {
@@ -1317,6 +1337,8 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             VpnRoute = item.VpnRoute,
             ProfileId = item.ProfileId,
             DownloadSections = item.DownloadSections,
+            SkipLibrary = item.SkipLibrary,
+            SaveFolder = item.SaveFolder,
             Title = item.Title,
             ThumbnailUrl = item.ThumbnailUrl,
             Status = MapToDbStatus(item.Status),
@@ -1340,6 +1362,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
         dbItem.ErrorMessage = item.ErrorMessage;
         dbItem.StartedDate = item.StartedDate;
         dbItem.CompletedDate = item.CompletedDate;
+        dbItem.OutputFilePath = item.FilePath;
         dbItem.Title = item.Title;
         dbItem.ThumbnailUrl = item.ThumbnailUrl;
         dbItem.FileSizeBytes = item.FileSizeBytes;
@@ -1380,6 +1403,13 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             VpnRoute = dbItem.VpnRoute,
             ProfileId = dbItem.ProfileId,
             DownloadSections = dbItem.DownloadSections,
+            SkipLibrary = dbItem.SkipLibrary,
+            SaveFolder = dbItem.SaveFolder,
+            FilePath = dbItem.OutputFilePath,
+            Progress = dbItem.Status == Models.Data.DownloadStatus.Complete ? 100 : 0,
+            ProgressInfo = dbItem.Status == Models.Data.DownloadStatus.Complete ? "Complete" : "Queued",
+            DownloadedBytes = dbItem.Status == Models.Data.DownloadStatus.Complete ? dbItem.FileSizeBytes ?? 0 : 0,
+            TotalBytes = dbItem.FileSizeBytes ?? 0,
             Domain = ExtractDomain(dbItem.Url), // Extract domain from URL
             Title = dbItem.Title ?? "Unknown",
             ThumbnailUrl = dbItem.ThumbnailUrl ?? string.Empty,
@@ -1391,9 +1421,9 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             StartedDate = dbItem.StartedDate,
             CompletedDate = dbItem.CompletedDate,
             FileSizeBytes = dbItem.FileSizeBytes ?? 0,
-            // After a restart a recording waits for its stream again, whether it has started or not
+            // After a restart a recording waits for its stream again, unless it already completed
             IsLiveRecording = dbItem.IsLiveRecording,
-            IsWaitingForStream = dbItem.IsLiveRecording
+            IsWaitingForStream = dbItem.IsLiveRecording && dbItem.Status != Models.Data.DownloadStatus.Complete
         };
     }
 

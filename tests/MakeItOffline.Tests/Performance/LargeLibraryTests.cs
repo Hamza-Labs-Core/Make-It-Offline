@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -7,6 +9,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MakeItOffline.Avalonia.Data;
 using MakeItOffline.Avalonia.Data.Repositories;
+using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Tests.Fixtures;
 using MakeItOffline.Tests.Utilities;
@@ -266,6 +269,165 @@ public class LargeLibraryTests : IDisposable
         else
         {
             _output.WriteLine($"✅ Cache effectiveness: Queries too fast to measure accurately (both < 1ms)");
+        }
+    }
+
+    [Fact]
+    public async Task TempSqliteDatabase_With100kVideos_PagedChannelFilterAndSearch_CompleteUnder2Seconds()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"mio-100k-bench-{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={dbPath}";
+
+        try
+        {
+            var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
+                .UseSqlite(connectionString)
+                .Options;
+
+            var factory = new TestDbContextFactory(options);
+            var repo = new VideoRepository(factory);
+
+            await using (var setupContext = new MakeItOfflineDbContext(options))
+            {
+                await setupContext.Database.EnsureCreatedAsync();
+
+                // Seed 20 channels
+                var channels = Enumerable.Range(1, 20)
+                    .Select(i => new MakeItOffline.Avalonia.Models.Data.Channel
+                    {
+                        Url = $"https://example.com/channel/{i}",
+                        Name = $"Channel {i:D2}",
+                        CreatedAt = DateTime.UtcNow
+                    })
+                    .ToList();
+                setupContext.Channels.AddRange(channels);
+                await setupContext.SaveChangesAsync();
+            }
+
+            // Bulk-insert 100,000 video rows via a single parameterized SQLite transaction
+            var insertSw = Stopwatch.StartNew();
+            await using (var conn = new SqliteConnection(connectionString))
+            {
+                await conn.OpenAsync();
+                await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync();
+                await using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT INTO "Videos" (
+                        "Url", "Title", "Description", "Uploader", "Status",
+                        "CreatedAt", "DownloadedAt", "ChannelId", "FilePath", "DurationSeconds", "FileSizeBytes",
+                        "LiveStatus", "LiveRecording", "IsFavorite", "IsArchived", "IsNew", "IsWatchLater", "IsBookmarked", "IsMissing"
+                    ) VALUES (
+                        $url, $title, $desc, $uploader, 2,
+                        $created, $downloaded, $channelId, $filePath, $durationSec, $sizeBytes,
+                        0, 0, $fav, 0, 0, 0, 0, 0
+                    )
+                    """;
+
+                var pUrl = cmd.Parameters.Add("$url", SqliteType.Text);
+                var pTitle = cmd.Parameters.Add("$title", SqliteType.Text);
+                var pDesc = cmd.Parameters.Add("$desc", SqliteType.Text);
+                var pUploader = cmd.Parameters.Add("$uploader", SqliteType.Text);
+                var pCreated = cmd.Parameters.Add("$created", SqliteType.Text);
+                var pDownloaded = cmd.Parameters.Add("$downloaded", SqliteType.Text);
+                var pChannelId = cmd.Parameters.Add("$channelId", SqliteType.Integer);
+                var pFilePath = cmd.Parameters.Add("$filePath", SqliteType.Text);
+                var pDuration = cmd.Parameters.Add("$durationSec", SqliteType.Integer);
+                var pSize = cmd.Parameters.Add("$sizeBytes", SqliteType.Integer);
+                var pFav = cmd.Parameters.Add("$fav", SqliteType.Integer);
+                cmd.Prepare();
+
+                var baseUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                for (int i = 0; i < 100_000; i++)
+                {
+                    var channelId = (i % 20) + 1;
+                    var ts = baseUtc.AddSeconds(i).ToString("yyyy-MM-dd HH:mm:ss");
+                    pUrl.Value = $"https://example.com/watch?v=vid{i:D6}";
+                    pTitle.Value = i % 250 == 0
+                        ? $"Quantum Computing Deep Dive #{i}"
+                        : $"Archive Video Title #{i} Episode {i % 500}";
+                    pDesc.Value = i % 250 == 0
+                        ? "Detailed lecture on quantum algorithms and error correction"
+                        : "Standard offline archived video description";
+                    pUploader.Value = $"Channel {channelId:D2}";
+                    pCreated.Value = ts;
+                    pDownloaded.Value = ts;
+                    pChannelId.Value = channelId;
+                    pFilePath.Value = $"/library/ch{channelId:D2}/vid{i:D6}.mp4";
+                    pDuration.Value = 60 + (i % 3600);
+                    pSize.Value = 10_000_000L + (i % 500) * 1_000_000L;
+                    pFav.Value = i % 50 == 0 ? 1 : 0;
+                    cmd.ExecuteNonQuery();
+                }
+
+                await tx.CommitAsync();
+            }
+            insertSw.Stop();
+            _output.WriteLine($"Bulk-inserted 100,000 rows into temp SQLite file in {insertSw.ElapsedMilliseconds}ms");
+
+            // Ensure Library indexes + FTS5 search index are built
+            await using (var indexContext = new MakeItOfflineDbContext(options))
+            {
+                var indexSetup = new LibraryIndexSetup(indexContext);
+                await indexSetup.RunAsync();
+                await indexSetup.BuildSearchIndexAsync();
+            }
+
+            // 1. Paged / chunked queries across 100k rows
+            var pagedSw = Stopwatch.StartNew();
+            var totalCount = await repo.CountAsync(new LibraryFilter());
+            var chunk1 = await repo.GetPageAsync(new LibraryFilter(), VideoSortBy.DateDownloaded, descending: true, skip: 0, take: 50);
+            var chunk2 = await repo.GetPageAsync(new LibraryFilter(), VideoSortBy.DateDownloaded, descending: true, skip: 50, take: 50);
+            var chunkDeep = await repo.GetPageAsync(new LibraryFilter(), VideoSortBy.DateDownloaded, descending: true, skip: 500, take: 50);
+            pagedSw.Stop();
+
+            totalCount.Should().Be(100_000);
+            chunk1.Should().HaveCount(50);
+            chunk2.Should().HaveCount(50);
+            chunkDeep.Should().HaveCount(50);
+            chunk1.Select(v => v.Id).Intersect(chunk2.Select(v => v.Id)).Should().BeEmpty();
+            pagedSw.ElapsedMilliseconds.Should().BeLessThan(2000, $"Paged/chunked queries took {pagedSw.ElapsedMilliseconds}ms");
+
+            // 2. Channel filtering across 100k rows
+            var channelSw = Stopwatch.StartNew();
+            var channelFilter = new LibraryFilter { ChannelId = 7 };
+            var channelCount = await repo.CountAsync(channelFilter);
+            var channelPage = await repo.GetPageAsync(channelFilter, VideoSortBy.DateDownloaded, descending: true, skip: 0, take: 50);
+            channelSw.Stop();
+
+            channelCount.Should().Be(5_000);
+            channelPage.Should().HaveCount(50);
+            channelPage.Should().OnlyContain(v => v.ChannelId == 7);
+            channelSw.ElapsedMilliseconds.Should().BeLessThan(2000, $"Channel filter query took {channelSw.ElapsedMilliseconds}ms");
+
+            // 3. Search across 100k rows (FTS5)
+            var searchSw = Stopwatch.StartNew();
+            var searchFilter = new LibraryFilter { SearchText = "Quantum" };
+            var searchCount = await repo.CountAsync(searchFilter);
+            var searchPage = await repo.GetPageAsync(searchFilter, VideoSortBy.Relevance, descending: true, skip: 0, take: 50);
+            searchSw.Stop();
+
+            searchCount.Should().Be(400);
+            searchPage.Should().HaveCount(50);
+            searchPage.Should().OnlyContain(v => v.Title.Contains("Quantum", StringComparison.OrdinalIgnoreCase));
+            searchSw.ElapsedMilliseconds.Should().BeLessThan(2000, $"Search query took {searchSw.ElapsedMilliseconds}ms");
+
+            var combinedMs = pagedSw.ElapsedMilliseconds + channelSw.ElapsedMilliseconds + searchSw.ElapsedMilliseconds;
+            combinedMs.Should().BeLessThan(2000, $"Combined 100k queries took {combinedMs}ms");
+
+            _output.WriteLine($"✅ 100k Temp SQLite benchmark — Paged/Chunked: {pagedSw.ElapsedMilliseconds}ms, Channel: {channelSw.ElapsedMilliseconds}ms, Search: {searchSw.ElapsedMilliseconds}ms, Combined: {combinedMs}ms");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                var path = dbPath + suffix;
+                if (File.Exists(path))
+                {
+                    try { File.Delete(path); } catch { }
+                }
+            }
         }
     }
 }

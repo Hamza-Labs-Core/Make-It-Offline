@@ -1,0 +1,273 @@
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MakeItOffline.Avalonia.Models;
+using MakeItOffline.Avalonia.Models.Data;
+using YoutubeDLSharp;
+using YoutubeDLSharp.Options;
+
+namespace MakeItOffline.Avalonia.Services;
+
+internal static class ExternalDownloaderDetector
+{
+    public static ExternalDownloader? Resolve(AppSettings settings, DownloadProfile? profile, ILoggerService? logger = null)
+    {
+        var global = settings.Download;
+        var profileSelection = TrimOrNull(profile?.ExternalDownloader);
+        var selection = profileSelection ?? TrimOrNull(global?.ExternalDownloader);
+        if (string.IsNullOrEmpty(selection) || selection.Equals("native", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var normalized = selection.ToLowerInvariant();
+        var program = normalized switch
+        {
+            "aria2c" => FirstNonWhiteSpace(profile?.Aria2Path, global?.Aria2Path),
+            "streamlink" => FirstNonWhiteSpace(profile?.StreamlinkPath, global?.StreamlinkPath),
+            "ffmpeg" => TrimOrNull(settings.FFmpegPath),
+            _ => null
+        };
+        var path = Find(program ?? selection, settings.YtDlpPath);
+        if (path == null)
+        {
+            logger?.LogWarning("ExternalDownloader {Downloader} not found or not executable. Using built-in yt-dlp", selection);
+            return null;
+        }
+
+        var args = FirstNonWhiteSpace(
+            profile?.ExternalDownloaderArgs,
+            profileSelection == null ? global?.ExternalDownloaderArgs : null);
+        var streamlink = normalized == "streamlink" ||
+            Path.GetFileNameWithoutExtension(path).Equals("streamlink", StringComparison.OrdinalIgnoreCase);
+
+        if (args != null)
+        {
+            var argsError = ProfileValidator.ValidateExternalDownloaderArgs(args, streamlink ? "streamlink" : selection);
+            if (argsError != null)
+            {
+                logger?.LogWarning("Unsafe external downloader arguments ignored ({Reason})", argsError);
+                args = null;
+            }
+        }
+
+        return new ExternalDownloader(path, args, streamlink);
+    }
+
+    private static string? TrimOrNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? FirstNonWhiteSpace(string? first, string? second) =>
+        TrimOrNull(first) ?? TrimOrNull(second);
+
+    private static string? Find(string program, string? ytDlpPath)
+    {
+        if (program.IndexOfAny(['"', '\r', '\n', '\0']) >= 0 || program.StartsWith('-'))
+            return null;
+        var directories = Path.IsPathFullyQualified(program)
+            ? [string.Empty]
+            : new[] { Path.GetDirectoryName(ytDlpPath) }
+                .Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator));
+        foreach (var directory in directories)
+        {
+            var folder = directory?.Trim('"');
+            if (folder == null || (!Path.IsPathFullyQualified(program) && !Path.IsPathFullyQualified(folder)))
+                continue;
+            var candidate = Path.Combine(folder, program);
+            if (OperatingSystem.IsWindows() && !Path.HasExtension(candidate))
+                candidate += ".exe";
+            if (!File.Exists(candidate) || candidate.Contains('"'))
+                continue;
+            if (OperatingSystem.IsWindows())
+            {
+                if (candidate.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    return candidate;
+                continue;
+            }
+            try
+            {
+                if ((File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)
+                    return candidate;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+}
+
+internal sealed record ExternalDownloader(string Executable, string? Arguments, bool IsStreamlink)
+{
+    private const int MaxStreamlinkTitleLength = 120;
+    private const int MaxCapturedStderrLines = 40;
+
+    public void Apply(OptionSet options)
+    {
+        if (IsStreamlink) return;
+        options.AddCustomOption("--downloader", Executable);
+        if (!string.IsNullOrEmpty(Arguments))
+            options.AddCustomOption("--downloader-args", Arguments);
+    }
+
+    // Streamlink is not a yt-dlp downloader adapter. Capture its stdout without invoking a shell.
+    internal ProcessStartInfo StreamlinkCommand(string url, string? proxy = null)
+    {
+        var start = new ProcessStartInfo(Executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        if (!string.IsNullOrWhiteSpace(proxy))
+        {
+            start.ArgumentList.Add("--http-proxy");
+            start.ArgumentList.Add(proxy);
+        }
+
+        var args = Arguments ?? "";
+        if (args.StartsWith("streamlink:", StringComparison.OrdinalIgnoreCase))
+            args = args["streamlink:".Length..];
+        if (!string.IsNullOrWhiteSpace(args))
+        {
+            foreach (var token in ProfileValidator.Tokenize(args))
+                start.ArgumentList.Add(token);
+        }
+
+        start.ArgumentList.Add("--stdout");
+        start.ArgumentList.Add("--");
+        start.ArgumentList.Add(url);
+        start.ArgumentList.Add("best");
+        return start;
+    }
+
+    public async Task<RunResult<string>> RecordAsync(
+        DownloadItem item,
+        string folder,
+        CancellationToken ct,
+        string? proxy = null,
+        TerminalInstance? terminal = null,
+        ILoggerService? logger = null)
+    {
+        Directory.CreateDirectory(folder);
+        var rawTitle = item.Title?.Trim();
+        if (string.IsNullOrWhiteSpace(rawTitle) ||
+            rawTitle.Equals("Fetching video info...", StringComparison.OrdinalIgnoreCase) ||
+            rawTitle.Equals("Loading...", StringComparison.OrdinalIgnoreCase) ||
+            rawTitle.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            rawTitle = "Stream";
+        }
+        var title = DownloadService.SanitizeFolderName(rawTitle);
+        if (title.Length > MaxStreamlinkTitleLength)
+            title = title[..MaxStreamlinkTitleLength].TrimEnd();
+        if (string.IsNullOrWhiteSpace(title))
+            title = "Stream";
+
+        var target = Path.Combine(folder, $"{title} [{item.QueueId:N}].ts");
+        var partial = Path.Combine(folder, $"streamlink-{Guid.NewGuid():N}.part");
+        using var process = Process.Start(StreamlinkCommand(item.Url, proxy)) ?? throw new IOException("Streamlink did not start");
+        using var killOnCancel = ct.Register(() => TryKill(process));
+
+        var stderrLines = new List<string>();
+        Task? stderrTask = null;
+        try
+        {
+            stderrTask = Task.Run(async () =>
+            {
+                try
+                {
+                    while (await process.StandardError.ReadLineAsync() is { } line)
+                    {
+                        if (string.IsNullOrWhiteSpace(line))
+                            continue;
+                        terminal?.AppendLine(line);
+                        lock (stderrLines)
+                        {
+                            if (stderrLines.Count < MaxCapturedStderrLines)
+                                stderrLines.Add(line);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                    // Stream closed on process termination.
+                }
+            });
+
+            await using (var file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 81920, true))
+            {
+                var buffer = new byte[81920];
+                var timer = Stopwatch.StartNew();
+                long previous = 0;
+                int count;
+                while ((count = await process.StandardOutput.BaseStream.ReadAsync(buffer, ct)) > 0)
+                {
+                    await file.WriteAsync(buffer.AsMemory(0, count), ct);
+                    if (timer.ElapsedMilliseconds < 500) continue;
+                    item.DownloadedBytes = file.Position;
+                    item.DownloadSpeedBytesPerSecond = (file.Position - previous) / timer.Elapsed.TotalSeconds;
+                    item.ProgressInfo = $"Streamlink · {file.Position / 1048576d:F1} MB";
+                    previous = file.Position;
+                    timer.Restart();
+                }
+            }
+
+            await process.WaitForExitAsync(ct);
+            await stderrTask;
+            if (process.ExitCode != 0 || new FileInfo(partial).Length == 0)
+            {
+                string[] errors;
+                lock (stderrLines)
+                {
+                    errors = stderrLines.Count > 0
+                        ? [.. stderrLines, $"Streamlink returned no usable stream (exit {process.ExitCode})"]
+                        : [$"Streamlink returned no usable stream (exit {process.ExitCode})"];
+                }
+                logger?.LogWarning("Streamlink failed (exit {ExitCode}): {Details}", process.ExitCode, string.Join(" | ", errors));
+                return new(false, errors, null!);
+            }
+
+            File.Move(partial, target, overwrite: true);
+            return new(true, [], target);
+        }
+        finally
+        {
+            TryKill(process);
+            if (stderrTask != null)
+            {
+                try { await stderrTask.WaitAsync(TimeSpan.FromSeconds(2)); }
+                catch { }
+            }
+            TryDelete(partial);
+        }
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+            // Already exited or inaccessible.
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of partial file.
+        }
+    }
+}

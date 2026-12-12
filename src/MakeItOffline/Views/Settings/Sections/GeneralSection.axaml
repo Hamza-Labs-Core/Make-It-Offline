@@ -35,6 +35,20 @@
             </ComboBox>
         </settings:SettingRow>
 
+        <TextBlock Classes="SettingsGroupTitle" Text="Library &amp; browsing"/>
+        <settings:SettingRow Title="Continuous virtualized scroll"
+                             Description="Load videos incrementally as you scroll instead of using Prev/Next page buttons. Recommended for large libraries (100k+ videos)."
+                             Keywords="continuous scroll infinite virtualized pagination large library 100k browse">
+            <ToggleSwitch AutomationProperties.Name="Continuous virtualized scroll" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.ContinuousScrollMode}"/>
+        </settings:SettingRow>
+        <settings:SettingRow Title="Video hover preview"
+                             Description="Cycle through cached preview frames when hovering over downloaded local video thumbnails."
+                             Keywords="hover preview thumbnail frames scrub ffmpeg video">
+            <ToggleSwitch AutomationProperties.Name="Video hover preview" OnContent="" OffContent=""
+                          IsChecked="{Binding Settings.EnableHoverPreview}"/>
+        </settings:SettingRow>
+
         <TextBlock Classes="SettingsGroupTitle" Text="Notifications"/>
         <settings:SettingRow Title="Start with the system"
                              Description="Launch Make-It-Offline automatically when you sign in to your computer."

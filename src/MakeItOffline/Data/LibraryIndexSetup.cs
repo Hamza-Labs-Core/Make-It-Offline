@@ -82,7 +82,10 @@ public sealed partial class LibraryIndexSetup
         new("IX_Videos_DurationSeconds", "CREATE INDEX IF NOT EXISTS \"IX_Videos_DurationSeconds\" ON \"Videos\" (\"DurationSeconds\")"),
         new("IX_Videos_FileSizeBytes", "CREATE INDEX IF NOT EXISTS \"IX_Videos_FileSizeBytes\" ON \"Videos\" (\"FileSizeBytes\")"),
         new("IX_Videos_UploadDate", "CREATE INDEX IF NOT EXISTS \"IX_Videos_UploadDate\" ON \"Videos\" (\"UploadDate\")"),
-        new("IX_Videos_CreatedAt", "CREATE INDEX IF NOT EXISTS \"IX_Videos_CreatedAt\" ON \"Videos\" (\"CreatedAt\")")
+        new("IX_Videos_CreatedAt", "CREATE INDEX IF NOT EXISTS \"IX_Videos_CreatedAt\" ON \"Videos\" (\"CreatedAt\")"),
+
+        // Large libraries (100k+): channel filter with default DateDownloaded sort
+        new("IX_Videos_ChannelId_DownloadedAt", "CREATE INDEX IF NOT EXISTS \"IX_Videos_ChannelId_DownloadedAt\" ON \"Videos\" (\"ChannelId\", \"DownloadedAt\")")
     ];
 
     /// <summary>

@@ -22,6 +22,11 @@ public enum ProfileSubtitleMode
 /// </summary>
 public class DownloadProfile
 {
+    public string? ExternalDownloader { get; set; }
+    public string? ExternalDownloaderArgs { get; set; }
+    public string? Aria2Path { get; set; }
+    public string? StreamlinkPath { get; set; }
+
     public int Id { get; set; }
 
     /// <summary>
@@ -361,6 +366,10 @@ public class DownloadProfile
             IsBuiltIn = false,
             IsDefault = false,
             OutputTemplate = OutputTemplate,
+            ExternalDownloader = ExternalDownloader,
+            ExternalDownloaderArgs = ExternalDownloaderArgs,
+            Aria2Path = Aria2Path,
+            StreamlinkPath = StreamlinkPath,
             CustomArguments = CustomArguments,
             Description = Description,
             CreatedAt = DateTime.UtcNow
