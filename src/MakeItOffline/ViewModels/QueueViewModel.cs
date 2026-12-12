@@ -1039,7 +1039,7 @@ public partial class QueueViewModel : ViewModelBase
     {
         if (item == null)
             return null;
-        var video = await VideoRepository().GetByUrlAsync(item.Url);
+        var video = item.SkipLibrary ? null : await VideoRepository().GetByUrlAsync(item.Url);
         var path = !string.IsNullOrWhiteSpace(item.FilePath) && System.IO.File.Exists(item.FilePath) ? item.FilePath : video?.FilePath;
         if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
         {

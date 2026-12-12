@@ -66,6 +66,58 @@ public class DownloadQueueManagerTests : IAsyncLifetime
         await Task.Delay(100);
     }
 
+    [Fact]
+    public async Task ClassicDownload_CompletesAndPersistsFileWithoutAddingVideo()
+    {
+        var directory = System.IO.Directory.CreateTempSubdirectory();
+        var file = System.IO.Path.Combine(directory.FullName, "classic.mp4");
+        var runner = new MakeItOffline.Tests.Helpers.FakeYtDlpRunner
+        {
+            DownloadHandler = async (_, _, _, ct, _) =>
+            {
+                await System.IO.File.WriteAllTextAsync(file, "media", ct);
+                return new YoutubeDLSharp.RunResult<string>(true, [], file);
+            }
+        };
+        var service = new DownloadService(_settings, _videoRepository, _logger, null, runner);
+        _settings.Download.UseDownloadArchive = true;
+        var queue = new DownloadQueueManager(_queueRepository, service, _logger, _throttleService, _settings)
+        {
+            AcquireTerminalAsync = title => Task.FromResult<TerminalInstance?>(new TerminalInstance { Title = title })
+        };
+        var ended = new TaskCompletionSource<DownloadItem>(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.DownloadEnded += (_, item) => ended.TrySetResult(item);
+        try
+        {
+            await queue.AddToQueueAsync("https://example.org/one", DownloadPriority.Normal, null, null, null, true, directory.FullName);
+            var item = await ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(DownloadStatus.Complete, item.Status);
+            Assert.Equal(100, item.Progress);
+            Assert.Equal(file, item.FilePath);
+            Assert.Equal(directory.FullName, System.IO.Path.GetDirectoryName(runner.DownloadCalls.Single().Options!.Output));
+            var row = await _context.DownloadQueue.AsNoTracking().SingleAsync();
+            Assert.DoesNotContain("--download-archive", runner.DownloadCalls.Single().Options!.ToString());
+            Assert.Null(row.VideoId);
+            Assert.True(row.SkipLibrary);
+            Assert.Equal(directory.FullName, row.SaveFolder);
+            Assert.Equal(file, row.OutputFilePath);
+            Assert.Empty(await _context.Videos.ToListAsync());
+
+            var restored = new DownloadQueueManager(_queueRepository, service, _logger, _throttleService, _settings);
+            var completed = Assert.Single(restored.QueueItems);
+            Assert.True(completed.SkipLibrary);
+            Assert.Equal(DownloadStatus.Complete, completed.Status);
+            Assert.Equal(file, completed.FilePath);
+            Assert.Equal(100, completed.Progress);
+            Assert.Equal(item.FileSizeBytes, completed.DownloadedBytes);
+        }
+        finally
+        {
+            await queue.StopQueueAsync();
+            directory.Delete(true);
+        }
+    }
+
     public async Task DisposeAsync()
     {
         await _queueManager.StopQueueAsync();

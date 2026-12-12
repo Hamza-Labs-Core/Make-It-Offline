@@ -271,7 +271,7 @@ public partial class DownloadService
     {
         try
         {
-            var source = await _videoRepository.GetSourceAsync(item.Url);
+            var source = item.SkipLibrary ? null : await _videoRepository.GetSourceAsync(item.Url);
             if (source != null)
                 item.Source = source;
         }
@@ -319,6 +319,8 @@ public partial class DownloadService
         _logger.LogInformation("ResumeDownloadAsync called: URL={Url}, Title={Title}", item.Url, item.Title);
 
         // Check if video exists in database
+        if (item.SkipLibrary) return await DownloadVideoAsync(item, cancellationToken);
+
         var videoEntity = await _videoRepository.GetByUrlAsync(item.Url);
 
         if (videoEntity == null)
@@ -501,9 +503,10 @@ public partial class DownloadService
 
         try
         {
-            // Check if video already exists in database
-            _logger.LogDebug("Checking database for existing video: URL={Url}", item.Url);
-            videoEntity = await _videoRepository.GetByUrlAsync(item.Url);
+            // Classic downloads use transient metadata even if the URL exists in the library.
+            _logger.LogInformation("Download destination: SkipLibrary={SkipLibrary}, SaveFolder={SaveFolder}",
+                item.SkipLibrary, item.SaveFolder ?? DownloadFolder);
+            videoEntity = item.SkipLibrary ? null : await _videoRepository.GetByUrlAsync(item.Url);
 
             // Check for partial file to resume
             bool isResuming = false;
@@ -511,8 +514,6 @@ public partial class DownloadService
 
             if (videoEntity == null)
             {
-                // Create new video entity
-                _logger.LogDebug("Creating new video entity in database: URL={Url}", item.Url);
                 videoEntity = new Video
                 {
                     Url = item.Url,
@@ -522,9 +523,8 @@ public partial class DownloadService
                     DownloadProfileId = profile?.Id,
                     CreatedAt = DateTime.UtcNow
                 };
-                videoEntity = await _videoRepository.AddAsync(videoEntity);
-                _logger.LogInformation("Video entity created: VideoId={VideoId}, Title={Title}",
-                    videoEntity.Id, videoEntity.Title);
+                if (!item.SkipLibrary)
+                    videoEntity = await _videoRepository.AddAsync(videoEntity);
             }
 
             else
@@ -607,11 +607,12 @@ public partial class DownloadService
             var lastProgressLog = DateTime.UtcNow;
             // The speed shown is measured from the bytes that arrived, so the speeds of all downloads add up to the total
             var speed = new SpeedMeter();
+            var useStreamlink = false;
             var fileSize = 0L;
             var fraction = 0.0;
             void ShowSpeed()
             {
-                if (item.Status != Models.DownloadStatus.Downloading)
+                if (useStreamlink || item.Status != Models.DownloadStatus.Downloading)
                 {
                     return;
                 }
@@ -661,7 +662,8 @@ public partial class DownloadService
             // Build options from profile or use defaults
             SyncRunnerSettings();
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
-            var options = BuildOptionsFromProfile(profile, item.Url);
+            var external = ExternalDownloaderDetector.Resolve(_settings, profile, _logger);
+            var options = BuildDownloadOptions(profile, item.SkipLibrary, external);
             login = await ApplyAuthenticationOptions(item.Url, options);
             output.Secret = login?.Secret;
             LiveRecording.ApplyOptions(options, item, _settings.Livestreams);
@@ -678,12 +680,13 @@ public partial class DownloadService
                 _logger.LogInformation("Channel {ChannelId} had no download folder; it now uses {ChannelFolder}",
                     channelId, channelFolder ?? "(none found, the app's download folder)");
             }
-            var playlistFolder = string.IsNullOrWhiteSpace(channelFolder)
+            var playlistFolder = !item.SkipLibrary && string.IsNullOrWhiteSpace(channelFolder)
                 ? await _videoRepository.GetPlaylistDownloadFolderAsync(videoEntity.Id)
                 : null;
             var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
-            var organizedOutput = OrganizeOutputPath(
-                currentOutput, DownloadFolder, videoEntity.Channel?.Name, channelFolder, playlistFolder);
+            var organizedOutput = string.IsNullOrWhiteSpace(item.SaveFolder)
+                ? OrganizeOutputPath(currentOutput, DownloadFolder, videoEntity.Channel?.Name, channelFolder, playlistFolder)
+                : Path.Combine(Path.GetFullPath(item.SaveFolder.Trim()), Path.GetFileName(currentOutput));
             if (organizedOutput != currentOutput)
             {
                 options.Output = organizedOutput;
@@ -760,16 +763,16 @@ public partial class DownloadService
                 }
 
                 // Track expected partial file path for resume capability
-                if (!isResuming && videoEntity != null)
+                if (!item.SkipLibrary && !isResuming)
                 {
                     // Predict the partial file path based on yt-dlp's naming convention
                     var sanitizedTitle = videoData.Title ?? item.Title ?? "video";
                     var extension = videoData.Extension ?? "mp4";
                     var expectedFileName = $"{sanitizedTitle}.{extension}";
-                    var expectedPartialPath = Path.Combine(DownloadFolder, $"{expectedFileName}.part");
+                    var expectedPartialPath = Path.Combine(Path.GetDirectoryName(organizedOutput)!, $"{expectedFileName}.part");
 
                     videoEntity.PartialFilePath = expectedPartialPath;
-                    await _videoRepository.UpdateAsync(videoEntity);
+                    await SaveVideoAsync(item, videoEntity);
 
                     _logger.LogDebug("Tracked expected partial file path: PartialFilePath={PartialFilePath}",
                         expectedPartialPath);
@@ -777,19 +780,27 @@ public partial class DownloadService
             }
 
             _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}, OutputFolder={OutputFolder}",
-                downloadId, videoData?.Title ?? item.Title, DownloadFolder);
+                downloadId, videoData?.Title ?? item.Title, Path.GetDirectoryName(organizedOutput) ?? DownloadFolder);
 
             var downloadStartUtc = DateTime.UtcNow;
             IProgress<string> lineOutput = item.IsLiveRecording ? new LiveRecording.ProgressOutput(item, outputCapture) : outputCapture;
-            var result = await _ytdl.RunVideoDownloadAsync(
-                item.Url,
-                progress: progressReporter,
-                output: lineOutput,
-                ct: cancellationToken,
-                overrideOptions: options);
+            useStreamlink = external?.IsStreamlink == true;
+            if (useStreamlink && (activeRoute != null || !string.IsNullOrEmpty(options.Proxy) ||
+                login != null || item.DownloadSections != null || item.IsLiveRecording))
+            {
+                _logger.LogWarning("Using yt-dlp because Streamlink cannot apply this route, login, clip or recording mode");
+                useStreamlink = false;
+            }
+            if (external != null && (!external.IsStreamlink || useStreamlink))
+                _logger.LogInformation("ExternalDownloader={ExternalDownloader}, Arguments={Arguments}",
+                    external.Executable, string.IsNullOrEmpty(external.Arguments) ? "(none)" : "[redacted]");
+            var result = useStreamlink
+                ? await external!.RecordAsync(item, Path.GetDirectoryName(organizedOutput)!, cancellationToken)
+                : await _ytdl.RunVideoDownloadAsync(item.Url, progress: progressReporter,
+                    output: lineOutput, ct: cancellationToken, overrideOptions: options);
 
             var usedFallback = false;
-            if (!result.Success && IsYouTube(item.Url) && YtDlpOutput.IsForbidden(result.ErrorOutput))
+            if (!useStreamlink && !result.Success && IsYouTube(item.Url) && YtDlpOutput.IsForbidden(result.ErrorOutput))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("YouTube refused the download, trying the fallback client: DownloadId={DownloadId}, URL={Url}",
@@ -907,7 +918,7 @@ public partial class DownloadService
                     videoEntity.PartialFilePath = null;
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
 
                 stopwatch.Stop();
 
@@ -932,6 +943,7 @@ public partial class DownloadService
                 item.Progress = 100;
                 item.CompletedDate = DateTime.Now;
                 item.TotalBytes = fileSizeBytes ?? item.TotalBytes;
+                item.DownloadedBytes = item.TotalBytes;
                 item.FileSizeBytes = fileSizeBytes ?? 0;
                 item.ProgressInfo = usedFallback ? "Complete in low quality. Update yt-dlp for the best quality" : "Complete";
 
@@ -941,15 +953,14 @@ public partial class DownloadService
 
                 return true;
             }
-            else if (item.IsLiveRecording && item.StopRecordingRequested && videoEntity != null)
+            else if (item.IsLiveRecording && item.StopRecordingRequested)
             {
                 return await KeepStoppedRecordingAsync(videoEntity, output, item, terminal);
             }
             else
             {
                 stopwatch.Stop();
-                if (videoEntity != null)
-                    MarkRecordingInterrupted(videoEntity, item);
+                MarkRecordingInterrupted(videoEntity, item);
 
                 // Update video entity with failure
                 var errorLines = YtDlpOutput.GetErrors(result.ErrorOutput);
@@ -982,7 +993,7 @@ public partial class DownloadService
                         videoEntity.Id, videoEntity.PartialFilePath);
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
 
                 _logger.LogError("Download failed: DownloadId={DownloadId}, URL={Url}, Duration={Duration}s, Error={ErrorMessage}",
                     downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, LoginConfigFiles.Redact(string.Join("\n", result.ErrorOutput ?? []), login?.Secret));
@@ -1035,7 +1046,7 @@ public partial class DownloadService
                         videoEntity.Id, videoEntity.PartialFilePath);
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
                 _logger.LogDebug("Video entity updated to {Status} status: VideoId={VideoId}", videoEntity.Status, videoEntity.Id);
             }
 
@@ -1077,7 +1088,7 @@ public partial class DownloadService
                         videoEntity.Id, videoEntity.PartialFilePath);
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
                 _logger.LogDebug("Video entity updated to Failed status: VideoId={VideoId}, ErrorMessage={ErrorMessage}",
                     videoEntity.Id, ex.Message);
             }
@@ -1106,9 +1117,9 @@ public partial class DownloadService
         }
     }
 
-    /// <summary>
-    /// Build yt-dlp options for metadata fetch operations
-    /// </summary>
+    private Task SaveVideoAsync(DownloadItem item, Video video) =>
+        item.SkipLibrary ? Task.CompletedTask : _videoRepository.UpdateAsync(video);
+
     private OptionSet BuildFetchOptions()
     {
         var options = new OptionSet();
@@ -1133,6 +1144,9 @@ public partial class DownloadService
     /// Build yt-dlp options from a download profile with optional URL for credential lookup
     /// </summary>
     internal OptionSet BuildOptionsFromProfile(DownloadProfile? profile, string? url)
+        => BuildDownloadOptions(profile, false, ExternalDownloaderDetector.Resolve(_settings, profile, _logger));
+
+    private OptionSet BuildDownloadOptions(DownloadProfile? profile, bool skipLibrary, ExternalDownloader? external)
     {
         var options = new OptionSet
         {
@@ -1165,7 +1179,9 @@ public partial class DownloadService
             options.AddCustomOption("--write-comments", true);
         }
 
-        ApplyDownloadArchive(options, _settings.Download);
+        if (!skipLibrary)
+            ApplyDownloadArchive(options, _settings.Download);
+        external?.Apply(options);
 
         ApplySubtitleArgs(options, GetSubtitleOptionsFromSettings(profile));
         ApplySponsorBlock(options, profile);

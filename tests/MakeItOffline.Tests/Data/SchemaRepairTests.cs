@@ -32,6 +32,37 @@ public sealed class SchemaRepairTests : IDisposable
     }
 
     [Fact]
+    public async Task ClassicDownload_UpgradesOldQueueAndProfilesWithoutChangingDefaults()
+    {
+        await new DatabaseService(_path).InitializeAsync();
+        await using (var db = Open())
+        {
+            db.DownloadProfiles.Add(new DownloadProfile { Name = "Old" });
+            db.DownloadQueue.Add(new DownloadQueueItem { Url = "https://example.org/old", QueueId = Guid.NewGuid() });
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlRawAsync("""
+                DELETE FROM __EFMigrationsHistory WHERE MigrationId = '20261211000000_AddClassicDownloads';
+                ALTER TABLE DownloadQueue DROP COLUMN SkipLibrary;
+                ALTER TABLE DownloadQueue DROP COLUMN SaveFolder;
+                ALTER TABLE DownloadQueue DROP COLUMN OutputFilePath;
+                ALTER TABLE DownloadProfiles DROP COLUMN ExternalDownloader;
+                ALTER TABLE DownloadProfiles DROP COLUMN ExternalDownloaderArgs;
+                ALTER TABLE DownloadProfiles DROP COLUMN Aria2Path;
+                ALTER TABLE DownloadProfiles DROP COLUMN StreamlinkPath;
+                """);
+        }
+        await new DatabaseService(_path).InitializeAsync();
+        await using var upgraded = Open();
+        var row = await upgraded.DownloadQueue.SingleAsync();
+        row.SkipLibrary.Should().BeFalse();
+        row.OutputFilePath.Should().BeNull();
+        row.SaveFolder.Should().BeNull();
+        var profile = await upgraded.DownloadProfiles.SingleAsync(p => p.Name == "Old");
+        profile.ExternalDownloader.Should().BeNull();
+        profile.ExternalDownloaderArgs.Should().BeNull();
+    }
+
+    [Fact]
     public async Task NewDatabase_ShouldHaveEveryTableAndColumnOfTheModel()
     {
         await new DatabaseService(_path).InitializeAsync();

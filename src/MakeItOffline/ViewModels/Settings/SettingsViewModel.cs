@@ -205,6 +205,7 @@ public partial class SettingsViewModel : ViewModelBase
     /// </remarks>
     public void Open()
     {
+        RefreshDownloader();
         ShowState(SettingsSaveState.Idle, null);
         _ = CheckForChangesAsync();
         _timer ??= _startTimer(() => _ = CheckForChangesAsync());
@@ -319,6 +320,8 @@ public partial class SettingsViewModel : ViewModelBase
     private void AfterReset(SettingsSection? section)
     {
         OnPropertyChanged(nameof(DelayBetweenDownloadsSeconds));
+        _editingCustomPath = false;
+        RefreshDownloader();
         OnCookieBrowserChanged();
         OnPropertyChanged(nameof(SelectedProxyType));
         OnPropertyChanged(nameof(ProxyEnabled));
@@ -345,6 +348,81 @@ public partial class SettingsViewModel : ViewModelBase
             Settings.DelayBetweenDownloadsMs = milliseconds;
             OnPropertyChanged();
         }
+    }
+
+    private bool _editingCustomPath;
+    public IReadOnlyList<string> DownloaderChoices { get; } = ["Built-in (yt-dlp)", "aria2c", "streamlink", "ffmpeg", "Custom"];
+
+    public string DownloaderChoice
+    {
+        get => Settings.Download.ExternalDownloader switch
+        {
+            null or "" or "native" => _editingCustomPath ? "Custom" : DownloaderChoices[0],
+            "aria2c" or "streamlink" or "ffmpeg" => Settings.Download.ExternalDownloader,
+            _ => "Custom"
+        };
+        set
+        {
+            if (value == null || value == DownloaderChoice) return;
+            _editingCustomPath = value == "Custom";
+            Settings.Download.ExternalDownloader = value == DownloaderChoices[0] || _editingCustomPath ? null : value;
+            Settings.Download.ExternalDownloaderArgs = null;
+            RefreshDownloader();
+        }
+    }
+
+    public bool HasDownloader => DownloaderChoice != DownloaderChoices[0];
+    public bool CanBrowseDownloader => HasDownloader && DownloaderChoice != "ffmpeg";
+
+    public string? DownloaderPath
+    {
+        get => DownloaderChoice switch
+        {
+            "aria2c" => Settings.Download.Aria2Path,
+            "streamlink" => Settings.Download.StreamlinkPath,
+            "Custom" => Settings.Download.ExternalDownloader,
+            _ => null
+        };
+        set
+        {
+            if (value == DownloaderPath) return;
+            switch (DownloaderChoice)
+            {
+                case "aria2c": Settings.Download.Aria2Path = value; break;
+                case "streamlink": Settings.Download.StreamlinkPath = value; break;
+                case "Custom": Settings.Download.ExternalDownloader = value; break;
+            }
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DownloaderStatus));
+        }
+    }
+
+    public string? DownloaderArgs
+    {
+        get => Settings.Download.ExternalDownloaderArgs;
+        set => Settings.Download.ExternalDownloaderArgs = value;
+    }
+
+    public string DownloaderStatus => ExternalDownloaderDetector.Resolve(Settings, null) is { } tool
+        ? $"Found at {tool.Executable}"
+        : "Not found on PATH or at the specified location. Downloads will use yt-dlp.";
+
+    [RelayCommand]
+    private void UseAriaPreset()
+    {
+        DownloaderChoice = "aria2c";
+        DownloaderArgs = "aria2c:-x 8 -s 8 -k 1M";
+        OnPropertyChanged(nameof(DownloaderArgs));
+    }
+
+    private void RefreshDownloader()
+    {
+        OnPropertyChanged(nameof(DownloaderChoice));
+        OnPropertyChanged(nameof(HasDownloader));
+        OnPropertyChanged(nameof(CanBrowseDownloader));
+        OnPropertyChanged(nameof(DownloaderPath));
+        OnPropertyChanged(nameof(DownloaderArgs));
+        OnPropertyChanged(nameof(DownloaderStatus));
     }
 
     // ===== Browser cookies: the browsers and profiles found on this computer =====

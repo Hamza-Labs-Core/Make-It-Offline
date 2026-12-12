@@ -135,6 +135,9 @@ public partial class ProfileEditorViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private string? _customArguments;
 
+    [ObservableProperty] private string? _externalDownloader;
+    [ObservableProperty] private string? _externalDownloaderArgs;
+
     /// <summary>An error from saving, such as a name already in use.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
@@ -231,6 +234,8 @@ public partial class ProfileEditorViewModel : ViewModelBase
         EmbedThumbnail = profile.EmbedThumbnail;
         EmbedMetadata = profile.EmbedMetadata;
         OutputTemplate = profile.OutputTemplate;
+        ExternalDownloader = profile.ExternalDownloader;
+        ExternalDownloaderArgs = profile.ExternalDownloaderArgs;
         CustomArguments = profile.CustomArguments;
         SubtitleMode = profile.SubtitleMode switch
         {
@@ -281,6 +286,8 @@ public partial class ProfileEditorViewModel : ViewModelBase
             profile.EmbedThumbnail = EmbedThumbnail;
             profile.EmbedMetadata = EmbedMetadata;
             profile.OutputTemplate = string.IsNullOrWhiteSpace(OutputTemplate) ? null : OutputTemplate.Trim();
+            profile.ExternalDownloader = string.IsNullOrWhiteSpace(ExternalDownloader) ? null : ExternalDownloader.Trim();
+            profile.ExternalDownloaderArgs = string.IsNullOrWhiteSpace(ExternalDownloaderArgs) ? null : ExternalDownloaderArgs.Trim();
             profile.CustomArguments = string.IsNullOrWhiteSpace(CustomArguments) ? null : CustomArguments.Trim();
             profile.SubtitleMode = SubtitleMode switch
             {
@@ -341,6 +348,8 @@ public partial class ProfileEditorViewModel : ViewModelBase
     private static DownloadProfile Copy(DownloadProfile profile, bool asNew = false) => new()
     {
         Id = asNew ? 0 : profile.Id,
+        Aria2Path = profile.Aria2Path,
+        StreamlinkPath = profile.StreamlinkPath,
         Name = profile.Name,
         IsBuiltIn = !asNew && profile.IsBuiltIn,
         IsDefault = !asNew && profile.IsDefault,

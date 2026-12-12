@@ -42,6 +42,70 @@ public class DownloadServiceTests : IDisposable
         _mockLogger = new Mock<ILoggerService>();
     }
 
+    [Fact]
+    public void ExternalDownloader_UsesResolvedPathAndOneArgumentValue()
+    {
+        var path = Path.Combine(_testDownloadFolder, "my tools", "aria2c.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.Copy(Environment.ProcessPath!, path);
+        _testSettings.Download.ExternalDownloader = "aria2c";
+        _testSettings.Download.Aria2Path = path;
+        _testSettings.Download.ExternalDownloaderArgs = "aria2c:-x 8 -s 8";
+        var service = CreateService();
+        service.BuildOptionsFromProfile(null, null).ToString().Should()
+            .Contain($"--downloader \"{path}\"").And.Contain("--downloader-args \"aria2c:-x 8 -s 8\"");
+        var profile = new DownloadProfile { Name = "test", ExternalDownloader = "native" };
+        service.BuildOptionsFromProfile(profile, null).ToString().Should().NotContain("--downloader");
+        profile.ExternalDownloader = path;
+        profile.ExternalDownloaderArgs = "aria2c:-x 4";
+        service.BuildOptionsFromProfile(profile, null).ToString().Should()
+            .Contain("aria2c:-x 4").And.NotContain("-s 8");
+    }
+
+    [Fact]
+    public void ExternalDownloader_MissingOverrideFallsBackWithoutLeakingArguments()
+    {
+        _testSettings.Download.ExternalDownloader = Environment.ProcessPath;
+        var profile = new DownloadProfile { Name = "test", ExternalDownloader = Path.Combine(_testDownloadFolder, "missing.exe"),
+            ExternalDownloaderArgs = "secret-token" };
+        CreateService().BuildOptionsFromProfile(profile, null).ToString().Should().NotContain("--downloader");
+        _mockLogger.Invocations.Should().Contain(i => i.Method.Name == "LogWarning");
+        _mockLogger.Invocations.SelectMany(i => i.Arguments).OfType<object[]>()
+            .SelectMany(a => a).Should().NotContain("secret-token");
+    }
+
+    [Fact]
+    public async Task ClassicDownload_FailureNeverReadsOrWritesLibrary()
+    {
+        var repo = new Mock<IVideoRepository>(MockBehavior.Strict);
+        var service = CreateService(videoRepository: repo.Object);
+        var item = new DownloadItem { Url = "https://example.org/one", SkipLibrary = true };
+        await service.FillSourceAsync(item);
+        (await service.DownloadVideoAsync(item)).Should().BeFalse();
+        repo.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void ExternalDownloader_StreamlinkUsesSeparateArgumentsAndNoShell()
+    {
+        _testSettings.Download.ExternalDownloader = "streamlink";
+        _testSettings.Download.StreamlinkPath = Environment.ProcessPath;
+        _testSettings.Download.ExternalDownloaderArgs = "streamlink:--http-header 'X-Test=hello world'";
+        var resolved = ExternalDownloaderDetector.Resolve(_testSettings, null)!;
+        resolved.IsStreamlink.Should().BeTrue();
+        var start = resolved.StreamlinkCommand("https://example.org/?a=1&b=2");
+        start.UseShellExecute.Should().BeFalse();
+        start.ArgumentList.Should().Equal("--http-header", "X-Test=hello world", "--stdout", "--", "https://example.org/?a=1&b=2", "best");
+    }
+
+    [Fact]
+    public void ExternalDownloader_RejectsArgumentsThatEscapeOptionQuoting()
+    {
+        _testSettings.Download.ExternalDownloader = Environment.ProcessPath;
+        _testSettings.Download.ExternalDownloaderArgs = "value\" --exec unwanted";
+        CreateService().BuildOptionsFromProfile(null, null).ToString().Should().NotContain("--exec").And.NotContain("--downloader-args");
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_testDownloadFolder))

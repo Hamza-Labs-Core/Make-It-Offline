@@ -22,6 +22,13 @@ public partial class MainWindow : Window
 
     private bool _quitting;
 
+    private async void BrowseSaveFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm &&
+            await FilePickers.PickFolderAsync(this, new FolderPickerOpenOptions { Title = "Save to" }) is { } folder)
+            vm.SaveFolder = folder;
+    }
+
     public MainWindow()
     {
         InitializeComponent();
