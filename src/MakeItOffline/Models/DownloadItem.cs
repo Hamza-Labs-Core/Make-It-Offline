@@ -63,6 +63,7 @@ public partial class DownloadItem : ObservableObject
 
     /// <summary>Where the finished download was saved.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOpenOutputFolder))]
     private string? _filePath;
 
     /// <summary>Server the active VPN route is connected to (Proton pool connections), e.g. "US-NY#829".</summary>
@@ -114,12 +115,19 @@ public partial class DownloadItem : ObservableObject
     private string _thumbnailUrl = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NeedsLogin))]
-    [NotifyPropertyChangedFor(nameof(CanShowInLibrary))]
+    [NotifyPropertyChangedFor(nameof(NeedsLogin), nameof(CanShowInLibrary), nameof(CanPause), nameof(CanResume), nameof(CanRetry), nameof(CanCancel), nameof(HasLifecycleActions), nameof(CanOpenOutputFolder))]
     private DownloadStatus _status = DownloadStatus.Queued;
 
     /// <summary>It failed because the site needs a login: the row offers Add login.</summary>
     public bool NeedsLogin => Status == DownloadStatus.Failed && ErrorType == YtDlpErrorType.AuthRequired;
+
+    /// <summary>Context menu capability flags derived from status and output file path.</summary>
+    public bool CanPause => Status == DownloadStatus.Downloading;
+    public bool CanResume => Status == DownloadStatus.Paused;
+    public bool CanRetry => Status is DownloadStatus.Failed or DownloadStatus.Cancelled;
+    public bool CanCancel => Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Paused;
+    public bool HasLifecycleActions => CanPause || CanResume || CanRetry || CanCancel;
+    public bool CanOpenOutputFolder => Status == DownloadStatus.Complete || !string.IsNullOrWhiteSpace(FilePath);
 
     [ObservableProperty]
     private double _progress = 0.0;

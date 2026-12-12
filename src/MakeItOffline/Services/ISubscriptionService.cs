@@ -66,6 +66,15 @@ public interface ISubscriptionService
     /// </summary>
     Task SetPlaylistDownloadFolderAsync(int playlistId, string? downloadFolder);
 
+    /// <summary>Sets or clears a channel's VPN route; null follows App default.</summary>
+    Task SetChannelVpnRouteAsync(int channelId, string? vpnRoute);
+
+    /// <summary>Sets or clears a playlist's VPN route; null follows App default.</summary>
+    Task SetPlaylistVpnRouteAsync(int playlistId, string? vpnRoute);
+
+    /// <summary>Persists locally cached avatar and/or banner file paths for a channel.</summary>
+    Task UpdateChannelMediaPathsAsync(int channelId, string? thumbnailFilePath, string? bannerFilePath);
+
     // Many at once (imports and several pasted addresses)
 
     /// <summary>
@@ -122,6 +131,7 @@ public interface ISubscriptionService
 
     // Statistics
     Task<SubscriptionStats> GetSubscriptionStatsAsync();
+    Task<ChannelStatistics> GetChannelStatisticsAsync(int channelId);
 
     /// <summary>
     /// Fetches one video's metadata (<c>-J</c>) through a VPN route, the way a check does: the pinned route, or the

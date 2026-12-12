@@ -46,6 +46,15 @@ public interface IChannelRepository
     /// <summary>Sets or clears a channel's custom download folder; null follows the default library folder.</summary>
     Task SetDownloadFolderAsync(int channelId, string? downloadFolder);
 
+    /// <summary>Sets or clears a channel's VPN route; null follows App default.</summary>
+    Task SetVpnRouteAsync(int channelId, string? vpnRoute);
+
+    /// <summary>Updates the cached local avatar and/or banner file paths for a channel.</summary>
+    Task UpdateMediaPathsAsync(int channelId, string? thumbnailFilePath, string? bannerFilePath);
+
+    /// <summary>Computes rich video, watch, storage, and duration statistics for a channel from SQLite.</summary>
+    Task<Models.ChannelStatistics> GetChannelStatisticsAsync(int channelId);
+
     /// <summary>
     /// Number of videos per channel ID. Channels without videos are left out.
     /// </summary>
