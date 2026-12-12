@@ -1124,6 +1124,15 @@
                     <MenuItem Header="Open in default player" Click="OpenInDefaultPlayer"
                               CommandParameter="{Binding}"
                               IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <MenuItem Header="Open in browser"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenInBrowserCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding Url, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <MenuItem Header="Open via mirror"
+                              Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).OpenInMirrorCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).HasConfiguredMirror}"
+                              IsEnabled="{Binding Url, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <Separator />
                     <MenuItem Header="Add to library folder…"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RequestAddToLibraryFolderCommand}"
@@ -1572,6 +1581,15 @@
                       <MenuItem Header="Open in default player" Click="OpenInDefaultPlayer"
                                 CommandParameter="{Binding}"
                                 IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <MenuItem Header="Open in browser"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenInBrowserCommand}"
+                                CommandParameter="{Binding}"
+                                IsEnabled="{Binding Url, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      <MenuItem Header="Open via mirror"
+                                Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenInMirrorCommand}"
+                                CommandParameter="{Binding}"
+                                IsVisible="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).HasConfiguredMirror}"
+                                IsEnabled="{Binding Url, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                       <Separator />
                       <MenuItem Header="Add to library folder…"
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RequestAddToLibraryFolderCommand}"

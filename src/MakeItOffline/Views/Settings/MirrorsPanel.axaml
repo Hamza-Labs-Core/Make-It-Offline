@@ -1,0 +1,160 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MakeItOffline.Avalonia.ViewModels.Settings"
+             xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
+             x:Class="MakeItOffline.Avalonia.Views.Settings.MirrorsPanel"
+             x:DataType="vm:MirrorSettingsViewModel">
+
+    <!-- Mirrors (Invidious / Piped): rewrite YouTube URLs for browser playback or download fallback -->
+    <StackPanel Spacing="8">
+        <settings:SettingRow Title="Enable YouTube mirrors"
+                             Description="Use an Invidious, Piped, or custom frontend mirror for YouTube links. Non-YouTube sites (Vimeo, Twitch, SoundCloud, etc.) are never rewritten."
+                             Keywords="mirror invidious piped youtube frontend privacy alternative">
+            <ToggleSwitch AutomationProperties.Name="Enable YouTube mirrors" OnContent="" OffContent=""
+                          IsChecked="{Binding Enabled}"/>
+        </settings:SettingRow>
+
+        <StackPanel IsVisible="{Binding Enabled}">
+            <settings:SettingRow Classes="Nested" Title="Use mirror for &quot;Open in browser&quot;"
+                                 Description="Rewrites YouTube video, channel, and playlist links to the active mirror when opening them in your browser."
+                                 Keywords="mirror browser watch online open invidious piped">
+                <ToggleSwitch AutomationProperties.Name="Use mirror for Open in browser" OnContent="" OffContent=""
+                              IsChecked="{Binding UseMirrorForOpenInBrowser}"/>
+            </settings:SettingRow>
+
+            <settings:SettingRow Classes="Nested" Title="Use mirror as download fallback"
+                                 Description="If YouTube refuses or blocks a download or metadata check, retry using the active mirror URL."
+                                 Keywords="mirror fallback download blocked youtube retry invidious piped">
+                <ToggleSwitch AutomationProperties.Name="Use mirror as download fallback" OnContent="" OffContent=""
+                              IsChecked="{Binding UseMirrorFallbackForDownloads}"/>
+            </settings:SettingRow>
+        </StackPanel>
+
+        <settings:SettingRow Classes="Stacked" Title="Mirror instances"
+                             Description="Select the active mirror, test reachability and latency, or add your own self-hosted Invidious or Piped instance."
+                             Keywords="mirror instances list invidious piped yewtu latency health test add">
+            <StackPanel Spacing="8">
+                <TextBlock Text="No mirror instances configured yet. Add one below." Classes="Meta"
+                           IsVisible="{Binding !HasInstances}"/>
+
+                <ItemsControl x:Name="MirrorInstancesList" ItemsSource="{Binding Instances}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="vm:MirrorInstanceRow">
+                            <Border Classes="CardCompact" Margin="0,0,0,6">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                    <!-- Active selection radio -->
+                                    <RadioButton Grid.Column="0"
+                                                 GroupName="ActiveMirrorGroup"
+                                                 VerticalAlignment="Center"
+                                                 IsChecked="{Binding IsActive, Mode=OneWay}"
+                                                 AutomationProperties.Name="{Binding Name, StringFormat='Select {0} as active mirror'}"
+                                                 ToolTip.Tip="{Binding ActiveToolTip}"
+                                                 Command="{Binding $parent[ItemsControl].((vm:MirrorSettingsViewModel)DataContext).SelectActiveMirrorCommand}"
+                                                 CommandParameter="{Binding}"/>
+
+                                    <!-- Name, Kind badge, Base URL -->
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <Border Background="{DynamicResource PillBackgroundBrush}"
+                                                    CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding KindLabel}" FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding BaseUrl}" Classes="Meta"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+
+                                    <!-- Status/latency badge + Test + Remove -->
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <!-- Healthy badge -->
+                                        <Border Background="{DynamicResource PillBackgroundBrush}"
+                                                BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="1"
+                                                CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
+                                                IsVisible="{Binding IsHealthyBadge}"
+                                                ToolTip.Tip="{Binding StatusToolTip}">
+                                            <TextBlock Text="{Binding StatusBadgeText}" FontSize="11"
+                                                       Foreground="{DynamicResource SuccessBrush}"/>
+                                        </Border>
+                                        <!-- Unhealthy badge -->
+                                        <Border Background="{DynamicResource PillBackgroundBrush}"
+                                                BorderBrush="{DynamicResource ErrorBrush}" BorderThickness="1"
+                                                CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
+                                                IsVisible="{Binding IsUnhealthyBadge}"
+                                                ToolTip.Tip="{Binding StatusToolTip}">
+                                            <TextBlock Text="{Binding StatusBadgeText}" FontSize="11"
+                                                       Foreground="{DynamicResource ErrorBrush}"/>
+                                        </Border>
+                                        <!-- Untested / testing badge -->
+                                        <Border Background="{DynamicResource PillBackgroundBrush}"
+                                                CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
+                                                IsVisible="{Binding IsUntestedBadge}"
+                                                ToolTip.Tip="{Binding StatusToolTip}">
+                                            <TextBlock Text="{Binding StatusBadgeText}" FontSize="11"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </Border>
+
+                                        <Button Content="{Binding TestButtonText}" Classes="RowAction"
+                                                IsEnabled="{Binding IsNotTesting}"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='Test {0}'}"
+                                                ToolTip.Tip="{Binding TestToolTip}"
+                                                Command="{Binding $parent[ItemsControl].((vm:MirrorSettingsViewModel)DataContext).TestInstanceCommand}"
+                                                CommandParameter="{Binding}"/>
+
+                                        <Button Content="Remove" Classes="RowAction Danger"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}"
+                                                ToolTip.Tip="{Binding RemoveToolTip}"
+                                                Command="{Binding $parent[ItemsControl].((vm:MirrorSettingsViewModel)DataContext).RemoveInstanceCommand}"
+                                                CommandParameter="{Binding}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Inline add-instance form (no popup windows) -->
+                <Border x:Name="AddMirrorForm" Classes="CardCompact">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Add mirror instance" FontWeight="SemiBold" FontSize="13"/>
+                        <Grid ColumnDefinitions="*,140" ColumnSpacing="8">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding NewName}"
+                                     AutomationProperties.Name="Mirror name"
+                                     Watermark="Display name (e.g. Home Invidious)"/>
+                            <ComboBox Grid.Column="1"
+                                      HorizontalAlignment="Stretch"
+                                      AutomationProperties.Name="Mirror kind"
+                                      ItemsSource="{Binding KindOptions}"
+                                      SelectedItem="{Binding NewKind}"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding NewBaseUrl}"
+                                     AutomationProperties.Name="Mirror base URL"
+                                     Watermark="Base URL (e.g. https://yewtu.be)"/>
+                            <Button Grid.Column="1"
+                                    Content="Add"
+                                    Classes="PrimaryButton"
+                                    Padding="16,4"
+                                    AutomationProperties.Name="Add mirror instance"
+                                    Command="{Binding AddInstanceCommand}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding FormError}"
+                                   IsVisible="{Binding HasFormError}"
+                                   Foreground="{DynamicResource ErrorBrush}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding StatusMessage}"
+                           IsVisible="{Binding HasStatusMessage}"
+                           Classes="Meta"
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+        </settings:SettingRow>
+    </StackPanel>
+</UserControl>

@@ -1027,7 +1027,9 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("set", "Limit download speed", "on");
         await DoAsync("set", "Limit only between certain hours", "on");
         await DoAsync("set", "Use a proxy", "on");
+        await DoAsync("set", "Enable YouTube mirrors", "on");
         await LookAsync();
+        await DoAsync("set", "Enable YouTube mirrors", "off");
         await DoAsync("set", "Use a proxy", "off");
         await DoAsync("set", "Limit only between certain hours", "off");
         await DoAsync("set", "Limit download speed", "off");

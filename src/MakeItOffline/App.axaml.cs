@@ -268,7 +268,9 @@ public partial class App : Application
         services.AddSingleton<IVpnGatewayManager, VpnGatewayManager>();
         services.AddSingleton<IProtonVpnExportService, ProtonVpnExportService>();
         // Site logins (passwords in the OS secret store). DownloadService is built explicitly so that the login
-        // service, the VPN manager and the profiles all reach it.
+        // service, the VPN manager, mirrors and the profiles all reach it.
+        services.AddSingleton<IMirrorService>(sp => new MirrorService(
+            sp.GetRequiredService<Models.AppSettings>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton<ICredentialService>(sp => new CredentialService(
             sp.GetRequiredService<ISiteCredentialRepository>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton(sp => new DownloadService(
@@ -277,7 +279,8 @@ public partial class App : Application
             sp.GetRequiredService<ILoggerService>(),
             sp.GetRequiredService<ICredentialService>(),
             sp.GetRequiredService<IVpnGatewayManager>(),
-            sp.GetRequiredService<IProfileRepository>()));
+            sp.GetRequiredService<IProfileRepository>(),
+            sp.GetRequiredService<IMirrorService>()));
         services.AddSingleton<IThemeService, ThemeService>();
 
         // Duplicate warnings in Add Download: the library (by address and video ID), the queue and channel addresses
