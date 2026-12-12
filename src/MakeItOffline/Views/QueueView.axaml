@@ -437,7 +437,7 @@
                                                     <MenuItem Header="Open output folder"
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).ShowInFolderCommand}"
                                                              CommandParameter="{Binding}"
-                                                             IsVisible="{Binding CanOpenOutputFolder}"/>
+                                                             IsEnabled="{Binding CanOpenOutputFolder}"/>
                                                     <MenuItem Header="Show in library"
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).ShowInLibraryCommand}"
                                                              CommandParameter="{Binding}"
@@ -446,7 +446,7 @@
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).ShowDetailsCommand}"
                                                              CommandParameter="{Binding}"/>
                                                     <Separator />
-                                                    <MenuItem Header="Remove from queue"
+                                                    <MenuItem Header="Remove"
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).RemoveCommand}"
                                                              CommandParameter="{Binding QueueId}"/>
                                                 </ContextMenu>
