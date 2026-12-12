@@ -381,6 +381,19 @@ public partial class DownloadRulesViewModel : ViewModelBase
     /// <summary>Loads the rules the first time the tab is shown; later calls wait for that same load.</summary>
     public Task EnsureLoadedAsync() => _firstLoad ??= LoadAsync();
 
+    /// <summary>Clears any open editor or test result and reloads all rules from the active database.</summary>
+    internal Task ReloadDatabaseAsync()
+    {
+        IsEditorOpen = false;
+        EditingRule = null;
+        PendingDelete = null;
+        ValidationMessage = string.Empty;
+        TestResult = string.Empty;
+        TestMatches.Clear();
+        IsLoaded = false;
+        return _firstLoad = LoadAsync();
+    }
+
     /// <summary>Reloads the rules and the channels and playlists to choose from.</summary>
     [RelayCommand]
     private async Task LoadAsync()

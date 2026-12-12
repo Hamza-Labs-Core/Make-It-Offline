@@ -142,6 +142,20 @@ public sealed class CoverageTests(AppFixture app)
         return Regex.Match(binding ?? string.Empty, @"^\{Binding\s+!?(?:Path=)?[^,}]*?(\w+)\W*(?:,|\})").Groups[1].Value;
     }
 
+    private static readonly IReadOnlyDictionary<string, string> EnglishCatalog =
+        MakeItOffline.Avalonia.Services.LocalizationService.LoadCatalog("en");
+
+    private static string? ResolveLocalizedLabel(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return raw;
+
+        var match = Regex.Match(raw, @"^\{DynamicResource\s+Loc\.([^}\s]+)\}$");
+        return match.Success && EnglishCatalog.TryGetValue(match.Groups[1].Value, out var text)
+            ? text
+            : raw;
+    }
+
     private static HashSet<string> GetLabels(XElement element)
     {
         string[] names = ["AutomationProperties.Name", "Content", "Header", "ToolTip.Tip", "Watermark", "PlaceholderText"];
@@ -155,6 +169,7 @@ public sealed class CoverageTests(AppFixture app)
             : parts.SelectMany(p => p.Descendants()).Where(e => e.Name.LocalName == "TextBlock").Select(e => (string?)e.Attribute("Text"));
 
         return own.Concat(inside)
+            .Select(ResolveLocalizedLabel)
             .Where(l => !string.IsNullOrWhiteSpace(l) && !l.StartsWith('{'))
             .Select(l => Normalize(l!))
             .ToHashSet();

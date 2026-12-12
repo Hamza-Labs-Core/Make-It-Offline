@@ -230,8 +230,14 @@ public partial class App : Application
 
         // Register DbContext Factory for thread-safe database access
         // Each repository creates its own short-lived DbContext per operation
-        services.AddDbContextFactory<MakeItOfflineDbContext>(options =>
-            options.UseSqlite($"Data Source={MakeItOfflineDbContext.GetDatabasePath()}"));
+        services.AddSingleton(sp => new DatabaseProfileService(AppPaths.DatabaseRegistryPath,
+            AppPaths.DefaultDatabasePath, sp.GetRequiredService<ILoggerService>(),
+            getSettings: () => sp.GetRequiredService<Models.AppSettings>()));
+        services.AddSingleton<IDatabaseProfileService>(sp => sp.GetRequiredService<DatabaseProfileService>());
+        services.AddSingleton<IDbContextFactory<MakeItOfflineDbContext>>(sp => sp.GetRequiredService<DatabaseProfileService>());
+
+        // Import services that inject a context directly also need a fresh context after a switch.
+        services.AddTransient(sp => sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>().CreateDbContext());
 
         // Register Repositories as Singleton (they use DbContextFactory internally)
         services.AddSingleton<IChannelRepository, ChannelRepository>();
@@ -257,7 +263,7 @@ public partial class App : Application
 
         // Register other services
         services.AddSingleton<ILoggerService, LoggerService>();
-        services.AddSingleton<DatabaseService>();
+        services.AddTransient<DatabaseService>();
         services.AddSingleton<IBackupService>(sp => new BackupService(
             sp.GetRequiredService<Models.AppSettings>(), sp.GetRequiredService<ILoggerService>()));
         // Export Data / Import Data: one format with channel folders, extra addresses, library folders, rules and
@@ -276,7 +282,9 @@ public partial class App : Application
         services.AddSingleton<IVpnGatewayManager, VpnGatewayManager>();
         services.AddSingleton<IProtonVpnExportService, ProtonVpnExportService>();
         // Site logins (passwords in the OS secret store). DownloadService is built explicitly so that the login
-        // service, the VPN manager and the profiles all reach it.
+        // service, the VPN manager, mirrors and the profiles all reach it.
+        services.AddSingleton<IMirrorService>(sp => new MirrorService(
+            sp.GetRequiredService<Models.AppSettings>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton<ICredentialService>(sp => new CredentialService(
             sp.GetRequiredService<ISiteCredentialRepository>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton(sp => new DownloadService(
@@ -285,7 +293,8 @@ public partial class App : Application
             sp.GetRequiredService<ILoggerService>(),
             sp.GetRequiredService<ICredentialService>(),
             sp.GetRequiredService<IVpnGatewayManager>(),
-            sp.GetRequiredService<IProfileRepository>()));
+            sp.GetRequiredService<IProfileRepository>(),
+            sp.GetRequiredService<IMirrorService>()));
         services.AddSingleton<IThemeService, ThemeService>();
 
         // Duplicate warnings in Add Download: the library (by address and video ID), the queue and channel addresses
@@ -293,6 +302,13 @@ public partial class App : Application
         services.AddSingleton(sp => new LibraryDuplicateFinder(
             sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), sp.GetRequiredService<IHashService>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton<ISplitMediaTool>(sp => new FfmpegSplitMediaTool(sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<IHoverPreviewFrameExtractor>(sp => new FfmpegHoverPreviewFrameExtractor(
+            sp.GetRequiredService<ISplitMediaTool>(),
+            sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<IHoverPreviewService>(sp => new HoverPreviewService(
+            sp.GetRequiredService<Models.AppSettings>(),
+            sp.GetRequiredService<IHoverPreviewFrameExtractor>(),
+            sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton(sp => new SplitDownloadRepairService(
             sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(),
             sp.GetRequiredService<Models.AppSettings>(),

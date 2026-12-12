@@ -86,6 +86,7 @@ public sealed class MetadataRefreshService : IMetadataRefreshService
 
     public async Task<MetadataRefreshResult> RefreshAsync(IReadOnlyList<int> videoIds, string title, CancellationToken cancellationToken = default)
     {
+        using var activity = new LibraryActivity();
         _logger.LogInformation("Metadata refresh started: {Title}, Videos={Count}", title, videoIds.Count);
         var log = _operationLog($"Refresh metadata: {title}");
         var lines = new List<string>();

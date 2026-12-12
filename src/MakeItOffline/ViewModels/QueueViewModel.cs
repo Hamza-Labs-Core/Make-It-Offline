@@ -270,6 +270,8 @@ public partial class QueueViewModel : ViewModelBase
     public ScrollBarVisibility TerminalHorizontalScrollBarVisibility =>
         WrapTerminalOutput ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
 
+    private readonly IMirrorService? _mirrorService;
+
     public QueueViewModel(
         IDownloadQueueManager queueManager,
         ILoggerService logger,
@@ -277,7 +279,8 @@ public partial class QueueViewModel : ViewModelBase
         IPlaylistInfoService? playlistInfoService = null,
         IDuplicateDetectionService? duplicateDetectionService = null,
         AppSettings? settings = null,
-        ProfilesService? profilesService = null)
+        ProfilesService? profilesService = null,
+        IMirrorService? mirrorService = null)
     {
         _profilesService = profilesService;
         _queueManager = queueManager;
@@ -287,6 +290,7 @@ public partial class QueueViewModel : ViewModelBase
         _playlistInfoService = playlistInfoService;
         _duplicateDetectionService = duplicateDetectionService;
         _settings = settings;
+        _mirrorService = mirrorService ?? (settings != null ? new MirrorService(settings, logger) : null);
         _queueItems = _queueManager.QueueItems;
         _maxConcurrentDownloads = _queueManager.MaxConcurrentDownloads;
 
@@ -1039,7 +1043,7 @@ public partial class QueueViewModel : ViewModelBase
     {
         if (item == null)
             return null;
-        var video = await VideoRepository().GetByUrlAsync(item.Url);
+        var video = item.SkipLibrary ? null : await VideoRepository().GetByUrlAsync(item.Url);
         var path = !string.IsNullOrWhiteSpace(item.FilePath) && System.IO.File.Exists(item.FilePath) ? item.FilePath : video?.FilePath;
         if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
         {
@@ -1081,17 +1085,23 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private void ShowInLibrary(DownloadItem? item)
     {
-        if (item == null || string.IsNullOrWhiteSpace(item.Title))
+        if (item == null || item.SkipLibrary || string.IsNullOrWhiteSpace(item.Title))
             return;
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ShowDownloadInLibrary", item.QueueId });
         ShowInLibraryRequested?.Invoke(item.Title);
     }
 
-    /// <summary>Opens the download's web page in the default browser.</summary>
+    /// <summary>Opens the download's web page in the default browser (via mirror when enabled).</summary>
     [RelayCommand]
     private void OpenUrl(DownloadItem? item)
     {
-        if (item == null || !Uri.TryCreate(item.Url, UriKind.Absolute, out var uri) ||
+        if (item == null || string.IsNullOrWhiteSpace(item.Url))
+        {
+            return;
+        }
+
+        var resolvedUrl = _mirrorService?.ResolveBrowserUrl(item.Url) ?? item.Url;
+        if (!Uri.TryCreate(resolvedUrl, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https"))
         {
             return;
@@ -1100,7 +1110,7 @@ public partial class QueueViewModel : ViewModelBase
         try
         {
             SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
-            _logger.LogInformation("Opened download URL in browser: {Url}", uri.AbsoluteUri);
+            _logger.LogInformation("Opened download URL in browser: {Url} (Original: {OriginalUrl})", uri.AbsoluteUri, item.Url);
         }
         catch (Exception ex)
         {
@@ -1409,6 +1419,14 @@ public partial class QueueViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(AvailableVpnRoutes));
         SelectedVpnRoute = VpnRoutes.Default;
+    }
+
+    internal async Task ReloadDatabaseAsync()
+    {
+        SelectedItem = null;
+        RefreshErrorEntries();
+        await UpdateStatisticsAsync();
+        await (ProfileChoicesLoaded = LoadProfileChoicesAsync());
     }
 
     private async Task LoadProfileChoicesAsync()

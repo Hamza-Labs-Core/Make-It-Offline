@@ -71,6 +71,7 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
 
     public async Task<ChannelCheckRun> CheckChannelAsync(int channelId, CheckTrigger trigger, CancellationToken cancellationToken)
     {
+        using var activity = new LibraryActivity();
         cancellationToken.ThrowIfCancellationRequested();
         var channel = await _subscriptions.GetChannelByIdAsync(channelId).ConfigureAwait(false);
         var name = channel?.Name ?? $"channel {channelId}";
@@ -98,6 +99,7 @@ public sealed class ChannelCheckRunner : IChannelCheckRunner
 
     public async Task<ChannelCheckRun> CheckPlaylistAsync(int playlistId, CheckTrigger trigger, CancellationToken cancellationToken)
     {
+        using var activity = new LibraryActivity();
         cancellationToken.ThrowIfCancellationRequested();
         var playlist = await _subscriptions.GetPlaylistByIdAsync(playlistId).ConfigureAwait(false);
         var name = playlist?.Name ?? $"playlist {playlistId}";

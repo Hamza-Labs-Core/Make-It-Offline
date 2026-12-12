@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MakeItOffline.Avalonia.Models;
 
 namespace MakeItOffline.Avalonia.Services;
@@ -22,14 +24,16 @@ public interface ILocalizationService
     void SetLanguage(string code);
 }
 
-/// <summary>Updates the application's merged resources on the UI thread. Settings autosave handles persistence.</summary>
-public sealed class LocalizationService : ILocalizationService
+/// <summary>Updates the application's merged resources on the UI thread and persists runtime language changes.</summary>
+public sealed class LocalizationService : ILocalizationService, IDisposable
 {
     private readonly AppSettings _settings;
+    private readonly SettingsService? _settingsService;
     private readonly ILoggerService _logger;
     private readonly IReadOnlyDictionary<string, string> _english = LoadCatalog("en");
     private IReadOnlyDictionary<string, string> _strings;
     private InterfaceLanguage _language;
+    private bool _disposed;
 
     public IReadOnlyList<InterfaceLanguage> AvailableLanguages { get; } =
     [
@@ -40,19 +44,21 @@ public sealed class LocalizationService : ILocalizationService
         new("de", "Deutsch")
     ];
 
-    public LocalizationService(AppSettings settings, ILoggerService logger)
+    public LocalizationService(AppSettings settings, ILoggerService logger, SettingsService? settingsService = null)
     {
         _settings = settings;
         _logger = logger;
-        _language = AvailableLanguages[0];
-        _strings = _english;
+        _settingsService = settingsService;
+        _language = ResolveLanguage(settings.Language, logUnknown: true);
+        _strings = _language.Code == "en" ? _english : LoadCatalog(_language.Code);
         ApplyResources();
-        SetLanguage(settings.Language);
-        settings.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(AppSettings.Language) && settings.Language != CurrentLanguage)
-                SetLanguage(settings.Language);
-        };
+        if (!string.Equals(_settings.Language, _language.Code, StringComparison.Ordinal))
+            _settings.Language = _language.Code;
+
+        _logger.LogInformation("Interface language initialized: Language={Language}, RTL={IsRightToLeft}",
+            _language.Code, _language.IsRightToLeft);
+
+        _settings.PropertyChanged += OnSettingsPropertyChanged;
     }
 
     public string CurrentLanguage => _language.Code;
@@ -64,8 +70,45 @@ public sealed class LocalizationService : ILocalizationService
 
     public void SetLanguage(string code)
     {
-        var next = AvailableLanguages.FirstOrDefault(l => string.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase))
-                   ?? AvailableLanguages[0];
+        if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => SetLanguage(code));
+            return;
+        }
+
+        ApplyLanguageCore(code, persist: true);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _settings.PropertyChanged -= OnSettingsPropertyChanged;
+    }
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is not (nameof(AppSettings.Language) or null or ""))
+            return;
+
+        var target = _settings.Language;
+        if (string.Equals(target, CurrentLanguage, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ApplyLanguageCore(target, persist: false));
+        }
+        else
+        {
+            ApplyLanguageCore(target, persist: false);
+        }
+    }
+
+    private void ApplyLanguageCore(string? code, bool persist)
+    {
+        var next = ResolveLanguage(code, logUnknown: true);
         var previous = CurrentLanguage;
         if (previous != next.Code)
         {
@@ -74,12 +117,31 @@ public sealed class LocalizationService : ILocalizationService
             ApplyResources();
         }
 
-        _settings.Language = next.Code;
+        if (!string.Equals(_settings.Language, next.Code, StringComparison.Ordinal))
+            _settings.Language = next.Code;
+
         if (previous == next.Code)
             return;
 
+        if (persist)
+            _settingsService?.SaveSettings();
+
         _logger.LogInformation("Interface language changed from {PreviousLanguage} to {Language}", previous, next.Code);
         LanguageChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private InterfaceLanguage ResolveLanguage(string? code, bool logUnknown)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return AvailableLanguages[0];
+
+        var match = AvailableLanguages.FirstOrDefault(l => string.Equals(l.Code, code.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+            return match;
+
+        if (logUnknown)
+            _logger.LogWarning("Unknown interface language '{Code}'; falling back to 'en'", code);
+        return AvailableLanguages[0];
     }
 
     private void ApplyResources()

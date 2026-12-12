@@ -43,10 +43,20 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly INotificationService? _notificationService;
     private readonly IVpnGatewayManager? _vpnGatewayManager;
     private readonly IProtonVpnExportService? _protonVpnExportService;
+    private readonly IMirrorService _mirrorService;
     private readonly ProfilesService _profilesService;
     private readonly ViewModels.Settings.DownloadProfilesViewModel _downloadProfiles;
     private AppUpdateCheckResult? _latestAppUpdateCheck;
     private IThemeService? _themeService;
+    private Action? _detachDatabaseSwitched;
+
+    internal void DetachDatabaseProfileEvents()
+    {
+        _detachDatabaseSwitched?.Invoke();
+        _detachDatabaseSwitched = null;
+        if (_localization != null)
+            _localization.LanguageChanged -= OnLocalizationLanguageChanged;
+    }
 
     [ObservableProperty]
     private string _title = "Make-It-Offline";
@@ -92,6 +102,9 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isAddDownloadDialogOpen = false;
+
+    [ObservableProperty] private bool _skipLibrary;
+    [ObservableProperty] private string? _saveFolder;
 
     [ObservableProperty]
     private bool _isSettingsWindowOpen = false;
@@ -496,29 +509,41 @@ public partial class MainWindowViewModel : ViewModelBase
         get => AvailableLanguages.FirstOrDefault(language => language.Code == _localization?.CurrentLanguage);
         set
         {
-            if (value != null)
-                _localization?.SetLanguage(value.Code);
+            if (value != null && _localization != null)
+            {
+                _localization.SetLanguage(value.Code);
+                _settingsService.SaveSettings();
+            }
         }
     }
 
     internal void InitializeLocalization(ILocalizationService localization)
     {
+        if (_localization != null)
+            _localization.LanguageChanged -= OnLocalizationLanguageChanged;
+
         _localization = localization;
         OnPropertyChanged(nameof(AvailableLanguages));
-        ApplyLanguage();
-        localization.LanguageChanged += (_, _) => ApplyLanguage();
+        ApplyLanguage(_localization);
+        _localization.LanguageChanged += OnLocalizationLanguageChanged;
+    }
 
-        void ApplyLanguage()
-        {
-            OnPropertyChanged(nameof(SelectedLanguage));
-            SettingsScreen.ApplyLanguage(localization);
-            _libraryViewModel.Filters.FiltersLabel = localization["Action.Filters"];
-        }
+    private void OnLocalizationLanguageChanged(object? sender, EventArgs e)
+    {
+        if (_localization != null)
+            ApplyLanguage(_localization);
+    }
+
+    private void ApplyLanguage(ILocalizationService localization)
+    {
+        OnPropertyChanged(nameof(SelectedLanguage));
+        SettingsScreen.ApplyLanguage(localization);
+        _libraryViewModel.Filters.FiltersLabel = localization["Action.Filters"];
     }
 
     private ViewModels.Settings.SettingsViewModel CreateSettingsScreen()
     {
-        var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync);
+        var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync, mirrorService: _mirrorService);
         screen.WasReset += OnSettingsWereReset;
         return screen;
     }
@@ -528,6 +553,8 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         await _settingsService.SaveSettingsAsync(settings);
         RecreateDownloadService();
+        _libraryViewModel?.NotifyMirrorSettingsChanged();
+        _subscriptionsViewModel?.NotifyMirrorSettingsChanged();
     }
 
     /// <summary>A reset can change the theme; show and apply the one the settings now have.</summary>
@@ -537,6 +564,12 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == Settings.Theme) ?? SelectedTheme;
             ApplyLayoutFromSettings(save: false);
+        }
+
+        if (section is null or Models.SettingsSection.Network)
+        {
+            _libraryViewModel?.NotifyMirrorSettingsChanged();
+            _subscriptionsViewModel?.NotifyMirrorSettingsChanged();
         }
     }
 
@@ -621,7 +654,9 @@ public partial class MainWindowViewModel : ViewModelBase
         IProtonVpnExportService? protonVpnExportService = null,
         ProfilesService? profilesService = null,
         ScheduledDownloadViewModel? schedules = null,
-        IBackupService? backupService = null)
+        IBackupService? backupService = null,
+        IMirrorService? mirrorService = null,
+        ILocalizationService? localizationService = null)
         : this(
             contextFactory,
             videoRepository,
@@ -637,7 +672,8 @@ public partial class MainWindowViewModel : ViewModelBase
             protonVpnExportService: protonVpnExportService,
             profilesService: profilesService,
             schedules: schedules,
-            backupService: backupService)
+            backupService: backupService,
+            mirrorService: mirrorService)
     {
     }
 
@@ -656,7 +692,9 @@ public partial class MainWindowViewModel : ViewModelBase
         IProtonVpnExportService? protonVpnExportService = null,
         ProfilesService? profilesService = null,
         ScheduledDownloadViewModel? schedules = null,
-        IBackupService? backupService = null)
+        IBackupService? backupService = null,
+        IMirrorService? mirrorService = null,
+        ILocalizationService? localizationService = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _profilesService = profilesService ?? new ProfilesService(new ProfileRepository(contextFactory));
@@ -673,11 +711,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Load settings
         Settings = _settingsService.Settings;
+        _mirrorService = mirrorService ?? new MirrorService(() => Settings, _logger);
         AppVersion = _appUpdateService?.GetCurrentVersion() ?? AppUpdateService.GetInformationalAppVersion();
         SyncStagedAppUpdateState();
 
         // Initialize download service
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager, mirrorService: _mirrorService);
 
         // Backups part of Settings
         var backups = backupService ?? new BackupService(Settings, _logger);
@@ -707,11 +746,19 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
+            settings: Settings,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
-            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>());
+            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>(),
+            hoverPreviewService: App.ServiceProvider?.GetService<IHoverPreviewService>(),
+            mirrorService: _mirrorService);
+
+        if ((localizationService ?? App.ServiceProvider?.GetService<ILocalizationService>()) is { } initialLocalization)
+            InitializeLocalization(initialLocalization);
 
         // Initialize subscriptions view model
-        var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
+        // Share subscription updates with scheduled and startup checks.
+        var subscriptionService = App.ServiceProvider?.GetService<ISubscriptionService>()
+            ?? new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _pollingService = pollingService;
         _scheduledDownloadViewModel = schedules;
@@ -720,7 +767,10 @@ public partial class MainWindowViewModel : ViewModelBase
         _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules,
             profilesService: _profilesService,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
-            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>());
+            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>(),
+            queue: downloadQueueManager,
+            settingsService: _settingsService,
+            mirrorService: _mirrorService);
         _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
         HookAutoDelete();
 
@@ -733,7 +783,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger, Settings);
         _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService,
             duplicateDetectionService: App.ServiceProvider?.GetService<IDuplicateDetectionService>(), settings: Settings,
-            profilesService: _profilesService);
+            profilesService: _profilesService, mirrorService: _mirrorService);
         _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
         InitializeDataTransfer(contextFactory, backups);
 
@@ -743,6 +793,68 @@ public partial class MainWindowViewModel : ViewModelBase
         var importCoordinator = new TartubeImportCoordinator(importService, settingsService: _settingsService);
         _backgroundImportService = new BackgroundImportService(importCoordinator);
         _backgroundImportService.ImportCompleted += OnImportCompleted;
+
+        if (contextFactory is DatabaseProfileService profiles)
+        {
+            var databases = new DatabaseProfilesViewModel(profiles, _logger);
+            SettingsScreen.Databases = databases;
+            profiles.Queue = downloadQueueManager as DownloadQueueManager;
+            profiles.IsBusy = () => !databases.Reloaded.IsCompleted || downloadQueueManager.ActiveDownloadCount > 0
+                || _libraryViewModel.IsLoading
+                || _subscriptionsViewModel.IsCheckingInProgress
+                || _subscriptionsViewModel.IsCheckingChannel || _subscriptionsViewModel.IsCheckingPlaylist
+                || _subscriptionsViewModel.IsCheckingSubscriptions || _backgroundImportService.IsImporting
+                || _subscriptionsViewModel.IsAddingMany || _subscriptionsViewModel.IsMovingVideos
+                || Storage.IsBusy || DatabaseMaintenance.IsBusy || SearchIndex.IsBusy || Backups.IsBusy || DataTransfer.IsBusy;
+            EventHandler onSwitched = (_, _) => databases.Reloaded = ReloadDatabaseAsync();
+            profiles.DatabaseSwitched += onSwitched;
+            _detachDatabaseSwitched = () => profiles.DatabaseSwitched -= onSwitched;
+
+            async Task ReloadDatabaseAsync()
+            {
+                if (global::Avalonia.Application.Current != null && !Dispatcher.UIThread.CheckAccess())
+                {
+                    await Dispatcher.UIThread.InvokeAsync(ReloadDatabaseAsync);
+                    return;
+                }
+
+                var active = profiles.GetActiveProfile();
+                _logger.LogInformation("Reloading UI for switched database {ProfileId} ({Name}) at {Path}",
+                    active.Id, active.Name, active.DatabasePath);
+                try
+                {
+                    importService.ChangeDatabase(contextFactory.CreateDbContext());
+                    Storage.Candidates.Clear();
+                    Storage.PreviewGroups.Clear();
+                    Storage.Totals = null;
+                    Storage.IsConfirmingDelete = false;
+                    Storage.PreviewText = Storage.StatusText = null;
+                    SearchIndex.StatusText = DatabaseMaintenance.StatusText = null;
+                    Backups.StatusText = null;
+                    Backups.Refresh();
+                    await _profilesService.InitializeDefaultProfilesAsync();
+                    await Task.WhenAll(
+                        _libraryViewModel.ReloadDatabaseAsync(),
+                        _subscriptionsViewModel.ReloadDatabaseAsync(),
+                        _subscriptionsViewModel.Rules?.ReloadDatabaseAsync() ?? Task.CompletedTask,
+                        _queueViewModel.ReloadDatabaseAsync(),
+                        Storage.ReloadDatabaseAsync(),
+                        ProfileChoicesLoaded = LoadProfileChoicesAsync(),
+                        _downloadProfiles.LoadAsync(),
+                        SiteLogins.LoadAsync(),
+                        RefreshProtonServerSummaryAsync(),
+                        _scheduledDownloadViewModel?.ReloadDatabaseAsync() ?? Task.CompletedTask);
+                    if (profiles.Queue != null)
+                        await profiles.Queue.ReloadPersistedQueueAsync();
+                    _logger.LogInformation("Finished reloading UI for database {ProfileId}", active.Id);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to reload UI after switching to database {ProfileId}", active.Id);
+                    throw;
+                }
+            }
+        }
 
         // Initialize status bar
         _backgroundJobService = backgroundJobService;
@@ -787,7 +899,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _downloadProfiles = new ViewModels.Settings.DownloadProfilesViewModel(_profilesService);
 
         // Initialize download service with default settings
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger);
+        _mirrorService = new MirrorService(() => Settings, _logger);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, mirrorService: _mirrorService);
 
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
@@ -801,8 +914,10 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
+            settings: Settings,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
-            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>());
+            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>(),
+            hoverPreviewService: App.ServiceProvider?.GetService<IHoverPreviewService>());
 
         // Initialize subscriptions view model
         var channelRepo = new Data.Repositories.ChannelRepository(_contextFactory);
@@ -1005,7 +1120,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private void RecreateDownloadService()
     {
         // Recreate download service with updated settings
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager, mirrorService: _mirrorService);
     }
 
     /// <summary>
@@ -1084,6 +1199,8 @@ public partial class MainWindowViewModel : ViewModelBase
         ProfileChoicesLoaded = LoadProfileChoicesAsync();
         AvailableVideoFormats.Clear();
         FormatListStatus = null;
+        SkipLibrary = false;
+        SaveFolder = DownloadService.AppDownloadFolder(Settings);
         IsAddDownloadDialogOpen = true;
         NewDownloadUrl = url?.Trim() ?? string.Empty;
     }
@@ -1172,13 +1289,15 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             var url = NewDownloadUrl.Trim();
             var profile = SelectedProfile ?? ProfileChoice.UseSettings;
+            var skipLibrary = SkipLibrary;
+            var saveFolder = SaveFolder;
             IsAddDownloadDialogOpen = false;
             NewDownloadUrl = string.Empty;
             ClipStartTime = string.Empty;
             ClipEndTime = string.Empty;
 
             // Already in the library or queue: the queue's dialog asks Download anyway / Skip / Open folder
-            if (downloadSections == null &&
+            if (!skipLibrary && downloadSections == null &&
                 _queueViewModel != null &&
                 await _queueViewModel.WarnIfDuplicateAsync(url, SelectedVpnRoute, profile.Id))
             {
@@ -1189,7 +1308,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
             try
             {
-                if (downloadSections != null)
+                if (skipLibrary || (!string.IsNullOrWhiteSpace(saveFolder) && saveFolder != DownloadService.AppDownloadFolder(Settings)))
+                {
+                    await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute),
+                        profile.Id, downloadSections, skipLibrary, saveFolder);
+                }
+                else if (downloadSections != null)
                 {
                     await _downloadQueueManager.AddToQueueAsync(url, DownloadPriority.Normal, VpnRoutes.Selection(SelectedVpnRoute), profile.Id, downloadSections);
                 }
@@ -1220,6 +1344,8 @@ public partial class MainWindowViewModel : ViewModelBase
             VpnRoute = VpnRoutes.Selection(SelectedVpnRoute),
             ProfileId = SelectedProfile?.Id,
             DownloadSections = downloadSections,
+            SkipLibrary = SkipLibrary,
+            SaveFolder = SaveFolder,
             Title = "Fetching video info...",
             Status = DownloadStatus.Queued,
             ProgressInfo = "Fetching info..."

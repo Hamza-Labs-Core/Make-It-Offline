@@ -40,6 +40,11 @@ public sealed record SponsorBlockCategory(string Id, string Label)
 /// </summary>
 public class DownloadSettings
 {
+    public string? ExternalDownloader { get; set; }
+    public string? ExternalDownloaderArgs { get; set; }
+    public string? Aria2Path { get; set; }
+    public string? StreamlinkPath { get; set; }
+
     /// <summary>
     /// Browser to extract cookies from for authentication.
     /// Helps bypass YouTube's "Sign in to confirm you're not a bot" detection.
@@ -214,6 +219,10 @@ public class DownloadSettings
     {
         return new DownloadSettings
         {
+            ExternalDownloader = ExternalDownloader,
+            ExternalDownloaderArgs = ExternalDownloaderArgs,
+            Aria2Path = Aria2Path,
+            StreamlinkPath = StreamlinkPath,
             CookiesFromBrowser = CookiesFromBrowser,
             BrowserProfile = BrowserProfile,
             WriteThumbnail = WriteThumbnail,

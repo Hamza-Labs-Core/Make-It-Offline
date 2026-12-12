@@ -102,12 +102,12 @@
                     <sections:SubscriptionsSection/>
                 </settings:SettingsPage>
                 <settings:SettingsPage Section="Network" Title="{DynamicResource Loc.Settings.Network}"
-                                       Description="Signing in with browser cookies, the speed limit, a proxy, and Proton VPN."
+                                       Description="Signing in with browser cookies, the speed limit, a proxy, Proton VPN, and YouTube mirrors."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:NetworkSection/>
                 </settings:SettingsPage>
                 <settings:SettingsPage Section="Library" Title="{DynamicResource Loc.Settings.Library}"
-                                       Description="Export the library, find its data, and keep backups of it."
+                                       Description="Switch databases, transfer your library, and manage backups and storage."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:LibrarySection/>
                 </settings:SettingsPage>

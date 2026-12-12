@@ -94,6 +94,19 @@ public partial class Channel : ObservableObject
     [NotMapped]
     public int VideoCount { get; set; }
 
+    [ObservableProperty]
+    [property: NotMapped]
+    private bool _isCheckedForRun;
+
+    [NotMapped]
+    public int PendingDownloadCount { get; set; }
+
+    [NotMapped]
+    public bool HasPendingDownloads => PendingDownloadCount > 0;
+
+    [NotMapped]
+    public string PendingDownloadsText => $"{PendingDownloadCount:N0} to download";
+
     /// <summary>"Profile: 720p" when downloads use a profile (needs <see cref="DownloadProfile"/> loaded), else empty.</summary>
     [NotMapped]
     public string ProfileDisplay => DownloadProfile == null ? string.Empty : $"Profile: {DownloadProfile.Name}";

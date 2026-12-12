@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace MakeItOffline.Avalonia.Models;
@@ -9,6 +10,8 @@ namespace MakeItOffline.Avalonia.Models;
 /// </summary>
 public partial class AppSettings : ObservableObject
 {
+    public List<SubscriptionCheckProfile> SubscriptionCheckProfiles { get; set; } = [];
+
     /// <summary>
     /// Take over all values of other settings. Everyone who holds this object sees the new values.
     /// </summary>
@@ -214,6 +217,12 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty]
     private ProxySettings _proxy = new ProxySettings();
 
+    /// <summary>
+    /// Invidious, Piped, and custom YouTube mirror settings
+    /// </summary>
+    [ObservableProperty]
+    private MirrorSettings _mirror = new MirrorSettings();
+
     [ObservableProperty]
     private string _vpnGateways = string.Empty;
 
@@ -312,4 +321,18 @@ public partial class AppSettings : ObservableObject
     /// <summary>Ask for confirmation before clearing all items from the download queue.</summary>
     [ObservableProperty]
     private bool _confirmBeforeClearQueue = true;
+
+    /// <summary>
+    /// When true, the Library loads videos incrementally in continuous virtualized scroll mode
+    /// instead of using Prev/Next page buttons. Defaults to false for backward compatibility.
+    /// </summary>
+    [ObservableProperty]
+    private bool _continuousScrollMode = false;
+
+    /// <summary>
+    /// When true, hovering over a downloaded local video's thumbnail cycles through cached preview frames.
+    /// Defaults to true.
+    /// </summary>
+    [ObservableProperty]
+    private bool _enableHoverPreview = true;
 }

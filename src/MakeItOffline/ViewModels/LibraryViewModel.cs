@@ -259,6 +259,22 @@ public partial class LibraryViewModel : ViewModelBase
     private readonly IBatchOperationService? _batchOperationService;
     private readonly IVideoStateService _videoStateService;
     private readonly AppSettings? _settings;
+    private readonly IHoverPreviewService? _hoverPreviewService;
+
+    /// <summary>Service providing lightweight debounced video hover previews for downloaded local files.</summary>
+    public IHoverPreviewService HoverPreviewService =>
+        _hoverPreviewService
+        ?? App.ServiceProvider?.GetService<IHoverPreviewService>()
+        ?? (_fallbackHoverPreviewService ??= new HoverPreviewService(CurrentSettings ?? new AppSettings(), logger: _logger));
+
+    private IHoverPreviewService? _fallbackHoverPreviewService;
+
+    private readonly IMirrorService? _mirrorService;
+
+    /// <summary>True when at least one valid enabled mirror is configured (for "Open via mirror" menu items).</summary>
+    public bool HasConfiguredMirror => _mirrorService?.HasConfiguredMirror ?? false;
+
+    public void NotifyMirrorSettingsChanged() => OnPropertyChanged(nameof(HasConfiguredMirror));
 
     public LibraryViewModel() : this(null, null, null, null)
     {
@@ -272,13 +288,19 @@ public partial class LibraryViewModel : ViewModelBase
         IFolderRepository? folderRepository = null,
         IVideoStateService? videoStateService = null,
         ITagRepository? tagRepository = null,
-        ICollectionRepository? collectionRepository = null)
+        ICollectionRepository? collectionRepository = null,
+        IHoverPreviewService? hoverPreviewService = null,
+        IMirrorService? mirrorService = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
         _contextFactory = contextFactory ?? new SimpleDbContextFactory();
         _videoRepository = videoRepository ?? new VideoRepository(_contextFactory);
         _videoStateService = videoStateService ?? new VideoStateService(_contextFactory);
         _settings = settings;
+        _hoverPreviewService = hoverPreviewService;
+        _mirrorService = mirrorService
+            ?? (settings != null ? new MirrorService(settings, _logger) : App.ServiceProvider?.GetService<IMirrorService>());
+        InitializeContinuousScroll();
 
         // Library folders: the tree in the sidebar, which loads itself
         folderRepository ??= new FolderRepository(_contextFactory);
@@ -320,6 +342,26 @@ public partial class LibraryViewModel : ViewModelBase
         Videos.CollectionChanged += (_, _) => NotifyUiRedesignStateChanged();
 
         _ = InitializeAsync();
+    }
+
+    internal async Task ReloadDatabaseAsync()
+    {
+        IsRepairSplitTabOpen = false;
+        SplitDownloadRepair = null;
+        SelectedVideos.Clear();
+        SelectedVideo = null;
+        ChangeSource(() =>
+        {
+            PlaylistFilter = null;
+            SelectedChannel = null;
+            ClearLibraryFolder();
+            SelectedTagFilter = null;
+            SelectedCollection = null;
+        });
+        await InitializeAsync();
+        if (FolderTreeViewModel != null)
+            await FolderTreeViewModel.LoadFoldersCommand.ExecuteAsync(null);
+        await RefreshSystemViewCountsAsync();
     }
 
     private async Task InitializeAsync()
@@ -604,19 +646,21 @@ public partial class LibraryViewModel : ViewModelBase
 
     private async Task LoadPageAsync(int page)
     {
+        var effectivePage = ContinuousScrollMode ? 1 : page;
         if (IsLoading)
         {
             // Load again with the newest filters when the current load is done
-            _pendingPage = page;
+            _pendingPage = effectivePage;
             return;
         }
 
         IsLoading = true;
+        ResetContinuousScrollFeed();
 
         try
         {
             Videos.Clear();
-            var skip = (page - 1) * PageSize;
+            var skip = (effectivePage - 1) * PageSize;
 
             var filter = CurrentFilter;
             TotalCount = await _videoRepository.CountAsync(filter);
@@ -627,25 +671,27 @@ public partial class LibraryViewModel : ViewModelBase
                 Videos.Add(video);
             }
 
-            CurrentPage = page;
+            CurrentPage = effectivePage;
             TotalPages = Math.Max(1, (int)Math.Ceiling((double)TotalCount / PageSize));
             LoadedCount = Videos.Count;
+            RecordInitialChunkState(pageVideos.Count);
 
             UpdatePaginationCommands();
 
-            _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} of {Total} videos ({Filter})",
-                page, TotalPages, Videos.Count, TotalCount, filter);
+            _logger.LogInformation("Loaded page {Page}/{TotalPages}, {Count} of {Total} videos (ContinuousScroll={ContinuousScroll}, {Filter})",
+                effectivePage, TotalPages, Videos.Count, TotalCount, ContinuousScrollMode, filter);
 
             // Marks may have changed: count the system views again
             await RefreshSystemViewCountsAsync();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error loading page {Page}", page);
+            _logger.LogError(ex, "Error loading page {Page}", effectivePage);
         }
         finally
         {
             IsLoading = false;
+            NotifyContinuousScrollStateChanged();
             NotifyPageLoaded();
         }
 
@@ -706,6 +752,12 @@ public partial class LibraryViewModel : ViewModelBase
     {
         // Recalculate total pages and reload
         TotalPages = Math.Max(1, (int)Math.Ceiling((double)TotalCount / value));
+        if (ContinuousScrollMode)
+        {
+            _ = LoadPageAsync(1);
+            return;
+        }
+
         // Adjust current page if it exceeds new total
         if (CurrentPage > TotalPages)
             CurrentPage = TotalPages;
@@ -718,7 +770,7 @@ public partial class LibraryViewModel : ViewModelBase
             return;
 
         // Reload data with new sort direction
-        _ = LoadPageAsync(CurrentPage);
+        _ = LoadPageAsync(ContinuousScrollMode ? 1 : CurrentPage);
     }
 
     partial void OnSelectedSortChanged(VideoSortBy value)
@@ -1012,8 +1064,11 @@ public partial class LibraryViewModel : ViewModelBase
         {
             await _videoRepository.DeleteAsync(video.Id);
             Videos.Remove(video);
+            _loadedVideoIds.Remove(video.Id);
+            _nextChunkOffset = Math.Max(0, _nextChunkOffset - 1);
             TotalCount--;
             LoadedCount = Videos.Count;
+            NotifyContinuousScrollStateChanged();
         }
         catch (Exception ex)
         {
@@ -1160,19 +1215,56 @@ public partial class LibraryViewModel : ViewModelBase
         if (video == null || string.IsNullOrWhiteSpace(video.Url))
             return;
 
+        var targetUrl = _mirrorService?.ResolveBrowserUrl(video.Url) ?? video.Url;
+        if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        {
+            _logger.LogWarning("Refused to open unsafe or invalid video URL: {Url}", targetUrl);
+            return;
+        }
+
         try
         {
             var psi = new ProcessStartInfo
             {
-                FileName = video.Url,
+                FileName = uri.AbsoluteUri,
                 UseShellExecute = true
             };
             SystemShell.Start(psi);
-            _logger.LogInformation("Opened video in browser: {Url}", video.Url);
+            _logger.LogInformation("Opened video in browser: {Url} (Original: {OriginalUrl})", uri.AbsoluteUri, video.Url);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error opening video in browser: {VideoId}", video.Id);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenInMirror(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null || string.IsNullOrWhiteSpace(video.Url))
+            return;
+
+        var mirrorUrl = _mirrorService?.TryGetMirrorUrl(video.Url);
+        if (string.IsNullOrWhiteSpace(mirrorUrl) || !Uri.TryCreate(mirrorUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        {
+            _logger.LogWarning("Cannot open video via mirror (no active mirror or non-YouTube URL): {Url}", video.Url);
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = uri.AbsoluteUri,
+                UseShellExecute = true
+            };
+            SystemShell.Start(psi);
+            _logger.LogInformation("Opened video via mirror: {MirrorUrl} (Original: {OriginalUrl})", uri.AbsoluteUri, video.Url);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error opening video via mirror: {VideoId}", video.Id);
         }
     }
 
@@ -1189,7 +1281,7 @@ public partial class LibraryViewModel : ViewModelBase
             await tags.InitializeForVideoAsync(video.Id);
             var tagsChanged = false;
             tags.TagsChanged += (_, _) => tagsChanged = true;
-            var viewModel = new VideoInfoDialogViewModel(video) { Tags = tags };
+            var viewModel = new VideoInfoDialogViewModel(video, _mirrorService) { Tags = tags };
             var dialog = new VideoInfoDialog(viewModel);
 
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -1512,8 +1604,9 @@ public partial class LibraryViewModel : ViewModelBase
                 Videos.Remove(video);
             }
 
-            TotalCount -= deletedCount;
+            TotalCount = Math.Max(0, TotalCount - deletedCount);
             LoadedCount = Videos.Count;
+            RecordDeletedFromContinuousScroll(videoIds);
             SelectedVideos.Clear();
 
             _logger.LogInformation("Batch delete completed: {DeletedCount} videos deleted", deletedCount);
@@ -1983,6 +2076,7 @@ public partial class LibraryViewModel : ViewModelBase
     partial void OnIsLoadingChanged(bool value)
     {
         UpdatePaginationCommands();
+        NotifyContinuousScrollStateChanged();
     }
 
     partial void OnCurrentPageChanged(int value)

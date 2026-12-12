@@ -22,6 +22,13 @@ public partial class MainWindow : Window
 
     private bool _quitting;
 
+    private async void BrowseSaveFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm &&
+            await FilePickers.PickFolderAsync(this, new FolderPickerOpenOptions { Title = "Save to" }) is { } folder)
+            vm.SaveFolder = folder;
+    }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -273,6 +280,13 @@ public partial class MainWindow : Window
         }
 
         base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.DetachDatabaseProfileEvents();
+        base.OnClosed(e);
     }
 
     /// <summary>The first time the window goes to the tray, a notice says the app is still running there.</summary>

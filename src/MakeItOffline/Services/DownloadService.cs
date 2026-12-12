@@ -70,6 +70,7 @@ public partial class DownloadService
     private readonly ICredentialService? _credentialService;
     private readonly IVpnGatewayManager? _vpnGatewayManager;
     private readonly IProfileRepository? _profileRepository;
+    private readonly IMirrorService _mirrorService;
 
     /// <summary>
     /// Tartube's data folder, where a channel without a folder gets one when no channel has a folder yet.
@@ -90,8 +91,9 @@ public partial class DownloadService
         ILoggerService logger,
         ICredentialService? credentialService = null,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProfileRepository? profileRepository = null)
-        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null, vpnGatewayManager, profileRepository)
+        IProfileRepository? profileRepository = null,
+        IMirrorService? mirrorService = null)
+        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null, vpnGatewayManager, profileRepository, mirrorService)
     {
     }
 
@@ -102,7 +104,8 @@ public partial class DownloadService
         ICredentialService? credentialService,
         IYtDlpRunner? ytDlpRunner,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProfileRepository? profileRepository = null)
+        IProfileRepository? profileRepository = null,
+        IMirrorService? mirrorService = null)
     {
         _settings = settings;
         _videoRepository = videoRepository;
@@ -110,6 +113,7 @@ public partial class DownloadService
         _credentialService = credentialService;
         _vpnGatewayManager = vpnGatewayManager;
         _profileRepository = profileRepository;
+        _mirrorService = mirrorService ?? new MirrorService(settings, logger);
         _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
 
         var downloadFolder = DownloadFolder;
@@ -208,6 +212,28 @@ public partial class DownloadService
             VpnRoutes.Apply(fetchOptions, _settings.VpnGateways, route);
             var result = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
 
+            if ((!result.Success || result.Data == null) && _mirrorService.TryGetDownloadFallbackUrl(item.Url) is { } mirrorFetchUrl)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var primaryFetchResult = result;
+                StripThirdPartyAuth(fetchOptions);
+                _logger.LogWarning("Metadata fetch failed for {Url}; retrying via mirror fallback {MirrorUrl}",
+                    item.Url, mirrorFetchUrl);
+                var mirrorResult = await _ytdl.RunVideoDataFetchAsync(mirrorFetchUrl, overrideOptions: fetchOptions, ct: cancellationToken);
+                if (mirrorResult.Success && mirrorResult.Data != null)
+                {
+                    result = mirrorResult;
+                    _logger.LogInformation("Metadata fetch succeeded via mirror fallback: OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                        item.Url, mirrorFetchUrl);
+                }
+                else
+                {
+                    result = primaryFetchResult;
+                    _logger.LogWarning("Mirror metadata fetch also failed for {MirrorUrl}; preserving primary YouTube error.",
+                        mirrorFetchUrl);
+                }
+            }
+
             if (result.Success && result.Data != null)
             {
                 // Update item with video info
@@ -271,7 +297,7 @@ public partial class DownloadService
     {
         try
         {
-            var source = await _videoRepository.GetSourceAsync(item.Url);
+            var source = item.SkipLibrary ? null : await _videoRepository.GetSourceAsync(item.Url);
             if (source != null)
                 item.Source = source;
         }
@@ -319,6 +345,8 @@ public partial class DownloadService
         _logger.LogInformation("ResumeDownloadAsync called: URL={Url}, Title={Title}", item.Url, item.Title);
 
         // Check if video exists in database
+        if (item.SkipLibrary) return await DownloadVideoAsync(item, cancellationToken);
+
         var videoEntity = await _videoRepository.GetByUrlAsync(item.Url);
 
         if (videoEntity == null)
@@ -370,6 +398,7 @@ public partial class DownloadService
         TerminalInstance? terminal = null,
         CancellationToken cancellationToken = default)
     {
+        using var activity = new LibraryActivity();
         var ownTerminal = terminal == null;
         var initialTitle = GetInitialTerminalTitle(item);
         terminal ??= await TerminalService.Instance.AcquireTerminalAsync(initialTitle)
@@ -501,9 +530,10 @@ public partial class DownloadService
 
         try
         {
-            // Check if video already exists in database
-            _logger.LogDebug("Checking database for existing video: URL={Url}", item.Url);
-            videoEntity = await _videoRepository.GetByUrlAsync(item.Url);
+            // Classic downloads use transient metadata even if the URL exists in the library.
+            _logger.LogInformation("Download destination: SkipLibrary={SkipLibrary}, SaveFolder={SaveFolder}",
+                item.SkipLibrary, item.SaveFolder ?? DownloadFolder);
+            videoEntity = item.SkipLibrary ? null : await _videoRepository.GetByUrlAsync(item.Url);
 
             // Check for partial file to resume
             bool isResuming = false;
@@ -511,8 +541,6 @@ public partial class DownloadService
 
             if (videoEntity == null)
             {
-                // Create new video entity
-                _logger.LogDebug("Creating new video entity in database: URL={Url}", item.Url);
                 videoEntity = new Video
                 {
                     Url = item.Url,
@@ -522,9 +550,8 @@ public partial class DownloadService
                     DownloadProfileId = profile?.Id,
                     CreatedAt = DateTime.UtcNow
                 };
-                videoEntity = await _videoRepository.AddAsync(videoEntity);
-                _logger.LogInformation("Video entity created: VideoId={VideoId}, Title={Title}",
-                    videoEntity.Id, videoEntity.Title);
+                if (!item.SkipLibrary)
+                    videoEntity = await _videoRepository.AddAsync(videoEntity);
             }
 
             else
@@ -607,11 +634,12 @@ public partial class DownloadService
             var lastProgressLog = DateTime.UtcNow;
             // The speed shown is measured from the bytes that arrived, so the speeds of all downloads add up to the total
             var speed = new SpeedMeter();
+            var useStreamlink = false;
             var fileSize = 0L;
             var fraction = 0.0;
             void ShowSpeed()
             {
-                if (item.Status != Models.DownloadStatus.Downloading)
+                if (Volatile.Read(ref useStreamlink) || item.Status != Models.DownloadStatus.Downloading)
                 {
                     return;
                 }
@@ -661,7 +689,8 @@ public partial class DownloadService
             // Build options from profile or use defaults
             SyncRunnerSettings();
             _logger.LogDebug("Building download options: Profile={ProfileName}, IsResuming={IsResuming}", profile?.Name ?? "Default", isResuming);
-            var options = BuildOptionsFromProfile(profile, item.Url);
+            var external = ExternalDownloaderDetector.Resolve(_settings, profile, _logger);
+            var options = BuildDownloadOptions(profile, item.SkipLibrary, external);
             login = await ApplyAuthenticationOptions(item.Url, options);
             output.Secret = login?.Secret;
             LiveRecording.ApplyOptions(options, item, _settings.Livestreams);
@@ -678,12 +707,13 @@ public partial class DownloadService
                 _logger.LogInformation("Channel {ChannelId} had no download folder; it now uses {ChannelFolder}",
                     channelId, channelFolder ?? "(none found, the app's download folder)");
             }
-            var playlistFolder = string.IsNullOrWhiteSpace(channelFolder)
+            var playlistFolder = !item.SkipLibrary && string.IsNullOrWhiteSpace(channelFolder)
                 ? await _videoRepository.GetPlaylistDownloadFolderAsync(videoEntity.Id)
                 : null;
             var currentOutput = options.Output ?? Path.Combine(DownloadFolder, "%(title)s.%(ext)s");
-            var organizedOutput = OrganizeOutputPath(
-                currentOutput, DownloadFolder, videoEntity.Channel?.Name, channelFolder, playlistFolder);
+            var organizedOutput = string.IsNullOrWhiteSpace(item.SaveFolder)
+                ? OrganizeOutputPath(currentOutput, DownloadFolder, videoEntity.Channel?.Name, channelFolder, playlistFolder)
+                : Path.Combine(Path.GetFullPath(item.SaveFolder.Trim()), Path.GetFileName(currentOutput));
             if (organizedOutput != currentOutput)
             {
                 options.Output = organizedOutput;
@@ -760,16 +790,16 @@ public partial class DownloadService
                 }
 
                 // Track expected partial file path for resume capability
-                if (!isResuming && videoEntity != null)
+                if (!item.SkipLibrary && !isResuming)
                 {
                     // Predict the partial file path based on yt-dlp's naming convention
                     var sanitizedTitle = videoData.Title ?? item.Title ?? "video";
                     var extension = videoData.Extension ?? "mp4";
                     var expectedFileName = $"{sanitizedTitle}.{extension}";
-                    var expectedPartialPath = Path.Combine(DownloadFolder, $"{expectedFileName}.part");
+                    var expectedPartialPath = Path.Combine(Path.GetDirectoryName(organizedOutput)!, $"{expectedFileName}.part");
 
                     videoEntity.PartialFilePath = expectedPartialPath;
-                    await _videoRepository.UpdateAsync(videoEntity);
+                    await SaveVideoAsync(item, videoEntity);
 
                     _logger.LogDebug("Tracked expected partial file path: PartialFilePath={PartialFilePath}",
                         expectedPartialPath);
@@ -777,19 +807,36 @@ public partial class DownloadService
             }
 
             _logger.LogInformation("Starting video download: DownloadId={DownloadId}, Title={Title}, OutputFolder={OutputFolder}",
-                downloadId, videoData?.Title ?? item.Title, DownloadFolder);
+                downloadId, videoData?.Title ?? item.Title, Path.GetDirectoryName(organizedOutput) ?? DownloadFolder);
 
             var downloadStartUtc = DateTime.UtcNow;
             IProgress<string> lineOutput = item.IsLiveRecording ? new LiveRecording.ProgressOutput(item, outputCapture) : outputCapture;
-            var result = await _ytdl.RunVideoDownloadAsync(
-                item.Url,
-                progress: progressReporter,
-                output: lineOutput,
-                ct: cancellationToken,
-                overrideOptions: options);
+            var configuredDownloader = string.IsNullOrWhiteSpace(profile?.ExternalDownloader)
+                ? _settings.Download?.ExternalDownloader
+                : profile.ExternalDownloader;
+            if (external == null && !string.IsNullOrWhiteSpace(configuredDownloader) &&
+                !configuredDownloader.Trim().Equals("native", StringComparison.OrdinalIgnoreCase))
+            {
+                terminal.AppendLine($"External downloader '{configuredDownloader.Trim()}' was not found; using built-in yt-dlp.");
+            }
+            var runStreamlink = external?.IsStreamlink == true;
+            if (runStreamlink && (login != null || item.DownloadSections != null))
+            {
+                _logger.LogWarning("Using yt-dlp because Streamlink cannot apply site login or clip time-range options");
+                terminal.AppendLine("Using built-in yt-dlp because Streamlink cannot apply site login or clip time-range options.");
+                runStreamlink = false;
+            }
+            Volatile.Write(ref useStreamlink, runStreamlink);
+            if (external != null && (!external.IsStreamlink || runStreamlink))
+                _logger.LogInformation("ExternalDownloader={ExternalDownloader}, Arguments={Arguments}",
+                    external.Executable, string.IsNullOrEmpty(external.Arguments) ? "(none)" : "[redacted]");
+            var result = runStreamlink
+                ? await external!.RecordAsync(item, Path.GetDirectoryName(organizedOutput)!, cancellationToken, options.Proxy, terminal, _logger)
+                : await _ytdl.RunVideoDownloadAsync(item.Url, progress: progressReporter,
+                    output: lineOutput, ct: cancellationToken, overrideOptions: options);
 
             var usedFallback = false;
-            if (!result.Success && IsYouTube(item.Url) && YtDlpOutput.IsForbidden(result.ErrorOutput))
+            if (!useStreamlink && !result.Success && IsYouTube(item.Url) && YtDlpOutput.IsForbidden(result.ErrorOutput))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("YouTube refused the download, trying the fallback client: DownloadId={DownloadId}, URL={Url}",
@@ -815,16 +862,19 @@ public partial class DownloadService
                     overrideOptions: options);
             }
 
+            var activeUrl = item.Url;
+            var usedMirrorFallback = false;
+
             // FFmpeg could not merge the video and audio. Either the container cannot take this mix (e.g. AV1
             // with a dubbed audio track into WebM), so merge into MKV, which takes any combination; or yt-dlp
             // reused part files ("has already been downloaded") left by an earlier, unfinished download, which
             // are cut short and fail in every container, so delete them and download them again.
             var reusedParts = outputCapture.GetReusedParts();
-            if (!result.Success && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto, reusedParts.Count > 0))
+            if (!runStreamlink && !result.Success && !item.StopRecordingRequested && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto, reusedParts.Count > 0))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, ReusedParts={ReusedParts}, Error={Error}",
-                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" | ", reusedParts), LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret));
+                    Path.GetExtension(outputCapture.MergedInto), downloadId, activeUrl, string.Join(" | ", reusedParts), LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret));
                 if (reusedParts.Count > 0)
                 {
                     terminal.AppendLine("FFmpeg could not merge the video and audio. Parts left by an earlier, unfinished download were reused and may be damaged; downloading them again:");
@@ -851,11 +901,92 @@ public partial class DownloadService
                 options.MergeOutputFormat = YoutubeDLSharp.Options.DownloadMergeFormat.Mkv;
                 downloadStartUtc = DateTime.UtcNow;
                 result = await _ytdl.RunVideoDownloadAsync(
-                    item.Url,
+                    activeUrl,
                     progress: progressReporter,
                     output: lineOutput,
                     ct: cancellationToken,
                     overrideOptions: options);
+            }
+
+            if (!runStreamlink && !result.Success && !item.StopRecordingRequested && _mirrorService.TryGetDownloadFallbackUrl(item.Url) is { } mirrorDownloadUrl)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var primaryResult = result;
+                var activeMirror = _mirrorService.GetActiveMirror();
+                _logger.LogWarning(
+                    "Primary download failed; retrying via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                    downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
+                terminal.AppendLine($"YouTube download failed. Retrying via mirror ({activeMirror?.Name ?? mirrorDownloadUrl}): {mirrorDownloadUrl}");
+
+                foreach (var file in output.FindUnfinishedFiles())
+                {
+                    CleanupPartialFile(file, "Retrying download via mirror fallback");
+                }
+
+                if (usedFallback)
+                {
+                    options.ExtractorArgs = null;
+                    fetchOptions.ExtractorArgs = null;
+                }
+
+                // Never forward YouTube login credentials or cookies to a third-party mirror host.
+                var mirrorFetchOptions = BuildFetchOptions();
+                VpnRoutes.Apply(mirrorFetchOptions, vpnGateways, activeRoute);
+                mirrorFetchOptions.Format = options.Format;
+                StripThirdPartyAuth(mirrorFetchOptions);
+
+                var mirrorOptions = options;
+                if (login?.ConfigFile != null)
+                {
+                    mirrorOptions = BuildOptionsFromProfile(profile, mirrorDownloadUrl);
+                    LiveRecording.ApplyOptions(mirrorOptions, item, _settings.Livestreams);
+                    VpnRoutes.ApplyToDownload(mirrorOptions, vpnGateways, activeRoute);
+                    mirrorOptions.Output = options.Output;
+                    mirrorOptions.MergeOutputFormat = options.MergeOutputFormat;
+                    AddFinalPathOutput(mirrorOptions, finalPathFile);
+                    if (_settings.AutoResumeEnabled)
+                    {
+                        mirrorOptions.AddCustomOption("--no-force-overwrites", true);
+                        mirrorOptions.AddCustomOption("--continue", true);
+                    }
+                    else
+                    {
+                        mirrorOptions.AddCustomOption("--no-continue", true);
+                    }
+                    ApplyDownloadSections(mirrorOptions, item.DownloadSections);
+                    if (usedFallback)
+                    {
+                        mirrorOptions.ExtractorArgs = null;
+                    }
+                }
+                StripThirdPartyAuth(mirrorOptions);
+
+                activeUrl = mirrorDownloadUrl;
+                var mirrorMetadata = await _ytdl.RunVideoDataFetchAsync(mirrorDownloadUrl, overrideOptions: mirrorFetchOptions, ct: cancellationToken);
+                videoData = mirrorMetadata?.Data ?? videoData;
+                downloadStartUtc = DateTime.UtcNow;
+                var mirrorResult = await _ytdl.RunVideoDownloadAsync(
+                    mirrorDownloadUrl,
+                    progress: progressReporter,
+                    output: lineOutput,
+                    ct: cancellationToken,
+                    overrideOptions: mirrorOptions);
+
+                if (mirrorResult.Success)
+                {
+                    result = mirrorResult;
+                    usedMirrorFallback = true;
+                    _logger.LogInformation(
+                        "Download succeeded via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                        downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
+                }
+                else
+                {
+                    result = primaryResult;
+                    _logger.LogWarning(
+                        "Mirror fallback download also failed; preserving primary YouTube error: DownloadId={DownloadId}, MirrorName={MirrorName}, MirrorUrl={MirrorUrl}",
+                        downloadId, activeMirror?.Name ?? "mirror", mirrorDownloadUrl);
+                }
             }
 
             progressReporter.Dispose();
@@ -875,7 +1006,7 @@ public partial class DownloadService
                 videoEntity.FileSizeBytes = fileSizeBytes;
 
                 DiscoverSidecarFiles(videoEntity, outputPath);
-                if (_settings.Download?.DownloadDubs ?? true)
+                if (!runStreamlink && (_settings.Download?.DownloadDubs ?? true))
                     await DownloadDubsAsync(item.Url, videoData, options, outputPath, terminal, cancellationToken, login);
 
                 // Use metadata if available
@@ -907,7 +1038,7 @@ public partial class DownloadService
                     videoEntity.PartialFilePath = null;
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
 
                 stopwatch.Stop();
 
@@ -932,8 +1063,13 @@ public partial class DownloadService
                 item.Progress = 100;
                 item.CompletedDate = DateTime.Now;
                 item.TotalBytes = fileSizeBytes ?? item.TotalBytes;
+                item.DownloadedBytes = item.TotalBytes;
                 item.FileSizeBytes = fileSizeBytes ?? 0;
-                item.ProgressInfo = usedFallback ? "Complete in low quality. Update yt-dlp for the best quality" : "Complete";
+                item.ProgressInfo = usedMirrorFallback
+                    ? "Complete (via mirror)"
+                    : usedFallback
+                        ? "Complete in low quality. Update yt-dlp for the best quality"
+                        : "Complete";
 
                 terminal.AppendLine(new string('-', 50));
                 terminal.AppendLine($"Download completed successfully!");
@@ -941,15 +1077,14 @@ public partial class DownloadService
 
                 return true;
             }
-            else if (item.IsLiveRecording && item.StopRecordingRequested && videoEntity != null)
+            else if (item.IsLiveRecording && item.StopRecordingRequested)
             {
                 return await KeepStoppedRecordingAsync(videoEntity, output, item, terminal);
             }
             else
             {
                 stopwatch.Stop();
-                if (videoEntity != null)
-                    MarkRecordingInterrupted(videoEntity, item);
+                MarkRecordingInterrupted(videoEntity, item);
 
                 // Update video entity with failure
                 var errorLines = YtDlpOutput.GetErrors(result.ErrorOutput);
@@ -982,7 +1117,7 @@ public partial class DownloadService
                         videoEntity.Id, videoEntity.PartialFilePath);
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
 
                 _logger.LogError("Download failed: DownloadId={DownloadId}, URL={Url}, Duration={Duration}s, Error={ErrorMessage}",
                     downloadId, item.Url, stopwatch.Elapsed.TotalSeconds, LoginConfigFiles.Redact(string.Join("\n", result.ErrorOutput ?? []), login?.Secret));
@@ -1035,7 +1170,7 @@ public partial class DownloadService
                         videoEntity.Id, videoEntity.PartialFilePath);
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
                 _logger.LogDebug("Video entity updated to {Status} status: VideoId={VideoId}", videoEntity.Status, videoEntity.Id);
             }
 
@@ -1077,7 +1212,7 @@ public partial class DownloadService
                         videoEntity.Id, videoEntity.PartialFilePath);
                 }
 
-                await _videoRepository.UpdateAsync(videoEntity);
+                await SaveVideoAsync(item, videoEntity);
                 _logger.LogDebug("Video entity updated to Failed status: VideoId={VideoId}, ErrorMessage={ErrorMessage}",
                     videoEntity.Id, ex.Message);
             }
@@ -1106,9 +1241,9 @@ public partial class DownloadService
         }
     }
 
-    /// <summary>
-    /// Build yt-dlp options for metadata fetch operations
-    /// </summary>
+    private Task SaveVideoAsync(DownloadItem item, Video video) =>
+        item.SkipLibrary ? Task.CompletedTask : _videoRepository.UpdateAsync(video);
+
     private OptionSet BuildFetchOptions()
     {
         var options = new OptionSet();
@@ -1133,6 +1268,9 @@ public partial class DownloadService
     /// Build yt-dlp options from a download profile with optional URL for credential lookup
     /// </summary>
     internal OptionSet BuildOptionsFromProfile(DownloadProfile? profile, string? url)
+        => BuildDownloadOptions(profile, false, ExternalDownloaderDetector.Resolve(_settings, profile, _logger));
+
+    private OptionSet BuildDownloadOptions(DownloadProfile? profile, bool skipLibrary, ExternalDownloader? external)
     {
         var options = new OptionSet
         {
@@ -1165,7 +1303,9 @@ public partial class DownloadService
             options.AddCustomOption("--write-comments", true);
         }
 
-        ApplyDownloadArchive(options, _settings.Download);
+        if (!skipLibrary)
+            ApplyDownloadArchive(options, _settings.Download);
+        external?.Apply(options);
 
         ApplySubtitleArgs(options, GetSubtitleOptionsFromSettings(profile));
         ApplySponsorBlock(options, profile);
@@ -1715,6 +1855,15 @@ public partial class DownloadService
                 options.CookiesFromBrowser = null;
             }
         }
+    }
+
+    private static void StripThirdPartyAuth(OptionSet options)
+    {
+        options.Cookies = null;
+        options.CookiesFromBrowser = null;
+        options.Username = null;
+        options.Password = null;
+        options.ConfigLocations = null;
     }
 
     /// <summary>Domains whose saved password could not be read; the user is told once per session.</summary>

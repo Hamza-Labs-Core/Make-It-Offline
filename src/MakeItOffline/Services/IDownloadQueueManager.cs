@@ -32,6 +32,8 @@ public interface IDownloadQueueManager
     /// </summary>
     Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections)
         => AddToQueueAsync(url, priority, vpnRoute, profileId);
+
+    Task AddToQueueAsync(string url, Models.DownloadPriority priority, string? vpnRoute, int? profileId, string? downloadSections, bool skipLibrary, string? saveFolder);
     Task AddBatchToQueueAsync(IEnumerable<string> urls, Models.DownloadPriority priority = Models.DownloadPriority.Normal);
 
     /// <summary>
@@ -39,6 +41,7 @@ public interface IDownloadQueueManager
     /// the batch's waiting videos are taken off the queue (<see cref="DownloadBatch.Stopped"/>).
     /// </summary>
     Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<string> urls, string? vpnRoute, BatchLimits limits);
+    Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<PendingDownload> items, BatchLimits limits);
     Task RemoveFromQueueAsync(Guid queueId);
     Task RemoveBatchFromQueueAsync(IEnumerable<Guid> queueIds);
     Task ClearCompletedAsync();

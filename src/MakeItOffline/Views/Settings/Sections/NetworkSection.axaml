@@ -218,5 +218,8 @@
                          AcceptsReturn="True" MinHeight="60" Watermark="Switzerland=socks5h://127.0.0.1:1081"/>
             </settings:SettingRow>
         </Expander>
+
+        <TextBlock Classes="SettingsGroupTitle" Text="Mirrors (Invidious / Piped)"/>
+        <settings:MirrorsPanel DataContext="{Binding SettingsScreen.Mirrors}"/>
     </StackPanel>
 </UserControl>

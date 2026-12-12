@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Avalonia.Media;
 using MakeItOffline.Avalonia.Models;
 using MakeItOffline.Avalonia.Services;
+using MakeItOffline.Avalonia.ViewModels;
+using MakeItOffline.Avalonia.ViewModels.Settings;
 using Moq;
 using Xunit;
 
@@ -76,24 +79,94 @@ public class LocalizationServiceTests
     [Fact]
     public void LanguageSurvivesRestartAndResetsWithGeneralSettings()
     {
-        var path = Path.GetTempFileName();
+        var path = Path.Combine(Path.GetTempPath(), $"mio-loc-{Guid.NewGuid():N}.json");
         try
         {
             var storage = new SettingsService(path);
             Assert.Equal("en", storage.Settings.Language);
-            var service = new LocalizationService(storage.Settings, Mock.Of<ILoggerService>());
+            using var service = new LocalizationService(storage.Settings, Mock.Of<ILoggerService>(), storage);
             service.SetLanguage("ar");
-            storage.SaveSettings();
             var restored = new SettingsService(path).Settings;
             Assert.Equal("ar", restored.Language);
-            var restarted = new LocalizationService(restored, Mock.Of<ILoggerService>());
+            using var restarted = new LocalizationService(restored, Mock.Of<ILoggerService>());
             Assert.True(restarted.IsRightToLeft);
             SettingsDefaults.Reset(restored, SettingsSection.General);
             Assert.Equal("en", restarted.CurrentLanguage);
         }
         finally
         {
-            File.Delete(path);
+            if (File.Exists(path))
+                File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void UnknownLocaleLogsWarningAndDisposeDetachesFromSettings()
+    {
+        var logger = new Mock<ILoggerService>();
+        var settings = new AppSettings();
+        var service = new LocalizationService(settings, logger.Object);
+
+        service.SetLanguage("zz-invalid");
+        Assert.Equal("en", service.CurrentLanguage);
+        logger.Verify(l => l.LogWarning(It.Is<string>(m => m.Contains("Unknown interface language")), It.IsAny<object[]>()), Times.Once);
+
+        service.Dispose();
+        settings.Language = "fr";
+        Assert.Equal("en", service.CurrentLanguage);
+    }
+
+    [Fact]
+    public void AllXamlLocDynamicResourcesExistInEnglishCatalog()
+    {
+        var english = LocalizationService.LoadCatalog("en");
+        var root = FindRepoRoot();
+        var srcDir = Path.Combine(root, "src", "MakeItOffline");
+        var regex = new Regex(@"\{DynamicResource\s+Loc\.([^}\s]+)\}", RegexOptions.Compiled);
+        var missing = new List<string>();
+
+        foreach (var file in Directory.EnumerateFiles(srcDir, "*.axaml", SearchOption.AllDirectories))
+        {
+            var content = File.ReadAllText(file);
+            foreach (System.Text.RegularExpressions.Match match in regex.Matches(content))
+            {
+                var key = match.Groups[1].Value;
+                if (key == "FlowDirection")
+                    continue;
+                if (!english.ContainsKey(key))
+                    missing.Add($"{Path.GetFileName(file)}: Loc.{key}");
+            }
+        }
+
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void SettingsAndFiltersViewModelsUpdateOnLanguageSwitch()
+    {
+        var settings = new AppSettings();
+        using var localization = new LocalizationService(settings, Mock.Of<ILoggerService>());
+        var settingsVm = new SettingsViewModel(() => settings, _ => System.Threading.Tasks.Task.CompletedTask);
+        var filtersVm = new LibraryFiltersViewModel(Mock.Of<ILoggerService>());
+
+        localization.SetLanguage("es");
+        settingsVm.ApplyLanguage(localization);
+        filtersVm.FiltersLabel = localization["Action.Filters"];
+
+        Assert.Equal(localization["Settings.General"], settingsVm.SelectedTitle);
+        Assert.Equal(localization["Settings.Network"], settingsVm.Categories.Single(c => c.Section == SettingsSection.Network).Title);
+        Assert.Equal(localization["Action.Filters"], filtersVm.ButtonLabel);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "MakeItOffline")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate repository root.");
     }
 }

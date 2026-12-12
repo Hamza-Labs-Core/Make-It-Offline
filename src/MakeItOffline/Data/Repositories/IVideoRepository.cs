@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using LibraryFilter = MakeItOffline.Avalonia.Models.LibraryFilter;
 using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
@@ -34,6 +35,9 @@ public sealed record PlaylistProfile(string PlaylistName, DownloadProfile Profil
 /// </summary>
 public interface IVideoRepository
 {
+    Task<IReadOnlyDictionary<int, int>> GetPendingCountsAsync(bool playlists);
+    Task<(int Pending, int Today, int ThisWeek)> GetSubscriptionVideoStatsAsync(DateTime today);
+    Task<IReadOnlyList<Models.PendingDownload>> GetPendingDownloadsAsync(int? channelId, int? playlistId);
     Task<Video?> GetByIdAsync(int id);
     /// <summary>
     /// Get video by ID with change tracking enabled for editing navigation collections.
@@ -108,7 +112,7 @@ public interface IVideoRepository
     /// A playlist keeps its own order, and "continue watching" shows the most recently played first; otherwise
     /// <paramref name="sortBy"/> orders them.
     /// </summary>
-    Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take);
+    Task<IReadOnlyList<Video>> GetPageAsync(LibraryFilter filter, VideoSortBy sortBy, bool descending, int skip, int take, CancellationToken cancellationToken = default);
 
     /// <summary>How many videos match <paramref name="filter"/>.</summary>
     Task<int> CountAsync(LibraryFilter filter);

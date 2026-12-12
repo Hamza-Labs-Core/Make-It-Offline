@@ -125,6 +125,16 @@
                         </StackPanel>
 
                         <StackPanel Spacing="4">
+                            <TextBlock Text="External downloader" Classes="SectionHeader"/>
+                            <TextBox AutomationProperties.Name="Profile external downloader" Text="{Binding ExternalDownloader}"
+                                     Watermark="Use Settings"/>
+                            <TextBlock Classes="Meta" TextWrapping="Wrap"
+                                       Text="Leave blank to inherit, or enter native, aria2c, streamlink, ffmpeg or a compatible executable path."/>
+                            <TextBox AutomationProperties.Name="Profile downloader arguments" Text="{Binding ExternalDownloaderArgs}"
+                                     Watermark="Downloader arguments (optional)"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
                             <TextBlock Text="Extra yt-dlp arguments" Classes="SectionHeader"/>
                             <TextBox AutomationProperties.Name="Profile extra arguments" Text="{Binding CustomArguments}"
                                      Watermark="e.g. --no-mtime --limit-rate 2M"/>

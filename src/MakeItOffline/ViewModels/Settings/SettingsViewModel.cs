@@ -41,6 +41,8 @@ public sealed record ProxyTypeOption(ProxyType Type, string Label)
 public partial class SettingsViewModel : ViewModelBase
 {
     /// <summary>How soon after a change it is saved.</summary>
+    public DatabaseProfilesViewModel? Databases { get; internal set; }
+
     public static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(400);
 
     private readonly Func<AppSettings> _getSettings;
@@ -58,7 +60,8 @@ public partial class SettingsViewModel : ViewModelBase
         SettingsValidator? validator = null,
         Func<Action, IDisposable>? startTimer = null,
         ILoggerService? logger = null,
-        IBrowserDetector? browsers = null)
+        IBrowserDetector? browsers = null,
+        IMirrorService? mirrorService = null)
     {
         _getSettings = getSettings;
         _browserDetector = browsers ?? new BrowserDetector();
@@ -66,8 +69,12 @@ public partial class SettingsViewModel : ViewModelBase
         _saver = new SettingsAutoSaver(getSettings, save, validator, _logger);
         _startTimer = startTimer ?? StartDispatcherTimer;
         _selectedCategory = Categories[0];
+        Mirrors = new MirrorSettingsViewModel(getSettings, mirrorService, _logger, onChanged: () => _ = CheckForChangesAsync());
         Problems.Update(_saver.Accept());
     }
+
+    /// <summary>The Mirrors (Invidious / Piped) panel under Settings → Network.</summary>
+    public MirrorSettingsViewModel Mirrors { get; }
 
     public IReadOnlyList<SettingsCategory> Categories { get; } =
     [
@@ -81,7 +88,7 @@ public partial class SettingsViewModel : ViewModelBase
             "M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"),
         new(SettingsSection.Subscriptions, "Subscriptions", "Checking channels for new videos",
             "M20 8H4V6h16v2zm-2-6H6v2h12V2zm4 10v8c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-8c0-1.1.9-2 2-2h16c1.1 0 2 .9 2 2zm-6 4l-6-3.27v6.53L16 16z"),
-        new(SettingsSection.Network, "Network", "Cookies, speed limit, VPN, proxy",
+        new(SettingsSection.Network, "Network", "Cookies, speed limit, VPN, proxy, mirrors",
             "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"),
         new(SettingsSection.Library, "Library & storage", "Export, data folder, backups",
             "M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z"),
@@ -212,6 +219,7 @@ public partial class SettingsViewModel : ViewModelBase
     /// </remarks>
     public void Open()
     {
+        RefreshDownloader();
         ShowState(SettingsSaveState.Idle, null);
         _ = CheckForChangesAsync();
         _timer ??= _startTimer(() => _ = CheckForChangesAsync());
@@ -326,9 +334,12 @@ public partial class SettingsViewModel : ViewModelBase
     private void AfterReset(SettingsSection? section)
     {
         OnPropertyChanged(nameof(DelayBetweenDownloadsSeconds));
+        _editingCustomPath = false;
+        RefreshDownloader();
         OnCookieBrowserChanged();
         OnPropertyChanged(nameof(SelectedProxyType));
         OnPropertyChanged(nameof(ProxyEnabled));
+        Mirrors.RefreshFromSettings();
         OnPropertyChanged(nameof(SelectedLogLevel));
         OnPropertyChanged(nameof(BandwidthLimitText));
         WasReset?.Invoke(section);
@@ -352,6 +363,92 @@ public partial class SettingsViewModel : ViewModelBase
             Settings.DelayBetweenDownloadsMs = milliseconds;
             OnPropertyChanged();
         }
+    }
+
+    private bool _editingCustomPath;
+    public IReadOnlyList<string> DownloaderChoices { get; } = ["Built-in (yt-dlp)", "aria2c", "streamlink", "ffmpeg", "Custom"];
+
+    public string DownloaderChoice
+    {
+        get
+        {
+            if (_editingCustomPath) return "Custom";
+            return Settings.Download.ExternalDownloader?.Trim().ToLowerInvariant() switch
+            {
+                null or "" or "native" => DownloaderChoices[0],
+                "aria2c" => "aria2c",
+                "streamlink" => "streamlink",
+                "ffmpeg" => "ffmpeg",
+                _ => "Custom"
+            };
+        }
+        set
+        {
+            if (value == null || value == DownloaderChoice) return;
+            _editingCustomPath = value == "Custom";
+            Settings.Download.ExternalDownloader = value == DownloaderChoices[0] || _editingCustomPath ? null : value;
+            Settings.Download.ExternalDownloaderArgs = null;
+            RefreshDownloader();
+        }
+    }
+
+    public bool HasDownloader => DownloaderChoice != DownloaderChoices[0];
+    public bool CanBrowseDownloader => HasDownloader && DownloaderChoice != "ffmpeg";
+
+    public string? DownloaderPath
+    {
+        get => DownloaderChoice switch
+        {
+            "aria2c" => Settings.Download.Aria2Path,
+            "streamlink" => Settings.Download.StreamlinkPath,
+            "Custom" => Settings.Download.ExternalDownloader,
+            _ => null
+        };
+        set
+        {
+            if (value == DownloaderPath) return;
+            switch (DownloaderChoice)
+            {
+                case "aria2c": Settings.Download.Aria2Path = value; break;
+                case "streamlink": Settings.Download.StreamlinkPath = value; break;
+                case "Custom": Settings.Download.ExternalDownloader = value; break;
+            }
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DownloaderStatus));
+        }
+    }
+
+    public string? DownloaderArgs
+    {
+        get => Settings.Download.ExternalDownloaderArgs;
+        set
+        {
+            if (value == Settings.Download.ExternalDownloaderArgs) return;
+            Settings.Download.ExternalDownloaderArgs = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string DownloaderStatus => ExternalDownloaderDetector.Resolve(Settings, null) is { } tool
+        ? $"Found at {tool.Executable}"
+        : "Not found on PATH or at the specified location. Downloads will use yt-dlp.";
+
+    [RelayCommand]
+    private void UseAriaPreset()
+    {
+        DownloaderChoice = "aria2c";
+        DownloaderArgs = "aria2c:-x 8 -s 8 -k 1M";
+        OnPropertyChanged(nameof(DownloaderArgs));
+    }
+
+    private void RefreshDownloader()
+    {
+        OnPropertyChanged(nameof(DownloaderChoice));
+        OnPropertyChanged(nameof(HasDownloader));
+        OnPropertyChanged(nameof(CanBrowseDownloader));
+        OnPropertyChanged(nameof(DownloaderPath));
+        OnPropertyChanged(nameof(DownloaderArgs));
+        OnPropertyChanged(nameof(DownloaderStatus));
     }
 
     // ===== Browser cookies: the browsers and profiles found on this computer =====

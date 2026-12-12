@@ -244,6 +244,8 @@ public partial class ScheduledDownloadViewModel : ViewModelBase
     }
 
     /// <summary>Loads the schedules the first time the tab is shown; later calls wait for that same load.</summary>
+    internal Task ReloadDatabaseAsync() => _firstLoad = LoadAsync();
+
     public Task EnsureLoadedAsync() => _firstLoad ??= LoadAsync();
 
     /// <summary>Reloads the schedules and the channels to choose from.</summary>
