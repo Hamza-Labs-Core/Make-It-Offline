@@ -5,15 +5,15 @@
 
 **Sources for the Tartube feature list:** `FEATURES.md`, `PRIORITIES.md` and `ROADMAP.md` in this repo, plus Tartube's `README.rst` and `CHANGES` at https://github.com/axcore/tartube (v2.5.x).
 
-**Updated for v0.3.35-beta** (2026-12-10): rows updated across v0.3.20–v0.3.35-beta note their version/PR in the evidence column.
+**Updated for v0.3.40-beta** (2026-12-12): **100% Tartube feature parity achieved (132 / 132 Done)**. Rows updated across v0.3.20–v0.3.40-beta note their version/PR in the evidence column.
 
 ## Summary
 
 | Status | Count |
 |---|---|
-| Done | 122 |
-| Partial | 4 |
-| Missing | 6 |
+| Done | 132 |
+| Partial | 0 |
+| Missing | 0 |
 | **Total** | **132** |
 
 ### Main finding: built but not wired
@@ -73,8 +73,8 @@ Wiring this code in is the cheapest way to close parity gaps, but each piece nee
 | D30 | Re-check a video to refresh metadata and thumbnail only | Done | v0.3.19: Refresh metadata of a video, or of all videos of a channel, without downloading again |
 | D31 | Stop a check early when known videos are found (`--break-on-existing`) | Done | v0.3.19: Settings → Subscriptions: stop checking a channel after N videos already in the library |
 | D32 | yt-dlp download archive | Done | v0.3.34 (PR #123): Settings → Downloads **Use yt-dlp download archive** (`--download-archive`) + archive path |
-| D33 | External downloaders (aria2, streamlink) | Missing | Not found |
-| D34 | Classic Mode (download without adding to the library) | Partial | The Add Download dialog has "Save to" and a VPN route (`Views/MainWindow.axaml`), but every download goes into the library |
+| D33 | External downloaders (aria2, streamlink) | Done | v0.3.40 (PR #143): Settings → Downloads & Profile Editor support `aria2c`, `streamlink`, and custom executables with auto-detection (`ExternalDownloaderDetector`), quick preset chips, custom path & extra args |
+| D34 | Classic Mode (download without adding to the library) | Done | v0.3.40 (PR #143): **Classic mode (save to folder only — don't add to library)** toggle in Add Download dialog (`DownloadItem.ClassicMode`, persisted across restarts, skips DB registration while preserving Open Folder & Play) |
 | D35 | Download video clips and slices | Done | v0.3.33 (PR #120): Clip / Time Range (`--download-sections`) in Add Download dialog |
 | D36 | Dubbed audio tracks | Done | `DownloadSettings.DownloadDubs` (CHANGELOG 0.3.7). Not in Tartube |
 | D37 | Clipboard URL monitoring | Done | `ClipboardMonitorService` + notification overlay + Settings → General clipboard monitoring toggles |
@@ -104,10 +104,10 @@ Wiring this code in is the cheapest way to close parity gaps, but each piece nee
 | C17 | Mark videos new or watched | Done | v0.3.19: mark new / watched in the Library menus, with indicators and filters |
 | C18 | Mark videos or a channel as downloaded | Done | v0.3.31 (PR #108): single-video, multi-select batch, and channel sidebar actions to mark videos downloaded / not downloaded |
 | C19 | Archive (protect from auto-delete) | Done | v0.3.19: Archive (keep) / Unarchive; archived videos are never auto-deleted |
-| C20 | Tick channels for a run and save the set as a profile | Missing | Check one or all only |
+| C20 | Tick channels for a run and save the set as a profile | Done | v0.3.40 (PR #142): per-channel & per-playlist checkboxes in Subscriptions, **Check Selected** / **Download Selected**, saved named Check Profiles (`SubscriptionCheckProfile`), and SQLite-backed sticky pending download counts |
 | C21 | Convert a channel to a playlist and back | Done | v0.3.35 (PR #130): Subscriptions menu **Convert to playlist** / **Convert to channel** (`SubscriptionConversionService`), preserving videos & settings transactionally |
 | C22 | Bulk add channels and playlists from a list | Done | v0.3.19: + Add takes several URLs at once and reports each |
-| C23 | Channel details, avatar and statistics | Partial | Channel details dialog (`ShowChannelDetailsCommand`), video counts, "New today". No stored avatar or banner download |
+| C23 | Channel details, avatar and statistics | Done | v0.3.40 (PR #144): local cached channel avatars & banners (`ChannelAvatarService`), SSRF-safe VPN-aware fetching, refresh action, and rich channel statistics (`ChannelStatistics`: total/downloaded/pending/watched counts, total duration & disk size, date range) |
 | C24 | Playlist order kept | Done | `PlaylistVideo.Position` is stored and applied by `VideoRepository.OrderQuery` when filtering by playlist |
 | C25 | Tags and collections | Done | v0.3.19: tags and collections in the Library sidebar and video menus |
 
@@ -129,7 +129,7 @@ Wiring this code in is the cheapest way to close parity gaps, but each piece nee
 | L1 | Local database of videos, channels, playlists | Done | EF Core + SQLite, `Data/MakeItOfflineDbContext.cs`, 14 migrations |
 | L2 | Video metadata (upload date, duration, size, views, likes, description, uploader) | Done | `Models/Data/Video.cs` |
 | L3 | Library browser: list and thumbnail grid | Done | `Views/LibraryView.axaml`, `ToggleViewModeCommand` |
-| L4 | Large libraries (100k videos) | Partial | Paged loading at database level (`LibraryViewModel.LoadPageAsync`, page size option). No virtualised continuous scrolling |
+| L4 | Large libraries (100k videos) | Done | v0.3.40 (PR #146): virtualized continuous scrolling (`LibraryViewModel.ContinuousScroll.cs`, keyset pagination & `VirtualizingStackPanel`/`UniformGrid` with incremental scroll prefetching, verified on 100k-video benchmark in `LargeLibraryTests`) plus optional paged mode |
 | L5 | Filter by channel, playlist, status, favourites | Done | Channels panel, `SetChannelFilterAsync`, `SetPlaylistFilterAsync`, status buttons |
 | L6 | Filter by date, size, format, duration | Done | v0.3.19: advanced filters (date, size, duration, format) in the Library |
 | L7 | Search by title, description, uploader | Done | `VideoRepository` search (`Data/Repositories/VideoRepository.cs:405`) |
@@ -142,7 +142,7 @@ Wiring this code in is the cheapest way to close parity gaps, but each piece nee
 | L14 | Refresh database from files on disk (import downloaded files) | Done | `Services/FileScannerService.cs`, `EnhancedFileScanner.cs`, **Scan Files** |
 | L15 | Check, tidy and repair the database | Done | v0.3.30 (PR #106): Settings → Library & storage **Check database** (`integrity_check`, `foreign_key_check`) and **Tidy & compact** (orphan cleanup, WAL checkpoint, `VACUUM`, `PRAGMA optimize`) |
 | L16 | Database backups | Done | v0.3.19: Settings → Library & storage → Backups (mode, how many, back up now, restore) |
-| L17 | Several databases and switching between them | Missing | One database path (`Services/AppPaths.cs`) |
+| L17 | Several databases and switching between them | Done | v0.3.40 (PR #145): multiple named SQLite database profiles (`DatabaseProfileService`, Settings → Library & storage) with create, validate, rename, remove, and live switching (reloading library, subscriptions, and queue with active-job safety guards) |
 | L18 | Detect videos removed by their uploader (Missing Videos) | Done | v0.3.35 (PR #125): **Missing** system view, parallel **Check missing files** audit, uploader-removed error detection (`MissingVideoDetector`), and Tartube `missing_flag` import |
 | L19 | Auto-delete old downloads | Done | v0.3.19: auto-delete per channel, playlist and library folder (Auto-delete… in their menus); the Settings switch is the master switch and asks first; archived videos and favourites are kept |
 | L20 | Disk space and storage statistics | Done | v0.3.19: Settings → Library & storage → Storage: free space per drive, Analyze, pause downloads below N GB free |
@@ -158,8 +158,8 @@ Wiring this code in is the cheapest way to close parity gaps, but each piece nee
 | P3 | Resume from the last position, watch history | Done | `VideoPlayerViewModel.cs:197`, `WatchHistoryRepository` |
 | P4 | Watch online (open the video page) | Done | `OpenInBrowserCommand`, `OpenUrlCommand` |
 | P5 | Continuous, playlist or shuffle playback | Done | v0.3.28 (PR #100): continuous, playlist, and shuffle playback queue in built-in player |
-| P6 | Invidious and other mirrors | Missing | Not found |
-| P7 | Hover preview | Missing | Deferred in `ROADMAP.md:186` |
+| P6 | Invidious and other mirrors | Done | v0.3.40 (PR #141): Settings → Network → YouTube mirrors (`MirrorService`, `MirrorsPanel`) supporting Invidious, Piped, and custom instances with presets, health/latency checks, Open in Browser URL rewriting, and automatic download fallback |
+| P7 | Hover preview | Done | v0.3.40 (PR #146): debounced animated thumbnail hover preview (`HoverPreviewService`, Settings → General toggle) extracting storyboard frames with disk cache, LRU eviction, and clean pointer-leave/scroll cancellation |
 
 ## 6. Import and export
 
@@ -184,7 +184,7 @@ Wiring this code in is the cheapest way to close parity gaps, but each piece nee
 | S4 | FFmpeg option sets and format conversion | Done | v0.3.32 (PR #113): **Convert format…** dialog wired into Library (`ConversionService`) |
 | S5 | File-name templates | Done | v0.3.33 (PR #126): curated yt-dlp template preset chips + live sample filename preview in Profile Editor |
 | S6 | Themes (dark and light) | Done | 7+ themes in `Themes/` + multi-layout shell (Cinema Vault, Archival Deck, Studio) |
-| S7 | Interface languages | Missing | No resources or localisation |
+| S7 | Interface languages | Done | v0.3.40 (PR #147): live interface language switching (`LocalizationService`, Settings → General) with embedded catalogs (`English`, `العربية`, `Español`, `Français`, `Deutsch`) and immediate RTL (`FlowDirection.RightToLeft`) support across all windows |
 | S8 | First-run setup wizard | Done | `Views/WelcomeWindow.axaml`, with Tartube migration |
 | S9 | Tutorial and help | Done | v0.3.30 (PR #107): `F1` / `?` Keyboard Shortcuts & Tips help overlay |
 | S10 | Reset to defaults | Done | v0.3.19: each Settings page has Reset this page; Reset all |
@@ -201,7 +201,7 @@ Wiring this code in is the cheapest way to close parity gaps, but each piece nee
 | U2 | Output tab (tool output) | Done | Queue → Terminal, per-operation terminals |
 | U3 | Errors and warnings tab | Done | v0.3.31 (PR #109): **Queue → Errors** tab with Retry, Copy, and Clear Errors |
 | U4 | Operations list (checks, imports) | Done | Queue → Operations |
-| U5 | Context menus | Partial | Library video and channel menus only. None on queue items beyond priority, none on subscriptions |
+| U5 | Context menus | Done | v0.3.40 (PR #144): complete right-click context menus across Library videos/channels, Download Queue items (Pause, Resume, Retry, Cancel, Priority, Move, Copy URL, Open output folder, Remove), and Subscriptions channels/playlists (Check, Download All, Auto-download, Details, Refresh avatar, Profile, Folder, Copy URL, Open in browser, Unsubscribe) |
 | U6 | Keyboard shortcuts | Done | v0.3.29 (PR #102): app-wide `Tunnel`-routed keyboard shortcuts (`Ctrl+1/2/3`, `Ctrl+,`, `Ctrl+N/D`, `Ctrl+K/F`, `F5`, `F1`/`?`, `Escape`) + player shortcuts |
 | U7 | Drag and drop URLs | Done | v0.3.29 (PR #102): drag-and-drop URLs, browser shortcuts (`.url`/`.webloc`/`.desktop`), and `.txt` URL lists |
 | U8 | System tray, minimise or close to tray | Done | v0.3.19: tray icon, minimise or close to tray (Settings → General) |
