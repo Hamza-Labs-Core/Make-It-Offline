@@ -70,6 +70,45 @@ public class SubscriptionServiceTests : IDisposable
         _connection.Dispose();
     }
 
+    [Fact]
+    public async Task PendingDownloads_ReloadFromSqlite_CountSharedVideosOnceAndExcludeUnavailableFiles()
+    {
+        var channel = new Channel { Name = "C", Url = "c", IsSubscribed = true, VpnRoute = "West" };
+        var playlist = new Playlist { Name = "P", Url = "p", IsSubscribed = true, VpnRoute = "East" };
+        Video Add(string url)
+        {
+            var video = new Video { Channel = channel, Title = url, Url = url };
+            _context.Videos.Add(video);
+            return video;
+        }
+        var shared = Add("shared");
+        shared.Status = DownloadStatus.Failed;
+        shared.FilePath = "";
+        shared.PlaylistVideos.Add(new PlaylistVideo { Playlist = playlist, Video = shared });
+        Add("queued");
+        Add("complete").Status = DownloadStatus.Complete;
+        Add("file").FilePath = "saved.mp4";
+        Add("missing").IsMissing = true;
+        Add("live").LiveStatus = VideoLiveStatus.Live;
+        Add("upcoming").LiveStatus = VideoLiveStatus.Upcoming;
+        Add("other").Channel = null;
+        await _context.SaveChangesAsync();
+
+        var reloaded = new SubscriptionService(new ChannelRepository(_contextFactory),
+            new PlaylistRepository(_contextFactory), new VideoRepository(_contextFactory), _settings);
+        (await reloaded.GetAllChannelSubscriptionsAsync()).Single().PendingDownloadsText.Should().Be("2 to download");
+        (await reloaded.GetAllPlaylistSubscriptionsAsync()).Single().PendingDownloadCount.Should().Be(1);
+        (await reloaded.GetSubscriptionStatsAsync()).TotalPendingDownloads.Should().Be(2);
+        (await reloaded.GetPendingDownloadsAsync(channel.Id, null)).Select(v => v.Url).Should().BeEquivalentTo("shared", "queued");
+        (await reloaded.GetPendingDownloadsAsync(null, playlist.Id)).Single().VpnRoute.Should().Be("East");
+        (await reloaded.GetPendingDownloadsAsync(null, null)).Should().HaveCount(2).And.OnlyContain(v => v.VpnRoute == "West");
+
+        shared.Status = DownloadStatus.Complete;
+        await _context.SaveChangesAsync();
+        (await reloaded.GetAllPlaylistSubscriptionsAsync()).Single().HasPendingDownloads.Should().BeFalse();
+        (await reloaded.GetSubscriptionStatsAsync()).TotalPendingDownloads.Should().Be(1);
+    }
+
     #region Channel Subscription Tests
 
     private async Task<DownloadProfile> AddProfileAsync(string name)

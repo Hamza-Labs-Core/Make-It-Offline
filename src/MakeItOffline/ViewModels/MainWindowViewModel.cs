@@ -709,7 +709,9 @@ public partial class MainWindowViewModel : ViewModelBase
             mirrorService: _mirrorService);
 
         // Initialize subscriptions view model
-        var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
+        // Share subscription updates with scheduled and startup checks.
+        var subscriptionService = App.ServiceProvider?.GetService<ISubscriptionService>()
+            ?? new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _pollingService = pollingService;
         _scheduledDownloadViewModel = schedules;
@@ -719,6 +721,8 @@ public partial class MainWindowViewModel : ViewModelBase
             profilesService: _profilesService,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
             rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>(),
+            queue: downloadQueueManager,
+            settingsService: _settingsService,
             mirrorService: _mirrorService);
         _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
         HookAutoDelete();

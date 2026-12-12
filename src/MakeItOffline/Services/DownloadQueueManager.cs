@@ -298,28 +298,31 @@ public partial class DownloadQueueManager : IDownloadQueueManager
     /// <summary>The clock for batch time limits; tests set their own.</summary>
     internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
 
-    public async Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<string> urls, string? vpnRoute, BatchLimits limits)
+    public Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<string> urls, string? vpnRoute, BatchLimits limits) =>
+        AddBatchToQueueAsync(urls.Select(url => new PendingDownload(url, vpnRoute, null)).ToList(), limits);
+
+    public async Task<DownloadBatch> AddBatchToQueueAsync(IReadOnlyList<PendingDownload> items, BatchLimits limits)
     {
         var batch = new DownloadBatch(limits, UtcNow());
         _batches[batch.Id] = batch;
-        _logger.LogInformation("Queueing a batch of {Count} videos: BatchId={BatchId}, Route={Route}, Limits={Limits}",
-            urls.Count, batch.Id, vpnRoute ?? "(app default)", limits.Describe());
+        _logger.LogInformation("Queueing a batch of {Count} videos: BatchId={BatchId}, Limits={Limits}",
+            items.Count, batch.Id, limits.Describe());
 
         // One at a time, because the queue's database work must not overlap
-        foreach (var url in urls)
+        foreach (var item in items)
         {
             try
             {
-                if (await AddOneAsync(url, Models.DownloadPriority.Normal, vpnRoute, null, batch.Id))
+                if (await AddOneAsync(item.Url, Models.DownloadPriority.Normal, item.VpnRoute, item.ProfileId, batch.Id))
                     batch.Queued++;
             }
             catch (Exception ex)
             {
-                _logger.LogWarning("Could not queue {Url} of batch {BatchId}: {Error}", url, batch.Id, ex.Message);
+                _logger.LogWarning("Could not queue {Url} of batch {BatchId}: {Error}", item.Url, batch.Id, ex.Message);
             }
         }
 
-        _logger.LogInformation("Batch {BatchId} queued: {Queued} of {Count} videos", batch.Id, batch.Queued, urls.Count);
+        _logger.LogInformation("Batch {BatchId} queued: {Queued} of {Count} videos", batch.Id, batch.Queued, items.Count);
         await EnforceBatchLimitsAsync();
         return batch;
     }
