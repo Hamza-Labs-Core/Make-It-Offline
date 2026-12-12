@@ -590,10 +590,12 @@ public class SubscriptionService : ISubscriptionService
     {
         var channels = (await _channelRepository.GetSubscribedAsync()).ToList();
         var counts = await _channelRepository.GetVideoCountsAsync();
+        var pending = await _videoRepository.GetPendingCountsAsync(playlists: false);
 
         foreach (var channel in channels)
         {
             channel.VideoCount = counts.GetValueOrDefault(channel.Id);
+            channel.PendingDownloadCount = pending.GetValueOrDefault(channel.Id);
         }
 
         return channels;
@@ -979,10 +981,12 @@ public class SubscriptionService : ISubscriptionService
     {
         var playlists = (await _playlistRepository.GetSubscribedAsync()).ToList();
         var counts = await _playlistRepository.GetVideoCountsAsync();
+        var pending = await _videoRepository.GetPendingCountsAsync(playlists: true);
 
         foreach (var playlist in playlists)
         {
             playlist.VideoCount = counts.GetValueOrDefault(playlist.Id);
+            playlist.PendingDownloadCount = pending.GetValueOrDefault(playlist.Id);
         }
 
         return playlists;
@@ -1536,6 +1540,7 @@ public class SubscriptionService : ISubscriptionService
         {
             if (!wasCancelled)
                 await RecordCheckAsync(_channelRepository.RecordCheckAsync, channel.Id, result.ErrorMessage);
+            DetailsLoaded?.Invoke(this, EventArgs.Empty);
         }
 
         return result;
@@ -1998,6 +2003,7 @@ public class SubscriptionService : ISubscriptionService
         {
             if (!wasCancelled)
                 await RecordCheckAsync(_playlistRepository.RecordCheckAsync, playlist.Id, result.ErrorMessage);
+            DetailsLoaded?.Invoke(this, EventArgs.Empty);
         }
 
         return result;
@@ -2080,25 +2086,22 @@ public class SubscriptionService : ISubscriptionService
 
     #region Statistics
 
+    public Task<IReadOnlyList<PendingDownload>> GetPendingDownloadsAsync(int? channelId, int? playlistId) =>
+        _videoRepository.GetPendingDownloadsAsync(channelId, playlistId);
+
     public async Task<SubscriptionStats> GetSubscriptionStatsAsync()
     {
-        var stats = new SubscriptionStats
+        var videos = await _videoRepository.GetSubscriptionVideoStatsAsync(DateTime.UtcNow.Date);
+        return new SubscriptionStats
         {
+            TotalPendingDownloads = videos.Pending,
+            NewVideosToday = videos.Today,
+            NewVideosThisWeek = videos.ThisWeek,
             TotalChannels = await _channelRepository.GetTotalCountAsync(),
             SubscribedChannels = await _channelRepository.GetSubscribedCountAsync(),
             TotalPlaylists = await _playlistRepository.GetTotalCountAsync(),
             SubscribedPlaylists = await _playlistRepository.GetSubscribedCountAsync()
         };
-
-        // Get new videos today and this week
-        var today = DateTime.UtcNow.Date;
-        var weekAgo = today.AddDays(-7);
-
-        var allVideos = await _videoRepository.GetAllAsync();
-        stats.NewVideosToday = allVideos.Count(v => v.CreatedAt >= today);
-        stats.NewVideosThisWeek = allVideos.Count(v => v.CreatedAt >= weekAgo);
-
-        return stats;
     }
 
     public async Task<ChannelStatistics> GetChannelStatisticsAsync(int channelId)

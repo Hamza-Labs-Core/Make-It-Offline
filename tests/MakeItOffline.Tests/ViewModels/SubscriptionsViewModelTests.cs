@@ -11,6 +11,7 @@ using MakeItOffline.Avalonia.Services;
 using MakeItOffline.Avalonia.ViewModels;
 using Moq;
 using Xunit;
+using DownloadPriority = MakeItOffline.Avalonia.Models.DownloadPriority;
 
 namespace MakeItOffline.Tests.ViewModels;
 
@@ -29,6 +30,167 @@ public class SubscriptionsViewModelTests
         _service.Setup(s => s.GetSubscriptionStatsAsync()).ReturnsAsync(new SubscriptionStats());
         var settings = new AppSettings();
         _viewModel = new SubscriptionsViewModel(_service.Object, new BackgroundPollingService(_service.Object, settings), settings);
+    }
+
+    [Fact]
+    public void DownloadEnded_RefreshesCountsAndKeepsSelection()
+    {
+        var count = 1;
+        _service.Setup(s => s.GetAllChannelSubscriptionsAsync()).ReturnsAsync(() =>
+            new[] { new Channel { Id = 5, Name = "A", Url = "a", PendingDownloadCount = count } });
+        _service.Setup(s => s.GetSubscriptionStatsAsync()).ReturnsAsync(() => new SubscriptionStats { TotalPendingDownloads = count });
+        var queue = new Mock<IDownloadQueueManager>();
+        var settings = new AppSettings();
+        var vm = new SubscriptionsViewModel(_service.Object, new BackgroundPollingService(_service.Object, settings),
+            settings, queue: queue.Object);
+        vm.Channels.Single().IsCheckedForRun = true;
+        vm.Stats!.TotalPendingDownloads.Should().Be(1);
+        count = 0;
+        queue.Raise(q => q.DownloadEnded += null, queue.Object, new DownloadItem());
+        vm.Channels.Single().HasPendingDownloads.Should().BeFalse();
+        vm.Channels.Single().IsCheckedForRun.Should().BeTrue();
+        vm.Stats.TotalPendingDownloads.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("channel", 1, null)]
+    [InlineData("playlist", null, 1)]
+    [InlineData("all", null, null)]
+    public async Task DownloadPending_UsesScopeRouteAndProfile(string scope, int? channelId, int? playlistId)
+    {
+        var queue = new Mock<IDownloadQueueManager>();
+        var settings = new AppSettings();
+        var vm = new SubscriptionsViewModel(_service.Object, new BackgroundPollingService(_service.Object, settings),
+            settings, queue: queue.Object);
+        _service.Setup(s => s.GetPendingDownloadsAsync(channelId, playlistId))
+            .ReturnsAsync(new[] { new PendingDownload("video", "West", 7) });
+        object? row = scope switch
+        {
+            "channel" => new Channel { Id = 1, Name = "A", Url = "a" },
+            "playlist" => new Playlist { Id = 1, Name = "B", Url = "b" },
+            _ => null
+        };
+        await vm.DownloadPendingCommand.ExecuteAsync(row);
+        queue.Verify(q => q.AddToQueueAsync("video", DownloadPriority.Normal, "West", 7), Times.Once);
+        settings.BatchStopAfterVideos = 4;
+        queue.Setup(q => q.AddBatchToQueueAsync(It.IsAny<IReadOnlyList<PendingDownload>>(), It.IsAny<BatchLimits>()))
+            .ReturnsAsync(new DownloadBatch(BatchLimits.FromSettings(settings), DateTime.UtcNow) { Queued = 1 });
+        await vm.DownloadPendingCommand.ExecuteAsync(row);
+        queue.Verify(q => q.AddBatchToQueueAsync(It.Is<IReadOnlyList<PendingDownload>>(items => items.Single().ProfileId == 7),
+            It.Is<BatchLimits>(limits => limits.MaxVideos == 4)), Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckProfiles_PersistBothTypes_ApplyExactSelectionAndRunOnlyThoseRows()
+    {
+        _service.Setup(s => s.GetAllChannelSubscriptionsAsync()).ReturnsAsync(() =>
+            new[] { new Channel { Id = 1, Name = "A", Url = "a" }, new Channel { Id = 2, Name = "B", Url = "b" } });
+        _service.Setup(s => s.GetAllPlaylistSubscriptionsAsync()).ReturnsAsync(() =>
+            new[] { new Playlist { Id = 2, Name = "P", Url = "p" } });
+        var runner = new Mock<IChannelCheckRunner>();
+        var run = new ChannelCheckRun(new OperationHistoryEntry(), new ChannelCheckResult());
+        runner.Setup(r => r.CheckChannelAsync(1, CheckTrigger.User, It.IsAny<CancellationToken>())).ReturnsAsync(run);
+        runner.Setup(r => r.CheckPlaylistAsync(2, CheckTrigger.User, It.IsAny<CancellationToken>())).ReturnsAsync(run);
+        var storage = new Mock<ISettingsService>();
+        SubscriptionsViewModel Create(AppSettings settings) => new(_service.Object,
+            new BackgroundPollingService(_service.Object, settings), settings, runner.Object, settingsService: storage.Object);
+        var settings = new AppSettings();
+        var vm = Create(settings);
+        vm.SelectAllCommand.Execute(null);
+        vm.SelectedCheckCount.Should().Be(3);
+        vm.Channels[1].IsCheckedForRun = false;
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.SelectedCheckCount.Should().Be(2);
+        vm.CheckProfileName = " Daily ";
+        await vm.SaveCheckProfileCommand.ExecuteAsync(null);
+        storage.Verify(s => s.SaveSettingsAsync(settings), Times.Once);
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
+        vm = Create(loaded);
+        vm.SelectedCheckProfile = vm.CheckProfiles.Single();
+        vm.SelectedCheckProfile.Name.Should().Be("Daily");
+        vm.SelectedCheckCount.Should().Be(2);
+        await vm.CheckSelectedCommand.ExecuteAsync(null);
+        vm.SelectNoneCommand.Execute(null);
+        vm.SelectedCheckCount.Should().Be(0);
+        await vm.CheckProfileCommand.ExecuteAsync(null);
+        runner.Verify(r => r.CheckChannelAsync(1, CheckTrigger.User, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        runner.Verify(r => r.CheckPlaylistAsync(2, CheckTrigger.User, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        runner.VerifyNoOtherCalls();
+        await vm.DeleteCheckProfileCommand.ExecuteAsync(null);
+        loaded.SubscriptionCheckProfiles.Should().BeEmpty();
+        storage.Verify(s => s.SaveSettingsAsync(loaded), Times.Once);
+    }
+
+    [Fact]
+    public async Task CheckProfile_EdgeCases_ShouldGuardConcurrentChecksAndDeletedIdsAndDuplicates()
+    {
+        _service.Setup(s => s.GetAllChannelSubscriptionsAsync()).ReturnsAsync([new Channel { Id = 1, Name = "A", Url = "a" }]);
+        _service.Setup(s => s.GetAllPlaylistSubscriptionsAsync()).ReturnsAsync([]);
+        var runner = new Mock<IChannelCheckRunner>();
+        var settings = new AppSettings();
+        var storage = new Mock<ISettingsService>();
+        var vm = new SubscriptionsViewModel(_service.Object, new BackgroundPollingService(_service.Object, settings),
+            settings, runner.Object, settingsService: storage.Object);
+
+        // Blank name or 0 selected rejected without persisting
+        vm.CheckProfileName = "   ";
+        await vm.SaveCheckProfileCommand.ExecuteAsync(null);
+        vm.CheckProfiles.Should().BeEmpty();
+
+        // Save valid profile then reject case-insensitive duplicate
+        vm.SelectAllCommand.Execute(null);
+        vm.CheckProfileName = "Morning";
+        await vm.SaveCheckProfileCommand.ExecuteAsync(null);
+        vm.CheckProfiles.Should().ContainSingle();
+
+        vm.CheckProfileName = "morning";
+        await vm.SaveCheckProfileCommand.ExecuteAsync(null);
+        vm.CheckProfiles.Should().ContainSingle();
+
+        // Profile with only deleted/missing IDs should complete immediately without blocking or calling runner
+        var stale = new SubscriptionCheckProfile(Guid.NewGuid(), "Stale", [999], [888]);
+        vm.CheckProfiles.Add(stale);
+        vm.SelectedCheckProfile = stale;
+        vm.SelectedCheckCount.Should().Be(0);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await vm.CheckProfileCommand.ExecuteAsync(null);
+        sw.ElapsedMilliseconds.Should().BeLessThan(2000);
+        runner.VerifyNoOtherCalls();
+
+        // Concurrent check guard prevents clobbering current selection
+        vm.SelectAllCommand.Execute(null);
+        vm.SelectedCheckCount.Should().Be(1);
+        vm.IsCheckingSubscriptions = true;
+        vm.CanCheckSelected.Should().BeFalse();
+        vm.CanCheckProfile.Should().BeFalse();
+        await vm.CheckProfileCommand.ExecuteAsync(null);
+        vm.SelectedCheckCount.Should().Be(1, "active check guard must prevent clobbering selection");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DownloadPending_WhenItemsAlreadyQueued_ShouldSkipDuplicatesAndReportAccurateCount()
+    {
+        var queue = new Mock<IDownloadQueueManager>();
+        queue.SetupGet(q => q.QueueItems).Returns(
+        [
+            new DownloadItem { Url = "https://youtu.be/already", Status = MakeItOffline.Avalonia.Models.DownloadStatus.Queued }
+        ]);
+        var settings = new AppSettings();
+        var vm = new SubscriptionsViewModel(_service.Object, new BackgroundPollingService(_service.Object, settings),
+            settings, queue: queue.Object);
+        _service.Setup(s => s.GetPendingDownloadsAsync(null, null))
+            .ReturnsAsync([
+                new PendingDownload("https://youtu.be/already", null, null),
+                new PendingDownload("https://youtu.be/fresh", "West", 3)
+            ]);
+
+        await vm.DownloadPendingCommand.ExecuteAsync(null);
+
+        queue.Verify(q => q.AddToQueueAsync("https://youtu.be/fresh", DownloadPriority.Normal, "West", 3), Times.Once);
+        queue.Verify(q => q.AddToQueueAsync("https://youtu.be/already", It.IsAny<DownloadPriority>(), It.IsAny<string?>(), It.IsAny<int?>()), Times.Never);
+        vm.CheckStatusMessage.Should().Contain("Queued 1 of 2");
+        vm.CheckStatusMessage.Should().Contain("1 already in queue");
     }
 
     [Fact]

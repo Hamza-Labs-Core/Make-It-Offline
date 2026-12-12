@@ -41,6 +41,22 @@ public sealed class BatchLimiterTests : IAsyncLifetime
         new() { Url = Guid.NewGuid().ToString(), Status = status, FileSizeBytes = fileSize, DownloadedBytes = downloaded };
 
     [Fact]
+    public async Task SubscriptionPendingBatch_PreservesEachRouteAndProfileUnderOneLimit()
+    {
+        PendingDownload[] items =
+        [
+            new("https://example.com/channel", "West", 5),
+            new("https://example.com/playlist", "East", 7)
+        ];
+        var batch = await _queue.AddBatchToQueueAsync(items, new BatchLimits(MaxVideos: 1));
+
+        batch.Queued.Should().Be(2);
+        _queue.QueueItems.Should().OnlyContain(item => item.BatchId == batch.Id);
+        _queue.QueueItems.Select(item => new PendingDownload(item.Url, item.VpnRoute, item.ProfileId))
+            .Should().BeEquivalentTo(items);
+    }
+
+    [Fact]
     public void Reached_ByCount()
     {
         var limits = new BatchLimits(MaxVideos: 2);
