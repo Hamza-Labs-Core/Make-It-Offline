@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.40-beta] - 2026-12-12
+
+**100% Tartube Feature Parity Milestone (132 / 132)**
+
+### Added
+- **Interface Languages & Live RTL Localization (S7, PR #147)**:
+  - Added live interface language switching under **Settings → General** with embedded catalogs for English (`en`), Arabic (`ar`), Spanish (`es`), French (`fr`), and German (`de`).
+  - Applies dynamic resource updates immediately without restarting the app and switches all windows to right-to-left (`FlowDirection.RightToLeft`) when Arabic is active while keeping URLs and file paths left-to-right.
+- **Sticky Pending Download Counts & Saved Check Profiles (C20, PR #142)**:
+  - Persists pending new-video counts in SQLite so discovered videos stay visible on channels and playlists across tab switches, refreshes, and app restarts until downloaded or dismissed.
+  - Added per-channel/playlist selection checkboxes, **Check Selected** / **Download Selected** actions, and saved named **Check Profiles** in **Subscriptions**.
+- **External Downloaders (`aria2c` / `streamlink`) & Classic Mode (D33, D34, PR #143)**:
+  - Added external downloader selection (`Built-in (yt-dlp)`, `aria2c`, `streamlink`, or custom yt-dlp-compatible executable) with auto-detection, quick presets, custom path, and extra arguments in **Settings → Downloads** and per-profile overrides.
+  - Added **Classic mode (save to folder only — don't add to library)** in the **Add Download** dialog so one-off downloads save directly to a chosen folder without polluting the library database.
+- **Right-Click Context Menus & Local Channel Avatars/Banners/Stats (U5, C23, PR #144)**:
+  - Added full right-click context menus on **Download Queue** items (Pause, Resume, Retry, Cancel, Priority, Move, Copy URL, Open output folder, Remove) and **Subscriptions** channels/playlists (Check, Download All, Auto-download, Details, Refresh avatar/banner, Download profile, Download folder, Copy URL, Open in browser, Unsubscribe).
+  - Added local disk-cached channel avatars and banners with SSRF-safe, VPN-aware fetching and rich **Channel Details** statistics (downloaded/pending/watched counts, total duration, disk size, and upload date range).
+- **Multiple Databases & Live Switching (L17, PR #145)**:
+  - Added named SQLite database profiles under **Settings → Library & storage** with create, rename, remove, and live switching (reloading Library, Subscriptions, and Queue with active-download/check safety guards).
+- **100k Virtualized Continuous Scroll & Hover Video Preview (L4, P7, PR #146)**:
+  - Added continuous virtualized scrolling in **Library** (alongside optional paged mode) using keyset pagination and incremental scroll prefetching, verified on a 100,000-video benchmark.
+  - Added debounced hover video preview thumbnails (`HoverPreviewService`, toggleable in **Settings → General**) with bounded disk cache and clean cancellation on pointer leave or scroll.
+- **Invidious, Piped & Custom YouTube Mirror Support (P6, PR #141)**:
+  - Added **YouTube mirrors** under **Settings → Network** with editable presets, health/latency checks, **Open in browser** URL rewriting, and optional automatic mirror fallback for downloads.
+
 ## [0.3.39-beta] - 2026-12-11
 
 ### Fixed
