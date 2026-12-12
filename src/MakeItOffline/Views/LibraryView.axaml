@@ -100,7 +100,7 @@
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
               <PathIcon Grid.Column="0" Data="{StaticResource IconLibrary}" Width="14" Height="14"
                         Foreground="{DynamicResource AccentBrush}"/>
-              <TextBlock Grid.Column="1" Text="Library" FontSize="12.5" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Nav.Library}" FontSize="12.5" VerticalAlignment="Center"/>
             </Grid>
           </Button>
           <Button Classes="RailNavButton"
@@ -110,7 +110,7 @@
                   CommandParameter="Queue">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
               <PathIcon Grid.Column="0" Data="{StaticResource IconQueue}" Width="14" Height="14"/>
-              <TextBlock Grid.Column="1" Text="Queue" FontSize="12.5" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Nav.Queue}" FontSize="12.5" VerticalAlignment="Center"/>
               <Border Grid.Column="2" Classes="CountPill Live" IsVisible="{Binding HasShellActiveQueueCount}">
                 <TextBlock Text="{Binding ShellActiveQueueCount}"/>
               </Border>
@@ -123,7 +123,7 @@
                   CommandParameter="Subscriptions">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
               <PathIcon Grid.Column="0" Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
-              <TextBlock Grid.Column="1" Text="Subscriptions" FontSize="12.5" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Nav.Subscriptions}" FontSize="12.5" VerticalAlignment="Center"/>
               <Border Grid.Column="2" Classes="CountPill"
                       IsVisible="{Binding ShellSubscriptionsCount, Converter={StaticResource GreaterThanZeroConverter}}">
                 <TextBlock Text="{Binding ShellSubscriptionsCount}"/>
@@ -140,7 +140,7 @@
                      x:Name="LibrarySidebarSearchBox"
                      AutomationProperties.Name="Filter libraries"
                      Text="{Binding LibrarySidebarSearchQuery}"
-                     Watermark="Filter libraries…"
+                     Watermark="{DynamicResource Loc.Library.Filter}"
                      MinHeight="28" Height="28" FontSize="12" Padding="8,4" />
             <Button Grid.Column="1"
                     Classes="SmallIconButton"
@@ -163,7 +163,7 @@
               <PathIcon Grid.Column="0"
                         Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"
                         Width="13" Height="13" />
-              <TextBlock Grid.Column="1" Text="All Videos" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Library.All}" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
               <TextBlock Grid.Column="2"
                          Text="{Binding SourceName}"
                          Classes="Meta"
@@ -178,7 +178,7 @@
         <!-- Row 2: Libraries Section Label + Count -->
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="6,0,6,6">
           <TextBlock Grid.Column="0"
-                     Text="LIBRARIES"
+                     Text="{DynamicResource Loc.Library.Libraries}"
                      Classes="NavGroupLabel"
                      Margin="0"
                      VerticalAlignment="Center" />
@@ -447,7 +447,7 @@
                 AutomationProperties.Name="Play all videos">
           <StackPanel Orientation="Horizontal" Spacing="4">
             <TextBlock Text="▶" FontSize="10" VerticalAlignment="Center"/>
-            <TextBlock Text="Play All" FontSize="12"/>
+            <TextBlock Text="{DynamicResource Loc.Action.PlayAll}" FontSize="12"/>
           </StackPanel>
         </Button>
 
@@ -457,7 +457,7 @@
                 IsEnabled="{Binding HasVideos}"
                 ToolTip.Tip="Play downloaded videos in this view in shuffled order"
                 AutomationProperties.Name="Shuffle videos">
-          <TextBlock Text="Shuffle" FontSize="12"/>
+          <TextBlock Text="{DynamicResource Loc.Action.Shuffle}" FontSize="12"/>
         </Button>
       </Grid>
 
@@ -469,8 +469,8 @@
           <StackPanel Orientation="Horizontal" Spacing="5">
             <PathIcon Data="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
                       Width="13" Height="13" />
-            <TextBlock Text="Select" FontSize="12" IsVisible="{Binding !IsSelectionMode}" />
-            <TextBlock Text="Cancel" FontSize="12" IsVisible="{Binding IsSelectionMode}" />
+            <TextBlock Text="{DynamicResource Loc.Action.Select}" FontSize="12" IsVisible="{Binding !IsSelectionMode}" />
+            <TextBlock Text="{DynamicResource Loc.Action.Cancel}" FontSize="12" IsVisible="{Binding IsSelectionMode}" />
           </StackPanel>
         </ToggleButton>
 
@@ -482,7 +482,7 @@
           <StackPanel Orientation="Horizontal" Spacing="5">
             <PathIcon Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
                       Width="13" Height="13" />
-            <TextBlock Text="Organize" FontSize="12" />
+            <TextBlock Text="{DynamicResource Loc.Action.Organize}" FontSize="12" />
           </StackPanel>
         </ToggleButton>
 
@@ -491,7 +491,7 @@
                 AutomationProperties.Name="Tools"
                 ToolTip.Tip="Library folder and maintenance tools">
           <StackPanel Orientation="Horizontal" Spacing="4">
-            <TextBlock Text="Tools" FontSize="12" />
+            <TextBlock Text="{DynamicResource Loc.Action.Tools}" FontSize="12" />
             <PathIcon Data="M7 10l5 5 5-5z" Width="11" Height="11" />
           </StackPanel>
           <Button.Flyout>
@@ -520,8 +520,8 @@
           <StackPanel Orientation="Horizontal" Spacing="5">
             <PathIcon Data="{Binding CurrentViewMode, Converter={StaticResource ViewModeToIconConverter}}"
                       Width="13" Height="13"/>
-            <TextBlock Text="Gallery" FontSize="12" IsVisible="{Binding IsListViewMode}"/>
-            <TextBlock Text="List" FontSize="12" IsVisible="{Binding IsGridViewMode}"/>
+            <TextBlock Text="{DynamicResource Loc.Action.Gallery}" FontSize="12" IsVisible="{Binding IsListViewMode}"/>
+            <TextBlock Text="{DynamicResource Loc.Action.List}" FontSize="12" IsVisible="{Binding IsGridViewMode}"/>
           </StackPanel>
         </Button>
 
@@ -529,13 +529,13 @@
                       IsChecked="{Binding IsInspectorOpen}"
                       ToolTip.Tip="Toggle video inspector panel"
                       AutomationProperties.Name="Inspector">
-          <TextBlock Text="Inspector" FontSize="12"/>
+          <TextBlock Text="{DynamicResource Loc.Action.Inspector}" FontSize="12"/>
         </ToggleButton>
 
         <Button Classes="SmallIconButton"
                 Width="28" Height="28"
                 Command="{Binding RefreshCommand}"
-                ToolTip.Tip="Refresh library">
+                ToolTip.Tip="{DynamicResource Loc.Action.RefreshLibrary}">
           <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" Width="14" Height="14" />
         </Button>
       </StackPanel>
@@ -590,7 +590,7 @@
                  x:Name="SearchBox"
                  AutomationProperties.Name="Search videos..."
                  Text="{Binding SearchQuery}"
-                 Watermark="Search videos..."
+                 Watermark="{DynamicResource Loc.Library.Search}"
                  MinHeight="28" Height="28" FontSize="12" Padding="8,4"
                  VerticalAlignment="Center" />
         <Button Grid.Column="1"
@@ -670,7 +670,7 @@
                 MinWidth="136"
                 SelectedIndex="0"
                 SelectionChanged="StatusFilterComboBox_SelectionChanged">
-        <ComboBoxItem Content="All Videos" Tag="All" />
+        <ComboBoxItem Content="{DynamicResource Loc.Library.All}" Tag="All" />
         <ComboBoxItem Content="Favorites" Tag="Favorites" />
         <ComboBoxItem Content="Archived" Tag="Archived" />
         <ComboBoxItem Content="Downloaded" Tag="Downloaded" />
@@ -882,7 +882,7 @@
                     Command="{Binding SelectAllCommand}"
                     Classes="OnAccentButton" />
 
-            <Button Content="Clear"
+            <Button Content="{DynamicResource Loc.Action.Clear}"
                     Command="{Binding ClearSelectionCommand}"
                     Classes="OnAccentButton" />
           </StackPanel>
@@ -991,7 +991,7 @@
               </MenuFlyout>
             </Button.Flyout>
           </Button>
-          <Button Content="Refresh metadata"
+          <Button Content="{DynamicResource Loc.Action.RefreshMetadata}"
                   Margin="0,0,6,4"
                   Command="{Binding RefreshMetadataCommand}"
                   IsEnabled="{Binding SelectedCount, Converter={StaticResource GreaterThanZeroConverter}}"
@@ -1184,7 +1184,7 @@
                               CommandParameter="{Binding}"
                               IsVisible="{Binding IsBookmarked}" />
                     <Separator />
-                    <MenuItem Header="Refresh metadata"
+                    <MenuItem Header="{DynamicResource Loc.Action.RefreshMetadata}"
                               Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RefreshMetadataCommand}"
                               CommandParameter="{Binding}"
                               ToolTip.Tip="Fetch the title, description, counts and thumbnail again, without downloading the video" />
@@ -1294,7 +1294,7 @@
                                 VerticalAlignment="Center"
                                 Cursor="Hand"
                                 IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                ToolTip.Tip="Play video">
+                                ToolTip.Tip="{DynamicResource Loc.Action.PlayVideo}">
                           <Border Background="{DynamicResource OverlayBackgroundBrush}" CornerRadius="20" Padding="10">
                             <PathIcon Data="M8 5v14l11-7z"
                                       Width="20"
@@ -1623,7 +1623,7 @@
                                 CommandParameter="{Binding}"
                                 IsVisible="{Binding IsBookmarked}" />
                       <Separator />
-                      <MenuItem Header="Refresh metadata"
+                      <MenuItem Header="{DynamicResource Loc.Action.RefreshMetadata}"
                                 Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RefreshMetadataCommand}"
                                 CommandParameter="{Binding}"
                                 ToolTip.Tip="Fetch the title, description, counts and thumbnail again, without downloading the video" />
@@ -1811,7 +1811,7 @@
                                       VerticalAlignment="Center"
                                       Cursor="Hand"
                                       IsEnabled="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                      ToolTip.Tip="Play video">
+                                      ToolTip.Tip="{DynamicResource Loc.Action.PlayVideo}">
                                 <Button.Styles>
                                   <Style Selector="Button:pointerover /template/ ContentPresenter">
                                     <Setter Property="Background" Value="Transparent"/>
@@ -1969,8 +1969,8 @@
                       Spacing="4"
                       IsVisible="{Binding ShowDockedQuickBar}">
             <Rectangle Width="1" Height="14" Fill="{DynamicResource BorderBrush}" Margin="4,0" VerticalAlignment="Center"/>
-            <Button Classes="ChipButton" Content="Play All" Click="PlayAllVideos" IsEnabled="{Binding HasVideos}" AutomationProperties.Name="Play all videos (dock)" MinHeight="24" Padding="8,2"/>
-            <Button Classes="ChipButton" Content="Shuffle" Click="ShuffleAllVideos" IsEnabled="{Binding HasVideos}" AutomationProperties.Name="Shuffle videos (dock)" MinHeight="24" Padding="8,2"/>
+            <Button Classes="ChipButton" Content="{DynamicResource Loc.Action.PlayAll}" Click="PlayAllVideos" IsEnabled="{Binding HasVideos}" AutomationProperties.Name="Play all videos (dock)" MinHeight="24" Padding="8,2"/>
+            <Button Classes="ChipButton" Content="{DynamicResource Loc.Action.Shuffle}" Click="ShuffleAllVideos" IsEnabled="{Binding HasVideos}" AutomationProperties.Name="Shuffle videos (dock)" MinHeight="24" Padding="8,2"/>
             <Button Classes="ChipButton" Content="Scan Files" Command="{Binding ScanFilesCommand}" MinHeight="24" Padding="8,2"/>
             <Button Classes="ChipButton" Content="Open Folder" Command="{Binding OpenLibraryFolderCommand}" MinHeight="24" Padding="8,2"/>
           </StackPanel>
@@ -2150,7 +2150,7 @@
                     IsEnabled="{Binding InspectorVideo.FilePath, Converter={x:Static ObjectConverters.IsNotNull}}">
               <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
                 <PathIcon Data="M8 5v14l11-7z" Width="13" Height="13"/>
-                <TextBlock Text="Play Offline" FontSize="12"/>
+                <TextBlock Text="{DynamicResource Loc.Action.PlayOffline}" FontSize="12"/>
               </StackPanel>
             </Button>
             <Button Grid.Column="1"
@@ -2254,7 +2254,7 @@
                       HorizontalAlignment="Right"
                       Spacing="8"
                       Margin="0,6,0,0">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding CancelLivestreamQueueCommand}" />
             <Button Content="Queue anyway"
                     Command="{Binding QueueLivestreamAnywayCommand}" />
@@ -2292,7 +2292,7 @@
                       HorizontalAlignment="Right"
                       Spacing="8"
                       Margin="0,6,0,0">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding CancelDeleteVideoCommand}" />
             <Button Content="Remove"
                     Classes="DangerButton"
@@ -2326,7 +2326,7 @@
                       HorizontalAlignment="Right"
                       Spacing="8"
                       Margin="0,6,0,0">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding CancelRemoveChannelCommand}" />
             <Button Content="Remove"
                     Classes="DangerButton"
@@ -2404,7 +2404,7 @@
                     Content="New library folder…"
                     Command="{Binding FolderTreeViewModel.CreateFolderCommand}" />
             <Button Grid.Column="2"
-                    Content="Cancel"
+                    Content="{DynamicResource Loc.Action.Cancel}"
                     Margin="0,0,8,0"
                     Command="{Binding CancelAddToLibraryFolderCommand}" />
             <Button Grid.Column="3"
@@ -2445,9 +2445,9 @@
           <StackPanel Orientation="Horizontal"
                       HorizontalAlignment="Right"
                       Spacing="8">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding FolderTreeViewModel.CancelFolderEditorCommand}" />
-            <Button Content="Save"
+            <Button Content="{DynamicResource Loc.Action.Save}"
                     Classes="PrimaryButton"
                     IsDefault="True"
                     Command="{Binding FolderTreeViewModel.SaveFolderEditorCommand}" />
@@ -2491,7 +2491,7 @@
           <StackPanel Orientation="Horizontal"
                       HorizontalAlignment="Right"
                       Spacing="8">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding FolderTreeViewModel.CancelDeleteFolderCommand}" />
             <Button Content="Delete library folder"
                     Classes="DangerButton"
@@ -2528,9 +2528,9 @@
           <StackPanel Orientation="Horizontal"
                       HorizontalAlignment="Right"
                       Spacing="8">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding CancelSavedSearchNameCommand}" />
-            <Button Content="Save"
+            <Button Content="{DynamicResource Loc.Action.Save}"
                     Classes="PrimaryButton"
                     IsDefault="True"
                     Command="{Binding ConfirmSavedSearchNameCommand}" />
@@ -2610,7 +2610,7 @@
                     Command="{Binding RevealOutputCommand}"
                     IsEnabled="{Binding HasOutputFile}"
                     AutomationProperties.Name="Show converted file" />
-            <Button Content="Close"
+            <Button Content="{DynamicResource Loc.Action.Close}"
                     Classes="SecondaryButton"
                     Command="{Binding CloseCommand}"
                     AutomationProperties.Name="Close convert dialog" />

@@ -21,12 +21,12 @@
         <Border Grid.Row="0" Classes="ToolbarBand">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <TextBlock Text="Queue &amp; Operations" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{DynamicResource Loc.Queue.Title}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
                 <!-- Concurrent Downloads Control (Downloads tab only) -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                             IsVisible="{Binding IsDownloadsTabSelected}">
-                    <TextBlock Text="Concurrent downloads"
+                    <TextBlock Text="{DynamicResource Loc.Queue.Concurrent}"
                               FontSize="12"
                               VerticalAlignment="Center"
                               Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -51,12 +51,12 @@
                     <Button x:Name="AddUrlButton"
                            Classes="ToolbarButton Accent"
                            Command="{Binding ShowAddUrlDialogCommand}"
-                           ToolTip.Tip="Add URL"
+                           ToolTip.Tip="{DynamicResource Loc.Queue.Url}"
                            AutomationProperties.Name="Add URL">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
                                       Width="14" Height="14"/>
-                            <TextBlock Text="Add URL" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Url}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="ToolbarButton"
@@ -66,7 +66,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
                                       Width="14" Height="14"/>
-                            <TextBlock Text="Add Multiple" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Multiple}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="ToolbarButton"
@@ -76,7 +76,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-6-2l4-4h-3v-3h-2v3H8l4 4z"
                                       Width="14" Height="14"/>
-                            <TextBlock Text="Import File" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Import}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -92,7 +92,7 @@
                             <PathIcon Data="M8 5v14l11-7z"
                                       Width="14" Height="14"
                                       Foreground="{DynamicResource SuccessBrush}"/>
-                            <TextBlock Text="Start" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Start}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="ToolbarButton"
@@ -102,7 +102,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <PathIcon Data="M6 6h12v12H6z"
                                       Width="12" Height="12"/>
-                            <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Stop}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrush}" Margin="6,0" VerticalAlignment="Center"/>
@@ -114,7 +114,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <PathIcon Data="M6 19h4V5H6v14zm8-14v14h4V5h-4z"
                                       Width="13" Height="13"/>
-                            <TextBlock Text="Pause All" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Pause}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="ToolbarButton"
@@ -126,7 +126,7 @@
                             <PathIcon Data="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"
                                       Width="14" Height="14"
                                       Foreground="{DynamicResource SuccessBrush}"/>
-                            <TextBlock Text="Resume All" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Resume}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -142,7 +142,7 @@
                             <PathIcon Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
                                       Width="14" Height="14"
                                       Foreground="{DynamicResource WarningBrush}"/>
-                            <TextBlock Text="Retry Failed" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Retry}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="ToolbarButton"
@@ -153,7 +153,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <PathIcon Data="M5 13h14v-2H5v2zm-2 4h14v-2H3v2zM7 7v2h14V7H7z"
                                       Width="14" Height="14"/>
-                            <TextBlock Text="Clear Done" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Done}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button Classes="ToolbarButton Danger"
@@ -164,7 +164,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
                                       Width="14" Height="14"/>
-                            <TextBlock Text="Clear Queue" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Queue.Clear}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -177,7 +177,7 @@
             <TabItem>
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="Downloads"/>
+                        <TextBlock Text="{DynamicResource Loc.Settings.Downloads}"/>
                         <Border Classes="Badge" Background="{DynamicResource AccentBrush}" IsVisible="{Binding QueueItems.Count}">
                             <TextBlock Text="{Binding QueueItems.Count}"/>
                         </Border>
@@ -306,7 +306,7 @@
                                                     <Button Classes="RowAction"
                                                            Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).CancelCommand}"
                                                            CommandParameter="{Binding QueueId}"
-                                                           ToolTip.Tip="Cancel">
+                                                           ToolTip.Tip="{DynamicResource Loc.Action.Cancel}">
                                                            <PathIcon Data="{StaticResource IconClose}" Width="16" Height="16"/>
                                                 </Button>
                                                     <!-- The site needs a login: open the login form with the site filled in -->
@@ -318,7 +318,7 @@
                                                            IsVisible="{Binding NeedsLogin}"/>
                                                     <!-- Retry (Failed only) -->
                                                     <Button Classes="RowAction" Click="PlayDownload_Click"
-                                                           ToolTip.Tip="Play" AutomationProperties.Name="Play download"
+                                                           ToolTip.Tip="{DynamicResource Loc.Action.Play}" AutomationProperties.Name="Play download"
                                                            IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Complete}">
                                                         <PathIcon Data="M8 5v14l11-7z" Width="14" Height="14"/>
                                                     </Button>
@@ -440,7 +440,7 @@
                             <Button Content="Clear All" Command="{Binding ClearOperationsHistoryCommand}"
                                     Padding="10,4" FontSize="12"
                                     IsEnabled="{Binding OperationsHistory.Count}"/>
-                            <Button Content="Clear Done" Command="{Binding ClearCompletedHistoryCommand}"
+                            <Button Content="{DynamicResource Loc.Queue.Done}" Command="{Binding ClearCompletedHistoryCommand}"
                                     Padding="10,4" FontSize="12"
                                     IsEnabled="{Binding OperationsHistory.Count}"/>
                             <controls:LogActions/>
@@ -788,7 +788,7 @@
                 <Grid RowDefinitions="Auto,Auto,Auto">
                     <!-- Dialog Header -->
                     <StackPanel Grid.Row="0" Margin="0,0,0,16">
-                        <TextBlock Text="Add URL"
+                        <TextBlock Text="{DynamicResource Loc.Queue.Url}"
                                   FontSize="18"
                                   FontWeight="Bold"
                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -809,13 +809,13 @@
                                     FontSize="12"
                                     Margin="0,0,0,12"/>
                             <StackPanel Margin="0,0,0,12" Spacing="4" IsEnabled="{Binding !IsPlaylistMode}">
-                                <TextBlock Text="VPN route" Classes="SectionHeader"/>
+                                <TextBlock Text="{DynamicResource Loc.Download.Route}" Classes="SectionHeader"/>
                                 <ComboBox AutomationProperties.Name="VPN route"
                                           ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
                                 <TextBlock Text="App default automatically cycles imported servers when needed." Classes="Meta" TextWrapping="Wrap"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,0,12" Spacing="4">
-                                <TextBlock Text="Download profile" Classes="SectionHeader"/>
+                                <TextBlock Text="{DynamicResource Loc.Download.Profile}" Classes="SectionHeader"/>
                                 <ComboBox AutomationProperties.Name="Download profile"
                                           ItemsSource="{Binding AvailableProfiles}" SelectedItem="{Binding SelectedProfile}"/>
                                 <TextBlock Text="Use settings follows Settings. A playlist's videos all get the chosen profile." Classes="Meta" TextWrapping="Wrap"/>
@@ -896,7 +896,7 @@
                                         <Run Text=" videos"/>
                                     </TextBlock>
                                     <CheckBox IsChecked="{Binding DownloadThumbnails}" Content="Thumbnails" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12"/>
-                                    <CheckBox IsChecked="{Binding DownloadSubtitles}" Content="Subtitles" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12"/>
+                                    <CheckBox IsChecked="{Binding DownloadSubtitles}" Content="{DynamicResource Loc.Settings.Subtitles}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -908,7 +908,7 @@
                                HorizontalAlignment="Right"
                                Spacing="8"
                                Margin="0,12,0,0">
-                        <Button Content="Cancel"
+                        <Button Content="{DynamicResource Loc.Action.Cancel}"
                                Command="{Binding CloseAddUrlDialogCommand}"
                                Padding="12,6"
                                FontSize="12"/>
@@ -966,7 +966,7 @@
                             Padding="8,6"
                             FontSize="12"/>
                     <StackPanel Grid.Row="1" Spacing="4">
-                        <TextBlock Text="VPN route" Classes="SectionHeader"/>
+                        <TextBlock Text="{DynamicResource Loc.Download.Route}" Classes="SectionHeader"/>
                         <ComboBox AutomationProperties.Name="VPN route"
                                   ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
                     </StackPanel>
@@ -978,7 +978,7 @@
                                HorizontalAlignment="Right"
                                Spacing="8"
                                Margin="0,12,0,0">
-                        <Button Content="Cancel"
+                        <Button Content="{DynamicResource Loc.Action.Cancel}"
                                Command="{Binding CloseAddMultipleDialogCommand}"
                                Padding="12,6"
                                FontSize="12"/>
@@ -1015,11 +1015,11 @@
                                HorizontalAlignment="Right"
                                Spacing="8"
                                Margin="0,6,0,0">
-                        <Button Content="Cancel"
+                        <Button Content="{DynamicResource Loc.Action.Cancel}"
                                Command="{Binding CloseClearAllConfirmDialogCommand}"
                                Padding="12,6"
                                FontSize="12"/>
-                        <Button Content="Clear Queue"
+                        <Button Content="{DynamicResource Loc.Queue.Clear}"
                                Command="{Binding ClearAllCommand}"
                                Classes="DangerButton"
                                Padding="12,6"
@@ -1062,7 +1062,7 @@
                     </Border>
                     <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
                         <controls:LogActions Text="{Binding DetailsText}" CopyLabel="Copy details"/>
-                        <Button Grid.Column="1" Content="Close" Padding="14,4"
+                        <Button Grid.Column="1" Content="{DynamicResource Loc.Action.Close}" Padding="14,4"
                                 Command="{Binding CloseDetailsCommand}"/>
                     </Grid>
                 </Grid>

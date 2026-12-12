@@ -141,7 +141,7 @@
                     Classes="SecondaryButton"
                     Height="32"
                     Padding="24,4"/>
-            <Button Content="Close"
+            <Button Content="{DynamicResource Loc.Action.Close}"
                     Command="{Binding CloseCommand}"
                     Classes="PrimaryButton"
                     IsDefault="True"

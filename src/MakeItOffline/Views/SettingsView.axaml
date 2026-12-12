@@ -17,10 +17,10 @@
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <TextBox Name="SearchBox" Grid.Column="0"
                          AutomationProperties.Name="Search settings"
-                         Watermark="Search settings, like &quot;proxy&quot; or &quot;subtitles&quot;"
+                         Watermark="{DynamicResource Loc.Settings.Search}"
                          Text="{Binding SettingsScreen.SearchText}"
                          KeyDown="SearchBox_KeyDown"/>
-                <Button Grid.Column="1" Content="Clear" Classes="SecondaryButton"
+                <Button Grid.Column="1" Content="{DynamicResource Loc.Action.Clear}" Classes="SecondaryButton"
                         AutomationProperties.Name="Clear search"
                         ToolTip.Tip="Show all settings again (Esc)"
                         IsVisible="{Binding SettingsScreen.IsSearching}"
@@ -61,7 +61,13 @@
                   DataContext="{Binding SettingsScreen}" x:DataType="settingsvm:SettingsViewModel"
                   IsVisible="{Binding IsNarrow}"
                   ItemsSource="{Binding Categories}"
-                  SelectedItem="{Binding SelectedCategory}"/>
+                  SelectedItem="{Binding SelectedCategory}">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="settingsvm:SettingsCategory">
+                    <TextBlock Text="{Binding Title}"/>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
 
         <!-- The chosen page, or every page with matches while searching -->
         <ScrollViewer Name="ContentScroll" Grid.Row="2" Grid.Column="1"
@@ -70,47 +76,47 @@
                 <TextBlock Classes="SettingsNote" Text="{Binding SettingsScreen.SearchSummary}"
                            IsVisible="{Binding SettingsScreen.IsSearching}"/>
 
-                <settings:SettingsPage Section="General" Title="General"
+                <settings:SettingsPage Section="General" Title="{DynamicResource Loc.Settings.General}"
                                        Description="How the app looks, and what it does with links you copy."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:GeneralSection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Downloads" Title="Downloads"
+                <settings:SettingsPage Section="Downloads" Title="{DynamicResource Loc.Settings.Downloads}"
                                        Description="Where videos go, how many download at once, and what is saved with them."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:DownloadsSection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Quality" Title="Quality &amp; formats"
+                <settings:SettingsPage Section="Quality" Title="{DynamicResource Loc.Settings.Quality}"
                                        Description="The quality of downloads, SponsorBlock, and saved download profiles."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:QualitySection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Subtitles" Title="Subtitles"
+                <settings:SettingsPage Section="Subtitles" Title="{DynamicResource Loc.Settings.Subtitles}"
                                        Description="Which subtitles are saved with each video."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:SubtitlesSection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Subscriptions" Title="Subscriptions"
+                <settings:SettingsPage Section="Subscriptions" Title="{DynamicResource Loc.Settings.Subscriptions}"
                                        Description="How subscribed channels and playlists are checked for new videos."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:SubscriptionsSection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Network" Title="Network"
+                <settings:SettingsPage Section="Network" Title="{DynamicResource Loc.Settings.Network}"
                                        Description="Signing in with browser cookies, the speed limit, a proxy, and Proton VPN."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:NetworkSection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Library" Title="Library &amp; storage"
+                <settings:SettingsPage Section="Library" Title="{DynamicResource Loc.Settings.Library}"
                                        Description="Export the library, find its data, and keep backups of it."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:LibrarySection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Tools" Title="Tools &amp; updates"
+                <settings:SettingsPage Section="Tools" Title="{DynamicResource Loc.Settings.Tools}"
                                        Description="The yt-dlp and FFmpeg programs downloads use, and updates."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:ToolsSection/>
                 </settings:SettingsPage>
-                <settings:SettingsPage Section="Advanced" Title="Advanced"
+                <settings:SettingsPage Section="Advanced" Title="{DynamicResource Loc.Settings.Advanced}"
                                        Description="Logging, a different SponsorBlock server, and starting over."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:AdvancedSection/>

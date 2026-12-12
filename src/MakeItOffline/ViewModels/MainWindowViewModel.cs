@@ -488,6 +488,34 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Settings panel: its pages, search, saving by itself and resetting.</summary>
     public ViewModels.Settings.SettingsViewModel SettingsScreen { get; }
 
+    private ILocalizationService? _localization;
+    public IReadOnlyList<InterfaceLanguage> AvailableLanguages => _localization?.AvailableLanguages ?? [];
+
+    public InterfaceLanguage? SelectedLanguage
+    {
+        get => AvailableLanguages.FirstOrDefault(language => language.Code == _localization?.CurrentLanguage);
+        set
+        {
+            if (value != null)
+                _localization?.SetLanguage(value.Code);
+        }
+    }
+
+    internal void InitializeLocalization(ILocalizationService localization)
+    {
+        _localization = localization;
+        OnPropertyChanged(nameof(AvailableLanguages));
+        ApplyLanguage();
+        localization.LanguageChanged += (_, _) => ApplyLanguage();
+
+        void ApplyLanguage()
+        {
+            OnPropertyChanged(nameof(SelectedLanguage));
+            SettingsScreen.ApplyLanguage(localization);
+            _libraryViewModel.Filters.FiltersLabel = localization["Action.Filters"];
+        }
+    }
+
     private ViewModels.Settings.SettingsViewModel CreateSettingsScreen()
     {
         var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync);

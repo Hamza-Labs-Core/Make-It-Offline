@@ -43,7 +43,7 @@
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                 <Button Grid.Column="2"
-                        Content="Close"
+                        Content="{DynamicResource Loc.Action.Close}"
                         Command="{Binding CloseCommand}"
                         Classes="ChipButton"
                         Padding="12,4"/>
@@ -146,7 +146,7 @@
                             IsEnabled="{Binding IsNotBusy}"
                             Margin="0,0,8,4"
                             Padding="10,5"/>
-                    <Button Content="Stop"
+                    <Button Content="{DynamicResource Loc.Queue.Stop}"
                             Command="{Binding CancelWorkCommand}"
                             IsVisible="{Binding IsBusy}"
                             AutomationProperties.Name="Stop split download repair"
@@ -297,7 +297,7 @@
                                             AutomationProperties.Name="{Binding DeleteSplitsTip}"
                                             Command="{Binding $parent[UserControl].((vm:SplitDownloadRepairViewModel)DataContext).DeleteSplitFilesCommand}"
                                             CommandParameter="{Binding}"/>
-                                    <Button Content="Play"
+                                    <Button Content="{DynamicResource Loc.Action.Play}"
                                             Classes="ChipButton"
                                             Padding="10,4"
                                             IsVisible="{Binding CanPlay}"

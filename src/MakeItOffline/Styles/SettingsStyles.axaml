@@ -73,7 +73,7 @@
                             <TextBlock Text="{TemplateBinding Description}" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextTertiaryBrush}"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Content="Reset to defaults" Classes="SecondaryButton"
+                        <Button Grid.Column="1" Content="{DynamicResource Loc.Settings.Reset}" Classes="SecondaryButton"
                                 VerticalAlignment="Top" Padding="10,4" FontSize="12"
                                 AutomationProperties.Name="{Binding Title, RelativeSource={RelativeSource TemplatedParent}, StringFormat='Reset {0} to defaults'}"
                                 ToolTip.Tip="Put the settings on this page back to how a new installation has them"

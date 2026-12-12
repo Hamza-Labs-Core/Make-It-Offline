@@ -115,7 +115,7 @@
                         <Border Classes="Card FeatureCard">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="🔔" FontSize="24"/>
-                                <TextBlock Text="Subscriptions"
+                                <TextBlock Text="{DynamicResource Loc.Nav.Subscriptions}"
                                           FontSize="13"
                                           FontWeight="SemiBold"
                                           Foreground="{DynamicResource TextPrimaryBrush}"/>

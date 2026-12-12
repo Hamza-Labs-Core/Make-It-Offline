@@ -42,7 +42,7 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,16,0,0">
-            <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" Classes="SecondaryButton"
+            <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelCommand}" IsCancel="True" Classes="SecondaryButton"
                     AutomationProperties.Name="Cancel auto-delete"/>
             <Button Content="Turn on auto-delete" Command="{Binding ConfirmCommand}" Classes="PrimaryButton"
                     IsEnabled="{Binding !IsCounting}"/>

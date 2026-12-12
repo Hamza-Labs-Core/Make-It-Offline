@@ -7,7 +7,7 @@
         mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="500"
         x:Class="MakeItOffline.Avalonia.Views.ImportWizardView"
         x:DataType="vm:ImportWizardViewModel"
-        Title="Import from Tartube"
+        Title="{DynamicResource Loc.Nav.ImportTartube}"
         Icon="/Assets/make-it-offline.ico"
         Width="700" Height="550"
         WindowStartupLocation="CenterOwner"
@@ -21,7 +21,7 @@
 
         <!-- Header -->
         <StackPanel Grid.Row="0" Margin="0,0,0,20">
-            <TextBlock Text="Import from Tartube"
+            <TextBlock Text="{DynamicResource Loc.Nav.ImportTartube}"
                        FontSize="24"
                        FontWeight="Bold"/>
             <TextBlock Text="Import your Tartube database into Make-It-Offline"
@@ -490,7 +490,7 @@
                     Classes="accent"/>
 
             <Button Grid.Column="4"
-                    Content="Close"
+                    Content="{DynamicResource Loc.Action.Close}"
                     Click="Close_Click"
                     IsEnabled="{Binding CanClose}"
                     Width="100"

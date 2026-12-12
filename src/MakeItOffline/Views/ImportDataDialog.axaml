@@ -63,8 +63,8 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
-            <Button Content="Close" Command="{Binding CloseCommand}" Padding="16,6"/>
-            <Button Content="Import" Command="{Binding ImportCommand}" Classes="PrimaryButton" Padding="16,6"/>
+            <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseCommand}" Padding="16,6"/>
+            <Button Content="{DynamicResource Loc.Nav.Import}" Command="{Binding ImportCommand}" Classes="PrimaryButton" Padding="16,6"/>
         </StackPanel>
     </Grid>
 </Window>

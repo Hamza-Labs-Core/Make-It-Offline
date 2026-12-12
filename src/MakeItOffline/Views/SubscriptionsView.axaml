@@ -82,7 +82,7 @@
         <Border Grid.Row="0" Classes="ToolbarBand" Margin="0,0,0,10">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-                    <TextBlock Text="Subscriptions" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{DynamicResource Loc.Nav.Subscriptions}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center"
                                 IsVisible="{Binding Stats, Converter={x:Static ObjectConverters.IsNotNull}}">
                         <Border Classes="CountPill">
@@ -131,14 +131,14 @@
                         </Button.Flyout>
                     </Button>
                     <Rectangle Width="1" Height="18" Fill="{DynamicResource DividerBrush}" Margin="2,0" VerticalAlignment="Center" />
-                    <Button Classes="ChipButton" Content="Import…" Command="{Binding Import.OpenCommand}"
+                    <Button Classes="ChipButton" Content="{DynamicResource Loc.Subscriptions.Import}" Command="{Binding Import.OpenCommand}"
                             ToolTip.Tip="Import YouTube subscriptions from Google Takeout's subscriptions.csv, an OPML file or a list of URLs" />
-                    <Button Classes="ChipButton" Content="Scan All" Command="{Binding ScanAllFilesCommand}"
+                    <Button Classes="ChipButton" Content="{DynamicResource Loc.Subscriptions.Scan}" Command="{Binding ScanAllFilesCommand}"
                             ToolTip.Tip="Find the videos that are already on disk in every channel's and playlist's folder, and mark them downloaded" />
-                    <Button Classes="ChipButton" Content="Check All" Command="{Binding CheckAllNowCommand}"
+                    <Button Classes="ChipButton" Content="{DynamicResource Loc.Subscriptions.Check}" Command="{Binding CheckAllNowCommand}"
                             IsEnabled="{Binding !IsCheckingSubscriptions}"
                             ToolTip.Tip="Check every channel and playlist for new videos" />
-                    <Button Content="+ Add" Command="{Binding ShowAddSubscriptionDialogCommand}"
+                    <Button Content="{DynamicResource Loc.Subscriptions.Add}" Command="{Binding ShowAddSubscriptionDialogCommand}"
                             Classes="PrimaryButton" MinHeight="28" Height="28" Padding="11,4" FontSize="12" />
                 </StackPanel>
             </Grid>
@@ -160,7 +160,7 @@
                     <Run Text="/"/>
                     <Run Text="{Binding CheckProgressTotal}"/>
                 </TextBlock>
-                <Button Grid.Column="2" Content="Cancel" Classes="RowAction"
+                <Button Grid.Column="2" Content="{DynamicResource Loc.Action.Cancel}" Classes="RowAction"
                         VerticalAlignment="Center"
                         Command="{Binding CancelCheckAllCommand}"
                         IsEnabled="{Binding !IsCancellingCheck}"
@@ -177,7 +177,7 @@
                                AutomationProperties.Name="Scan progress" />
                     <ProgressBar IsIndeterminate="True" Height="6" />
                 </StackPanel>
-                <Button Grid.Column="1" Content="Cancel" Classes="RowAction"
+                <Button Grid.Column="1" Content="{DynamicResource Loc.Action.Cancel}" Classes="RowAction"
                         VerticalAlignment="Center"
                         Command="{Binding CancelScanFilesCommand}"
                         AutomationProperties.Name="Cancel file scan"
@@ -199,7 +199,7 @@
                                      VerticalAlignment="Center" AutomationProperties.Name="Scan result" />
                 <Button Grid.Column="2" Classes="RowAction" Width="28" Height="28" VerticalAlignment="Center"
                         Command="{Binding CloseScanFilesResultCommand}"
-                        ToolTip.Tip="Close" AutomationProperties.Name="Dismiss scan">
+                        ToolTip.Tip="{DynamicResource Loc.Action.Close}" AutomationProperties.Name="Dismiss scan">
                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="12" Height="12" />
                 </Button>
             </Grid>
@@ -208,7 +208,7 @@
         <!-- Search -->
         <TextBox Grid.Row="4"
                  Text="{Binding SearchQuery}"
-                 Watermark="Search channels and playlists..."
+                 Watermark="{DynamicResource Loc.Subscriptions.Search}"
                  Margin="12,0,12,8"
                  Padding="8,6"
                  FontSize="12" />
@@ -216,7 +216,7 @@
         <!-- Content -->
         <TabControl Grid.Row="5" Margin="12,0,12,12" Padding="0" SelectedIndex="{Binding SelectedTabIndex}">
             <!-- Channels Tab -->
-            <TabItem Header="Channels">
+            <TabItem Header="{DynamicResource Loc.Subscriptions.Channels}">
                 <Grid>
                     <TextBlock Text="No channels yet. Click '+Add' to subscribe!"
                                IsVisible="{Binding !FilteredChannels.Count}"
@@ -451,7 +451,7 @@
             </TabItem>
 
             <!-- Playlists Tab -->
-            <TabItem Header="Playlists">
+            <TabItem Header="{DynamicResource Loc.Subscriptions.Playlists}">
                 <Grid>
                     <TextBlock Text="No playlists yet. Click '+Add' to subscribe!"
                                IsVisible="{Binding !FilteredPlaylists.Count}"
@@ -694,13 +694,13 @@
                     <CheckBox Content="Auto-download new videos" IsChecked="{Binding NewSubscriptionAutoDownload}"
                               IsEnabled="{Binding CanAddSubscription}" />
                     <StackPanel Spacing="4" IsEnabled="{Binding CanAddSubscription}">
-                        <TextBlock Text="VPN route" Classes="SectionHeader"/>
+                        <TextBlock Text="{DynamicResource Loc.Download.Route}" Classes="SectionHeader"/>
                         <ComboBox AutomationProperties.Name="VPN route"
                                   ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}"/>
                         <TextBlock Text="App default automatically cycles imported servers for queued downloads." Classes="Meta" TextWrapping="Wrap"/>
                     </StackPanel>
                     <StackPanel Spacing="4" IsEnabled="{Binding CanAddSubscription}">
-                        <TextBlock Text="Download profile" Classes="SectionHeader"/>
+                        <TextBlock Text="{DynamicResource Loc.Download.Profile}" Classes="SectionHeader"/>
                         <ComboBox AutomationProperties.Name="Download profile"
                                   ItemsSource="{Binding AvailableProfiles}" SelectedItem="{Binding NewSubscriptionProfile}"/>
                         <TextBlock Text="Its videos are downloaded with this profile. Use settings follows Settings." Classes="Meta" TextWrapping="Wrap"/>
@@ -731,8 +731,8 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,20,0,0">
-                        <Button Content="Cancel" Command="{Binding CloseAddSubscriptionDialogCommand}" IsVisible="{Binding CanAddSubscription}" />
-                        <Button Content="Close" Command="{Binding CloseAddSubscriptionDialogCommand}" IsVisible="{Binding HasAddResult}" />
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CloseAddSubscriptionDialogCommand}" IsVisible="{Binding CanAddSubscription}" />
+                        <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseAddSubscriptionDialogCommand}" IsVisible="{Binding HasAddResult}" />
                         <Button Content="Add Subscription" Classes="PrimaryButton" Command="{Binding AddSubscriptionCommand}"
                                 IsVisible="{Binding CanAddSubscription}" />
                     </StackPanel>
@@ -788,7 +788,7 @@
                         <CheckBox Content="Check imported channels now" IsChecked="{Binding CheckAfterImport}"
                                   ToolTip.Tip="Checks each new channel after the import, one after another. Can take long for many channels." />
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="VPN route" VerticalAlignment="Center" />
+                            <TextBlock Text="{DynamicResource Loc.Download.Route}" VerticalAlignment="Center" />
                             <ComboBox AutomationProperties.Name="VPN route for imported channels" MinWidth="200"
                                       ItemsSource="{Binding AvailableVpnRoutes}" SelectedItem="{Binding SelectedVpnRoute}" />
                         </StackPanel>
@@ -819,8 +819,8 @@
                     </StackPanel>
 
                     <StackPanel Grid.Row="6" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                        <Button Content="Close" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsImporting}" />
-                        <Button Content="Import" Classes="PrimaryButton" Command="{Binding ImportCommand}"
+                        <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseCommand}" IsEnabled="{Binding !IsImporting}" />
+                        <Button Content="{DynamicResource Loc.Nav.Import}" Classes="PrimaryButton" Command="{Binding ImportCommand}"
                                 IsEnabled="{Binding CanImport}" IsVisible="{Binding !HasResult}" />
                     </StackPanel>
                 </Grid>
@@ -853,8 +853,8 @@
                     <controls:LogActions Text="{Binding MoveVideosResult}" CopyLabel="Copy result"
                                          IsVisible="{Binding HasMoveVideosResult}"/>
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
-                        <Button Content="Cancel" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding CanMoveVideos}" />
-                        <Button Content="Close" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding HasMoveVideosResult}" />
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding CanMoveVideos}" />
+                        <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseMoveVideosCommand}" IsVisible="{Binding HasMoveVideosResult}" />
                         <Button Content="Move" Classes="PrimaryButton" Command="{Binding ConfirmMoveVideosCommand}"
                                 IsVisible="{Binding CanMoveVideos}" />
                     </StackPanel>
@@ -867,7 +867,7 @@
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="480" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Download profile" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Text="{DynamicResource Loc.Download.Profile}" FontSize="20" FontWeight="Bold" />
                     <TextBlock Text="{Binding EditingProfileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="Videos queued from now on (by a check, Download All or auto-download) use this profile. Videos already in the queue keep theirs. The folder does not change."
@@ -877,7 +877,7 @@
                     <TextBlock Text="{Binding EditProfileError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
                                IsVisible="{Binding EditProfileError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
-                        <Button Content="Cancel" Command="{Binding CancelEditProfileCommand}" />
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelEditProfileCommand}" />
                         <Button Content="Save profile" Classes="PrimaryButton" Command="{Binding SaveProfileCommand}" />
                     </StackPanel>
                 </StackPanel>
@@ -912,7 +912,7 @@
                                IsVisible="{Binding EditDownloadFolderError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
                         <Button Content="Use Default" Command="{Binding ClearDownloadFolderCommand}" />
-                        <Button Content="Cancel" Command="{Binding CancelEditDownloadFolderCommand}" />
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelEditDownloadFolderCommand}" />
                         <Button Content="Save Folder" Classes="PrimaryButton" Command="{Binding SaveDownloadFolderCommand}" />
                     </StackPanel>
                 </StackPanel>
@@ -935,7 +935,7 @@
                     <TextBlock Text="{Binding EditUrlsError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
                                IsVisible="{Binding EditUrlsError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
-                        <Button Content="Cancel" Command="{Binding CancelEditChannelUrlsCommand}" />
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelEditChannelUrlsCommand}" />
                         <Button Content="Save URLs" Classes="PrimaryButton" Command="{Binding SaveChannelUrlsCommand}" />
                     </StackPanel>
                 </StackPanel>
@@ -948,7 +948,7 @@
                Background="{DynamicResource OverlayBackgroundBrush}">
             <Border Classes="Dialog" Width="480" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Refresh metadata" FontSize="17" FontWeight="Bold"
+                    <TextBlock Text="{DynamicResource Loc.Action.RefreshMetadata}" FontSize="17" FontWeight="Bold"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{Binding MetadataRefreshText}" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -956,11 +956,11 @@
                     <controls:LogActions Text="{Binding MetadataRefreshResult}" CopyLabel="Copy result"
                                          IsVisible="{Binding HasMetadataRefreshResult}" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
-                        <Button Content="Cancel" Command="{Binding CloseChannelMetadataRefreshCommand}"
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CloseChannelMetadataRefreshCommand}"
                                 IsVisible="{Binding IsMetadataRefreshAsking}" />
-                        <Button Content="Refresh" Classes="PrimaryButton" Command="{Binding ConfirmChannelMetadataRefreshCommand}"
+                        <Button Content="{DynamicResource Loc.Action.Refresh}" Classes="PrimaryButton" Command="{Binding ConfirmChannelMetadataRefreshCommand}"
                                 IsVisible="{Binding IsMetadataRefreshAsking}" />
-                        <Button Content="Close" Command="{Binding CloseChannelMetadataRefreshCommand}"
+                        <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseChannelMetadataRefreshCommand}"
                                 IsVisible="{Binding HasMetadataRefreshResult}" />
                     </StackPanel>
                 </StackPanel>
@@ -980,7 +980,7 @@
                     <TextBlock Text="This removes it and its videos from the library and stops checking it. It cannot be undone. Downloaded files stay on disk."
                                TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
-                        <Button Content="Cancel" Command="{Binding CancelRemoveCommand}" />
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelRemoveCommand}" />
                         <Button Content="Remove" Classes="DangerButton" Command="{Binding ConfirmRemoveCommand}" />
                     </StackPanel>
                 </StackPanel>
@@ -1052,7 +1052,7 @@
                     <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,16,0,0">
                         <Button Content="Check for Videos" Classes="PrimaryButton" Command="{Binding CheckChannelForVideosCommand}" CommandParameter="{Binding DetailsChannel}" />
                         <Button Content="View in Library" Command="{Binding ViewChannelVideosCommand}" CommandParameter="{Binding DetailsChannel}" />
-                        <Button Content="Close" Command="{Binding CloseChannelDetailsCommand}" />
+                        <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseChannelDetailsCommand}" />
                     </StackPanel>
                 </Grid>
             </Border>

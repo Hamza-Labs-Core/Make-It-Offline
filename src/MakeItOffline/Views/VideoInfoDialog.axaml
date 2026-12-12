@@ -256,7 +256,7 @@
                     HorizontalAlignment="Right"
                     Margin="0,16,0,0"
                     Spacing="8">
-            <Button Content="Close"
+            <Button Content="{DynamicResource Loc.Action.Close}"
                     Command="{Binding CloseCommand}"
                     Classes="PrimaryButton"
                     IsDefault="True"

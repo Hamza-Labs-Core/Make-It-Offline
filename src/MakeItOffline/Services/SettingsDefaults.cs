@@ -21,6 +21,7 @@ public static class SettingsDefaults
         switch (section)
         {
             case SettingsSection.General:
+                settings.Language = defaults.Language;
                 settings.Theme = defaults.Theme;
                 settings.DarkMode = defaults.DarkMode;
                 settings.UiLayout = defaults.UiLayout;

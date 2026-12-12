@@ -132,7 +132,7 @@
               </Border>
             </StackPanel>
           </Grid>
-          <Button Content="Close"
+          <Button Content="{DynamicResource Loc.Action.Close}"
                   HorizontalAlignment="Right"
                   Command="{Binding CloseTagManagerCommand}" />
         </StackPanel>
@@ -184,7 +184,7 @@
                     Content="New collection…"
                     Command="{Binding NewCollectionCommand}" />
             <Button Grid.Column="2"
-                    Content="Cancel"
+                    Content="{DynamicResource Loc.Action.Cancel}"
                     Margin="0,0,8,0"
                     Command="{Binding CancelAddToCollectionCommand}" />
             <Button Grid.Column="3"
@@ -231,9 +231,9 @@
           <StackPanel Orientation="Horizontal"
                       HorizontalAlignment="Right"
                       Spacing="8">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding CancelCollectionEditorCommand}" />
-            <Button Content="Save"
+            <Button Content="{DynamicResource Loc.Action.Save}"
                     Classes="PrimaryButton"
                     IsDefault="True"
                     Command="{Binding SaveCollectionEditorCommand}" />
@@ -265,7 +265,7 @@
           <StackPanel Orientation="Horizontal"
                       HorizontalAlignment="Right"
                       Spacing="8">
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding CancelDeleteCollectionCommand}" />
             <Button Content="Delete collection"
                     Classes="DangerButton"

@@ -341,11 +341,11 @@
                     Command="{Binding TranslateCommand}"
                     Classes="PrimaryButton"
                     IsVisible="{Binding !IsComplete}" />
-            <Button Content="Cancel"
+            <Button Content="{DynamicResource Loc.Action.Cancel}"
                     Command="{Binding CancelCommand}"
                     Classes="SecondaryButton"
                     IsVisible="{Binding IsTranslating}" />
-            <Button Content="Close"
+            <Button Content="{DynamicResource Loc.Action.Close}"
                     Command="{Binding CloseCommand}"
                     Classes="SecondaryButton" />
         </StackPanel>

@@ -53,9 +53,9 @@
                    Foreground="{DynamicResource TextSecondaryBrush}"/>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="Close" Command="{Binding CancelCommand}" IsCancel="True" Classes="SecondaryButton"
+            <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CancelCommand}" IsCancel="True" Classes="SecondaryButton"
                     AutomationProperties.Name="Close auto-delete"/>
-            <Button Content="Save" Command="{Binding SaveCommand}" Classes="PrimaryButton"
+            <Button Content="{DynamicResource Loc.Action.Save}" Command="{Binding SaveCommand}" Classes="PrimaryButton"
                     AutomationProperties.Name="Save auto-delete"/>
         </StackPanel>
     </StackPanel>

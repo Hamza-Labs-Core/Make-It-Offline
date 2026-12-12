@@ -74,7 +74,7 @@
                     Command="{Binding RestoreCommand}"
                     IsVisible="{Binding IsChoosing}"
                     Classes="PrimaryButton" Padding="12,4" Margin="0,0,8,0"/>
-            <Button Grid.Column="3" Content="Close"
+            <Button Grid.Column="3" Content="{DynamicResource Loc.Action.Close}"
                     Command="{Binding CloseCommand}"
                     Classes="SecondaryButton" Padding="12,4"/>
         </Grid>
