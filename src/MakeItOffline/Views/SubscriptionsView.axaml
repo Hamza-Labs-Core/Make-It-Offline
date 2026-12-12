@@ -341,6 +341,9 @@
                                                         <MenuFlyout Placement="BottomEdgeAlignedRight">
                                                             <MenuItem Header="View videos" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ViewChannelVideosCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Details…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open in browser" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelInBrowserCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open via mirror" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelInMirrorCommand}" CommandParameter="{Binding}"
+                                                                      IsVisible="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).HasConfiguredMirror}" />
                                                             <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelFolderCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}" />
                                                             <MenuItem Header="Copy URL" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
@@ -479,6 +482,9 @@
                                                             <MenuItem Header="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
                                                                       Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ToggleChannelAutoDownloadCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Details…" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open in browser" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelInBrowserCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open via mirror" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelInMirrorCommand}" CommandParameter="{Binding}"
+                                                                      IsVisible="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).HasConfiguredMirror}" />
                                                             <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenChannelFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Copy URL" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
                                                             <Separator />
@@ -616,6 +622,9 @@
                                                     <Button.Flyout>
                                                         <MenuFlyout Placement="BottomEdgeAlignedRight">
                                                             <MenuItem Header="View videos" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).ViewPlaylistVideosCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open in browser" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistInBrowserCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open via mirror" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistInMirrorCommand}" CommandParameter="{Binding}"
+                                                                      IsVisible="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).HasConfiguredMirror}" />
                                                             <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistFolderCommand}" CommandParameter="{Binding}"
                                                                       ToolTip.Tip="{Binding DownloadFolder, StringFormat='Open folder: {0}', TargetNullValue='Open folder'}" />
                                                             <MenuItem Header="Copy URL" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
@@ -733,6 +742,9 @@
                                                         <MenuFlyout Placement="BottomEdgeAlignedRight">
                                                             <MenuItem Header="{Binding AutoDownload, Converter={StaticResource AutoDownloadButtonConverter}}"
                                                                       Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).TogglePlaylistAutoDownloadCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open in browser" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistInBrowserCommand}" CommandParameter="{Binding}" />
+                                                            <MenuItem Header="Open via mirror" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistInMirrorCommand}" CommandParameter="{Binding}"
+                                                                      IsVisible="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).HasConfiguredMirror}" />
                                                             <MenuItem Header="Open folder" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).OpenPlaylistFolderCommand}" CommandParameter="{Binding}" />
                                                             <MenuItem Header="Copy URL" Command="{Binding $parent[UserControl].((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
                                                             <Separator />

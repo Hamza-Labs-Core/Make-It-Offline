@@ -114,15 +114,15 @@ public sealed class ChannelAvatarService : IChannelAvatarService, IDisposable
     /// </summary>
     public static string? ExtractAvatarUrl(VideoData data)
     {
-        if (IsSafePublicHttpUrl(data.Thumbnail))
+        if (IsHttpUrl(data.Thumbnail))
             return data.Thumbnail;
 
         var thumbnails = data.Thumbnails ?? [];
         return thumbnails.FirstOrDefault(t =>
-                   string.Equals(t.ID, "avatar_uncropped", StringComparison.OrdinalIgnoreCase) && IsSafePublicHttpUrl(t.Url))?.Url
+                   string.Equals(t.ID, "avatar_uncropped", StringComparison.OrdinalIgnoreCase) && IsHttpUrl(t.Url))?.Url
                ?? thumbnails.FirstOrDefault(t =>
-                   t.ID != null && t.ID.Contains("avatar", StringComparison.OrdinalIgnoreCase) && IsSafePublicHttpUrl(t.Url))?.Url
-               ?? thumbnails.Where(t => t.Width is > 0 && t.Width == t.Height && IsSafePublicHttpUrl(t.Url))
+                   t.ID != null && t.ID.Contains("avatar", StringComparison.OrdinalIgnoreCase) && IsHttpUrl(t.Url))?.Url
+               ?? thumbnails.Where(t => t.Width is > 0 && t.Width == t.Height && IsHttpUrl(t.Url))
                    .OrderByDescending(t => t.Width)
                    .FirstOrDefault()?.Url;
     }
@@ -134,15 +134,20 @@ public sealed class ChannelAvatarService : IChannelAvatarService, IDisposable
     {
         var thumbnails = data.Thumbnails ?? [];
         return thumbnails.FirstOrDefault(t =>
-                   string.Equals(t.ID, "banner_uncropped", StringComparison.OrdinalIgnoreCase) && IsSafePublicHttpUrl(t.Url))?.Url
+                   string.Equals(t.ID, "banner_uncropped", StringComparison.OrdinalIgnoreCase) && IsHttpUrl(t.Url))?.Url
                ?? thumbnails.Where(t =>
-                       t.ID != null && t.ID.Contains("banner", StringComparison.OrdinalIgnoreCase) && IsSafePublicHttpUrl(t.Url))
+                       t.ID != null && t.ID.Contains("banner", StringComparison.OrdinalIgnoreCase) && IsHttpUrl(t.Url))
                    .OrderByDescending(t => t.Width ?? 0)
                    .FirstOrDefault()?.Url
-               ?? thumbnails.Where(t => t.Width is > 0 && t.Height is > 0 && t.Width >= t.Height * 2 && IsSafePublicHttpUrl(t.Url))
+               ?? thumbnails.Where(t => t.Width is > 0 && t.Height is > 0 && t.Width >= t.Height * 2 && IsHttpUrl(t.Url))
                    .OrderByDescending(t => t.Width)
                    .FirstOrDefault()?.Url;
     }
+
+    private static bool IsHttpUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) &&
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     /// <summary>Produces a safe, traversal-free filename prefix from a channel identifier.</summary>
     public static string SanitizeIdentifier(string? value)
