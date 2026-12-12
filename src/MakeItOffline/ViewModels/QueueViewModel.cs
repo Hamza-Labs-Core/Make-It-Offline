@@ -1092,7 +1092,7 @@ public partial class QueueViewModel : ViewModelBase
     {
         if (item == null)
             return null;
-        var video = await VideoRepository().GetByUrlAsync(item.Url);
+        var video = item.SkipLibrary ? null : await VideoRepository().GetByUrlAsync(item.Url);
         var path = !string.IsNullOrWhiteSpace(item.FilePath) && System.IO.File.Exists(item.FilePath) ? item.FilePath : video?.FilePath;
         if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
         {
@@ -1165,7 +1165,7 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private void ShowInLibrary(DownloadItem? item)
     {
-        if (item == null || string.IsNullOrWhiteSpace(item.Title))
+        if (item == null || item.SkipLibrary || string.IsNullOrWhiteSpace(item.Title))
             return;
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick, new { Action = "ShowDownloadInLibrary", item.QueueId });
         ShowInLibraryRequested?.Invoke(item.Title);

@@ -73,7 +73,7 @@ public partial class DownloadService
         {
             _logger.LogWarning("Recording stopped before anything was recorded: {Url}", item.Url);
             video.Status = Models.Data.DownloadStatus.Cancelled;
-            await _videoRepository.UpdateAsync(video);
+            await SaveVideoAsync(item, video);
             item.Status = Models.DownloadStatus.Cancelled;
             item.ProgressInfo = "Recording stopped; nothing was recorded";
             terminal.AppendLine("Recording stopped before anything was recorded.");
@@ -87,7 +87,7 @@ public partial class DownloadService
         video.Status = Models.Data.DownloadStatus.Complete;
         video.DownloadedAt = DateTime.UtcNow;
         DiscoverSidecarFiles(video, path);
-        await _videoRepository.UpdateAsync(video);
+        await SaveVideoAsync(item, video);
 
         item.FilePath = path;
         item.FileSizeBytes = size;

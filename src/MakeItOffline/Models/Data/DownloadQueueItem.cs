@@ -17,6 +17,9 @@ public class DownloadQueueItem
 
     /// <summary>Optional yt-dlp <c>--download-sections</c> range (e.g. <c>*01:30-03:00</c>). Added by SchemaRepair.</summary>
     public string? DownloadSections { get; set; }
+    public bool SkipLibrary { get; set; }
+    public string? SaveFolder { get; set; }
+    public string? OutputFilePath { get; set; }
     public string? Title { get; set; }
     public string? ThumbnailUrl { get; set; }
     public DownloadStatus Status { get; set; }

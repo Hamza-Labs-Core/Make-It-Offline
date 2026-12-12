@@ -30,6 +30,9 @@ public partial class DownloadItem : ObservableObject
 
     /// <summary>Optional yt-dlp <c>--download-sections</c> range (e.g. <c>*01:30-03:00</c>) for clip downloads.</summary>
     public string? DownloadSections { get; init; }
+    public bool SkipLibrary { get; init; }
+    public string? SaveFolder { get; init; }
+    public bool CanShowInLibrary => !SkipLibrary && Status == DownloadStatus.Complete;
 
     /// <summary>Human-readable clip badge shown when downloading only a section of a video.</summary>
     public string? ClipDisplay => string.IsNullOrWhiteSpace(DownloadSections)
@@ -112,7 +115,7 @@ public partial class DownloadItem : ObservableObject
     private string _thumbnailUrl = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NeedsLogin), nameof(CanPause), nameof(CanResume), nameof(CanRetry), nameof(CanCancel), nameof(HasLifecycleActions), nameof(CanOpenOutputFolder))]
+    [NotifyPropertyChangedFor(nameof(NeedsLogin), nameof(CanShowInLibrary), nameof(CanPause), nameof(CanResume), nameof(CanRetry), nameof(CanCancel), nameof(HasLifecycleActions), nameof(CanOpenOutputFolder))]
     private DownloadStatus _status = DownloadStatus.Queued;
 
     /// <summary>It failed because the site needs a login: the row offers Add login.</summary>

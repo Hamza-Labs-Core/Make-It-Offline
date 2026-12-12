@@ -260,7 +260,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
             HasError = false;
             ErrorMessage = string.Empty;
 
-            if (ignoreSavedPosition)
+            if (ignoreSavedPosition || video.Id == 0)
             {
                 _resumePosition = 0;
             }
@@ -727,6 +727,7 @@ public partial class VideoPlayerViewModel : ViewModelBase, IDisposable
 
     private async Task WriteWatchHistoryAsync(int videoId, Func<int, Task> write)
     {
+        if (videoId == 0) return; // A Classic download has no library record.
         await _watchHistoryLock.WaitAsync();
         try
         {

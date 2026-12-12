@@ -212,6 +212,10 @@
                                                           TextTrimming="CharacterEllipsis"
                                                           ToolTip.Tip="{Binding Source}"
                                                           IsVisible="{Binding Source, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                <Border IsVisible="{Binding SkipLibrary}" HorizontalAlignment="Left" CornerRadius="4"
+                                                        Background="{DynamicResource AccentBrush}" Padding="6,1">
+                                                    <TextBlock Text="Classic" FontSize="11" Foreground="{DynamicResource OnAccentBrush}"/>
+                                                </Border>
                                                 <TextBlock Text="{Binding RecordingText}"
                                                           FontSize="12"
                                                           FontWeight="SemiBold"
@@ -333,7 +337,7 @@
                                                            Command="{Binding $parent[UserControl].((vm:QueueViewModel)DataContext).ShowInLibraryCommand}"
                                                            CommandParameter="{Binding}"
                                                            ToolTip.Tip="Show in the library" AutomationProperties.Name="Show in library"
-                                                           IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Complete}">
+                                                           IsVisible="{Binding CanShowInLibrary}">
                                                         <PathIcon Data="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z" Width="14" Height="14"/>
                                                     </Button>
                                                     <Button Classes="RowAction"
