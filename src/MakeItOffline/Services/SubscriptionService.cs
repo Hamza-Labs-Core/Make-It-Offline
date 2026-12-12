@@ -499,7 +499,7 @@ public class SubscriptionService : ISubscriptionService
                         existing.VpnRoute = VpnRoutes.Selection(vpnRoute);
                     if (existing.VpnRoute != null)
                         existing.ThumbnailUrl = null;
-                        existing.BannerUrl = null;
+                    existing.BannerUrl = null;
                     var updated = await _channelRepository.UpdateAsync(existing);
 
                     stopwatch.Stop();
