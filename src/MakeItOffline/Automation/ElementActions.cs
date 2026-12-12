@@ -343,6 +343,7 @@ public static class ElementActions
         var viewer = control as ScrollViewer
             ?? control.FindAncestorOfType<ScrollViewer>()
             ?? control.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(v => v.IsEffectivelyVisible && v.Extent.Height > v.Viewport.Height)
+            ?? control.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(v => v.IsEffectivelyVisible)
             ?? throw new AutomationException("Nothing to scroll here");
 
         var target = Math.Clamp(viewer.Offset.Y + (lines * 40), 0, Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height));
