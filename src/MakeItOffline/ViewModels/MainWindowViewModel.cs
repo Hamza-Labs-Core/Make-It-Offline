@@ -43,6 +43,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly INotificationService? _notificationService;
     private readonly IVpnGatewayManager? _vpnGatewayManager;
     private readonly IProtonVpnExportService? _protonVpnExportService;
+    private readonly IMirrorService _mirrorService;
     private readonly ProfilesService _profilesService;
     private readonly ViewModels.Settings.DownloadProfilesViewModel _downloadProfiles;
     private AppUpdateCheckResult? _latestAppUpdateCheck;
@@ -490,7 +491,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private ViewModels.Settings.SettingsViewModel CreateSettingsScreen()
     {
-        var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync);
+        var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync, mirrorService: _mirrorService);
         screen.WasReset += OnSettingsWereReset;
         return screen;
     }
@@ -500,6 +501,8 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         await _settingsService.SaveSettingsAsync(settings);
         RecreateDownloadService();
+        _libraryViewModel?.NotifyMirrorSettingsChanged();
+        _subscriptionsViewModel?.NotifyMirrorSettingsChanged();
     }
 
     /// <summary>A reset can change the theme; show and apply the one the settings now have.</summary>
@@ -509,6 +512,12 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             SelectedTheme = AvailableThemes.FirstOrDefault(t => t.Id == Settings.Theme) ?? SelectedTheme;
             ApplyLayoutFromSettings(save: false);
+        }
+
+        if (section is null or Models.SettingsSection.Network)
+        {
+            _libraryViewModel?.NotifyMirrorSettingsChanged();
+            _subscriptionsViewModel?.NotifyMirrorSettingsChanged();
         }
     }
 
@@ -593,7 +602,8 @@ public partial class MainWindowViewModel : ViewModelBase
         IProtonVpnExportService? protonVpnExportService = null,
         ProfilesService? profilesService = null,
         ScheduledDownloadViewModel? schedules = null,
-        IBackupService? backupService = null)
+        IBackupService? backupService = null,
+        IMirrorService? mirrorService = null)
         : this(
             contextFactory,
             videoRepository,
@@ -609,7 +619,8 @@ public partial class MainWindowViewModel : ViewModelBase
             protonVpnExportService: protonVpnExportService,
             profilesService: profilesService,
             schedules: schedules,
-            backupService: backupService)
+            backupService: backupService,
+            mirrorService: mirrorService)
     {
     }
 
@@ -628,7 +639,8 @@ public partial class MainWindowViewModel : ViewModelBase
         IProtonVpnExportService? protonVpnExportService = null,
         ProfilesService? profilesService = null,
         ScheduledDownloadViewModel? schedules = null,
-        IBackupService? backupService = null)
+        IBackupService? backupService = null,
+        IMirrorService? mirrorService = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _profilesService = profilesService ?? new ProfilesService(new ProfileRepository(contextFactory));
@@ -645,11 +657,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Load settings
         Settings = _settingsService.Settings;
+        _mirrorService = mirrorService ?? new MirrorService(() => Settings, _logger);
         AppVersion = _appUpdateService?.GetCurrentVersion() ?? AppUpdateService.GetInformationalAppVersion();
         SyncStagedAppUpdateState();
 
         // Initialize download service
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager, mirrorService: _mirrorService);
 
         // Backups part of Settings
         var backups = backupService ?? new BackupService(Settings, _logger);
@@ -679,8 +692,10 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
+            settings: Settings,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
-            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>());
+            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>(),
+            mirrorService: _mirrorService);
 
         // Initialize subscriptions view model
         var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
@@ -692,7 +707,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules,
             profilesService: _profilesService,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
-            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>());
+            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>(),
+            mirrorService: _mirrorService);
         _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
         HookAutoDelete();
 
@@ -705,7 +721,7 @@ public partial class MainWindowViewModel : ViewModelBase
         var playlistInfoService = new Services.PlaylistInfoService(Settings.YtDlpPath, _logger, Settings);
         _queueViewModel = new QueueViewModel(downloadQueueManager, _logger, batchImportService, playlistInfoService,
             duplicateDetectionService: App.ServiceProvider?.GetService<IDuplicateDetectionService>(), settings: Settings,
-            profilesService: _profilesService);
+            profilesService: _profilesService, mirrorService: _mirrorService);
         _queueViewModel.ShowInLibraryRequested += OnShowInLibrary;
         InitializeDataTransfer(contextFactory, backups);
 
@@ -759,7 +775,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _downloadProfiles = new ViewModels.Settings.DownloadProfilesViewModel(_profilesService);
 
         // Initialize download service with default settings
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger);
+        _mirrorService = new MirrorService(() => Settings, _logger);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, mirrorService: _mirrorService);
 
         // Backups part of Settings
         Backups = new ViewModels.Settings.BackupSettingsViewModel(new BackupService(Settings, _logger), () => Settings);
@@ -977,7 +994,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private void RecreateDownloadService()
     {
         // Recreate download service with updated settings
-        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager);
+        _downloadService = new DownloadService(Settings, _videoRepository, _logger, null, _ytDlpRunner, _vpnGatewayManager, mirrorService: _mirrorService);
     }
 
     /// <summary>
