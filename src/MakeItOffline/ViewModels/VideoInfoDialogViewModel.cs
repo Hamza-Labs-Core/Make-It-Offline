@@ -14,6 +14,7 @@ namespace MakeItOffline.Avalonia.ViewModels;
 public partial class VideoInfoDialogViewModel : ObservableObject
 {
     private readonly IMirrorService? _mirrorService;
+    private readonly ILoggerService _logger = LoggerService.ForContext<VideoInfoDialogViewModel>();
 
     [ObservableProperty]
     private Video _video;
@@ -103,17 +104,24 @@ public partial class VideoInfoDialogViewModel : ObservableObject
         {
             var targetUrl = _mirrorService?.ResolveBrowserUrl(Video.Url) ?? Video.Url;
             if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            {
+                _logger.LogWarning("Rejected invalid video URL in VideoInfoDialog: {Url}", targetUrl);
                 return;
+            }
 
             try
             {
+                _logger.LogInformation("Opening video URL from VideoInfoDialog: {Url}", uri.AbsoluteUri);
                 SystemShell.Start(new ProcessStartInfo
                 {
                     FileName = uri.AbsoluteUri,
                     UseShellExecute = true
                 });
             }
-            catch { }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to open video URL from VideoInfoDialog: {Url}", uri.AbsoluteUri);
+            }
         }
     }
 
@@ -124,17 +132,24 @@ public partial class VideoInfoDialogViewModel : ObservableObject
         if (string.IsNullOrEmpty(mirrorUrl))
             return;
         if (!Uri.TryCreate(mirrorUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        {
+            _logger.LogWarning("Rejected invalid mirror URL in VideoInfoDialog: {Url}", mirrorUrl);
             return;
+        }
 
         try
         {
+            _logger.LogInformation("Opening video via mirror from VideoInfoDialog: {Url}", uri.AbsoluteUri);
             SystemShell.Start(new ProcessStartInfo
             {
                 FileName = uri.AbsoluteUri,
                 UseShellExecute = true
             });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to open mirror URL from VideoInfoDialog: {Url}", uri.AbsoluteUri);
+        }
     }
 
     [RelayCommand]

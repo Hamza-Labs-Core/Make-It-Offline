@@ -16,6 +16,7 @@ namespace MakeItOffline.Avalonia.Services;
 public class MirrorService : IMirrorService
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
+    private static readonly HttpClient SharedHttpClient = CreateDefaultHttpClient();
 
     private static readonly HashSet<string> YouTubeHosts = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -52,12 +53,17 @@ public class MirrorService : IMirrorService
         _getSettings = getSettings ?? throw new ArgumentNullException(nameof(getSettings));
         _logger = logger ?? LoggerService.ForContext<MirrorService>();
         _timeout = timeout ?? DefaultTimeout;
-        _httpClient = httpClient ?? CreateDefaultHttpClient();
+        _httpClient = httpClient ?? SharedHttpClient;
     }
 
     private static HttpClient CreateDefaultHttpClient()
     {
-        var client = new HttpClient
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            AllowAutoRedirect = false
+        };
+        var client = new HttpClient(handler, disposeHandler: true)
         {
             // Per-request timeout is enforced via CancellationTokenSource so injected clients behave identically.
             Timeout = Timeout.InfiniteTimeSpan
@@ -145,9 +151,21 @@ public class MirrorService : IMirrorService
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(uri.Host))
+        if (string.IsNullOrWhiteSpace(uri.Host) || Uri.CheckHostName(uri.Host) == UriHostNameType.Unknown)
         {
-            error = "Mirror URL must include a host name.";
+            error = "Mirror URL must include a valid host name.";
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            error = "Mirror base URL must not include credentials or user info.";
+            return false;
+        }
+
+        if (YouTubeHosts.Contains(uri.Host) || ShortYouTubeHosts.Contains(uri.Host))
+        {
+            error = "Mirror base URL cannot point to YouTube itself.";
             return false;
         }
 
@@ -409,9 +427,9 @@ public class MirrorService : IMirrorService
         // youtu.be/<videoId>
         if (isShortHost)
         {
-            if (segments.Length >= 1 && !string.IsNullOrWhiteSpace(segments[0]))
+            if (segments.Length >= 1 && TryCleanSegment(segments[0], out var shortVideoId))
             {
-                rewritten = BuildWatchUrl(normalizedBaseUrl, segments[0], query);
+                rewritten = BuildWatchUrl(normalizedBaseUrl, shortVideoId, query);
                 return true;
             }
 
@@ -443,8 +461,7 @@ public class MirrorService : IMirrorService
              || first.Equals("live", StringComparison.OrdinalIgnoreCase)
              || first.Equals("embed", StringComparison.OrdinalIgnoreCase)))
         {
-            var videoId = segments[1];
-            if (!string.IsNullOrWhiteSpace(videoId))
+            if (TryCleanSegment(segments[1], out var videoId))
             {
                 rewritten = BuildWatchUrl(normalizedBaseUrl, videoId, query);
                 return true;
@@ -468,8 +485,7 @@ public class MirrorService : IMirrorService
         // youtube.com/channel/<id>[/...]
         if (segments.Length >= 2 && first.Equals("channel", StringComparison.OrdinalIgnoreCase))
         {
-            var channelId = segments[1];
-            if (!string.IsNullOrWhiteSpace(channelId))
+            if (TryCleanSegment(segments[1], out var channelId))
             {
                 rewritten = $"{normalizedBaseUrl}/channel/{Uri.EscapeDataString(channelId)}";
                 return true;
@@ -481,17 +497,20 @@ public class MirrorService : IMirrorService
         // youtube.com/@handle[/...]
         if (first.StartsWith('@') && first.Length > 1)
         {
-            var handleName = Uri.UnescapeDataString(first[1..]);
-            rewritten = $"{normalizedBaseUrl}/@{Uri.EscapeDataString(handleName)}";
-            return true;
+            if (TryCleanSegment(first[1..], out var handleName))
+            {
+                rewritten = $"{normalizedBaseUrl}/@{Uri.EscapeDataString(handleName)}";
+                return true;
+            }
+
+            return false;
         }
 
         // youtube.com/c/<name> or youtube.com/user/<name>
         if (segments.Length >= 2 &&
             (first.Equals("c", StringComparison.OrdinalIgnoreCase) || first.Equals("user", StringComparison.OrdinalIgnoreCase)))
         {
-            var name = Uri.UnescapeDataString(segments[1]);
-            if (!string.IsNullOrWhiteSpace(name))
+            if (TryCleanSegment(segments[1], out var name))
             {
                 rewritten = $"{normalizedBaseUrl}/{first.ToLowerInvariant()}/{Uri.EscapeDataString(name)}";
                 return true;
@@ -499,6 +518,27 @@ public class MirrorService : IMirrorService
         }
 
         return false;
+    }
+
+    private static bool TryCleanSegment(string raw, out string cleaned)
+    {
+        cleaned = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var unescaped = Uri.UnescapeDataString(raw).Trim();
+        if (string.IsNullOrWhiteSpace(unescaped)
+            || unescaped is "." or ".."
+            || unescaped.Contains('/')
+            || unescaped.Contains('\\'))
+        {
+            return false;
+        }
+
+        cleaned = unescaped;
+        return true;
     }
 
     private static string BuildWatchUrl(string normalizedBaseUrl, string videoId, Dictionary<string, string> query)

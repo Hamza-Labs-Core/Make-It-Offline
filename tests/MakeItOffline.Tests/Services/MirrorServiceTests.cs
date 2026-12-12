@@ -612,6 +612,8 @@ public class MirrorServiceTests
 
         public List<string> FetchUrls { get; } = [];
         public List<string> DownloadUrls { get; } = [];
+        public List<string?> DownloadCookiesFromBrowser { get; } = [];
+        public List<string?> DownloadCookies { get; } = [];
         public Func<string, RunResult<VideoData>>? OnFetch { get; set; }
         public Func<string, RunResult<string>>? OnDownload { get; set; }
 
@@ -633,6 +635,8 @@ public class MirrorServiceTests
             OptionSet? overrideOptions = null)
         {
             DownloadUrls.Add(url);
+            DownloadCookiesFromBrowser.Add(overrideOptions?.CookiesFromBrowser);
+            DownloadCookies.Add(overrideOptions?.Cookies);
             var result = OnDownload?.Invoke(url) ?? new RunResult<string>(false, ["ERROR"], null!);
             return Task.FromResult(result);
         }
@@ -835,5 +839,178 @@ public class MirrorServiceTests
         {
             SystemShell.IsSuppressed = originalSuppressed;
         }
+    }
+
+    [Theory]
+    [InlineData("https://youtube.com@evil.example")]
+    [InlineData("https://user:pass@yewtu.be")]
+    [InlineData("https://www.youtube.com")]
+    [InlineData("https://youtu.be")]
+    [InlineData("https://yewtu.be?foo=bar")]
+    [InlineData("https://yewtu.be#frag")]
+    public void IsValidBaseUrl_ShouldRejectUserInfoYouTubeHostsAndQueryOrFragment(string badUrl)
+    {
+        var service = CreateService();
+        service.IsValidBaseUrl(badUrl, out _, out var error).Should().BeFalse();
+        error.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void TryGetMirrorUrl_ShouldRejectDotTraversalAndAvoidDoubleEncoding()
+    {
+        var service = CreateService();
+        service.TryGetMirrorUrl("https://www.youtube.com/c/%2e%2e").Should().BeNull();
+        service.TryGetMirrorUrl("https://www.youtube.com/channel/..").Should().BeNull();
+        service.TryGetMirrorUrl("https://www.youtube.com/c/My%20Channel")
+            .Should().Be("https://yewtu.be/c/My%20Channel");
+    }
+
+    [Fact]
+    public async Task DownloadService_DownloadVideoAsync_WhenPrimaryFails_ShouldFallbackToMirrorAndStripYouTubeAuth()
+    {
+        var tempFolder = Path.Combine(Path.GetTempPath(), $"mio-mirror-dl-ok-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempFolder);
+        try
+        {
+            var outputFile = Path.Combine(tempFolder, "Mirror Video.mp4");
+            await File.WriteAllBytesAsync(outputFile, [1, 2, 3, 4]);
+
+            var settings = new AppSettings
+            {
+                DownloadFolder = tempFolder,
+                Download = new DownloadSettings { CookiesFromBrowser = "firefox" },
+                Mirror = new MirrorSettings
+                {
+                    Enabled = true,
+                    UseMirrorFallbackForDownloads = true,
+                    ActiveMirrorId = "inv-1",
+                    Instances = [InvidiousMirror("https://yewtu.be")]
+                }
+            };
+
+            var mockRepo = new Mock<IVideoRepository>();
+            mockRepo.Setup(r => r.GetByUrlAsync(It.IsAny<string>())).ReturnsAsync((Video?)null);
+            mockRepo.Setup(r => r.AddAsync(It.IsAny<Video>())).ReturnsAsync((Video v) => v);
+            mockRepo.Setup(r => r.UpdateAsync(It.IsAny<Video>())).ReturnsAsync((Video v) => v);
+
+            var fakeRunner = new FakeYtDlpRunner
+            {
+                OnFetch = url => new RunResult<VideoData>(true, [], new VideoData { Title = "Mirror Video", Duration = 60 }),
+                OnDownload = url => url.StartsWith("https://yewtu.be/", StringComparison.Ordinal)
+                    ? new RunResult<string>(true, [], outputFile)
+                    : new RunResult<string>(false, ["Sign in to confirm you're not a bot"], null!)
+            };
+
+            var mirrorService = new MirrorService(settings, _mockLogger.Object);
+            var downloadService = new DownloadService(settings, mockRepo.Object, _mockLogger.Object, null, fakeRunner, mirrorService: mirrorService);
+
+            var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+            await downloadService.DownloadVideoAsync(item);
+
+            item.Status.Should().Be(MakeItOffline.Avalonia.Models.DownloadStatus.Complete);
+            fakeRunner.DownloadUrls.Should().Equal(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "https://yewtu.be/watch?v=dQw4w9WgXcQ");
+            fakeRunner.DownloadCookiesFromBrowser.Should().Equal("firefox", null);
+            fakeRunner.DownloadCookies.Should().Equal(null, null);
+        }
+        finally
+        {
+            if (Directory.Exists(tempFolder)) Directory.Delete(tempFolder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadService_DownloadVideoAsync_WhenBothPrimaryAndMirrorFail_ShouldPreservePrimaryYouTubeError()
+    {
+        var tempFolder = Path.Combine(Path.GetTempPath(), $"mio-mirror-dl-fail-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempFolder);
+        try
+        {
+            var settings = new AppSettings
+            {
+                DownloadFolder = tempFolder,
+                Mirror = new MirrorSettings
+                {
+                    Enabled = true,
+                    UseMirrorFallbackForDownloads = true,
+                    ActiveMirrorId = "inv-1",
+                    Instances = [InvidiousMirror("https://yewtu.be")]
+                }
+            };
+
+            var mockRepo = new Mock<IVideoRepository>();
+            mockRepo.Setup(r => r.GetByUrlAsync(It.IsAny<string>())).ReturnsAsync((Video?)null);
+            mockRepo.Setup(r => r.AddAsync(It.IsAny<Video>())).ReturnsAsync((Video v) => v);
+            mockRepo.Setup(r => r.UpdateAsync(It.IsAny<Video>())).ReturnsAsync((Video v) => v);
+
+            var fakeRunner = new FakeYtDlpRunner
+            {
+                OnFetch = _ => new RunResult<VideoData>(false, ["ERROR: Private video"], null!),
+                OnDownload = url => url.StartsWith("https://yewtu.be/", StringComparison.Ordinal)
+                    ? new RunResult<string>(false, ["HTTP Error 503: Service Unavailable"], null!)
+                    : new RunResult<string>(false, ["ERROR: Sign in to confirm your age"], null!)
+            };
+
+            var mirrorService = new MirrorService(settings, _mockLogger.Object);
+            var downloadService = new DownloadService(settings, mockRepo.Object, _mockLogger.Object, null, fakeRunner, mirrorService: mirrorService);
+
+            var item = new DownloadItem { Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+            var ok = await downloadService.DownloadVideoAsync(item);
+
+            ok.Should().BeFalse();
+            item.Status.Should().Be(MakeItOffline.Avalonia.Models.DownloadStatus.Failed);
+            item.ErrorMessage.Should().NotContain("503");
+        }
+        finally
+        {
+            if (Directory.Exists(tempFolder)) Directory.Delete(tempFolder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task MirrorSettingsViewModel_WhenRowRemovedDuringTest_ShouldIgnoreStaleResult()
+    {
+        var appSettings = new AppSettings
+        {
+            Mirror = new MirrorSettings
+            {
+                Enabled = true,
+                Instances = [InvidiousMirror("https://yewtu.be")]
+            }
+        };
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var httpClient = new HttpClient(new DelegateHttpMessageHandler((req, ct) =>
+        {
+            started.TrySetResult();
+            return gate.Task.WaitAsync(ct);
+        }));
+
+        var mirrorService = new MirrorService(() => appSettings, _mockLogger.Object, httpClient, TimeSpan.FromSeconds(10));
+        var onChangedCalls = 0;
+        var vm = new MirrorSettingsViewModel(() => appSettings, mirrorService, _mockLogger.Object, () => onChangedCalls++);
+        var row = vm.Instances.Single();
+
+        var testTask = vm.TestInstanceCommand.ExecuteAsync(row);
+        await started.Task;
+
+        vm.RemoveInstanceCommand.Execute(row);
+        var callsAfterRemove = onChangedCalls;
+        gate.TrySetResult(new HttpResponseMessage(HttpStatusCode.OK));
+        await testTask;
+
+        vm.Instances.Should().BeEmpty();
+        vm.StatusMessage.Should().Contain("Removed mirror");
+        onChangedCalls.Should().Be(callsAfterRemove);
+    }
+
+    private sealed class DelegateHttpMessageHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendAsync) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => sendAsync(request, cancellationToken);
     }
 }

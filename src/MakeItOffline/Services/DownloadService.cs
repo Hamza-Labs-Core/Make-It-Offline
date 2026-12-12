@@ -214,13 +214,23 @@ public partial class DownloadService
 
             if ((!result.Success || result.Data == null) && _mirrorService.TryGetDownloadFallbackUrl(item.Url) is { } mirrorFetchUrl)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                var primaryFetchResult = result;
+                StripThirdPartyAuth(fetchOptions);
                 _logger.LogWarning("Metadata fetch failed for {Url}; retrying via mirror fallback {MirrorUrl}",
                     item.Url, mirrorFetchUrl);
-                result = await _ytdl.RunVideoDataFetchAsync(mirrorFetchUrl, overrideOptions: fetchOptions, ct: cancellationToken);
-                if (result.Success && result.Data != null)
+                var mirrorResult = await _ytdl.RunVideoDataFetchAsync(mirrorFetchUrl, overrideOptions: fetchOptions, ct: cancellationToken);
+                if (mirrorResult.Success && mirrorResult.Data != null)
                 {
+                    result = mirrorResult;
                     _logger.LogInformation("Metadata fetch succeeded via mirror fallback: OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
                         item.Url, mirrorFetchUrl);
+                }
+                else
+                {
+                    result = primaryFetchResult;
+                    _logger.LogWarning("Mirror metadata fetch also failed for {MirrorUrl}; preserving primary YouTube error.",
+                        mirrorFetchUrl);
                 }
             }
 
@@ -831,62 +841,19 @@ public partial class DownloadService
                     overrideOptions: options);
             }
 
+            var activeUrl = item.Url;
             var usedMirrorFallback = false;
-            if (!result.Success && _mirrorService.TryGetDownloadFallbackUrl(item.Url) is { } mirrorDownloadUrl)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var activeMirror = _mirrorService.GetActiveMirror();
-                _logger.LogWarning(
-                    "Primary download failed; retrying via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
-                    downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
-                terminal.AppendLine($"YouTube download failed. Retrying via mirror ({activeMirror?.Name ?? mirrorDownloadUrl}): {mirrorDownloadUrl}");
-
-                foreach (var file in output.FindUnfinishedFiles())
-                {
-                    CleanupPartialFile(file, "Retrying download via mirror fallback");
-                }
-
-                if (usedFallback)
-                {
-                    options.ExtractorArgs = null;
-                    fetchOptions.ExtractorArgs = null;
-                }
-
-                var mirrorMetadata = await _ytdl.RunVideoDataFetchAsync(mirrorDownloadUrl, overrideOptions: fetchOptions, ct: cancellationToken);
-                videoData = mirrorMetadata?.Data ?? videoData;
-                downloadStartUtc = DateTime.UtcNow;
-                result = await _ytdl.RunVideoDownloadAsync(
-                    mirrorDownloadUrl,
-                    progress: progressReporter,
-                    output: lineOutput,
-                    ct: cancellationToken,
-                    overrideOptions: options);
-                usedMirrorFallback = result.Success;
-
-                if (result.Success)
-                {
-                    _logger.LogInformation(
-                        "Download succeeded via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
-                        downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
-                }
-                else
-                {
-                    _logger.LogWarning(
-                        "Mirror fallback download also failed: DownloadId={DownloadId}, MirrorName={MirrorName}, MirrorUrl={MirrorUrl}",
-                        downloadId, activeMirror?.Name ?? "mirror", mirrorDownloadUrl);
-                }
-            }
 
             // FFmpeg could not merge the video and audio. Either the container cannot take this mix (e.g. AV1
             // with a dubbed audio track into WebM), so merge into MKV, which takes any combination; or yt-dlp
             // reused part files ("has already been downloaded") left by an earlier, unfinished download, which
             // are cut short and fail in every container, so delete them and download them again.
             var reusedParts = outputCapture.GetReusedParts();
-            if (!result.Success && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto, reusedParts.Count > 0))
+            if (!result.Success && !item.StopRecordingRequested && IsMergeFailure(result.ErrorOutput, outputCapture.MergedInto, reusedParts.Count > 0))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning("FFmpeg could not merge into {Container}; merging into MKV instead: DownloadId={DownloadId}, URL={Url}, ReusedParts={ReusedParts}, Error={Error}",
-                    Path.GetExtension(outputCapture.MergedInto), downloadId, item.Url, string.Join(" | ", reusedParts), LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret));
+                    Path.GetExtension(outputCapture.MergedInto), downloadId, activeUrl, string.Join(" | ", reusedParts), LoginConfigFiles.Redact(string.Join(" ", result.ErrorOutput ?? []), login?.Secret));
                 if (reusedParts.Count > 0)
                 {
                     terminal.AppendLine("FFmpeg could not merge the video and audio. Parts left by an earlier, unfinished download were reused and may be damaged; downloading them again:");
@@ -913,11 +880,92 @@ public partial class DownloadService
                 options.MergeOutputFormat = YoutubeDLSharp.Options.DownloadMergeFormat.Mkv;
                 downloadStartUtc = DateTime.UtcNow;
                 result = await _ytdl.RunVideoDownloadAsync(
-                    item.Url,
+                    activeUrl,
                     progress: progressReporter,
                     output: lineOutput,
                     ct: cancellationToken,
                     overrideOptions: options);
+            }
+
+            if (!result.Success && !item.StopRecordingRequested && _mirrorService.TryGetDownloadFallbackUrl(item.Url) is { } mirrorDownloadUrl)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var primaryResult = result;
+                var activeMirror = _mirrorService.GetActiveMirror();
+                _logger.LogWarning(
+                    "Primary download failed; retrying via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                    downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
+                terminal.AppendLine($"YouTube download failed. Retrying via mirror ({activeMirror?.Name ?? mirrorDownloadUrl}): {mirrorDownloadUrl}");
+
+                foreach (var file in output.FindUnfinishedFiles())
+                {
+                    CleanupPartialFile(file, "Retrying download via mirror fallback");
+                }
+
+                if (usedFallback)
+                {
+                    options.ExtractorArgs = null;
+                    fetchOptions.ExtractorArgs = null;
+                }
+
+                // Never forward YouTube login credentials or cookies to a third-party mirror host.
+                var mirrorFetchOptions = BuildFetchOptions();
+                VpnRoutes.Apply(mirrorFetchOptions, vpnGateways, activeRoute);
+                mirrorFetchOptions.Format = options.Format;
+                StripThirdPartyAuth(mirrorFetchOptions);
+
+                var mirrorOptions = options;
+                if (login?.ConfigFile != null)
+                {
+                    mirrorOptions = BuildOptionsFromProfile(profile, mirrorDownloadUrl);
+                    LiveRecording.ApplyOptions(mirrorOptions, item, _settings.Livestreams);
+                    VpnRoutes.ApplyToDownload(mirrorOptions, vpnGateways, activeRoute);
+                    mirrorOptions.Output = options.Output;
+                    mirrorOptions.MergeOutputFormat = options.MergeOutputFormat;
+                    AddFinalPathOutput(mirrorOptions, finalPathFile);
+                    if (_settings.AutoResumeEnabled)
+                    {
+                        mirrorOptions.AddCustomOption("--no-force-overwrites", true);
+                        mirrorOptions.AddCustomOption("--continue", true);
+                    }
+                    else
+                    {
+                        mirrorOptions.AddCustomOption("--no-continue", true);
+                    }
+                    ApplyDownloadSections(mirrorOptions, item.DownloadSections);
+                    if (usedFallback)
+                    {
+                        mirrorOptions.ExtractorArgs = null;
+                    }
+                }
+                StripThirdPartyAuth(mirrorOptions);
+
+                activeUrl = mirrorDownloadUrl;
+                var mirrorMetadata = await _ytdl.RunVideoDataFetchAsync(mirrorDownloadUrl, overrideOptions: mirrorFetchOptions, ct: cancellationToken);
+                videoData = mirrorMetadata?.Data ?? videoData;
+                downloadStartUtc = DateTime.UtcNow;
+                var mirrorResult = await _ytdl.RunVideoDownloadAsync(
+                    mirrorDownloadUrl,
+                    progress: progressReporter,
+                    output: lineOutput,
+                    ct: cancellationToken,
+                    overrideOptions: mirrorOptions);
+
+                if (mirrorResult.Success)
+                {
+                    result = mirrorResult;
+                    usedMirrorFallback = true;
+                    _logger.LogInformation(
+                        "Download succeeded via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                        downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
+                }
+                else
+                {
+                    result = primaryResult;
+                    _logger.LogWarning(
+                        "Mirror fallback download also failed; preserving primary YouTube error: DownloadId={DownloadId}, MirrorName={MirrorName}, MirrorUrl={MirrorUrl}",
+                        downloadId, activeMirror?.Name ?? "mirror", mirrorDownloadUrl);
+                }
             }
 
             progressReporter.Dispose();
@@ -1781,6 +1829,15 @@ public partial class DownloadService
                 options.CookiesFromBrowser = null;
             }
         }
+    }
+
+    private static void StripThirdPartyAuth(OptionSet options)
+    {
+        options.Cookies = null;
+        options.CookiesFromBrowser = null;
+        options.Username = null;
+        options.Password = null;
+        options.ConfigLocations = null;
     }
 
     /// <summary>Domains whose saved password could not be read; the user is told once per session.</summary>

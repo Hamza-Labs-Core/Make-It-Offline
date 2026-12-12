@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Models;
@@ -140,6 +143,7 @@ public partial class MirrorSettingsViewModel : ViewModelBase
     private readonly IMirrorService _mirrorService;
     private readonly ILoggerService _logger;
     private readonly Action? _onChanged;
+    private readonly Dictionary<string, CancellationTokenSource> _activeChecks = new(StringComparer.Ordinal);
 
     public MirrorSettingsViewModel(
         Func<AppSettings> getSettings,
@@ -245,6 +249,7 @@ public partial class MirrorSettingsViewModel : ViewModelBase
     /// <summary>Reloads rows and toggle bindings from the underlying AppSettings.</summary>
     public void RefreshFromSettings()
     {
+        CancelAllActiveChecks();
         var mirror = Mirror;
         EnsureValidActiveId(mirror);
 
@@ -325,6 +330,7 @@ public partial class MirrorSettingsViewModel : ViewModelBase
         if (row == null)
             return;
 
+        CancelActiveCheck(row.Id);
         var mirror = Mirror;
         row.Model.IsEnabled = true;
         mirror.ActiveMirrorId = row.Id;
@@ -346,6 +352,7 @@ public partial class MirrorSettingsViewModel : ViewModelBase
         if (row == null)
             return;
 
+        CancelActiveCheck(row.Id);
         var mirror = Mirror;
         var removed = mirror.Instances.RemoveAll(i => string.Equals(i.Id, row.Id, StringComparison.Ordinal));
         if (removed == 0)
@@ -370,21 +377,86 @@ public partial class MirrorSettingsViewModel : ViewModelBase
         if (row == null || row.IsTesting)
             return;
 
-        row.IsTesting = true;
-        StatusMessage = $"Testing \"{row.Name}\"…";
+        var targetId = row.Id;
+        var targetName = row.Name;
+        var model = row.Model;
+
+        CancelActiveCheck(targetId);
+        var cts = new CancellationTokenSource();
+        _activeChecks[targetId] = cts;
+
+        RunOnUiThread(() =>
+        {
+            row.IsTesting = true;
+            StatusMessage = $"Testing \"{targetName}\"…";
+        });
+
         try
         {
-            var result = await _mirrorService.TestMirrorAsync(row.Model);
-            row.RefreshFromModel(Mirror.ActiveMirrorId, result.ErrorMessage);
-            StatusMessage = result.IsHealthy
-                ? $"{row.Name} is online ({result.LatencyMs} ms)."
-                : $"{row.Name} check failed: {result.ErrorMessage ?? "unreachable"}";
-            _onChanged?.Invoke();
+            var result = await _mirrorService.TestMirrorAsync(model, cts.Token);
+            if (cts.IsCancellationRequested)
+                return;
+
+            RunOnUiThread(() =>
+            {
+                var liveRow = Instances.FirstOrDefault(r => string.Equals(r.Id, targetId, StringComparison.Ordinal));
+                if (liveRow == null)
+                    return;
+
+                liveRow.RefreshFromModel(Mirror.ActiveMirrorId, result.ErrorMessage);
+                StatusMessage = result.IsHealthy
+                    ? $"{liveRow.Name} is online ({result.LatencyMs} ms)."
+                    : $"{liveRow.Name} check failed: {result.ErrorMessage ?? "unreachable"}";
+                _onChanged?.Invoke();
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled because the mirror row was removed or settings were refreshed.
         }
         finally
         {
-            row.IsTesting = false;
+            if (_activeChecks.TryGetValue(targetId, out var current) && ReferenceEquals(current, cts))
+            {
+                _activeChecks.Remove(targetId);
+            }
+            cts.Dispose();
+
+            RunOnUiThread(() =>
+            {
+                row.IsTesting = false;
+                var liveRow = Instances.FirstOrDefault(r => string.Equals(r.Id, targetId, StringComparison.Ordinal));
+                if (liveRow != null && !ReferenceEquals(liveRow, row))
+                    liveRow.IsTesting = false;
+            });
         }
+    }
+
+    private void CancelActiveCheck(string id)
+    {
+        if (_activeChecks.Remove(id, out var existing))
+        {
+            try { existing.Cancel(); } catch (ObjectDisposedException) { }
+            existing.Dispose();
+        }
+    }
+
+    private void CancelAllActiveChecks()
+    {
+        foreach (var existing in _activeChecks.Values)
+        {
+            try { existing.Cancel(); } catch (ObjectDisposedException) { }
+            existing.Dispose();
+        }
+        _activeChecks.Clear();
+    }
+
+    private static void RunOnUiThread(Action action)
+    {
+        if (Application.Current == null || Dispatcher.UIThread.CheckAccess())
+            action();
+        else
+            Dispatcher.UIThread.Post(action);
     }
 
     private static void EnsureValidActiveId(MirrorSettings mirror)
