@@ -108,6 +108,7 @@ public class SchedulerService : IDisposable
             return 0;
         }
 
+        using var activity = new LibraryActivity();
         var schedules = (await _repository.GetEnabledAsync()).Where(s => s.ScheduleType == ScheduleType.AtStartup).ToList();
         _logger.LogInformation("Running {Count} At-startup schedule(s)", schedules.Count);
         var ran = 0;
@@ -171,6 +172,7 @@ public class SchedulerService : IDisposable
         }
 
         await _semaphore.WaitAsync();
+        using var activity = new LibraryActivity();
         try
         {
             _isProcessing = true;
@@ -260,6 +262,7 @@ public class SchedulerService : IDisposable
     /// <returns>What happened, as saved in the schedule's last result; null when it did not run.</returns>
     public async Task<string?> ExecuteScheduleAsync(int scheduleId, bool runNow = false, CheckTrigger trigger = CheckTrigger.Schedule)
     {
+        using var activity = new LibraryActivity();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("ExecuteScheduleAsync started: ScheduleId={ScheduleId}, RunNow={RunNow}", scheduleId, runNow);
 

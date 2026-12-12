@@ -94,6 +94,7 @@ public class BackgroundPollingService : IDisposable
     /// </summary>
     public async Task CheckAllSubscriptionsAsync()
     {
+        using var activity = new LibraryActivity();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("CheckAllSubscriptionsAsync started (background polling)");
 

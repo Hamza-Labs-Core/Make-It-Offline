@@ -364,6 +364,7 @@ public class ConversionQueueService : IConversionQueueService
     /// </summary>
     private async Task ProcessJobAsync(ConversionJob job)
     {
+        using var activity = new LibraryActivity();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogInformation("Processing conversion job: JobId={JobId}, Preset={PresetName}",
             job.Id, job.Preset.Name);

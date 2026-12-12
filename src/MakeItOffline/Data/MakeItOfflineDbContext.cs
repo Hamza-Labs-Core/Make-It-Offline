@@ -15,7 +15,7 @@ namespace MakeItOffline.Avalonia.Data;
 /// </summary>
 public class MakeItOfflineDbContext : DbContext
 {
-    private static bool _schemaPatched = false;
+    private static readonly HashSet<string> PatchedPaths = new();
     private static readonly object _patchLock = new();
 
     [ThreadStatic]
@@ -47,13 +47,14 @@ public class MakeItOfflineDbContext : DbContext
 
     public MakeItOfflineDbContext()
     {
-        EnsureSchemaPatchedSync();
+        EnsureSchemaPatchedSync(GetDatabasePath());
     }
 
     public MakeItOfflineDbContext(DbContextOptions<MakeItOfflineDbContext> options)
         : base(options)
     {
-        EnsureSchemaPatchedSync();
+        if (!_modelOnly && Database.IsSqlite())
+            EnsureSchemaPatchedSync(Database.GetDbConnection().DataSource);
     }
 
     /// <summary>
@@ -78,26 +79,19 @@ public class MakeItOfflineDbContext : DbContext
     /// <summary>
     /// Ensures missing columns are added to the database schema.
     /// This fixes issues from corrupted migration history.
-    /// Runs once per application lifetime, synchronously before any queries.
+    /// Runs once per database, synchronously before any queries.
     /// </summary>
-    private static void EnsureSchemaPatchedSync()
+    private static void EnsureSchemaPatchedSync(string dbPath)
     {
-        if (_schemaPatched || _modelOnly) return;
+        if (!File.Exists(dbPath)) return;
 
         lock (_patchLock)
         {
-            if (_schemaPatched) return;
-
-            var dbPath = GetDatabasePath();
-            if (!File.Exists(dbPath))
-            {
-                _schemaPatched = true;
-                return; // New database, will be created with correct schema
-            }
+            if (!PatchedPaths.Add(dbPath)) return;
 
             try
             {
-                using var connection = new SqliteConnection($"Data Source={dbPath}");
+                using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
                 connection.Open();
 
                 // List of columns that may be missing due to broken migrations
@@ -137,8 +131,6 @@ public class MakeItOfflineDbContext : DbContext
             {
                 // Ignore errors - schema patch is best-effort
             }
-
-            _schemaPatched = true;
         }
     }
 
@@ -147,7 +139,7 @@ public class MakeItOfflineDbContext : DbContext
         if (!optionsBuilder.IsConfigured)
         {
             var dbPath = GetDatabasePath();
-            optionsBuilder.UseSqlite($"Data Source={dbPath}");
+            optionsBuilder.UseSqlite(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
         }
 
         // Suppress the PendingModelChangesWarning - model changes are handled by explicit migrations
@@ -660,10 +652,9 @@ public class MakeItOfflineDbContext : DbContext
 
     public static string GetDatabasePath()
     {
-        var appDataPath = Services.AppPaths.LocalRoot;
-        var appFolder = Path.Combine(appDataPath, "Make-It-Offline");
-        Directory.CreateDirectory(appFolder);
-        return Path.Combine(appFolder, "makeitoffline.db");
+        var path = Services.AppPaths.DatabasePath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return path;
     }
 
     /// <summary>
