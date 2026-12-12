@@ -309,4 +309,18 @@ public partial class AppSettings : ObservableObject
     /// <summary>Ask for confirmation before clearing all items from the download queue.</summary>
     [ObservableProperty]
     private bool _confirmBeforeClearQueue = true;
+
+    /// <summary>
+    /// When true, the Library loads videos incrementally in continuous virtualized scroll mode
+    /// instead of using Prev/Next page buttons. Defaults to false for backward compatibility.
+    /// </summary>
+    [ObservableProperty]
+    private bool _continuousScrollMode = false;
+
+    /// <summary>
+    /// When true, hovering over a downloaded local video's thumbnail cycles through cached preview frames.
+    /// Defaults to true.
+    /// </summary>
+    [ObservableProperty]
+    private bool _enableHoverPreview = true;
 }

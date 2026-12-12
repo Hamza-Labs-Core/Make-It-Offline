@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -7,8 +10,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MakeItOffline.Avalonia.Models.Data;
 using WatchStateFilter = MakeItOffline.Avalonia.Models.WatchStateFilter;
 using LibraryShow = MakeItOffline.Avalonia.Models.LibraryShow;
@@ -20,17 +25,27 @@ namespace MakeItOffline.Avalonia.Views;
 
 public partial class LibraryView : UserControl
 {
+    private const double ContinuousScrollPrefetchThresholdPx = 300.0;
+    private const int HoverPreviewDecodeWidth = 320;
+
     private ListBox? _listBox;
     private ScrollViewer? _scrollViewer;
     private ScrollViewer? _galleryScrollViewer;
     private bool _isShowingFilters;
     private LibraryViewModel? _watched;
 
+    // Active hover preview state (at most one hovered thumbnail at a time)
+    private CancellationTokenSource? _activeHoverCts;
+    private Image? _activeHoverImage;
+    private Panel? _activeHoverPanel;
+    private Dictionary<string, Bitmap>? _activeHoverBitmaps;
+
     public LibraryView()
     {
         InitializeComponent();
         DataContextChanged += (_, _) =>
         {
+            CancelActiveHoverPreview();
             WatchShowChoice();
             ShowFilters();
             if (DataContext is LibraryViewModel viewModel)
@@ -44,8 +59,9 @@ public partial class LibraryView : UserControl
         };
         SetupDragAndDrop();
 
-        // Subscribe to loaded event to hook up virtualization events
+        // Subscribe to loaded/unloaded events to hook up virtualization and hover preview cleanup
         this.AttachedToLogicalTree += OnAttachedToLogicalTree;
+        this.DetachedFromLogicalTree += (_, _) => CancelActiveHoverPreview();
     }
 
     private async void PlayVideo(object? sender, RoutedEventArgs e)
@@ -180,29 +196,54 @@ public partial class LibraryView : UserControl
 
     private void OnAttachedToLogicalTree(object? sender, LogicalTreeAttachmentEventArgs e)
     {
-        // Find the ListBox and ScrollViewer in the visual tree
+        // Find the ListBox and ScrollViewers in the visual tree
         _listBox = this.FindControl<ListBox>("VideoListBox");
-        _scrollViewer = this.FindControl<ScrollViewer>("VideoScrollViewer");
         _galleryScrollViewer = this.FindControl<ScrollViewer>("GalleryScrollViewer");
 
         if (_listBox != null)
         {
-            // Hook up container events for optimized recycling
+            // Hook up container events for optimized recycling and hover preview cleanup
+            _listBox.ContainerPrepared -= OnContainerPrepared;
             _listBox.ContainerPrepared += OnContainerPrepared;
+            _listBox.ContainerClearing -= OnContainerClearing;
             _listBox.ContainerClearing += OnContainerClearing;
-        }
+            _listBox.TemplateApplied -= OnListBoxTemplateApplied;
+            _listBox.TemplateApplied += OnListBoxTemplateApplied;
 
-        if (_scrollViewer != null)
-        {
-            // Monitor scroll position for infinite scroll (List view)
-            _scrollViewer.ScrollChanged += OnScrollChanged;
+            if (_listBox.Scroll is ScrollViewer existingScrollViewer)
+            {
+                AttachListScrollViewer(existingScrollViewer);
+            }
         }
 
         if (_galleryScrollViewer != null)
         {
-            // Monitor scroll position for infinite scroll (Gallery view)
+            // Monitor scroll position for continuous scroll (Gallery view)
+            _galleryScrollViewer.ScrollChanged -= OnScrollChanged;
             _galleryScrollViewer.ScrollChanged += OnScrollChanged;
         }
+    }
+
+    private void OnListBoxTemplateApplied(object? sender, TemplateAppliedEventArgs e)
+    {
+        var scrollViewer = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer")
+                           ?? _listBox?.Scroll as ScrollViewer;
+        if (scrollViewer != null)
+        {
+            AttachListScrollViewer(scrollViewer);
+        }
+    }
+
+    private void AttachListScrollViewer(ScrollViewer scrollViewer)
+    {
+        if (ReferenceEquals(_scrollViewer, scrollViewer))
+            return;
+
+        if (_scrollViewer != null)
+            _scrollViewer.ScrollChanged -= OnScrollChanged;
+
+        _scrollViewer = scrollViewer;
+        _scrollViewer.ScrollChanged += OnScrollChanged;
     }
 
     /// <summary>
@@ -210,8 +251,17 @@ public partial class LibraryView : UserControl
     /// </summary>
     private void OnContainerPrepared(object? sender, ContainerPreparedEventArgs e)
     {
-        // Container is being prepared - could be used for lazy loading thumbnails
-        // For now, this is just a hook for future enhancements
+        // Reset any stale hover preview image on recycled containers
+        if (e.Container is Visual container)
+        {
+            var previewImage = container.GetVisualDescendants().OfType<Image>()
+                .FirstOrDefault(img => img.Name == "HoverPreviewImage");
+            if (previewImage != null && !ReferenceEquals(previewImage, _activeHoverImage))
+            {
+                previewImage.IsVisible = false;
+                previewImage.Source = null;
+            }
+        }
     }
 
     /// <summary>
@@ -219,17 +269,233 @@ public partial class LibraryView : UserControl
     /// </summary>
     private void OnContainerClearing(object? sender, ContainerClearingEventArgs e)
     {
-        // Container is being cleared - could be used to unload thumbnails
-        // For now, this is just a hook for future enhancements
+        if (e.Container is Visual container && _activeHoverPanel != null)
+        {
+            if (container.GetVisualDescendants().Any(v => ReferenceEquals(v, _activeHoverPanel)))
+            {
+                CancelActiveHoverPreview();
+            }
+        }
     }
 
     /// <summary>
-    /// Handle scroll changes (pagination replaces infinite scroll)
+    /// Automatically loads the next chunk when scrolling near the bottom in Continuous Scroll Mode.
     /// </summary>
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        // Pagination is now used instead of infinite scroll
-        // This handler is kept for future scroll-related features
+        if (sender is not ScrollViewer scrollViewer || DataContext is not LibraryViewModel viewModel)
+            return;
+
+        if (!viewModel.ContinuousScrollMode || !viewModel.CanLoadMoreChunks)
+            return;
+
+        var extentHeight = scrollViewer.Extent.Height;
+        var viewportHeight = scrollViewer.Viewport.Height;
+        if (extentHeight <= 0 || viewportHeight <= 0)
+            return;
+
+        var distanceFromBottom = extentHeight - (scrollViewer.Offset.Y + viewportHeight);
+        if (distanceFromBottom <= ContinuousScrollPrefetchThresholdPx)
+        {
+            _ = viewModel.LoadNextChunkAsync();
+        }
+    }
+
+    private void ThumbnailPanel_PointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (sender is not Panel panel || panel.DataContext is not Video video)
+            return;
+
+        if (DataContext is not LibraryViewModel viewModel)
+            return;
+
+        var hoverService = viewModel.HoverPreviewService;
+        if (!hoverService.IsEnabled || string.IsNullOrWhiteSpace(video.FilePath))
+            return;
+
+        var previewImage = panel.Children.OfType<Image>()
+            .FirstOrDefault(img => img.Name == "HoverPreviewImage");
+        if (previewImage == null)
+            return;
+
+        CancelActiveHoverPreview();
+
+        var cts = new CancellationTokenSource();
+        var sessionBitmaps = new Dictionary<string, Bitmap>(StringComparer.Ordinal);
+        _activeHoverCts = cts;
+        _activeHoverImage = previewImage;
+        _activeHoverPanel = panel;
+        _activeHoverBitmaps = sessionBitmaps;
+
+        _ = RunHoverPreviewAsync(hoverService, video, previewImage, sessionBitmaps, cts);
+    }
+
+    private void ThumbnailPanel_PointerExited(object? sender, PointerEventArgs e)
+    {
+        if (sender is Panel panel && ReferenceEquals(panel, _activeHoverPanel))
+        {
+            CancelActiveHoverPreview();
+        }
+    }
+
+    private void ThumbnailPanel_DetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is Panel panel && ReferenceEquals(panel, _activeHoverPanel))
+        {
+            CancelActiveHoverPreview();
+        }
+    }
+
+    private async Task RunHoverPreviewAsync(
+        IHoverPreviewService hoverService,
+        Video video,
+        Image previewImage,
+        Dictionary<string, Bitmap> sessionBitmaps,
+        CancellationTokenSource cts)
+    {
+        var token = cts.Token;
+        try
+        {
+            await hoverService.RunHoverPreviewSessionAsync(
+                video,
+                framePath => _ = ApplyHoverPreviewFrameAsync(previewImage, framePath, sessionBitmaps, token),
+                token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Pointer exited
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Debug(ex, "Hover preview error for VideoId={VideoId}", video.Id);
+        }
+        finally
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_activeHoverCts, cts))
+                {
+                    CancelActiveHoverPreview();
+                }
+                else
+                {
+                    DisposeBitmaps(sessionBitmaps);
+                }
+                try { cts.Dispose(); } catch { }
+            });
+        }
+    }
+
+    private async Task ApplyHoverPreviewFrameAsync(
+        Image previewImage,
+        string? framePath,
+        Dictionary<string, Bitmap> sessionBitmaps,
+        CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(framePath) || token.IsCancellationRequested)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_activeHoverImage, previewImage))
+                {
+                    previewImage.IsVisible = false;
+                    previewImage.Source = null;
+                }
+            });
+            return;
+        }
+
+        Bitmap? bitmap = null;
+        lock (sessionBitmaps)
+        {
+            sessionBitmaps.TryGetValue(framePath, out bitmap);
+        }
+
+        if (bitmap == null)
+        {
+            bitmap = await Task.Run(() => DecodePreviewBitmap(framePath), token).ConfigureAwait(false);
+            if (bitmap == null)
+                return;
+
+            if (token.IsCancellationRequested)
+            {
+                bitmap.Dispose();
+                return;
+            }
+
+            lock (sessionBitmaps)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    bitmap.Dispose();
+                    return;
+                }
+                sessionBitmaps[framePath] = bitmap;
+            }
+        }
+
+        var frameBitmap = bitmap;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!token.IsCancellationRequested && ReferenceEquals(_activeHoverImage, previewImage))
+            {
+                previewImage.Source = frameBitmap;
+                previewImage.IsVisible = true;
+            }
+        });
+    }
+
+    private static Bitmap? DecodePreviewBitmap(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(stream, HoverPreviewDecodeWidth);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Serilog.Log.Debug("Could not decode hover preview frame {Path}: {Message}", path, ex.Message);
+            return null;
+        }
+    }
+
+    private void CancelActiveHoverPreview()
+    {
+        var cts = _activeHoverCts;
+        _activeHoverCts = null;
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch { }
+        }
+
+        var image = _activeHoverImage;
+        _activeHoverImage = null;
+        _activeHoverPanel = null;
+
+        if (image != null)
+        {
+            image.IsVisible = false;
+            image.Source = null;
+        }
+
+        var bitmaps = _activeHoverBitmaps;
+        _activeHoverBitmaps = null;
+        if (bitmaps != null)
+        {
+            DisposeBitmaps(bitmaps);
+        }
+    }
+
+    private static void DisposeBitmaps(Dictionary<string, Bitmap> bitmaps)
+    {
+        lock (bitmaps)
+        {
+            foreach (var bmp in bitmaps.Values)
+            {
+                try { bmp.Dispose(); } catch { }
+            }
+            bitmaps.Clear();
+        }
     }
 
     private void SidebarHandle_DragDelta(object? sender, VectorEventArgs e)

@@ -285,6 +285,13 @@ public partial class App : Application
         services.AddSingleton(sp => new LibraryDuplicateFinder(
             sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), sp.GetRequiredService<IHashService>(), sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton<ISplitMediaTool>(sp => new FfmpegSplitMediaTool(sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<IHoverPreviewFrameExtractor>(sp => new FfmpegHoverPreviewFrameExtractor(
+            sp.GetRequiredService<ISplitMediaTool>(),
+            sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<IHoverPreviewService>(sp => new HoverPreviewService(
+            sp.GetRequiredService<Models.AppSettings>(),
+            sp.GetRequiredService<IHoverPreviewFrameExtractor>(),
+            sp.GetRequiredService<ILoggerService>()));
         services.AddSingleton(sp => new SplitDownloadRepairService(
             sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(),
             sp.GetRequiredService<Models.AppSettings>(),

@@ -1080,17 +1080,16 @@
           <TextBlock Text="{Binding DragHint}" Foreground="{DynamicResource OnAccentBrush}" />
         </Border>
 
-        <!-- List View -->
-        <ScrollViewer x:Name="VideoScrollViewer"
-                      HorizontalScrollBarVisibility="Disabled"
-                      VerticalScrollBarVisibility="Auto"
-                      IsVisible="{Binding CurrentViewMode, Converter={StaticResource ViewModeToVisibilityConverter}, ConverterParameter=List}">
-          <ListBox x:Name="VideoListBox"
-                   ItemsSource="{Binding Videos}"
-                   SelectedItem="{Binding SelectedVideo}"
-                   Background="Transparent"
-                   BorderThickness="0"
-                   ScrollViewer.IsDeferredScrollingEnabled="True">
+        <!-- List View (direct ListBox so VirtualizingStackPanel virtualizes realized visual containers) -->
+        <ListBox x:Name="VideoListBox"
+                 ItemsSource="{Binding Videos}"
+                 SelectedItem="{Binding SelectedVideo}"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 ScrollViewer.IsDeferredScrollingEnabled="True"
+                 IsVisible="{Binding CurrentViewMode, Converter={StaticResource ViewModeToVisibilityConverter}, ConverterParameter=List}">
 
           <ListBox.Styles>
             <Style Selector="ListBoxItem">
@@ -1237,7 +1236,10 @@
                           Background="{DynamicResource InputBrush}"
                           CornerRadius="6"
                           ClipToBounds="True">
-                    <Panel x:Name="ListThumbnailPanel">
+                    <Panel x:Name="ListThumbnailPanel"
+                           PointerEntered="ThumbnailPanel_PointerEntered"
+                           PointerExited="ThumbnailPanel_PointerExited"
+                           DetachedFromVisualTree="ThumbnailPanel_DetachedFromVisualTree">
                       <!-- Loading indicator (shown while image is loading) -->
                       <Border Background="{DynamicResource InputBrush}">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -1260,6 +1262,13 @@
                              Stretch="UniformToFill"
                              RenderOptions.BitmapInterpolationMode="LowQuality"
                              IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
+
+                      <!-- Hover preview frame overlay (local downloaded videos only) -->
+                      <Image x:Name="HoverPreviewImage"
+                             Stretch="UniformToFill"
+                             RenderOptions.BitmapInterpolationMode="LowQuality"
+                             IsVisible="False"
+                             IsHitTestVisible="False" />
 
 
                       <!-- Duration overlay -->
@@ -1535,7 +1544,6 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-      </ScrollViewer>
 
         <!-- Gallery View -->
         <ScrollViewer x:Name="GalleryScrollViewer"
@@ -1666,7 +1674,10 @@
                       <Border x:Name="ThumbnailSection"
                               Background="{DynamicResource SecondaryBackgroundBrush}"
                               ClipToBounds="True">
-                        <Panel x:Name="ThumbnailPanel">
+                        <Panel x:Name="ThumbnailPanel"
+                               PointerEntered="ThumbnailPanel_PointerEntered"
+                               PointerExited="ThumbnailPanel_PointerExited"
+                               DetachedFromVisualTree="ThumbnailPanel_DetachedFromVisualTree">
                           <!-- Loading indicator -->
                           <Border Background="{DynamicResource InputBrush}">
                             <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM13.5 12.5l-1.75-2.33L10 12.5l-2-2.67L5 14h14z"
@@ -1688,6 +1699,13 @@
                                  Stretch="UniformToFill"
                                  RenderOptions.BitmapInterpolationMode="LowQuality"
                                  IsVisible="{Binding ThumbnailDisplay, Converter={StaticResource IsLocalFileConverter}}" />
+
+                          <!-- Hover preview frame overlay (local downloaded videos only) -->
+                          <Image x:Name="HoverPreviewImage"
+                                 Stretch="UniformToFill"
+                                 RenderOptions.BitmapInterpolationMode="LowQuality"
+                                 IsVisible="False"
+                                 IsHitTestVisible="False" />
 
                           <!-- How much was played, for videos started but not finished -->
                           <ProgressBar Value="{Binding WatchPercent}"
@@ -1976,60 +1994,98 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- Center: Pagination Controls -->
-        <StackPanel Grid.Column="1"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Center"
-                    Spacing="4">
-          <!-- First Page -->
-          <Button Command="{Binding GoToFirstPageCommand}"
-                  ToolTip.Tip="First page"
-                  Padding="6,4"
-                  MinWidth="28">
-            <PathIcon Data="M18.41 16.59L13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" Width="14" Height="14" />
-          </Button>
-          <!-- Previous Page -->
-          <Button Command="{Binding GoToPreviousPageCommand}"
-                  ToolTip.Tip="Previous page"
-                  Padding="6,4"
-                  MinWidth="28">
-            <PathIcon Data="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z" Width="14" Height="14" />
-          </Button>
+        <!-- Center: Pagination Controls (Paged mode) OR Loaded Status (Continuous Scroll mode) -->
+        <Panel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Center"
+                      Spacing="4"
+                      IsVisible="{Binding IsPagedMode}">
+            <!-- First Page -->
+            <Button Command="{Binding GoToFirstPageCommand}"
+                    ToolTip.Tip="First page"
+                    Padding="6,4"
+                    MinWidth="28">
+              <PathIcon Data="M18.41 16.59L13.82 12l4.59-4.59L17 6l-6 6 6 6zM6 6h2v12H6z" Width="14" Height="14" />
+            </Button>
+            <!-- Previous Page -->
+            <Button Command="{Binding GoToPreviousPageCommand}"
+                    ToolTip.Tip="Previous page"
+                    Padding="6,4"
+                    MinWidth="28">
+              <PathIcon Data="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z" Width="14" Height="14" />
+            </Button>
 
-          <!-- Page Info -->
-          <Border Background="{DynamicResource ControlBrush}"
-                  CornerRadius="4"
-                  Padding="12,4"
-                  Margin="4,0">
-            <TextBlock VerticalAlignment="Center" FontSize="12">
-              <Run Text="Page" />
-              <Run Text="{Binding CurrentPage}" FontWeight="SemiBold" />
-              <Run Text="of" />
-              <Run Text="{Binding TotalPages}" FontWeight="SemiBold" />
-            </TextBlock>
-          </Border>
+            <!-- Page Info -->
+            <Border Background="{DynamicResource ControlBrush}"
+                    CornerRadius="4"
+                    Padding="12,4"
+                    Margin="4,0">
+              <TextBlock VerticalAlignment="Center" FontSize="12">
+                <Run Text="Page" />
+                <Run Text="{Binding CurrentPage}" FontWeight="SemiBold" />
+                <Run Text="of" />
+                <Run Text="{Binding TotalPages}" FontWeight="SemiBold" />
+              </TextBlock>
+            </Border>
 
-          <!-- Next Page -->
-          <Button Command="{Binding GoToNextPageCommand}"
-                  ToolTip.Tip="Next page"
-                  Padding="6,4"
-                  MinWidth="28">
-            <PathIcon Data="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z" Width="14" Height="14" />
-          </Button>
-          <!-- Last Page -->
-          <Button Command="{Binding GoToLastPageCommand}"
-                  ToolTip.Tip="Last page"
-                  Padding="6,4"
-                  MinWidth="28">
-            <PathIcon Data="M5.59 7.41L10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" Width="14" Height="14" />
-          </Button>
-        </StackPanel>
+            <!-- Next Page -->
+            <Button Command="{Binding GoToNextPageCommand}"
+                    ToolTip.Tip="Next page"
+                    Padding="6,4"
+                    MinWidth="28">
+              <PathIcon Data="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z" Width="14" Height="14" />
+            </Button>
+            <!-- Last Page -->
+            <Button Command="{Binding GoToLastPageCommand}"
+                    ToolTip.Tip="Last page"
+                    Padding="6,4"
+                    MinWidth="28">
+              <PathIcon Data="M5.59 7.41L10.18 12l-4.59 4.59L7 18l6-6-6-6zM16 6h2v12h-2z" Width="14" Height="14" />
+            </Button>
+          </StackPanel>
 
-        <!-- Right: Page Size Selector -->
+          <!-- Continuous Virtualized Scroll Status -->
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Spacing="8"
+                      IsVisible="{Binding ContinuousScrollMode}">
+            <TextBlock x:Name="ContinuousScrollStatusTextBlock"
+                       Text="{Binding ContinuousScrollStatusText}"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
+            <TextBlock Text="Loading more…"
+                       VerticalAlignment="Center"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource AccentBrush}"
+                       IsVisible="{Binding IsLoadingMore}" />
+            <Button Classes="ChipButton"
+                    Content="Load more"
+                    Command="{Binding LoadNextChunkCommand}"
+                    IsVisible="{Binding CanLoadMoreChunks}"
+                    MinHeight="24"
+                    Padding="8,2"
+                    ToolTip.Tip="Load the next chunk of videos" />
+          </StackPanel>
+        </Panel>
+
+        <!-- Right: Continuous Scroll Toggle + Page/Chunk Size Selector -->
         <StackPanel Grid.Column="2"
                     Orientation="Horizontal"
-                    Spacing="6">
-          <TextBlock Text="Per page:"
+                    VerticalAlignment="Center"
+                    Spacing="8">
+          <ToggleButton x:Name="ContinuousScrollToggleButton"
+                        Classes="ChipButton"
+                        IsChecked="{Binding ContinuousScrollMode, Mode=TwoWay}"
+                        MinHeight="26"
+                        Padding="8,2"
+                        FontSize="11.5"
+                        AutomationProperties.Name="Continuous scroll mode"
+                        ToolTip.Tip="Switch between paged navigation and continuous virtualized scrolling for large libraries">
+            <TextBlock Text="Continuous scroll" />
+          </ToggleButton>
+          <TextBlock Text="{Binding PageSizeLabel}"
                      VerticalAlignment="Center"
                      FontSize="12"
                      Foreground="{DynamicResource TextSecondaryBrush}" />

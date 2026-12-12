@@ -39,6 +39,9 @@ public static class AppPaths
     /// <summary>Where downloads go until the user chooses another folder.</summary>
     public static string DefaultDownloadFolder => Path.Combine(VideosRoot, "Make-It-Offline");
 
+    /// <summary>Machine-local directory for thumbnail caches (including hover preview frames).</summary>
+    public static string ThumbnailsDir => Path.Combine(LocalRoot, "MakeItOffline", "thumbnails");
+
     private static string Resolve(string overrideFolder, Environment.SpecialFolder defaultFolder)
     {
         var dataRoot = Environment.GetEnvironmentVariable(DataRootVariable);
