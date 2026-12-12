@@ -716,6 +716,39 @@ public partial class MainWindowViewModel : ViewModelBase
         _backgroundImportService = new BackgroundImportService(importCoordinator);
         _backgroundImportService.ImportCompleted += OnImportCompleted;
 
+        if (contextFactory is DatabaseProfileService profiles)
+        {
+            var databases = new DatabaseProfilesViewModel(profiles, _logger);
+            SettingsScreen.Databases = databases;
+            profiles.Queue = downloadQueueManager as DownloadQueueManager;
+            profiles.IsBusy = () => !databases.Reloaded.IsCompleted || downloadQueueManager.ActiveDownloadCount > 0
+                || _subscriptionsViewModel.IsCheckingInProgress
+                || _subscriptionsViewModel.IsCheckingChannel || _subscriptionsViewModel.IsCheckingPlaylist
+                || _subscriptionsViewModel.IsCheckingSubscriptions || _backgroundImportService.IsImporting
+                || _subscriptionsViewModel.IsAddingMany || _subscriptionsViewModel.IsMovingVideos
+                || Storage.IsBusy || DatabaseMaintenance.IsBusy || SearchIndex.IsBusy || Backups.IsBusy || DataTransfer.IsBusy;
+            profiles.DatabaseSwitched += (_, _) => databases.Reloaded = ReloadDatabaseAsync();
+
+            async Task ReloadDatabaseAsync()
+            {
+                importService.ChangeDatabase(contextFactory.CreateDbContext());
+                Storage.Candidates.Clear();
+                Storage.PreviewGroups.Clear();
+                Storage.Totals = null;
+                Storage.IsConfirmingDelete = false;
+                Storage.PreviewText = Storage.StatusText = null;
+                SearchIndex.StatusText = DatabaseMaintenance.StatusText = null;
+                Backups.StatusText = null;
+                Backups.Refresh();
+                if (profiles.Queue != null) await profiles.Queue.QueueLoaded;
+                await _profilesService.InitializeDefaultProfilesAsync();
+                await Task.WhenAll(_libraryViewModel.ReloadDatabaseAsync(), _subscriptionsViewModel.ReloadDatabaseAsync(),
+                    _queueViewModel.ReloadDatabaseAsync(), ProfileChoicesLoaded = LoadProfileChoicesAsync(),
+                    _downloadProfiles.LoadAsync(), SiteLogins.LoadAsync(), RefreshProtonServerSummaryAsync(),
+                    _scheduledDownloadViewModel?.ReloadDatabaseAsync() ?? Task.CompletedTask);
+            }
+        }
+
         // Initialize status bar
         _backgroundJobService = backgroundJobService;
         _backgroundJobService.TrackDownloads(downloadQueueManager, action => Dispatcher.UIThread.Post(action));

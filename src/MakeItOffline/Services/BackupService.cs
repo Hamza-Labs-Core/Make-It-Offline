@@ -49,17 +49,27 @@ public sealed partial class BackupService : IBackupService
     {
         _settings = settings;
         _logger = logger;
-        DatabasePath = databasePath ?? MakeItOfflineDbContext.GetDatabasePath();
-        BackupsFolder = backupsFolder ?? DefaultFolder;
+        _databasePath = databasePath;
+        _backupsFolder = backupsFolder;
         _now = now ?? (() => DateTime.Now);
     }
 
     /// <summary>Where the app keeps its backups.</summary>
     public static string DefaultFolder => Path.Combine(AppPaths.LocalRoot, "Make-It-Offline", "backups");
 
-    public string BackupsFolder { get; }
+    private readonly string? _backupsFolder;
+    private readonly string? _databasePath;
 
-    public string DatabasePath { get; }
+    public string BackupsFolder => _backupsFolder ?? FolderFor(DatabasePath);
+
+    internal static string FolderFor(string path) => FolderFor(path, AppPaths.DefaultDatabasePath);
+
+    internal static string FolderFor(string path, string defaultPath) => path == defaultPath
+        ? Path.Combine(Path.GetDirectoryName(defaultPath)!, "backups")
+        : Path.Combine(Path.GetDirectoryName(defaultPath)!, "library-backups",
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path))));
+
+    public string DatabasePath => _databasePath ?? MakeItOfflineDbContext.GetDatabasePath();
 
     public string? LastProblem { get; private set; }
 
@@ -435,10 +445,16 @@ public sealed partial class BackupService : IBackupService
         }
     }
 
-    /// <summary>
-    /// What would change the database when it is opened: a migration that has not run yet, or a part of the model
-    /// that <see cref="SchemaRepair"/> would add. Null when nothing would.
-    /// </summary>
+    // Attaching a library must not apply a staged restore or proceed after a failed backup.
+    internal async Task BackUpBeforeMigrationAsync()
+    {
+        var change = FindSchemaChange();
+        if (change == null) return;
+        var result = await CreateAsync(BackupKind.BeforeChange, change, CancellationToken.None).ConfigureAwait(false);
+        if (!result.Success) throw new IOException(result.Message);
+    }
+
+    /// <summary>First pending migration or schema repair, or null for an up-to-date database.</summary>
     private string? FindSchemaChange()
     {
         if (!File.Exists(DatabasePath))

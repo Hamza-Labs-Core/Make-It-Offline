@@ -1411,6 +1411,14 @@ public partial class QueueViewModel : ViewModelBase
         SelectedVpnRoute = VpnRoutes.Default;
     }
 
+    internal async Task ReloadDatabaseAsync()
+    {
+        SelectedItem = null;
+        RefreshErrorEntries();
+        await UpdateStatisticsAsync();
+        await (ProfileChoicesLoaded = LoadProfileChoicesAsync());
+    }
+
     private async Task LoadProfileChoicesAsync()
     {
         var choices = await ProfileChoice.LoadAsync(_profilesService, _logger);

@@ -222,8 +222,13 @@ public partial class App : Application
 
         // Register DbContext Factory for thread-safe database access
         // Each repository creates its own short-lived DbContext per operation
-        services.AddDbContextFactory<MakeItOfflineDbContext>(options =>
-            options.UseSqlite($"Data Source={MakeItOfflineDbContext.GetDatabasePath()}"));
+        services.AddSingleton(sp => new DatabaseProfileService(AppPaths.DatabaseRegistryPath,
+            AppPaths.DefaultDatabasePath, sp.GetRequiredService<ILoggerService>()));
+        services.AddSingleton<IDatabaseProfileService>(sp => sp.GetRequiredService<DatabaseProfileService>());
+        services.AddSingleton<IDbContextFactory<MakeItOfflineDbContext>>(sp => sp.GetRequiredService<DatabaseProfileService>());
+
+        // Import services that inject a context directly also need a fresh context after a switch.
+        services.AddTransient(sp => sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>().CreateDbContext());
 
         // Register Repositories as Singleton (they use DbContextFactory internally)
         services.AddSingleton<IChannelRepository, ChannelRepository>();

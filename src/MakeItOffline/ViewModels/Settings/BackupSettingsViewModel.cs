@@ -108,6 +108,7 @@ public partial class BackupSettingsViewModel : ViewModelBase
             ? "No backups yet."
             : $"Last backup: {backups[0].CreatedAt:yyyy-MM-dd HH:mm}  ·  {backups.Count} backup{(backups.Count == 1 ? "" : "s")}, {size}";
         OnPropertyChanged(nameof(Settings));
+        OnPropertyChanged(nameof(BackupsFolder));
         OnPropertyChanged(nameof(SelectedMode));
         OnPropertyChanged(nameof(ShowKeepCount));
     }

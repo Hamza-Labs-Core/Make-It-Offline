@@ -370,6 +370,7 @@ public partial class DownloadService
         TerminalInstance? terminal = null,
         CancellationToken cancellationToken = default)
     {
+        using var activity = new LibraryActivity();
         var ownTerminal = terminal == null;
         var initialTitle = GetInitialTerminalTitle(item);
         terminal ??= await TerminalService.Instance.AcquireTerminalAsync(initialTitle)

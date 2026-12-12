@@ -322,6 +322,24 @@ public partial class LibraryViewModel : ViewModelBase
         _ = InitializeAsync();
     }
 
+    internal async Task ReloadDatabaseAsync()
+    {
+        SelectedVideos.Clear();
+        SelectedVideo = null;
+        ChangeSource(() =>
+        {
+            PlaylistFilter = null;
+            SelectedChannel = null;
+            ClearLibraryFolder();
+            SelectedTagFilter = null;
+            SelectedCollection = null;
+        });
+        await InitializeAsync();
+        if (FolderTreeViewModel != null)
+            await FolderTreeViewModel.LoadFoldersCommand.ExecuteAsync(null);
+        await RefreshSystemViewCountsAsync();
+    }
+
     private async Task InitializeAsync()
     {
         // Load channels for sidebar

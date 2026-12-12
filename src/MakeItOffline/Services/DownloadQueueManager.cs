@@ -79,7 +79,28 @@ public partial class DownloadQueueManager : IDownloadQueueManager
             MaxConcurrentDownloads, _throttleService.PerDomainLimit, 3, 5);
 
         // Load persisted queue on startup
-        _ = LoadPersistedQueueAsync();
+        QueueLoaded = LoadPersistedQueueAsync();
+    }
+
+    internal Task QueueLoaded { get; private set; }
+
+    // Keep the processor from claiming an old queue item as the active path changes.
+    internal void SwitchDatabase(Action activate)
+    {
+        if (!_queueLock.Wait(0))
+            throw new InvalidOperationException("Wait for queue changes to finish before switching libraries.");
+        try
+        {
+            if (!QueueLoaded.IsCompleted || ActiveDownloadCount != 0)
+                throw new InvalidOperationException("Pause downloads and wait for the queue to finish before switching libraries.");
+            activate();
+            _queueCts?.Cancel();
+            _isProcessing = false;
+            _batches.Clear();
+            QueueItems.Clear();
+        }
+        finally { _queueLock.Release(); }
+        QueueLoaded = LoadPersistedQueueAsync();
     }
 
     /// <summary>
@@ -954,6 +975,7 @@ public partial class DownloadQueueManager : IDownloadQueueManager
         await _queueLock.WaitAsync();
         try
         {
+            if (!_isProcessing) return;
             // Get queued items sorted by priority and intelligent domain spreading
             // Filter out items that are waiting for retry
             var now = DateTime.UtcNow;

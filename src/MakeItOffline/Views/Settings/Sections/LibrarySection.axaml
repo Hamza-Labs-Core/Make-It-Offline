@@ -11,6 +11,48 @@
     <!-- Library & storage: the library's data: export and import, the data folder, the search index, backups, and
          the "Storage" group: drives, the free-space limit and auto-delete of old downloads. -->
     <StackPanel>
+        <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="Databases"/>
+        <Border Classes="Card" Padding="14" Margin="0,6,0,12">
+            <StackPanel DataContext="{Binding SettingsScreen.Databases}" x:DataType="settingsvm:DatabaseProfilesViewModel"
+                        Spacing="10" IsEnabled="{Binding !IsBusy}">
+                <settings:SettingRow Title="Active database" Description="{Binding ActivePath}"
+                                     Keywords="databases library profiles switch rename create add existing remove sqlite">
+                    <TextBlock Text="{Binding ActiveName}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                </settings:SettingRow>
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="settingsvm:DatabaseRow">
+                            <StackPanel Spacing="5" Margin="0,4,0,8">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                    <TextBox Text="{Binding Name}" AutomationProperties.Name="Database name"/>
+                                    <Button Grid.Column="1" Content="Rename" Command="{Binding RenameCommand}" Classes="SecondaryButton"/>
+                                    <Button Grid.Column="2" Content="Switch" Command="{Binding SwitchCommand}" IsEnabled="{Binding !IsActive}"/>
+                                </Grid>
+                                <TextBlock Text="{Binding Path}" Classes="SettingsNote" TextWrapping="Wrap"/>
+                                <WrapPanel>
+                                    <Button Content="Open folder" Classes="SecondaryButton" Command="{Binding OpenFolderCommand}" Margin="0,0,6,0"/>
+                                    <Button Content="Remove from list" Classes="SecondaryButton" Command="{Binding RemoveCommand}"
+                                            IsEnabled="{Binding !IsActive}" ToolTip.Tip="Keeps the database file on disk"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock FontWeight="SemiBold" Text="Create new database"/>
+                <TextBox Text="{Binding Name}" Watermark="Library name" AutomationProperties.Name="New library name"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox Text="{Binding Location}" Watermark="Optional location (defaults to the data folder)" AutomationProperties.Name="New database path"/>
+                    <Button Grid.Column="1" Content="Browse?" Classes="SecondaryButton" Click="BrowseDatabase_Click"/>
+                </Grid>
+                <WrapPanel>
+                    <Button Content="Create new database" Command="{Binding CreateCommand}" Margin="0,0,6,4"/>
+                    <Button Content="Add existing .db file?" Classes="SecondaryButton" Click="AddDatabase_Click"/>
+                </WrapPanel>
+                <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="True" Height="4"/>
+                <TextBlock Text="{Binding Message}" Classes="SettingsNote" TextWrapping="Wrap"
+                           IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+            </StackPanel>
+        </Border>
         <TextBlock Classes="SettingsGroupTitle" Margin="0,4,0,0" Text="Your library"/>
         <StackPanel DataContext="{Binding DataTransfer}" x:DataType="settingsvm:DataTransferViewModel">
             <settings:SettingRow Title="Export the library"

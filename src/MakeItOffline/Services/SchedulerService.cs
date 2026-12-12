@@ -260,6 +260,7 @@ public class SchedulerService : IDisposable
     /// <returns>What happened, as saved in the schedule's last result; null when it did not run.</returns>
     public async Task<string?> ExecuteScheduleAsync(int scheduleId, bool runNow = false, CheckTrigger trigger = CheckTrigger.Schedule)
     {
+        using var activity = new LibraryActivity();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("ExecuteScheduleAsync started: ScheduleId={ScheduleId}, RunNow={RunNow}", scheduleId, runNow);
 

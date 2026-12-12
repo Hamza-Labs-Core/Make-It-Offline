@@ -39,6 +39,11 @@ public static class AppPaths
     /// <summary>Where downloads go until the user chooses another folder.</summary>
     public static string DefaultDownloadFolder => Path.Combine(VideosRoot, "Make-It-Offline");
 
+    public static string DatabaseRegistryPath => Path.Combine(RoamingRoot, "Make-It-Offline", "databases.json");
+    public static string DefaultDatabasePath => Path.Combine(LocalRoot, "Make-It-Offline", "makeitoffline.db");
+    public static string DatabasePath => (App.ServiceProvider?.GetService(typeof(IDatabaseProfileService))
+        as IDatabaseProfileService)?.GetActiveProfile().DatabasePath ?? DefaultDatabasePath;
+
     private static string Resolve(string overrideFolder, Environment.SpecialFolder defaultFolder)
     {
         var dataRoot = Environment.GetEnvironmentVariable(DataRootVariable);
