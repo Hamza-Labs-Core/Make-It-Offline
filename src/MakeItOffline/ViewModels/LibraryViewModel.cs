@@ -259,6 +259,12 @@ public partial class LibraryViewModel : ViewModelBase
     private readonly IBatchOperationService? _batchOperationService;
     private readonly IVideoStateService _videoStateService;
     private readonly AppSettings? _settings;
+    private readonly IMirrorService? _mirrorService;
+
+    /// <summary>True when at least one valid enabled mirror is configured (for "Open via mirror" menu items).</summary>
+    public bool HasConfiguredMirror => _mirrorService?.HasConfiguredMirror ?? false;
+
+    public void NotifyMirrorSettingsChanged() => OnPropertyChanged(nameof(HasConfiguredMirror));
 
     public LibraryViewModel() : this(null, null, null, null)
     {
@@ -272,13 +278,16 @@ public partial class LibraryViewModel : ViewModelBase
         IFolderRepository? folderRepository = null,
         IVideoStateService? videoStateService = null,
         ITagRepository? tagRepository = null,
-        ICollectionRepository? collectionRepository = null)
+        ICollectionRepository? collectionRepository = null,
+        IMirrorService? mirrorService = null)
     {
         _logger = LoggerService.ForContext<LibraryViewModel>();
         _contextFactory = contextFactory ?? new SimpleDbContextFactory();
         _videoRepository = videoRepository ?? new VideoRepository(_contextFactory);
         _videoStateService = videoStateService ?? new VideoStateService(_contextFactory);
         _settings = settings;
+        _mirrorService = mirrorService
+            ?? (settings != null ? new MirrorService(settings, _logger) : App.ServiceProvider?.GetService<IMirrorService>());
 
         // Library folders: the tree in the sidebar, which loads itself
         folderRepository ??= new FolderRepository(_contextFactory);
@@ -1180,19 +1189,56 @@ public partial class LibraryViewModel : ViewModelBase
         if (video == null || string.IsNullOrWhiteSpace(video.Url))
             return;
 
+        var targetUrl = _mirrorService?.ResolveBrowserUrl(video.Url) ?? video.Url;
+        if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        {
+            _logger.LogWarning("Refused to open unsafe or invalid video URL: {Url}", targetUrl);
+            return;
+        }
+
         try
         {
             var psi = new ProcessStartInfo
             {
-                FileName = video.Url,
+                FileName = uri.AbsoluteUri,
                 UseShellExecute = true
             };
             SystemShell.Start(psi);
-            _logger.LogInformation("Opened video in browser: {Url}", video.Url);
+            _logger.LogInformation("Opened video in browser: {Url} (Original: {OriginalUrl})", uri.AbsoluteUri, video.Url);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error opening video in browser: {VideoId}", video.Id);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenInMirror(Video? video)
+    {
+        video ??= SelectedVideo;
+        if (video == null || string.IsNullOrWhiteSpace(video.Url))
+            return;
+
+        var mirrorUrl = _mirrorService?.TryGetMirrorUrl(video.Url);
+        if (string.IsNullOrWhiteSpace(mirrorUrl) || !Uri.TryCreate(mirrorUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        {
+            _logger.LogWarning("Cannot open video via mirror (no active mirror or non-YouTube URL): {Url}", video.Url);
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = uri.AbsoluteUri,
+                UseShellExecute = true
+            };
+            SystemShell.Start(psi);
+            _logger.LogInformation("Opened video via mirror: {MirrorUrl} (Original: {OriginalUrl})", uri.AbsoluteUri, video.Url);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error opening video via mirror: {VideoId}", video.Id);
         }
     }
 
@@ -1209,7 +1255,7 @@ public partial class LibraryViewModel : ViewModelBase
             await tags.InitializeForVideoAsync(video.Id);
             var tagsChanged = false;
             tags.TagsChanged += (_, _) => tagsChanged = true;
-            var viewModel = new VideoInfoDialogViewModel(video) { Tags = tags };
+            var viewModel = new VideoInfoDialogViewModel(video, _mirrorService) { Tags = tags };
             var dialog = new VideoInfoDialog(viewModel);
 
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
