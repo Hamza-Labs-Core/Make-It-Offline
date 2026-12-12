@@ -96,7 +96,7 @@
                     <sections:SubscriptionsSection/>
                 </settings:SettingsPage>
                 <settings:SettingsPage Section="Network" Title="Network"
-                                       Description="Signing in with browser cookies, the speed limit, a proxy, and Proton VPN."
+                                       Description="Signing in with browser cookies, the speed limit, a proxy, Proton VPN, and YouTube mirrors."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:NetworkSection/>
                 </settings:SettingsPage>

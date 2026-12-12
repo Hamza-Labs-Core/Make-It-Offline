@@ -13,14 +13,17 @@ namespace MakeItOffline.Avalonia.ViewModels;
 
 public partial class VideoInfoDialogViewModel : ObservableObject
 {
+    private readonly IMirrorService? _mirrorService;
+
     [ObservableProperty]
     private Video _video;
 
     public event EventHandler? CloseRequested;
 
-    public VideoInfoDialogViewModel(Video video)
+    public VideoInfoDialogViewModel(Video video, IMirrorService? mirrorService = null)
     {
         _video = video;
+        _mirrorService = mirrorService ?? App.ServiceProvider?.GetService(typeof(IMirrorService)) as IMirrorService;
     }
 
     /// <summary>The video's tags, edited in place (each change is saved at once). Null when tags cannot be edited here.</summary>
@@ -71,6 +74,8 @@ public partial class VideoInfoDialogViewModel : ObservableObject
     public bool HasFilePath => !string.IsNullOrEmpty(Video.FilePath);
     public bool FileExists => !string.IsNullOrEmpty(Video.FilePath) && SafeFileExists(Video.FilePath);
     public bool HasUrl => !string.IsNullOrEmpty(Video.Url);
+    public string? MirrorUrl => string.IsNullOrEmpty(Video.Url) ? null : _mirrorService?.TryGetMirrorUrl(Video.Url);
+    public bool HasMirrorUrl => !string.IsNullOrEmpty(MirrorUrl);
     public bool HasThumbnail => !string.IsNullOrEmpty(Video.ThumbnailFilePath) || !string.IsNullOrEmpty(Video.ThumbnailUrl);
     public bool IsFavorite => Video.IsFavorite;
 
@@ -96,16 +101,40 @@ public partial class VideoInfoDialogViewModel : ObservableObject
     {
         if (!string.IsNullOrEmpty(Video.Url))
         {
+            var targetUrl = _mirrorService?.ResolveBrowserUrl(Video.Url) ?? Video.Url;
+            if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+                return;
+
             try
             {
                 SystemShell.Start(new ProcessStartInfo
                 {
-                    FileName = Video.Url,
+                    FileName = uri.AbsoluteUri,
                     UseShellExecute = true
                 });
             }
             catch { }
         }
+    }
+
+    [RelayCommand]
+    private void OpenInMirror()
+    {
+        var mirrorUrl = MirrorUrl;
+        if (string.IsNullOrEmpty(mirrorUrl))
+            return;
+        if (!Uri.TryCreate(mirrorUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            return;
+
+        try
+        {
+            SystemShell.Start(new ProcessStartInfo
+            {
+                FileName = uri.AbsoluteUri,
+                UseShellExecute = true
+            });
+        }
+        catch { }
     }
 
     [RelayCommand]

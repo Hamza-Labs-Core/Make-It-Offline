@@ -70,6 +70,7 @@ public partial class DownloadService
     private readonly ICredentialService? _credentialService;
     private readonly IVpnGatewayManager? _vpnGatewayManager;
     private readonly IProfileRepository? _profileRepository;
+    private readonly IMirrorService _mirrorService;
 
     /// <summary>
     /// Tartube's data folder, where a channel without a folder gets one when no channel has a folder yet.
@@ -90,8 +91,9 @@ public partial class DownloadService
         ILoggerService logger,
         ICredentialService? credentialService = null,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProfileRepository? profileRepository = null)
-        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null, vpnGatewayManager, profileRepository)
+        IProfileRepository? profileRepository = null,
+        IMirrorService? mirrorService = null)
+        : this(settings, videoRepository, logger, credentialService, ytDlpRunner: null, vpnGatewayManager, profileRepository, mirrorService)
     {
     }
 
@@ -102,7 +104,8 @@ public partial class DownloadService
         ICredentialService? credentialService,
         IYtDlpRunner? ytDlpRunner,
         IVpnGatewayManager? vpnGatewayManager = null,
-        IProfileRepository? profileRepository = null)
+        IProfileRepository? profileRepository = null,
+        IMirrorService? mirrorService = null)
     {
         _settings = settings;
         _videoRepository = videoRepository;
@@ -110,6 +113,7 @@ public partial class DownloadService
         _credentialService = credentialService;
         _vpnGatewayManager = vpnGatewayManager;
         _profileRepository = profileRepository;
+        _mirrorService = mirrorService ?? new MirrorService(settings, logger);
         _ytdl = ytDlpRunner ?? new YoutubeDlRunner();
 
         var downloadFolder = DownloadFolder;
@@ -207,6 +211,18 @@ public partial class DownloadService
             var fetchOptions = BuildFetchOptions();
             VpnRoutes.Apply(fetchOptions, _settings.VpnGateways, route);
             var result = await _ytdl.RunVideoDataFetchAsync(item.Url, overrideOptions: fetchOptions, ct: cancellationToken);
+
+            if ((!result.Success || result.Data == null) && _mirrorService.TryGetDownloadFallbackUrl(item.Url) is { } mirrorFetchUrl)
+            {
+                _logger.LogWarning("Metadata fetch failed for {Url}; retrying via mirror fallback {MirrorUrl}",
+                    item.Url, mirrorFetchUrl);
+                result = await _ytdl.RunVideoDataFetchAsync(mirrorFetchUrl, overrideOptions: fetchOptions, ct: cancellationToken);
+                if (result.Success && result.Data != null)
+                {
+                    _logger.LogInformation("Metadata fetch succeeded via mirror fallback: OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                        item.Url, mirrorFetchUrl);
+                }
+            }
 
             if (result.Success && result.Data != null)
             {
@@ -815,6 +831,52 @@ public partial class DownloadService
                     overrideOptions: options);
             }
 
+            var usedMirrorFallback = false;
+            if (!result.Success && _mirrorService.TryGetDownloadFallbackUrl(item.Url) is { } mirrorDownloadUrl)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var activeMirror = _mirrorService.GetActiveMirror();
+                _logger.LogWarning(
+                    "Primary download failed; retrying via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                    downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
+                terminal.AppendLine($"YouTube download failed. Retrying via mirror ({activeMirror?.Name ?? mirrorDownloadUrl}): {mirrorDownloadUrl}");
+
+                foreach (var file in output.FindUnfinishedFiles())
+                {
+                    CleanupPartialFile(file, "Retrying download via mirror fallback");
+                }
+
+                if (usedFallback)
+                {
+                    options.ExtractorArgs = null;
+                    fetchOptions.ExtractorArgs = null;
+                }
+
+                var mirrorMetadata = await _ytdl.RunVideoDataFetchAsync(mirrorDownloadUrl, overrideOptions: fetchOptions, ct: cancellationToken);
+                videoData = mirrorMetadata?.Data ?? videoData;
+                downloadStartUtc = DateTime.UtcNow;
+                result = await _ytdl.RunVideoDownloadAsync(
+                    mirrorDownloadUrl,
+                    progress: progressReporter,
+                    output: lineOutput,
+                    ct: cancellationToken,
+                    overrideOptions: options);
+                usedMirrorFallback = result.Success;
+
+                if (result.Success)
+                {
+                    _logger.LogInformation(
+                        "Download succeeded via mirror fallback: DownloadId={DownloadId}, MirrorName={MirrorName}, OriginalUrl={Url}, MirrorUrl={MirrorUrl}",
+                        downloadId, activeMirror?.Name ?? "mirror", item.Url, mirrorDownloadUrl);
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Mirror fallback download also failed: DownloadId={DownloadId}, MirrorName={MirrorName}, MirrorUrl={MirrorUrl}",
+                        downloadId, activeMirror?.Name ?? "mirror", mirrorDownloadUrl);
+                }
+            }
+
             // FFmpeg could not merge the video and audio. Either the container cannot take this mix (e.g. AV1
             // with a dubbed audio track into WebM), so merge into MKV, which takes any combination; or yt-dlp
             // reused part files ("has already been downloaded") left by an earlier, unfinished download, which
@@ -933,7 +995,11 @@ public partial class DownloadService
                 item.CompletedDate = DateTime.Now;
                 item.TotalBytes = fileSizeBytes ?? item.TotalBytes;
                 item.FileSizeBytes = fileSizeBytes ?? 0;
-                item.ProgressInfo = usedFallback ? "Complete in low quality. Update yt-dlp for the best quality" : "Complete";
+                item.ProgressInfo = usedMirrorFallback
+                    ? "Complete (via mirror)"
+                    : usedFallback
+                        ? "Complete in low quality. Update yt-dlp for the best quality"
+                        : "Complete";
 
                 terminal.AppendLine(new string('-', 50));
                 terminal.AppendLine($"Download completed successfully!");
