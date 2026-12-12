@@ -612,6 +612,9 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "tab:Operations");
         await DoAsync("wait", "button:Download All", "--timeout", "30");
         await LookAsync();
+        await DoAsync("contextmenu", "#OperationsHistoryControl >> row:1");
+        await LookAsync();
+        await DoAsync("press", "Escape");
         await DoAsync("click", "tab:Errors");
         await LookAsync();
         await DoAsync("click", "tab:Downloads");
@@ -712,6 +715,11 @@ internal sealed class Tour(AppFixture app)
         await DoAsync("click", "button:Cancel");
         await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Download folder…");
         await DoAsync("vm", "set", "Subscriptions.EditDownloadFolderError", "Example");
+        await LookAsync();
+        await DoAsync("click", "button:Cancel");
+        await DoAsync("contextmenu", "#ChannelsListControl >> row:Seeded channel");
+        await LookAsync();
+        await DoAsync("click", "menuitem:VPN route…");
         await LookAsync();
         await DoAsync("click", "button:Cancel");
         await DoAsync("menu", "row:Seeded channel >> More actions for Seeded channel", "Details…");

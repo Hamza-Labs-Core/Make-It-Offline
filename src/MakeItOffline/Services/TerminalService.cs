@@ -275,6 +275,51 @@ public partial class TerminalService : ObservableObject
     }
 
     /// <summary>
+    /// Selects an existing terminal session matching an operation, or opens a standalone snapshot terminal
+    /// with the operation's captured output so the user can inspect it in the Terminal tab.
+    /// </summary>
+    public TerminalInstance OpenOrSelectOperationOutput(string title, string output, bool failed)
+    {
+        TerminalInstance Run()
+        {
+            var normalized = title.StartsWith("Check ", StringComparison.OrdinalIgnoreCase)
+                ? "Check: " + title["Check ".Length..]
+                : title;
+
+            var existing = Sessions.LastOrDefault(t =>
+                string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.Title, normalized, StringComparison.OrdinalIgnoreCase));
+
+            if (existing != null)
+            {
+                if (string.IsNullOrWhiteSpace(existing.Output) && !string.IsNullOrWhiteSpace(output))
+                    existing.Output = output;
+                SelectedTerminal = existing;
+                return existing;
+            }
+
+            var snapshot = new TerminalInstance
+            {
+                Id = Guid.NewGuid().ToString(),
+                Title = title,
+                Output = output,
+                Status = failed ? TerminalStatus.Failed : TerminalStatus.Completed,
+                IsTaken = false,
+                LastUsed = DateTime.UtcNow,
+                SlotIndex = -1
+            };
+            Terminals.Add(snapshot);
+            ShowSession(snapshot);
+            return snapshot;
+        }
+
+        if (global::Avalonia.Application.Current == null || Dispatcher.UIThread.CheckAccess())
+            return Run();
+
+        return Dispatcher.UIThread.InvokeAsync(Run).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
     /// Clears output from all idle terminals.
     /// Does not affect running terminals.
     /// </summary>

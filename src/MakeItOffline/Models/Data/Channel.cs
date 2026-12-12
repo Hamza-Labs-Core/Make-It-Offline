@@ -17,10 +17,17 @@ public partial class Channel : ObservableObject
     public string? ChannelId { get; set; }
     public string? Description { get; set; }
     public string? ThumbnailUrl { get; set; }
+    public string? BannerUrl { get; set; }
     public long? SubscriberCount { get; set; }
 
     // Enhanced file metadata
-    public string? ThumbnailFilePath { get; set; }      // Local channel thumbnail file path
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLocalPicture), nameof(HasWebPicture), nameof(HasNoPicture))]
+    private string? _thumbnailFilePath;      // Local channel thumbnail file path
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLocalBanner), nameof(HasWebBanner), nameof(HasBanner))]
+    private string? _bannerFilePath;         // Local channel banner file path
 
     /// <summary>
     /// Folder new downloads for this channel are saved in, e.g. the folder Tartube used for it.
@@ -119,13 +126,38 @@ public partial class Channel : ObservableObject
     [NotMapped]
     public bool HasLocalPicture => !string.IsNullOrWhiteSpace(ThumbnailFilePath) && System.IO.File.Exists(ThumbnailFilePath);
 
-    /// <summary>True when its picture is only on the web.</summary>
+    /// <summary>True when its picture is only on the web and the channel is not explicitly pinned to a VPN route.</summary>
     [NotMapped]
-    public bool HasWebPicture => !HasLocalPicture && Uri.TryCreate(ThumbnailUrl, UriKind.Absolute, out var uri) &&
+    public bool HasWebPicture => !HasLocalPicture &&
+                                 (string.IsNullOrWhiteSpace(VpnRoute) || Services.VpnRoutes.IsDirect(VpnRoute)) &&
+                                 Uri.TryCreate(ThumbnailUrl, UriKind.Absolute, out var uri) &&
                                  (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    /// <summary>Web thumbnail URL only when safe to fetch directly (null when local cache exists or VPN-routed).</summary>
+    [NotMapped]
+    public string? WebThumbnailUrl => HasWebPicture ? ThumbnailUrl : null;
 
     [NotMapped]
     public bool HasNoPicture => !HasLocalPicture && !HasWebPicture;
+
+    /// <summary>True when the channel's banner is saved locally on disk.</summary>
+    [NotMapped]
+    public bool HasLocalBanner => !string.IsNullOrWhiteSpace(BannerFilePath) && System.IO.File.Exists(BannerFilePath);
+
+    /// <summary>True when the channel's banner is only available via HTTP(S) URL and not pinned to a VPN route.</summary>
+    [NotMapped]
+    public bool HasWebBanner => !HasLocalBanner &&
+                                (string.IsNullOrWhiteSpace(VpnRoute) || Services.VpnRoutes.IsDirect(VpnRoute)) &&
+                                Uri.TryCreate(BannerUrl, UriKind.Absolute, out var uri) &&
+                                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    /// <summary>Web banner URL only when safe to fetch directly (null when local cache exists or VPN-routed).</summary>
+    [NotMapped]
+    public string? WebBannerUrl => HasWebBanner ? BannerUrl : null;
+
+    /// <summary>True when either a local cached banner or a web banner URL is available.</summary>
+    [NotMapped]
+    public bool HasBanner => HasLocalBanner || HasWebBanner;
 
     /// <summary>"86 videos", or "1 video".</summary>
     [NotMapped]
