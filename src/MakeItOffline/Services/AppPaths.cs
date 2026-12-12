@@ -39,6 +39,9 @@ public static class AppPaths
     /// <summary>Where downloads go until the user chooses another folder.</summary>
     public static string DefaultDownloadFolder => Path.Combine(VideosRoot, "Make-It-Offline");
 
+    /// <summary>Cached local avatars and banners for channels.</summary>
+    public static string ChannelThumbnailsFolder => Path.Combine(LocalRoot, "Make-It-Offline", "thumbnails", "channels");
+
     private static string Resolve(string overrideFolder, Environment.SpecialFolder defaultFolder)
     {
         var dataRoot = Environment.GetEnvironmentVariable(DataRootVariable);

@@ -683,7 +683,9 @@ public partial class MainWindowViewModel : ViewModelBase
             videoStateService: App.ServiceProvider?.GetService<IVideoStateService>());
 
         // Initialize subscriptions view model
-        var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings);
+        var avatarService = App.ServiceProvider?.GetService<IChannelAvatarService>() ?? new ChannelAvatarService();
+        var subscriptionService = new Services.SubscriptionService(channelRepository, playlistRepository, _videoRepository, Settings,
+            App.ServiceProvider?.GetService<IVpnGatewayManager>(), avatarService);
         var pollingService = new Services.BackgroundPollingService(subscriptionService, Settings);
         _pollingService = pollingService;
         _scheduledDownloadViewModel = schedules;
@@ -692,7 +694,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _subscriptionsViewModel = new SubscriptionsViewModel(subscriptionService, pollingService, Settings, checkRunner, schedules,
             profilesService: _profilesService,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
-            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>());
+            rules: App.ServiceProvider?.GetService<DownloadRulesViewModel>(),
+            avatarService: avatarService);
         _subscriptionsViewModel.LibraryFolderChanged += (_, _) => _ = _libraryViewModel.ReloadLibraryFoldersAsync();
         HookAutoDelete();
 

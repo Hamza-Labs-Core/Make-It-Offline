@@ -117,6 +117,8 @@ public class MakeItOfflineDbContext : DbContext
 
                     // Channel table - missing columns
                     "ALTER TABLE Channels ADD COLUMN ThumbnailFilePath TEXT NULL",
+                    "ALTER TABLE Channels ADD COLUMN BannerUrl TEXT NULL",
+                    "ALTER TABLE Channels ADD COLUMN BannerFilePath TEXT NULL",
                 };
 
                 foreach (var sql in alterStatements)
@@ -232,6 +234,9 @@ public class MakeItOfflineDbContext : DbContext
             entity.Property(c => c.Description).HasMaxLength(5000);
             entity.Property(c => c.DownloadFolder).HasMaxLength(1000);
             entity.Property(c => c.ThumbnailUrl).HasMaxLength(2000);
+            entity.Property(c => c.ThumbnailFilePath).HasMaxLength(1000);
+            entity.Property(c => c.BannerUrl).HasMaxLength(2000);
+            entity.Property(c => c.BannerFilePath).HasMaxLength(1000);
 
             entity.HasIndex(c => c.Url);
             entity.HasIndex(c => c.ChannelId);

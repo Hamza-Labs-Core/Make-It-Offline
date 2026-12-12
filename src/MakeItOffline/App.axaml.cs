@@ -308,6 +308,7 @@ public partial class App : Application
             sp.GetRequiredService<IDbContextFactory<MakeItOfflineDbContext>>(), () => sp.GetRequiredService<Models.AppSettings>()));
 
         // Register queue manager and subscription service with interfaces
+        services.AddSingleton<IChannelAvatarService, ChannelAvatarService>();
         services.AddSingleton<DownloadQueueManager>();
         services.AddSingleton<IDownloadQueueManager>(sp => sp.GetRequiredService<DownloadQueueManager>());
         services.AddSingleton<SubscriptionService>();

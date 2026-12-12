@@ -93,6 +93,7 @@ public partial class SubscriptionsViewModel
         try
         {
             var result = await refresh.RefreshAsync(_videosToRefresh, channel.Name);
+            await CacheAndPersistChannelMediaAsync(channel, forceRefresh: false);
             MetadataRefreshText = result.Summary;
             MetadataRefreshResult = result.Details;
         }

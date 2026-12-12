@@ -27,6 +27,10 @@ public partial class SubscriptionsViewModel : ViewModelBase
     private readonly ILoggerService _logger;
     private readonly AppSettings? _settings;
     private readonly ProfilesService? _profilesService;
+    private readonly IChannelAvatarService _avatarService;
+
+    /// <summary>Clipboard copy delegate (overridable in unit tests so tests never touch the OS clipboard).</summary>
+    internal Func<string?, Task<bool>> CopyTextAsync { get; set; } = AppLog.CopyAsync;
 
     public List<string> AvailableVpnRoutes => VpnRoutes.Choices(_settings?.VpnGateways);
 
@@ -129,13 +133,15 @@ public partial class SubscriptionsViewModel : ViewModelBase
         ScheduledDownloadViewModel? schedules = null,
         ProfilesService? profilesService = null,
         IFolderRepository? folderRepository = null,
-        DownloadRulesViewModel? rules = null)
+        DownloadRulesViewModel? rules = null,
+        IChannelAvatarService? avatarService = null)
     {
         _profilesService = profilesService;
         _logger = LoggerService.ForContext<SubscriptionsViewModel>();
         _subscriptionService = subscriptionService;
         _pollingService = pollingService;
         _settings = settings;
+        _avatarService = avatarService ?? App.ServiceProvider?.GetService<IChannelAvatarService>() ?? new ChannelAvatarService();
         _checkRunner = checkRunner ?? new ChannelCheckRunner(subscriptionService);
         Schedules = schedules;
         _folderRepository = folderRepository;
@@ -162,6 +168,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
 
         _subscriptionService = new SubscriptionService(channelRepo, playlistRepo, videoRepo, settings);
         _pollingService = new BackgroundPollingService(_subscriptionService, settings);
+        _avatarService = new ChannelAvatarService();
         _checkRunner = new ChannelCheckRunner(_subscriptionService);
         Import = new SubscriptionImportViewModel(_subscriptionService, settings);
     }
@@ -1094,6 +1101,105 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
     }
 
+    // ===== Channel / Playlist VPN route & Copy URL =====
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditVpnRouteOpen))]
+    [NotifyPropertyChangedFor(nameof(EditingVpnRouteName))]
+    private object? _editingVpnRouteOf;
+
+    [ObservableProperty]
+    private string _editingVpnRouteChoice = VpnRoutes.Default;
+
+    [ObservableProperty]
+    private string _editVpnRouteError = string.Empty;
+
+    public bool IsEditVpnRouteOpen => EditingVpnRouteOf != null;
+
+    public string EditingVpnRouteName => EditingVpnRouteOf switch
+    {
+        Channel channel => channel.Name,
+        Playlist playlist => playlist.Name,
+        _ => string.Empty
+    };
+
+    [RelayCommand]
+    private void EditVpnRoute(object? subscription)
+    {
+        var (id, name, route) = subscription switch
+        {
+            Channel channel => (channel.Id, channel.Name, channel.VpnRoute),
+            Playlist playlist => (playlist.Id, playlist.Name, playlist.VpnRoute),
+            _ => (0, null, null)
+        };
+        if (id == 0)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "EditVpnRoute", Type = subscription!.GetType().Name, Id = id, Name = name, CurrentRoute = route });
+
+        OnPropertyChanged(nameof(AvailableVpnRoutes));
+        EditingVpnRouteChoice = string.IsNullOrWhiteSpace(route) ? VpnRoutes.Default : route;
+        EditVpnRouteError = string.Empty;
+        EditingVpnRouteOf = subscription;
+    }
+
+    [RelayCommand]
+    private void CancelEditVpnRoute()
+    {
+        _logger.LogInformation("VPN route dialog closed without saving: {Name}", EditingVpnRouteName);
+        EditingVpnRouteOf = null;
+        EditVpnRouteError = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task SaveVpnRouteAsync()
+    {
+        var subscription = EditingVpnRouteOf;
+        if (subscription == null)
+            return;
+
+        var selected = VpnRoutes.Selection(EditingVpnRouteChoice);
+        try
+        {
+            if (subscription is Channel channel)
+                await _subscriptionService.SetChannelVpnRouteAsync(channel.Id, selected);
+            else if (subscription is Playlist playlist)
+                await _subscriptionService.SetPlaylistVpnRouteAsync(playlist.Id, selected);
+
+            var name = EditingVpnRouteName;
+            EditingVpnRouteOf = null;
+            EditVpnRouteError = string.Empty;
+            await LoadSubscriptionsAsync();
+            _ = ShowCheckStatusAsync($"{name}: VPN route set to {selected ?? VpnRoutes.Default}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving VPN route of {Name}", EditingVpnRouteName);
+            EditVpnRouteError = $"Could not save: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task CopySubscriptionUrlAsync(object? subscription)
+    {
+        var (url, name, type) = subscription switch
+        {
+            Channel channel => (channel.Url, channel.Name, "Channel"),
+            Playlist playlist => (playlist.Url, playlist.Name, "Playlist"),
+            _ => (null, null, null)
+        };
+
+        if (string.IsNullOrWhiteSpace(url))
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "CopySubscriptionUrl", Type = type, Name = name, Url = url });
+
+        if (await CopyTextAsync(url))
+            _ = ShowCheckStatusAsync($"Copied URL for {name}");
+    }
+
     // ===== Channel addresses =====
 
     /// <summary>The channel whose addresses are being edited; the dialog is open while set.</summary>
@@ -1240,6 +1346,12 @@ public partial class SubscriptionsViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(DetailsProfile))]
     private Channel? _detailsChannel = null;
 
+    [ObservableProperty]
+    private ChannelStatistics? _detailsStats = null;
+
+    [ObservableProperty]
+    private bool _isRefreshingAvatar = false;
+
     /// <summary>The details panel's "Profile: …" line.</summary>
     public string DetailsProfile => DetailsChannel?.DownloadProfile is { } profile
         ? $"Profile: {profile.Name}"
@@ -1368,24 +1480,82 @@ public partial class SubscriptionsViewModel : ViewModelBase
         if (channel == null)
             return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ShowChannelDetails", ChannelId = channel.Id, ChannelName = channel.Name });
+
         DetailsChannel = channel;
+        DetailsStats = null;
         ChannelVideos.Clear();
 
         try
         {
+            DetailsStats = await _subscriptionService.GetChannelStatisticsAsync(channel.Id);
             foreach (var video in await _subscriptionService.GetChannelVideosAsync(channel.Id, MaxDetailVideos))
             {
                 ChannelVideos.Add(video);
             }
 
-            _logger.LogInformation("Showing details for channel {ChannelName} with {Count} videos", channel.Name, ChannelVideos.Count);
+            // Auto-cache avatar and banner locally if missing on disk while web URLs exist
+            var needsAvatar = !channel.HasLocalPicture && !string.IsNullOrWhiteSpace(channel.ThumbnailUrl);
+            var needsBanner = !channel.HasLocalBanner && !string.IsNullOrWhiteSpace(channel.BannerUrl);
+            if (needsAvatar || needsBanner)
+            {
+                await CacheAndPersistChannelMediaAsync(channel, forceRefresh: false);
+            }
+
+            _logger.LogInformation("Showing details for channel {ChannelName} with {Count} videos (Total={Total}, Downloaded={Downloaded})",
+                channel.Name, ChannelVideos.Count, DetailsStats?.TotalVideos ?? 0, DetailsStats?.DownloadedCount ?? 0);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error loading videos for channel {ChannelId}", channel.Id);
+            _logger.LogError(ex, "Error loading details for channel {ChannelId}", channel.Id);
         }
 
         IsChannelDetailsOpen = true;
+    }
+
+    [RelayCommand]
+    private async Task RefreshChannelAvatarAsync(Channel? channel)
+    {
+        if (channel == null || IsRefreshingAvatar)
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "RefreshChannelAvatar", ChannelId = channel.Id, ChannelName = channel.Name });
+
+        IsRefreshingAvatar = true;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(channel.ThumbnailUrl) && channel.VpnRoute == null)
+            {
+                await _subscriptionService.FetchChannelMetadataAsync(channel);
+            }
+
+            await CacheAndPersistChannelMediaAsync(channel, forceRefresh: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to refresh channel avatar for {ChannelId}", channel.Id);
+        }
+        finally
+        {
+            IsRefreshingAvatar = false;
+        }
+    }
+
+    internal async Task CacheAndPersistChannelMediaAsync(Channel channel, bool forceRefresh)
+    {
+        var cached = await _avatarService.CacheChannelMediaAsync(channel, null, null, forceRefresh);
+        var updatedAvatar = !string.IsNullOrWhiteSpace(cached.AvatarFilePath) ? cached.AvatarFilePath : null;
+        var updatedBanner = !string.IsNullOrWhiteSpace(cached.BannerFilePath) ? cached.BannerFilePath : null;
+
+        if (updatedAvatar != null)
+            channel.ThumbnailFilePath = updatedAvatar;
+        if (updatedBanner != null)
+            channel.BannerFilePath = updatedBanner;
+
+        if (updatedAvatar != null || updatedBanner != null)
+            await _subscriptionService.UpdateChannelMediaPathsAsync(channel.Id, updatedAvatar, updatedBanner);
     }
 
     [RelayCommand]
@@ -1393,6 +1563,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
     {
         IsChannelDetailsOpen = false;
         DetailsChannel = null;
+        DetailsStats = null;
         ChannelVideos.Clear();
     }
 

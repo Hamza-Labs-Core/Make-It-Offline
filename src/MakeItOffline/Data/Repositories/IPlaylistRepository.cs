@@ -39,6 +39,9 @@ public interface IPlaylistRepository
 
     /// <summary>Sets or clears a playlist's custom download folder; null follows the default library folder.</summary>
     Task SetDownloadFolderAsync(int playlistId, string? downloadFolder);
+
+    /// <summary>Sets or clears a playlist's VPN route; null follows App default.</summary>
+    Task SetVpnRouteAsync(int playlistId, string? vpnRoute);
     Task<Playlist?> GetAutoDownloadPlaylistForVideoAsync(int videoId);
 
     /// <summary>

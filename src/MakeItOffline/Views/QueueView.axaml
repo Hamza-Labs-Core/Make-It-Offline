@@ -383,26 +383,66 @@
                                             <!-- Context Menu -->
                                             <Border.ContextMenu>
                                                 <ContextMenu>
-                                                    <MenuItem Header="Set Priority">
+                                                    <MenuItem Header="Pause"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).PauseCommand}"
+                                                             CommandParameter="{Binding QueueId}"
+                                                             IsVisible="{Binding CanPause}"/>
+                                                    <MenuItem Header="Resume"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).ResumeCommand}"
+                                                             CommandParameter="{Binding QueueId}"
+                                                             IsVisible="{Binding CanResume}"/>
+                                                    <MenuItem Header="Retry"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).RetryCommand}"
+                                                             CommandParameter="{Binding QueueId}"
+                                                             IsVisible="{Binding CanRetry}"/>
+                                                    <MenuItem Header="Cancel"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).CancelCommand}"
+                                                             CommandParameter="{Binding QueueId}"
+                                                             IsVisible="{Binding CanCancel}"/>
+                                                    <Separator />
+                                                    <MenuItem Header="Priority">
                                                         <MenuItem Header="High"
                                                                  Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).SetPriorityHighCommand}"
-                                                             CommandParameter="{Binding QueueId}"/>
+                                                                 CommandParameter="{Binding QueueId}"/>
                                                         <MenuItem Header="Normal"
                                                                  Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).SetPriorityNormalCommand}"
-                                                             CommandParameter="{Binding QueueId}"/>
+                                                                 CommandParameter="{Binding QueueId}"/>
                                                         <MenuItem Header="Low"
                                                                  Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).SetPriorityLowCommand}"
-                                                             CommandParameter="{Binding QueueId}"/>
+                                                                 CommandParameter="{Binding QueueId}"/>
                                                     </MenuItem>
-                                                    <Separator />
                                                     <MenuItem Header="Move to Top"
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).MoveToTopCommand}"
+                                                             CommandParameter="{Binding QueueId}"/>
+                                                    <MenuItem Header="Move Up"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).MoveUpCommand}"
+                                                             CommandParameter="{Binding QueueId}"/>
+                                                    <MenuItem Header="Move Down"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).MoveDownCommand}"
                                                              CommandParameter="{Binding QueueId}"/>
                                                     <MenuItem Header="Move to Bottom"
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).MoveToBottomCommand}"
                                                              CommandParameter="{Binding QueueId}"/>
                                                     <Separator />
-                                                    <MenuItem Header="Remove"
+                                                    <MenuItem Header="Open URL in browser"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).OpenUrlCommand}"
+                                                             CommandParameter="{Binding}"/>
+                                                    <MenuItem Header="Copy URL"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).CopyUrlCommand}"
+                                                             CommandParameter="{Binding}"/>
+                                                    <MenuItem Header="Open output folder"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).ShowInFolderCommand}"
+                                                             CommandParameter="{Binding}"
+                                                             IsVisible="{Binding CanOpenOutputFolder}"/>
+                                                    <MenuItem Header="Show in library"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).ShowInLibraryCommand}"
+                                                             CommandParameter="{Binding}"
+                                                             IsVisible="{Binding Status, Converter={StaticResource StatusToBoolConverter}, ConverterParameter=Complete}"/>
+                                                    <MenuItem Header="Details…"
+                                                             Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).ShowDetailsCommand}"
+                                                             CommandParameter="{Binding}"/>
+                                                    <Separator />
+                                                    <MenuItem Header="Remove from queue"
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).RemoveCommand}"
                                                              CommandParameter="{Binding QueueId}"/>
                                                 </ContextMenu>
@@ -449,10 +489,25 @@
                         <!-- Operations list -->
                         <Grid Grid.Row="1">
                             <ScrollViewer>
-                                <ItemsControl ItemsSource="{Binding OperationsHistory}">
+                                <ItemsControl x:Name="OperationsHistoryControl" ItemsSource="{Binding OperationsHistory}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="models:OperationHistoryEntry">
                                             <Border Classes="Card" Margin="0,0,14,8">
+                                                <Border.ContextMenu>
+                                                    <ContextMenu>
+                                                        <MenuItem Header="Copy output"
+                                                                  Command="{Binding #OperationsHistoryControl.((vm:QueueViewModel)DataContext).CopyOperationCommand}"
+                                                                  CommandParameter="{Binding}"/>
+                                                        <MenuItem Header="Download found videos"
+                                                                  Command="{Binding #OperationsHistoryControl.((vm:QueueViewModel)DataContext).DownloadFoundVideosCommand}"
+                                                                  CommandParameter="{Binding}"
+                                                                  IsVisible="{Binding HasFoundVideos}"/>
+                                                        <Separator />
+                                                        <MenuItem Header="Open terminal"
+                                                                  Command="{Binding #OperationsHistoryControl.((vm:QueueViewModel)DataContext).OpenOperationTerminalCommand}"
+                                                                  CommandParameter="{Binding}"/>
+                                                    </ContextMenu>
+                                                </Border.ContextMenu>
                                                 <StackPanel>
                                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                                         <!-- Status Icon -->
@@ -670,10 +725,21 @@
 
                         <Grid Grid.Row="1">
                             <ScrollViewer>
-                                <ItemsControl ItemsSource="{Binding ErrorEntries}">
+                                <ItemsControl x:Name="ErrorEntriesControl" ItemsSource="{Binding ErrorEntries}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="models:QueueErrorEntry">
                                             <Border Classes="Card" Margin="0,0,14,8">
+                                                <Border.ContextMenu>
+                                                    <ContextMenu>
+                                                        <MenuItem Header="Retry"
+                                                                  IsVisible="{Binding CanRetry}"
+                                                                  Command="{Binding #ErrorEntriesControl.((vm:QueueViewModel)DataContext).RetryErrorEntryCommand}"
+                                                                  CommandParameter="{Binding}"/>
+                                                        <MenuItem Header="Copy error details"
+                                                                  Command="{Binding #ErrorEntriesControl.((vm:QueueViewModel)DataContext).CopyErrorEntryCommand}"
+                                                                  CommandParameter="{Binding}"/>
+                                                    </ContextMenu>
+                                                </Border.ContextMenu>
                                                 <Grid ColumnDefinitions="Auto,*,Auto">
                                                     <PathIcon Grid.Column="0" Data="{StaticResource IconClose}" Width="18" Height="18"
                                                               Foreground="{DynamicResource ErrorBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>

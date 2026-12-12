@@ -254,11 +254,19 @@ public partial class QueueViewModel : ViewModelBase
     // Terminal - shared service for live tool output (multiple terminals)
     public TerminalService TerminalState => TerminalService.Instance;
 
+    public const int DownloadsTabIndex = 0;
+    public const int OperationsTabIndex = 1;
+    public const int TerminalTabIndex = 2;
+    public const int ErrorsTabIndex = 3;
+
+    /// <summary>Clipboard copy delegate (overridable in unit tests so tests never touch the OS clipboard).</summary>
+    internal Func<string?, Task<bool>> CopyTextAsync { get; set; } = AppLog.CopyAsync;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDownloadsTabSelected))]
     private int _selectedTabIndex;
 
-    public bool IsDownloadsTabSelected => SelectedTabIndex == 0;
+    public bool IsDownloadsTabSelected => SelectedTabIndex == DownloadsTabIndex;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TerminalTextWrapping))]
@@ -927,6 +935,8 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task PauseAsync(Guid queueId)
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "PauseDownload", QueueId = queueId });
         try
         {
             await _queueManager.PauseDownloadAsync(queueId);
@@ -941,6 +951,8 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task ResumeAsync(Guid queueId)
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "ResumeDownload", QueueId = queueId });
         try
         {
             await _queueManager.ResumeDownloadAsync(queueId);
@@ -955,6 +967,8 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task CancelAsync(Guid queueId)
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "CancelDownload", QueueId = queueId });
         try
         {
             await _queueManager.CancelDownloadAsync(queueId);
@@ -998,6 +1012,8 @@ public partial class QueueViewModel : ViewModelBase
     {
         if (entry == null)
             return;
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "CopyOperationOutput", OperationId = entry.Id, entry.Title, entry.OperationType });
         var lines = new List<string?>
         {
             $"{entry.Title} ({entry.OperationType}, {entry.Status}, {entry.DurationFormatted})",
@@ -1005,7 +1021,40 @@ public partial class QueueViewModel : ViewModelBase
             string.IsNullOrEmpty(entry.ErrorMessage) ? null : $"Error: {entry.ErrorMessage}",
             entry.HasToolOutput ? Environment.NewLine + entry.ToolOutput : null
         };
-        await AppLog.CopyAsync(string.Join(Environment.NewLine, lines.Where(l => l != null)));
+        await CopyTextAsync(string.Join(Environment.NewLine, lines.Where(l => l != null)));
+    }
+
+    /// <summary>Opens the Terminal tab focused on this operation's live session or captured output.</summary>
+    [RelayCommand]
+    private Task OpenOperationTerminalAsync(OperationHistoryEntry? entry)
+    {
+        if (entry == null)
+            return Task.CompletedTask;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "OpenOperationTerminal", OperationId = entry.Id, entry.Title, entry.OperationType });
+
+        var content = entry.HasToolOutput
+            ? entry.ToolOutput
+            : string.IsNullOrWhiteSpace(entry.ErrorMessage)
+                ? entry.Description
+                : $"{entry.Description}{Environment.NewLine}{entry.ErrorMessage}".Trim();
+
+        TerminalState.OpenOrSelectOperationOutput(entry.Title, content, entry.Status == OperationStatus.Failed);
+        SelectedTabIndex = TerminalTabIndex;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Copies a download item's URL to the clipboard.</summary>
+    [RelayCommand]
+    private async Task CopyUrlAsync(DownloadItem? item)
+    {
+        if (item == null || string.IsNullOrWhiteSpace(item.Url))
+            return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "CopyQueueUrl", item.QueueId, item.Url });
+        await CopyTextAsync(item.Url);
     }
 
     [RelayCommand]
@@ -1054,26 +1103,51 @@ public partial class QueueViewModel : ViewModelBase
         return video;
     }
 
-    /// <summary>Opens the folder of a finished download with the file selected.</summary>
+    /// <summary>Opens the folder of a finished download with the file selected, or falls back to an existing parent folder.</summary>
     [RelayCommand]
     private async Task ShowInFolderAsync(DownloadItem? item)
     {
-        var video = await GetDownloadedVideoAsync(item);
-        if (video?.FilePath == null)
+        if (item == null)
             return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "OpenOutputFolder", item.QueueId, item.FilePath });
+
+        var video = await GetDownloadedVideoAsync(item);
+        if (video?.FilePath != null)
+        {
+            try
+            {
+                if (OperatingSystem.IsWindows())
+                    SystemShell.Start("explorer.exe", $"/select,\"{video.FilePath}\"");
+                else if (OperatingSystem.IsMacOS())
+                    SystemShell.Start("open", $"-R \"{video.FilePath}\"");
+                else
+                    SystemShell.Start("xdg-open", $"\"{System.IO.Path.GetDirectoryName(video.FilePath)}\"");
+                _logger.LogInformation("Showed downloaded file in folder: {Path}", video.FilePath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to show downloaded file in folder: {Path}", video.FilePath);
+            }
+            return;
+        }
+
+        var parentDir = string.IsNullOrWhiteSpace(item.FilePath)
+            ? null
+            : System.IO.Path.GetDirectoryName(item.FilePath);
+        var existingFolder = parentDir == null ? null : SubscriptionsViewModel.ExistingFolder(parentDir);
+        if (existingFolder == null)
+            return;
+
         try
         {
-            if (OperatingSystem.IsWindows())
-                SystemShell.Start("explorer.exe", $"/select,\"{video.FilePath}\"");
-            else if (OperatingSystem.IsMacOS())
-                SystemShell.Start("open", $"-R \"{video.FilePath}\"");
-            else
-                SystemShell.Start("xdg-open", $"\"{System.IO.Path.GetDirectoryName(video.FilePath)}\"");
-            _logger.LogInformation("Showed downloaded file in folder: {Path}", video.FilePath);
+            SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = existingFolder, UseShellExecute = true });
+            _logger.LogInformation("Opened output folder: {Folder}", existingFolder);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to show downloaded file in folder: {Path}", video.FilePath);
+            _logger.LogError(ex, "Failed to open output folder: {Folder}", existingFolder);
         }
     }
 
@@ -1111,6 +1185,8 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task RetryAsync(Guid queueId)
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "RetryDownload", QueueId = queueId });
         try
         {
             await _queueManager.RetryDownloadAsync(queueId);
@@ -1125,6 +1201,8 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task RemoveAsync(Guid queueId)
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "RemoveFromQueue", QueueId = queueId });
         try
         {
             await _queueManager.RemoveFromQueueAsync(queueId);
@@ -1143,6 +1221,8 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task MoveUpAsync(Guid queueId)
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "MoveUp", QueueId = queueId });
         try
         {
             await _queueManager.MoveUpAsync(queueId);
@@ -1157,6 +1237,8 @@ public partial class QueueViewModel : ViewModelBase
     [RelayCommand]
     private async Task MoveDownAsync(Guid queueId)
     {
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "MoveDown", QueueId = queueId });
         try
         {
             await _queueManager.MoveDownAsync(queueId);
@@ -1174,6 +1256,8 @@ public partial class QueueViewModel : ViewModelBase
         queueId ??= SelectedItem?.QueueId;
         if (queueId is not { } id) return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "MoveToTop", QueueId = id });
         try
         {
             await _queueManager.MoveToTopAsync(id);
@@ -1191,6 +1275,8 @@ public partial class QueueViewModel : ViewModelBase
         queueId ??= SelectedItem?.QueueId;
         if (queueId is not { } id) return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "MoveToBottom", QueueId = id });
         try
         {
             await _queueManager.MoveToBottomAsync(id);
@@ -1212,6 +1298,8 @@ public partial class QueueViewModel : ViewModelBase
         queueId ??= SelectedItem?.QueueId;
         if (queueId is not { } id) return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "SetPriority", Priority = DownloadPriority.High, QueueId = id });
         try
         {
             await _queueManager.SetPriorityAsync(id, DownloadPriority.High);
@@ -1229,6 +1317,8 @@ public partial class QueueViewModel : ViewModelBase
         queueId ??= SelectedItem?.QueueId;
         if (queueId is not { } id) return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "SetPriority", Priority = DownloadPriority.Normal, QueueId = id });
         try
         {
             await _queueManager.SetPriorityAsync(id, DownloadPriority.Normal);
@@ -1246,6 +1336,8 @@ public partial class QueueViewModel : ViewModelBase
         queueId ??= SelectedItem?.QueueId;
         if (queueId is not { } id) return;
 
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "SetPriority", Priority = DownloadPriority.Low, QueueId = id });
         try
         {
             await _queueManager.SetPriorityAsync(id, DownloadPriority.Low);
@@ -1349,7 +1441,7 @@ public partial class QueueViewModel : ViewModelBase
             string.IsNullOrWhiteSpace(entry.Url) ? null : $"URL: {entry.Url}",
             $"Error: {entry.Message}"
         };
-        await AppLog.CopyAsync(string.Join(Environment.NewLine, lines.Where(l => l != null)));
+        await CopyTextAsync(string.Join(Environment.NewLine, lines.Where(l => l != null)));
     }
 
     [RelayCommand]

@@ -19,7 +19,7 @@ public static class LocalImage
     /// <summary>
     /// The largest size at which thumbnails are shown, so that memory is not filled with pixels nobody sees.
     /// </summary>
-    private const int DecodeWidth = 320;
+    private const int DefaultDecodeWidth = 320;
 
     private const int MaxConcurrentLoads = 4;
 
@@ -28,6 +28,9 @@ public static class LocalImage
 
     public static readonly AttachedProperty<string?> PathProperty =
         AvaloniaProperty.RegisterAttached<Image, string?>("Path", typeof(LocalImage));
+
+    public static readonly AttachedProperty<int> DecodeWidthProperty =
+        AvaloniaProperty.RegisterAttached<Image, int>("DecodeWidth", typeof(LocalImage), DefaultDecodeWidth);
 
     static LocalImage()
     {
@@ -38,6 +41,23 @@ public static class LocalImage
 
     public static void SetPath(Image image, string? value) => image.SetValue(PathProperty, value);
 
+    public static int GetDecodeWidth(Image image) => image.GetValue(DecodeWidthProperty);
+
+    public static void SetDecodeWidth(Image image, int value) => image.SetValue(DecodeWidthProperty, value);
+
+    /// <summary>Evicts a cached image path so updated files (e.g. refreshed channel avatars/banners) reload from disk.</summary>
+    public static void Invalidate(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        foreach (var key in Loaded.Keys)
+        {
+            if (key.StartsWith(path + "|", StringComparison.OrdinalIgnoreCase) || string.Equals(key, path, StringComparison.OrdinalIgnoreCase))
+                Loaded.TryRemove(key, out _);
+        }
+    }
+
     private static void OnPathChanged(Image image, string? path)
     {
         image.Source = null;
@@ -47,18 +67,20 @@ public static class LocalImage
             return;
         }
 
-        if (Loaded.TryGetValue(path, out var reference) && reference.TryGetTarget(out var bitmap))
+        var decodeWidth = Math.Max(64, GetDecodeWidth(image));
+        var cacheKey = $"{path}|{decodeWidth}";
+        if (Loaded.TryGetValue(cacheKey, out var reference) && reference.TryGetTarget(out var bitmap))
         {
             image.Source = bitmap;
             return;
         }
 
-        _ = ShowAsync(image, path);
+        _ = ShowAsync(image, path, decodeWidth, cacheKey);
     }
 
-    private static async Task ShowAsync(Image image, string path)
+    private static async Task ShowAsync(Image image, string path, int decodeWidth, string cacheKey)
     {
-        var bitmap = await LoadAsync(image, path).ConfigureAwait(false);
+        var bitmap = await LoadAsync(image, path, decodeWidth, cacheKey).ConfigureAwait(false);
         if (bitmap == null)
         {
             return;
@@ -74,7 +96,7 @@ public static class LocalImage
         });
     }
 
-    private static async Task<Bitmap?> LoadAsync(Image image, string path)
+    private static async Task<Bitmap?> LoadAsync(Image image, string path, int decodeWidth, string cacheKey)
     {
         await Loads.WaitAsync().ConfigureAwait(false);
         try
@@ -85,7 +107,7 @@ public static class LocalImage
                 return null;
             }
 
-            return await Task.Factory.StartNew(() => Read(path), TaskCreationOptions.LongRunning).ConfigureAwait(false);
+            return await Task.Factory.StartNew(() => Read(path, decodeWidth, cacheKey), TaskCreationOptions.LongRunning).ConfigureAwait(false);
         }
         finally
         {
@@ -93,13 +115,13 @@ public static class LocalImage
         }
     }
 
-    private static Bitmap? Read(string path)
+    private static Bitmap? Read(string path, int decodeWidth, string cacheKey)
     {
         try
         {
             using var stream = File.OpenRead(path);
-            var bitmap = Bitmap.DecodeToWidth(stream, DecodeWidth);
-            Loaded[path] = new WeakReference<Bitmap>(bitmap);
+            var bitmap = Bitmap.DecodeToWidth(stream, decodeWidth);
+            Loaded[cacheKey] = new WeakReference<Bitmap>(bitmap);
             return bitmap;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
