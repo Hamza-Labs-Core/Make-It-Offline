@@ -705,6 +705,7 @@ public partial class MainWindowViewModel : ViewModelBase
             settings: Settings,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
             videoStateService: App.ServiceProvider?.GetService<IVideoStateService>(),
+            hoverPreviewService: App.ServiceProvider?.GetService<IHoverPreviewService>(),
             mirrorService: _mirrorService);
 
         // Initialize subscriptions view model
@@ -862,8 +863,10 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Initialize library view model
         _libraryViewModel = new LibraryViewModel(_videoRepository, _contextFactory,
+            settings: Settings,
             folderRepository: App.ServiceProvider?.GetService<IFolderRepository>(),
-            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>());
+            videoStateService: App.ServiceProvider?.GetService<IVideoStateService>(),
+            hoverPreviewService: App.ServiceProvider?.GetService<IHoverPreviewService>());
 
         // Initialize subscriptions view model
         var channelRepo = new Data.Repositories.ChannelRepository(_contextFactory);

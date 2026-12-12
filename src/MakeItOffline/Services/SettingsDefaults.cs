@@ -27,6 +27,8 @@ public static class SettingsDefaults
                 settings.ConfirmBeforeDeleteVideo = defaults.ConfirmBeforeDeleteVideo;
                 settings.ConfirmBeforeRemoveChannel = defaults.ConfirmBeforeRemoveChannel;
                 settings.ConfirmBeforeClearQueue = defaults.ConfirmBeforeClearQueue;
+                settings.ContinuousScrollMode = defaults.ContinuousScrollMode;
+                settings.EnableHoverPreview = defaults.EnableHoverPreview;
                 ResetClipboard(settings.ClipboardMonitor, defaults.ClipboardMonitor);
                 ResetWindow(settings.Window, defaults.Window);
                 ResetNotifications(settings.Notifications, defaults.Notifications);
