@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.39-beta] - 2026-12-11
+
+### Fixed
+- **Repair Split & Find Duplicates Card Action Buttons**:
+  - Replaced fixed-width icon-only `RowAction` styling with proper `ChipButton` / `DangerButton` sizing on labeled card buttons in **Repair Split** and **Find Duplicates** so labels (`Merge`, `Check & Delete Splits`, `Delete Splits`, `Play`, `Show in folder`, `Remove`) never clip.
+  - Added right list-item margin so the vertical scrollbar never overlaps Repair Split card buttons, and bounded target filename labels with ellipsis truncation.
+- **Repair Split Row Selection & Scoped Batch Verify & Delete**:
+  - Enabled row checkboxes for `Merged exists` and `Repaired` items (`CanSelect`) and updated **Select All** to include all actionable rows.
+  - Scoped **Verify & Delete Selected (N)** strictly to checked rows (disabled when none are selected; unchecked rows are never touched).
+
+### Added
+- **Repair Split Row Cleanup & Dismissal**:
+  - Added **Delete Splits** on unmerged / failed-merge rows to delete corrupt or unwanted split source files from disk while strictly protecting any existing merged output file.
+  - Added **Remove** on every Repair Split row to dismiss entries from the list without modifying files on disk.
+
 ## [0.3.38-beta] - 2026-12-11
 
 ### Added
