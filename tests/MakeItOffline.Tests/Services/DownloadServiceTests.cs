@@ -66,8 +66,12 @@ public class DownloadServiceTests : IDisposable
     public void ExternalDownloader_MissingOverrideFallsBackWithoutLeakingArguments()
     {
         _testSettings.Download.ExternalDownloader = Environment.ProcessPath;
-        var profile = new DownloadProfile { Name = "test", ExternalDownloader = Path.Combine(_testDownloadFolder, "missing.exe"),
-            ExternalDownloaderArgs = "secret-token" };
+        var profile = new DownloadProfile
+        {
+            Name = "test",
+            ExternalDownloader = Path.Combine(_testDownloadFolder, "missing.exe"),
+            ExternalDownloaderArgs = "secret-token"
+        };
         CreateService().BuildOptionsFromProfile(profile, null).ToString().Should().NotContain("--downloader");
         _mockLogger.Invocations.Should().Contain(i => i.Method.Name == "LogWarning");
         _mockLogger.Invocations.SelectMany(i => i.Arguments).OfType<object[]>()

@@ -116,7 +116,10 @@ internal sealed record ExternalDownloader(string Executable, string? Arguments, 
     {
         var start = new ProcessStartInfo(Executable)
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
         if (!string.IsNullOrWhiteSpace(proxy))
         {
