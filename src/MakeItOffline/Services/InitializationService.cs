@@ -186,6 +186,7 @@ public class InitializationService
 
             try
             {
+                using var activity = new LibraryActivity();
                 await using var context = await contextFactory.CreateDbContextAsync();
                 var result = await new Data.LibraryIndexSetup(context).BuildSearchIndexAsync();
                 Log.Information("Search index ready: {Videos} videos in {Elapsed} ms", result.Videos, result.ElapsedMilliseconds);
@@ -231,7 +232,7 @@ public class InitializationService
             ReportStartupBackup(report, notificationService);
         }
 
-        var dbService = _serviceProvider.GetService<DatabaseService>();
+        using var dbService = _serviceProvider.GetService<DatabaseService>();
         if (dbService != null)
         {
             // SQLite works synchronously, so on the window's thread a large library would freeze the window
@@ -299,6 +300,7 @@ public class InitializationService
         {
             _ = Task.Run(async () =>
             {
+                using var activity = new LibraryActivity();
                 var result = await backupService.RunScheduledBackupAsync();
                 if (result is { Success: false })
                 {

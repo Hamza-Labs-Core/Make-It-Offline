@@ -101,7 +101,7 @@
                     <sections:NetworkSection/>
                 </settings:SettingsPage>
                 <settings:SettingsPage Section="Library" Title="Library &amp; storage"
-                                       Description="Export the library, find its data, and keep backups of it."
+                                       Description="Switch databases, transfer your library, and manage backups and storage."
                                        ResetCommand="{Binding SettingsScreen.ResetSectionCommand}">
                     <sections:LibrarySection/>
                 </settings:SettingsPage>

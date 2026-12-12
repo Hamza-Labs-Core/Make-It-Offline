@@ -41,6 +41,8 @@ public sealed record ProxyTypeOption(ProxyType Type, string Label)
 public partial class SettingsViewModel : ViewModelBase
 {
     /// <summary>How soon after a change it is saved.</summary>
+    public DatabaseProfilesViewModel? Databases { get; internal set; }
+
     public static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(400);
 
     private readonly Func<AppSettings> _getSettings;

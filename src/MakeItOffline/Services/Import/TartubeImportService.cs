@@ -19,7 +19,13 @@ namespace MakeItOffline.Avalonia.Services.Import;
 /// </summary>
 public partial class TartubeImportService : ITartubeImportService
 {
-    private readonly MakeItOfflineDbContext _dbContext;
+    private MakeItOfflineDbContext _dbContext;
+
+    internal void ChangeDatabase(MakeItOfflineDbContext context)
+    {
+        _dbContext.Dispose();
+        _dbContext = context;
+    }
     private readonly IChannelRepository _channelRepository;
     private readonly IPlaylistRepository _playlistRepository;
     private readonly IVideoRepository _videoRepository;

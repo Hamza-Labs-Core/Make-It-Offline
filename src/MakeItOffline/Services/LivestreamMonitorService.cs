@@ -162,6 +162,7 @@ public sealed class LivestreamMonitorService : ILivestreamMonitorService
     public async Task<LivestreamCheckResult> CheckNowAsync(CancellationToken cancellationToken = default)
     {
         await _tick.WaitAsync(cancellationToken);
+        using var activity = new LibraryActivity();
         try
         {
             _lastCheck = _utcNow();

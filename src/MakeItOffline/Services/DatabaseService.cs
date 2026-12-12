@@ -9,11 +9,11 @@ namespace MakeItOffline.Avalonia.Services;
 /// <summary>
 /// Service for managing database initialization and migrations
 /// </summary>
-public class DatabaseService
+public class DatabaseService : System.IDisposable
 {
     private readonly MakeItOfflineDbContext _context;
     private readonly string _databasePath;
-    private static bool _isOptimized = false;
+    public void Dispose() => _context.Dispose();
 
     public DatabaseService()
         : this(null)
@@ -31,7 +31,7 @@ public class DatabaseService
         {
             _databasePath = customDatabasePath;
             var options = new DbContextOptionsBuilder<MakeItOfflineDbContext>()
-                .UseSqlite($"Data Source={_databasePath}")
+                .UseSqlite(new SqliteConnectionStringBuilder { DataSource = _databasePath }.ToString())
                 .Options;
             _context = new MakeItOfflineDbContext(options);
         }
@@ -61,11 +61,7 @@ public class DatabaseService
         SearchIndexPending = indexSetup.SearchIndexPending;
 
         // Apply SQLite performance optimizations
-        if (!_isOptimized)
-        {
-            await OptimizeDatabaseAsync().ConfigureAwait(false);
-            _isOptimized = true;
-        }
+        await OptimizeDatabaseAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -73,8 +69,7 @@ public class DatabaseService
     /// </summary>
     private async Task OptimizeDatabaseAsync()
     {
-        await using var connection = _context.Database.GetDbConnection() as SqliteConnection;
-        if (connection == null) return;
+        await using var connection = new SqliteConnection(_context.Database.GetConnectionString());
 
         await connection.OpenAsync().ConfigureAwait(false);
 
