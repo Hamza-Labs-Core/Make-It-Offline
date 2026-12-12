@@ -26,23 +26,52 @@ public interface IDatabaseProfileService
 
 // Manual downloads, polling and scheduled checks run on different service instances.
 // Synchronize the short path change with the start of work, never hold a lock over an await.
-internal sealed class LibraryActivity : IDisposable
+internal sealed class LibraryActivityTracker
 {
-    private static readonly object Sync = new();
-    private static int _running;
+    public static LibraryActivityTracker Global { get; } = new();
 
-    public LibraryActivity() { lock (Sync) _running++; }
-    public void Dispose() { lock (Sync) _running--; }
-    public static bool IsBusy { get { lock (Sync) return _running != 0; } }
+    private readonly object _sync = new();
+    private int _running;
 
-    public static void WhileIdle(Action action)
+    public bool IsBusy { get { lock (_sync) return _running != 0; } }
+
+    public LibraryActivity Enter() => new(this);
+
+    internal void Increment() { lock (_sync) _running++; }
+    internal void Decrement() { lock (_sync) _running--; }
+
+    public void WhileIdle(Action action)
     {
-        lock (Sync)
+        lock (_sync)
         {
             if (_running != 0) throw new InvalidOperationException(DatabaseProfileService.BusyMessage);
             action();
         }
     }
+}
+
+internal sealed class LibraryActivity : IDisposable
+{
+    private readonly LibraryActivityTracker _tracker;
+    private bool _disposed;
+
+    public LibraryActivity() : this(LibraryActivityTracker.Global) { }
+
+    internal LibraryActivity(LibraryActivityTracker tracker)
+    {
+        _tracker = tracker;
+        _tracker.Increment();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _tracker.Decrement();
+    }
+
+    public static bool IsBusy => LibraryActivityTracker.Global.IsBusy;
+    public static void WhileIdle(Action action) => LibraryActivityTracker.Global.WhileIdle(action);
 }
 
 public sealed class DatabaseProfileService : IDatabaseProfileService, IDbContextFactory<MakeItOfflineDbContext>
@@ -56,6 +85,7 @@ public sealed class DatabaseProfileService : IDatabaseProfileService, IDbContext
     private volatile Registry _registry;
     internal Func<bool>? IsBusy { get; set; }
     internal DownloadQueueManager? Queue { get; set; }
+    internal LibraryActivityTracker ActivityTracker { get; set; } = LibraryActivityTracker.Global;
     public event EventHandler? DatabaseSwitched;
 
     public DatabaseProfileService(
@@ -262,7 +292,7 @@ public sealed class DatabaseProfileService : IDatabaseProfileService, IDbContext
             }
 
             var hasSubscribers = DatabaseSwitched != null;
-            LibraryActivity.WhileIdle(() =>
+            ActivityTracker.WhileIdle(() =>
             {
                 if (Queue == null) Activate();
                 else Queue.SwitchDatabase(Activate, deferReload: hasSubscribers);
@@ -283,7 +313,7 @@ public sealed class DatabaseProfileService : IDatabaseProfileService, IDbContext
 
     private void EnsureIdle()
     {
-        if (LibraryActivity.IsBusy || IsBusy?.Invoke() == true)
+        if (ActivityTracker.IsBusy || IsBusy?.Invoke() == true)
         {
             _logger.LogWarning("Rejected database switch while library is busy");
             throw new InvalidOperationException(BusyMessage);
