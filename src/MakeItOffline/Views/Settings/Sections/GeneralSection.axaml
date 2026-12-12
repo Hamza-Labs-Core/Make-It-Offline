@@ -1,14 +1,27 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:MakeItOffline.Avalonia.ViewModels"
+             xmlns:services="using:MakeItOffline.Avalonia.Services"
              xmlns:settings="using:MakeItOffline.Avalonia.Views.Settings"
              x:Class="MakeItOffline.Avalonia.Views.Settings.Sections.GeneralSection"
              x:DataType="vm:MainWindowViewModel">
 
     <!-- General: how the app looks and behaves: theme, tray and system notifications, clipboard. -->
     <StackPanel>
-        <settings:SettingRow Title="Theme"
-                             Description="The colors of the whole app. Changes right away."
+        <settings:SettingRow Title="{DynamicResource Loc.General.Language}" Keywords="language locale translation Arabic RTL">
+            <ComboBox AutomationProperties.Name="Interface language" Width="200"
+                      ItemsSource="{Binding AvailableLanguages}"
+                      SelectedItem="{Binding SelectedLanguage}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="services:InterfaceLanguage">
+                        <TextBlock Text="{Binding DisplayName}"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </settings:SettingRow>
+
+        <settings:SettingRow Title="{DynamicResource Loc.General.Theme}"
+                             Description="{DynamicResource Loc.General.ThemeHint}"
                              Keywords="dark light colour color appearance contrast">
             <ComboBox AutomationProperties.Name="Theme" Width="200"
                       ItemsSource="{Binding AvailableThemes}"
@@ -21,8 +34,8 @@
             </ComboBox>
         </settings:SettingRow>
 
-        <settings:SettingRow Title="Layout style"
-                             Description="Switch between Cinema Vault (left rail &amp; inspector), Archival Deck (sharp top tabs &amp; quick dock), and Three-Pane Studio."
+        <settings:SettingRow Title="{DynamicResource Loc.General.Layout}"
+                             Description="{DynamicResource Loc.General.LayoutHint}"
                              Keywords="layout cinema vault archival deck studio sidebar rail inspector">
             <ComboBox AutomationProperties.Name="Layout style" Width="220"
                       ItemsSource="{Binding AvailableLayouts}"
@@ -49,158 +62,158 @@
                           IsChecked="{Binding Settings.EnableHoverPreview}"/>
         </settings:SettingRow>
 
-        <TextBlock Classes="SettingsGroupTitle" Text="Notifications"/>
-        <settings:SettingRow Title="Start with the system"
-                             Description="Launch Make-It-Offline automatically when you sign in to your computer."
+        <TextBlock Classes="SettingsGroupTitle" Text="{DynamicResource Loc.General.Notifications}"/>
+        <settings:SettingRow Title="{DynamicResource Loc.General.Startup}"
+                             Description="{DynamicResource Loc.General.StartupHint}"
                              Keywords="startup boot login autostart launch system">
             <ToggleSwitch AutomationProperties.Name="Start with the system" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.Window.StartWithSystem}"/>
         </settings:SettingRow>
-        <settings:SettingRow Title="Show tray icon"
-                             Description="An icon in the system tray (the menu bar on macOS) with a menu. Quit from its menu."
+        <settings:SettingRow Title="{DynamicResource Loc.General.Tray}"
+                             Description="{DynamicResource Loc.General.TrayHint}"
                              Keywords="tray icon system tray menu bar notification area background">
             <ToggleSwitch AutomationProperties.Name="Show tray icon" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.Window.ShowTrayIcon}"/>
         </settings:SettingRow>
         <StackPanel IsVisible="{Binding Settings.Window.ShowTrayIcon}">
-            <settings:SettingRow Classes="Nested" Title="Minimise to tray"
-                                 Description="Minimising the window hides it; click the tray icon to show it again."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Minimize}"
+                                 Description="{DynamicResource Loc.General.MinimizeHint}"
                                  Keywords="minimize minimise hide tray window">
                 <ToggleSwitch AutomationProperties.Name="Minimise to tray" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Window.MinimizeToTray}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Close to tray"
-                                 Description="Closing the window keeps the app downloading in the tray instead of quitting."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.CloseTray}"
+                                 Description="{DynamicResource Loc.General.CloseTrayHint}"
                                  Keywords="close quit exit background tray window">
                 <ToggleSwitch AutomationProperties.Name="Close to tray" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Window.CloseToTray}"/>
             </settings:SettingRow>
             <TextBlock Classes="SettingsNote" Margin="0,4,0,0"
-                       Text="No system tray was found on this desktop, so the window is never hidden. On GNOME, install the AppIndicator extension."
+                       Text="{DynamicResource Loc.General.MissingTray}"
                        IsVisible="{Binding IsTrayMissing}"
                        Foreground="{DynamicResource WarningBrush}"/>
         </StackPanel>
-        <settings:SettingRow Title="Show system notifications"
-                             Description="Notifications outside the app's window, for when it is hidden or another app is in front."
+        <settings:SettingRow Title="{DynamicResource Loc.General.SystemNotifications}"
+                             Description="{DynamicResource Loc.General.SystemNotificationsHint}"
                              Keywords="notifications os system toast alert popup">
             <ToggleSwitch AutomationProperties.Name="Show system notifications" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.Notifications.Enabled}"/>
         </settings:SettingRow>
         <StackPanel IsVisible="{Binding Settings.Notifications.Enabled}">
-            <settings:SettingRow Classes="Nested" Title="Download finished"
-                                 Description="When a video is downloaded."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Finished}"
+                                 Description="{DynamicResource Loc.General.FinishedHint}"
                                  Keywords="notification complete done finished download">
                 <ToggleSwitch AutomationProperties.Name="Download finished" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.DownloadFinished}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Download failed"
-                                 Description="When a download stops with an error."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Failed}"
+                                 Description="{DynamicResource Loc.General.FailedHint}"
                                  Keywords="notification error failed download">
                 <ToggleSwitch AutomationProperties.Name="Download failed" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.DownloadFailed}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="New videos found by a check"
-                                 Description="When checking channels and playlists finds new videos."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.NewVideos}"
+                                 Description="{DynamicResource Loc.General.NewVideosHint}"
                                  Keywords="notification new videos subscriptions check">
                 <ToggleSwitch AutomationProperties.Name="New videos found by a check" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.NewVideos}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Backup failed"
-                                 Description="When the library database could not be backed up."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Backup}"
+                                 Description="{DynamicResource Loc.General.BackupHint}"
                                  Keywords="notification backup failed error">
                 <ToggleSwitch AutomationProperties.Name="Backup failed" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.BackupFailed}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Livestream started or ended"
-                                 Description="When a watched stream goes live or ends, if Subscriptions → Livestreams notifies about it."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Live}"
+                                 Description="{DynamicResource Loc.General.LiveHint}"
                                  Keywords="notification livestream live stream started ended">
                 <ToggleSwitch AutomationProperties.Name="Livestream started or ended" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.Livestreams}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Low disk space or auto-delete"
-                                 Description="When downloads pause because a drive is nearly full, and when the daily auto-delete removed videos."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Storage}"
+                                 Description="{DynamicResource Loc.General.StorageHint}"
                                  Keywords="notification disk space full storage auto-delete">
                 <ToggleSwitch AutomationProperties.Name="Low disk space or auto-delete" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.Storage}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Only when the window is hidden or not focused"
-                                 Description="While you are looking at the app, its own notices are enough."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Background}"
+                                 Description="{DynamicResource Loc.General.BackgroundHint}"
                                  Keywords="notification background focus hidden quiet">
                 <ToggleSwitch AutomationProperties.Name="Only when the window is hidden or not focused" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.Notifications.OnlyWhenInBackground}"/>
             </settings:SettingRow>
         </StackPanel>
 
-        <TextBlock Classes="SettingsGroupTitle" Text="Clipboard"/>
-        <settings:SettingRow Title="Watch the clipboard for video links"
-                             Description="When you copy a YouTube, Vimeo or Dailymotion link, offer to download it."
+        <TextBlock Classes="SettingsGroupTitle" Text="{DynamicResource Loc.General.Clipboard}"/>
+        <settings:SettingRow Title="{DynamicResource Loc.General.Watch}"
+                             Description="{DynamicResource Loc.General.WatchHint}"
                              Keywords="copy paste url detect monitor">
             <ToggleSwitch AutomationProperties.Name="Watch the clipboard for video links" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.ClipboardMonitor.Enabled}"/>
         </settings:SettingRow>
         <StackPanel IsVisible="{Binding Settings.ClipboardMonitor.Enabled}">
-            <settings:SettingRow Classes="Nested" Title="Add copied links to the queue without asking"
-                                 Description="Skips the notice and starts downloading right away."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.AutoAdd}"
+                                 Description="{DynamicResource Loc.General.AutoAddHint}"
                                  Keywords="automatic auto add clipboard">
                 <ToggleSwitch AutomationProperties.Name="Add copied links to the queue without asking" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.ClipboardMonitor.AutoAddToQueue}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Ignore links you already copied"
-                                 Description="A link copied twice is offered once."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Duplicates}"
+                                 Description="{DynamicResource Loc.General.DuplicatesHint}"
                                  Keywords="duplicate clipboard">
                 <ToggleSwitch AutomationProperties.Name="Ignore links you already copied" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.ClipboardMonitor.IgnoreDuplicates}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Show the title and thumbnail in the notice"
-                                 Description="Looks the video up first, which takes a moment."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Preview}"
+                                 Description="{DynamicResource Loc.General.PreviewHint}"
                                  Keywords="preview clipboard notification">
                 <ToggleSwitch AutomationProperties.Name="Show the title and thumbnail in the notice" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.ClipboardMonitor.ShowPreviewInfo}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Hide the notice after"
-                                 Description="0 keeps it until you answer it."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Timeout}"
+                                 Description="{DynamicResource Loc.General.TimeoutHint}"
                                  Keywords="timeout dismiss clipboard notification seconds">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <NumericUpDown AutomationProperties.Name="Hide the notice after" Width="120"
                                    Minimum="0" Maximum="300" Increment="5" FormatString="0"
                                    Value="{Binding Settings.ClipboardMonitor.NotificationTimeoutSeconds}"/>
-                    <TextBlock Text="seconds" Classes="Meta"/>
+                    <TextBlock Text="{DynamicResource Loc.General.Seconds}" Classes="Meta"/>
                 </StackPanel>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Check the clipboard all the time"
-                                 Description="Also notices links copied while the app is in the background. Uses a little more power."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Continuous}"
+                                 Description="{DynamicResource Loc.General.ContinuousHint}"
                                  Keywords="continuous polling background clipboard">
                 <ToggleSwitch AutomationProperties.Name="Check the clipboard all the time" OnContent="" OffContent=""
                               IsChecked="{Binding Settings.ClipboardMonitor.ContinuousMonitoring}"/>
             </settings:SettingRow>
-            <settings:SettingRow Classes="Nested" Title="Check every"
-                                 Description="How often the clipboard is looked at while checking all the time."
+            <settings:SettingRow Classes="Nested" Title="{DynamicResource Loc.General.Interval}"
+                                 Description="{DynamicResource Loc.General.IntervalHint}"
                                  Keywords="interval polling clipboard seconds"
                                  IsVisible="{Binding Settings.ClipboardMonitor.ContinuousMonitoring}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <NumericUpDown AutomationProperties.Name="Check the clipboard every" Width="120"
                                    Minimum="1" Maximum="60" Increment="1" FormatString="0"
                                    Value="{Binding Settings.ClipboardMonitor.PollingIntervalSeconds}"/>
-                    <TextBlock Text="seconds" Classes="Meta"/>
+                    <TextBlock Text="{DynamicResource Loc.General.Seconds}" Classes="Meta"/>
                 </StackPanel>
             </settings:SettingRow>
         </StackPanel>
 
-        <TextBlock Classes="SettingsGroupTitle" Text="Confirmations"/>
-        <settings:SettingRow Title="Confirm before removing a video"
-                             Description="Ask before removing a video from the library."
+        <TextBlock Classes="SettingsGroupTitle" Text="{DynamicResource Loc.General.Confirmations}"/>
+        <settings:SettingRow Title="{DynamicResource Loc.General.RemoveVideo}"
+                             Description="{DynamicResource Loc.General.RemoveVideoHint}"
                              Keywords="confirm prompt dialog delete remove video skip ask">
             <ToggleSwitch AutomationProperties.Name="Confirm before removing a video" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.ConfirmBeforeDeleteVideo}"/>
         </settings:SettingRow>
-        <settings:SettingRow Title="Confirm before removing a channel or playlist"
-                             Description="Ask before removing a channel or playlist from the library."
+        <settings:SettingRow Title="{DynamicResource Loc.General.RemoveChannel}"
+                             Description="{DynamicResource Loc.General.RemoveChannelHint}"
                              Keywords="confirm prompt dialog delete remove channel playlist subscription skip ask">
             <ToggleSwitch AutomationProperties.Name="Confirm before removing a channel or playlist" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.ConfirmBeforeRemoveChannel}"/>
         </settings:SettingRow>
-        <settings:SettingRow Title="Confirm before clearing the download queue"
-                             Description="Ask before clearing all items from the download queue."
+        <settings:SettingRow Title="{DynamicResource Loc.General.ClearQueue}"
+                             Description="{DynamicResource Loc.General.ClearQueueHint}"
                              Keywords="confirm prompt dialog clear queue skip ask">
             <ToggleSwitch AutomationProperties.Name="Confirm before clearing the download queue" OnContent="" OffContent=""
                           IsChecked="{Binding Settings.ConfirmBeforeClearQueue}"/>

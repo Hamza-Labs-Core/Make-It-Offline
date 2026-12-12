@@ -93,7 +93,7 @@
                      Foreground="{DynamicResource TextPrimaryBrush}"
                      TextWrapping="Wrap"
                      HorizontalAlignment="Center" />
-          <Button Content="Close"
+          <Button Content="{DynamicResource Loc.Action.Close}"
                   Command="{Binding CloseCommand}"
                   HorizontalAlignment="Center" />
         </StackPanel>
@@ -158,7 +158,7 @@
             <Button Command="{Binding StopCommand}"
                     Width="36" Height="36"
                     Padding="0"
-                    ToolTip.Tip="Stop">
+                    ToolTip.Tip="{DynamicResource Loc.Queue.Stop}">
               <PathIcon Data="M 0,0 L 16,0 L 16,16 L 0,16 Z"
                         Width="16" Height="16" />
             </Button>
@@ -286,7 +286,7 @@
         <!-- Queue mode controls + Audio (dubs) and subtitle choice -->
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,4,0,0">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Button Content="Shuffle"
+            <Button Content="{DynamicResource Loc.Action.Shuffle}"
                     Command="{Binding ToggleShuffleCommand}"
                     IsEnabled="{Binding HasQueue}"
                     Classes.active="{Binding IsShuffled}"

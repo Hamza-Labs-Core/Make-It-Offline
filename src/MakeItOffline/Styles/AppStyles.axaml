@@ -44,6 +44,7 @@
     <Style Selector="Window">
         <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="FlowDirection" Value="{DynamicResource Loc.FlowDirection}"/>
     </Style>
     <Style Selector="TextBlock">
         <Setter Property="FontSize" Value="13"/>

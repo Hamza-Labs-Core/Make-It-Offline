@@ -164,9 +164,9 @@
       <Button Content="Save search…"
               Command="{Binding RequestSaveCommand}"
               ToolTip.Tip="Keep this search, Show and these filters under a name in the sidebar" />
-      <Button Content="Reset filters"
+      <Button Content="{DynamicResource Loc.Action.ResetFilters}"
               Command="{Binding ResetCommand}" />
-      <Button Content="Apply"
+      <Button Content="{DynamicResource Loc.Action.Apply}"
               Classes="PrimaryButton"
               Command="{Binding ApplyCommand}" />
     </StackPanel>

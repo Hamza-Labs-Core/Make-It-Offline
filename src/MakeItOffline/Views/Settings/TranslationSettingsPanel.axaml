@@ -158,7 +158,7 @@
                                    FontSize="18"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
-                        <Button Content="Refresh"
+                        <Button Content="{DynamicResource Loc.Action.Refresh}"
                                 Command="{Binding LoadUsageStatsCommand}"
                                 Classes="IconButton"
                                 HorizontalAlignment="Right" />
@@ -230,7 +230,7 @@
                 <Button Content="Reset to Defaults"
                         Command="{Binding ResetToDefaultsCommand}"
                         Classes="SecondaryButton" />
-                <Button Content="Save"
+                <Button Content="{DynamicResource Loc.Action.Save}"
                         Command="{Binding SaveCommand}"
                         Classes="PrimaryButton" />
             </StackPanel>

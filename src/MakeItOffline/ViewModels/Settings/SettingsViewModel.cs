@@ -127,6 +127,13 @@ public partial class SettingsViewModel : ViewModelBase
         }
     }
 
+    internal void ApplyLanguage(ILocalizationService localization)
+    {
+        foreach (var category in Categories)
+            category.Title = localization["Settings." + category.Section];
+        OnPropertyChanged(nameof(SelectedTitle));
+    }
+
     public string SelectedTitle => SelectedCategory?.Title ?? string.Empty;
 
     /// <summary>True when the window is too narrow for the page list; a drop-down picks the page instead.</summary>

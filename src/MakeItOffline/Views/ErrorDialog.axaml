@@ -74,7 +74,7 @@
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
             <controls:LogActions/>
             <Button Content="Copy Error" Command="{Binding CopyErrorCommand}" />
-            <Button Content="Close" Command="{Binding CloseCommand}" IsDefault="True" />
+            <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseCommand}" IsDefault="True" />
         </StackPanel>
     </Grid>
 </Window>

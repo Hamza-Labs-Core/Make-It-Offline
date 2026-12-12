@@ -10,14 +10,15 @@ public partial class SettingsCategory : ObservableObject
     public SettingsCategory(SettingsSection section, string title, string description, string iconPath)
     {
         Section = section;
-        Title = title;
+        _title = title;
         Description = description;
         IconPath = iconPath;
     }
 
     public SettingsSection Section { get; }
 
-    public string Title { get; }
+    [ObservableProperty]
+    private string _title;
 
     /// <summary>What the page is for, in a few words, shown under its title.</summary>
     public string Description { get; }

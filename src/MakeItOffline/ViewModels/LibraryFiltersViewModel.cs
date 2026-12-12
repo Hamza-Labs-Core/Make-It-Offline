@@ -110,7 +110,11 @@ public partial class LibraryFiltersViewModel : ViewModelBase
     public int ActiveCount => Count(Applied) + (HasTag || Restored.TagId != null ? 1 : 0) + (Restored.CollectionId != null ? 1 : 0);
 
     /// <summary>"Filters", or "Filters (2)" when two are in effect.</summary>
-    public string ButtonLabel => ActiveCount == 0 ? "Filters" : $"Filters ({ActiveCount})";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ButtonLabel))]
+    private string _filtersLabel = "Filters";
+
+    public string ButtonLabel => ActiveCount == 0 ? FiltersLabel : $"{FiltersLabel} ({ActiveCount})";
 
     /// <summary>The filter with the advanced filters in effect added.</summary>
     public LibraryFilter ApplyTo(LibraryFilter filter) => filter with

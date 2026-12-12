@@ -95,7 +95,7 @@
                 <TextBlock Text="{Binding FormError}" IsVisible="{Binding HasFormError}"
                            Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                    <Button Content="Cancel" Command="{Binding CancelLoginCommand}"
+                    <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelLoginCommand}"
                             AutomationProperties.Name="Cancel login" Padding="12,4"/>
                     <Button Content="Save login" Command="{Binding SaveLoginCommand}"
                             Classes="PrimaryButton" Padding="12,4"/>

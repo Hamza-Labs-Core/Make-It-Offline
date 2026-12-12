@@ -251,7 +251,7 @@
                     Classes="accent"/>
 
             <Button Grid.Column="2"
-                    Content="Close"
+                    Content="{DynamicResource Loc.Action.Close}"
                     Click="Close_Click"
                     IsEnabled="{Binding !IsScanning}"
                     Width="100"

@@ -42,6 +42,7 @@ public partial class App : Application
 
             // Configure DI container
             ServiceProvider = ConfigureServices();
+            Resources.MergedDictionaries.Add(ServiceProvider.GetRequiredService<ILocalizationService>().Resources);
 
             // Load saved theme before showing any windows
             LoadSavedTheme();
@@ -54,6 +55,12 @@ public partial class App : Application
 
             // Log application start
             Log.Information("Application initialized successfully. Showing splash screen.");
+        }
+
+        else
+        {
+            // Headless hosts load views without the desktop service provider.
+            Resources.MergedDictionaries.Add(new LocalizationService(new Models.AppSettings(), new LoggerService()).Resources);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -79,14 +86,14 @@ public partial class App : Application
             await initService.InitializeAsync();
 
             // Create main window
-            var mainWindow = ServiceProvider!.GetRequiredService<MainWindow>();
+            var services = ServiceProvider!;
+            var mainWindow = services.GetRequiredService<MainWindow>();
             desktop.MainWindow = mainWindow;
 
-            // Initialize theme service in the main window view model
-            var themeService = ServiceProvider.GetService<IThemeService>();
-            if (themeService != null && mainWindow.DataContext is ViewModels.MainWindowViewModel mainViewModel)
+            if (mainWindow.DataContext is MainWindowViewModel mainViewModel)
             {
-                mainViewModel.InitializeThemeService(themeService);
+                mainViewModel.InitializeLocalization(services.GetRequiredService<ILocalizationService>());
+                mainViewModel.InitializeThemeService(services.GetRequiredService<IThemeService>());
 
                 // Initialize notification host
                 if (notificationHostViewModel != null)
@@ -219,6 +226,7 @@ public partial class App : Application
         services.AddSingleton(settingsService);
         services.AddSingleton<ISettingsService>(settingsService);
         services.AddSingleton(settingsService.Settings);
+        services.AddSingleton<ILocalizationService, LocalizationService>();
 
         // Register DbContext Factory for thread-safe database access
         // Each repository creates its own short-lived DbContext per operation

@@ -12,6 +12,7 @@
         x:Class="MakeItOffline.Avalonia.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/make-it-offline.ico"
+        FlowDirection="{DynamicResource Loc.FlowDirection}"
         Title="{Binding Title}"
         Width="1360"
         Height="820"
@@ -57,7 +58,7 @@
                         <TextBox x:Name="GlobalSearchBox"
                                  Text="{Binding GlobalSearchQuery}"
                                  AutomationProperties.Name="Global search"
-                                 Watermark="Search library, channels, or resolution..."
+                                 Watermark="{DynamicResource Loc.Nav.GlobalSearch}"
                                  Padding="32,5,54,5"
                                  MinHeight="30"
                                  Height="30"
@@ -96,7 +97,7 @@
                                 IsEnabled="{Binding !IsLibraryActive}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconLibrary}" Width="14" Height="14"/>
-                                <TextBlock Text="Library" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Loc.Nav.Library}" FontSize="12" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button Classes="DeckTabButton"
@@ -106,7 +107,7 @@
                                 IsEnabled="{Binding !IsQueueActive}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconQueue}" Width="14" Height="14"/>
-                                <TextBlock Text="Queue" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Loc.Nav.Queue}" FontSize="12" VerticalAlignment="Center"/>
                                 <Border Classes="CountPill Live" CornerRadius="3" Padding="5,0"
                                         IsVisible="{Binding HasActiveQueueBadge}">
                                     <TextBlock Text="{Binding ActiveQueueBadgeCount}" FontSize="10"/>
@@ -120,7 +121,7 @@
                                 IsEnabled="{Binding !IsSubscriptionsActive}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
-                                <TextBlock Text="Subscriptions" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Loc.Nav.Subscriptions}" FontSize="12" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -139,7 +140,7 @@
                                 Padding="12,5" MinHeight="30" CornerRadius="6">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconLibrary}" Width="14" Height="14"/>
-                                <TextBlock Text="Library" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Loc.Nav.Library}" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button Classes="NavTabButton"
@@ -150,7 +151,7 @@
                                 Padding="12,5" MinHeight="30" CornerRadius="6">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconQueue}" Width="14" Height="14"/>
-                                <TextBlock Text="Queue" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Loc.Nav.Queue}" FontSize="13" VerticalAlignment="Center"/>
                                 <Border Classes="CountPill Live" IsVisible="{Binding HasActiveQueueBadge}">
                                     <TextBlock Text="{Binding ActiveQueueBadgeCount}" FontSize="10"/>
                                 </Border>
@@ -164,7 +165,7 @@
                                 Padding="12,5" MinHeight="30" CornerRadius="6">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <PathIcon Data="{StaticResource IconSubscriptions}" Width="14" Height="14"/>
-                                <TextBlock Text="Subscriptions" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Loc.Nav.Subscriptions}" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -176,29 +177,29 @@
                             Padding="11,5"
                             MinHeight="30"
                             CornerRadius="7"
-                            ToolTip.Tip="Add Download"
+                            ToolTip.Tip="{DynamicResource Loc.Nav.AddDownload}"
                             AutomationProperties.Name="Add Download"
                             Command="{Binding ShowAddDownloadDialogCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" Width="13" Height="13"/>
-                            <TextBlock Text="Add Download" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Nav.AddDownload}" FontSize="12" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
                     <Button Classes="ChromePillButton"
-                            ToolTip.Tip="Import from Tartube"
+                            ToolTip.Tip="{DynamicResource Loc.Nav.ImportTartube}"
                             AutomationProperties.Name="Import from Tartube"
                             Click="ImportFromTartube_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zm-6-2l4-4h-3v-3h-2v3H8l4 4z" Width="13" Height="13"/>
-                            <TextBlock Text="Import" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Loc.Nav.Import}" FontSize="12" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
                     <!-- Live 7-Theme Switcher Popover -->
                     <Button x:Name="ThemeSwitcherButton"
                             Classes="ChromePillButton"
-                            ToolTip.Tip="Switch color theme"
+                            ToolTip.Tip="{DynamicResource Loc.Nav.SwitchTheme}"
                             AutomationProperties.Name="Switch theme">
                         <StackPanel Orientation="Horizontal" Spacing="7">
                             <Ellipse Width="10" Height="10"
@@ -209,9 +210,9 @@
                             <TextBlock Text="{Binding ActiveThemeDisplayName}" FontSize="12" VerticalAlignment="Center"/>
                         </StackPanel>
                         <Button.Flyout>
-                            <Flyout Placement="BottomEdgeAlignedRight">
+                            <Flyout Placement="Bottom">
                                 <StackPanel Width="232" Spacing="4">
-                                    <TextBlock Text="COLOR THEME" Classes="NavGroupLabel" Margin="6,2,6,4"/>
+                                    <TextBlock Text="{DynamicResource Loc.Nav.Theme}" Classes="NavGroupLabel" Margin="6,2,6,4"/>
                                     <ItemsControl ItemsSource="{Binding AvailableThemes}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="models:ThemeInfo">
@@ -247,16 +248,16 @@
                     <!-- Live 3-Layout Switcher Popover (A: Cinema Vault, B: Archival Deck, C: Three-Pane Studio) -->
                     <Button x:Name="LayoutSwitcherButton"
                             Classes="ChromePillButton"
-                            ToolTip.Tip="Switch UI layout"
+                            ToolTip.Tip="{DynamicResource Loc.Nav.SwitchLayout}"
                             AutomationProperties.Name="Switch layout">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <PathIcon Data="M3 5v14h18V5H3zm6 12H5V7h4v10zm10 0h-8V7h8v10z" Width="13" Height="13"/>
                             <TextBlock Text="{Binding ActiveLayoutLabel}" FontSize="12" VerticalAlignment="Center"/>
                         </StackPanel>
                         <Button.Flyout>
-                            <Flyout Placement="BottomEdgeAlignedRight">
+                            <Flyout Placement="Bottom">
                                 <StackPanel Width="264" Spacing="4">
-                                    <TextBlock Text="LAYOUT STYLE" Classes="NavGroupLabel" Margin="6,2,6,4"/>
+                                    <TextBlock Text="{DynamicResource Loc.Nav.Layout}" Classes="NavGroupLabel" Margin="6,2,6,4"/>
                                     <ItemsControl ItemsSource="{Binding AvailableLayouts}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="models:UiLayoutInfo">
@@ -282,34 +283,34 @@
                         </Button.Flyout>
                     </Button>
 
-                    <Button Classes="SmallIconButton" ToolTip.Tip="Settings"
+                    <Button Classes="SmallIconButton" ToolTip.Tip="{DynamicResource Loc.Nav.Settings}"
                             AutomationProperties.Name="Settings"
                             Command="{Binding NavigateToSettingsCommand}">
                         <PathIcon Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" Width="16" Height="16"/>
                     </Button>
 
                     <!-- Menu Dropdown -->
-                    <Button Classes="SmallIconButton" ToolTip.Tip="More options" AutomationProperties.Name="More options">
+                    <Button Classes="SmallIconButton" ToolTip.Tip="{DynamicResource Loc.Nav.More}" AutomationProperties.Name="More options">
                         <PathIcon Data="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" Width="16" Height="16"/>
                         <Button.Flyout>
-                            <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuItem Header="View Logs" Command="{Binding ViewLogsCommand}">
+                            <MenuFlyout Placement="Bottom">
+                                <MenuItem Header="{DynamicResource Loc.Nav.Logs}" Command="{Binding ViewLogsCommand}">
                                     <MenuItem.Icon>
                                         <PathIcon Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
-                                <MenuItem Header="Keyboard Shortcuts" Command="{Binding OpenShortcutsHelpCommand}">
+                                <MenuItem Header="{DynamicResource Loc.Nav.Shortcuts}" Command="{Binding OpenShortcutsHelpCommand}">
                                     <MenuItem.Icon>
                                         <PathIcon Data="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <Separator/>
-                                <MenuItem Header="About" Click="About_Click">
+                                <MenuItem Header="{DynamicResource Loc.Nav.About}" Click="About_Click">
                                     <MenuItem.Icon>
                                         <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
-                                <MenuItem Header="Exit" Click="Exit_Click">
+                                <MenuItem Header="{DynamicResource Loc.Nav.Exit}" Click="Exit_Click">
                                     <MenuItem.Icon>
                                         <PathIcon Data="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" Width="14" Height="14"/>
                                     </MenuItem.Icon>
@@ -337,7 +338,7 @@
                             IsEnabled="{Binding !IsLibraryActive}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <PathIcon Grid.Column="0" Data="{StaticResource IconLibrary}" Width="15" Height="15"/>
-                            <TextBlock Grid.Column="1" Text="Library" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Nav.Library}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
                     <Button Classes="RailNavButton"
@@ -347,7 +348,7 @@
                             IsEnabled="{Binding !IsQueueActive}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <PathIcon Grid.Column="0" Data="{StaticResource IconQueue}" Width="15" Height="15"/>
-                            <TextBlock Grid.Column="1" Text="Queue" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Nav.Queue}" VerticalAlignment="Center"/>
                             <Border Grid.Column="2" Classes="CountPill Live" IsVisible="{Binding HasActiveQueueBadge}">
                                 <TextBlock Text="{Binding ActiveQueueBadgeCount}"/>
                             </Border>
@@ -360,7 +361,7 @@
                             IsEnabled="{Binding !IsSubscriptionsActive}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <PathIcon Grid.Column="0" Data="{StaticResource IconSubscriptions}" Width="15" Height="15"/>
-                            <TextBlock Grid.Column="1" Text="Subscriptions" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Nav.Subscriptions}" VerticalAlignment="Center"/>
                             <Border Grid.Column="2" Classes="CountPill"
                                     IsVisible="{Binding SubscriptionsBadgeCount, Converter={StaticResource GreaterThanZeroConverter}}">
                                 <TextBlock Text="{Binding SubscriptionsBadgeCount}"/>
@@ -399,14 +400,14 @@
                     <Border Padding="18,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Grid.Column="0" Spacing="2">
-                                <TextBlock Text="Add Download" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Loc.Nav.AddDownload}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <TextBlock Text="Queue a video, playlist, or livestream for offline playback" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
                             </StackPanel>
                             <Button Grid.Column="1"
                                     Classes="SmallIconButton"
                                     Width="28" Height="28"
                                     Command="{Binding CloseAddDownloadDialogCommand}"
-                                    ToolTip.Tip="Close">
+                                    ToolTip.Tip="{DynamicResource Loc.Action.Close}">
                                 <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" Width="12" Height="12"/>
                             </Button>
                         </Grid>
@@ -415,17 +416,18 @@
                     <!-- Dialog Body -->
                     <StackPanel Margin="18" Spacing="12">
                         <StackPanel Spacing="5">
-                            <TextBlock Text="Video or Playlist URL" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{DynamicResource Loc.Download.Url}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                 <TextBox x:Name="AddDownloadUrlBox"
                                         Grid.Column="0"
+                                        FlowDirection="LeftToRight"
                                         Text="{Binding NewDownloadUrl}"
                                         AutomationProperties.Name="URL"
                                         Watermark="https://www.youtube.com/watch?v=..."
                                         Classes="DarkTextBox"
                                         Height="34" FontSize="12"/>
                                 <Button Grid.Column="1"
-                                        Content="List Formats"
+                                        Content="{DynamicResource Loc.Download.Formats}"
                                         Classes="SecondaryButton"
                                         Command="{Binding ListFormatsCommand}"
                                         Height="34" FontSize="12" Padding="10,4"
@@ -444,7 +446,7 @@
                                     Padding="8"
                                     MaxHeight="150"
                                     IsVisible="{Binding AvailableVideoFormats.Count}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FlowDirection="LeftToRight">
                                     <ItemsControl ItemsSource="{Binding AvailableVideoFormats}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="services:VideoFormatEntry">
@@ -464,10 +466,11 @@
                             <TextBlock Text="Save to" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                 <TextBox Text="{Binding SaveFolder}"
+                                        FlowDirection="LeftToRight"
                                         Classes="DarkTextBox"
                                         Height="34" FontSize="12"
                                         Grid.Column="0"/>
-                                <Button Content="Browse" Click="BrowseSaveFolder_Click"
+                                <Button Content="{DynamicResource Loc.Action.Browse}" Click="BrowseSaveFolder_Click"
                                        Classes="SecondaryButton"
                                        Grid.Column="1"
                                        Height="34" FontSize="12" Padding="12,4"/>
@@ -477,7 +480,7 @@
 
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                             <StackPanel Grid.Column="0" Spacing="5">
-                                <TextBlock Text="VPN route" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Loc.Download.Route}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <ComboBox AutomationProperties.Name="VPN route"
                                           ItemsSource="{Binding AvailableVpnRoutes}"
                                           SelectedItem="{Binding SelectedVpnRoute}"
@@ -485,7 +488,7 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Spacing="5">
-                                <TextBlock Text="Download profile" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Loc.Download.Profile}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <ComboBox AutomationProperties.Name="Download profile"
                                           ItemsSource="{Binding AvailableProfiles}"
                                           SelectedItem="{Binding SelectedProfile}"
@@ -494,7 +497,7 @@
                         </Grid>
 
                         <StackPanel Spacing="5">
-                            <TextBlock Text="Clip / Time Range (optional)" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{DynamicResource Loc.Download.Clip}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
                                 <TextBox Grid.Column="0"
                                          Text="{Binding ClipStartTime}"
@@ -522,11 +525,11 @@
                     <!-- Dialog Footer -->
                     <Border Padding="18,12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                            <Button Content="Cancel"
+                            <Button Content="{DynamicResource Loc.Action.Cancel}"
                                    Command="{Binding CloseAddDownloadDialogCommand}"
                                    Classes="SecondaryButton"
                                    Height="32" FontSize="12" Padding="16,4"/>
-                            <Button Content="Download"
+                            <Button Content="{DynamicResource Loc.Action.Download}"
                                    Command="{Binding AddDownloadCommand}"
                                    Classes="PrimaryButton"
                                    Height="32" FontSize="12" Padding="16,4"/>
@@ -577,12 +580,12 @@
                                 <Button Grid.Column="0"
                                         Classes="SmallIconButton"
                                         Command="{Binding CloseSettingsOverlayCommand}"
-                                        ToolTip.Tip="Close">
+                                        ToolTip.Tip="{DynamicResource Loc.Action.Close}">
                                     <PathIcon Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
                                               Width="14" Height="14"/>
                                 </Button>
                                 <TextBlock Grid.Column="1"
-                                           Text="Settings"
+                                           Text="{DynamicResource Loc.Nav.Settings}"
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextPrimaryBrush}"
@@ -595,7 +598,7 @@
                                               IsVisible="{Binding SettingsScreen.IsSaved}"/>
                                     <TextBlock Name="SettingsSaveStatus" Text="{Binding SettingsScreen.SaveStatusText}" FontSize="12"
                                                Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                                    <Button Content="Try again" Classes="SecondaryButton" Padding="10,2" Height="28"
+                                    <Button Content="{DynamicResource Loc.Action.Retry}" Classes="SecondaryButton" Padding="10,2" Height="28"
                                             ToolTip.Tip="Save the settings again"
                                             IsVisible="{Binding SettingsScreen.HasSaveError}"
                                             Command="{Binding SaveSettingsCommand}"/>
@@ -659,7 +662,7 @@
                             <TextBlock Text="Press F1 or ? anywhere to toggle this cheat sheet. On macOS, use Cmd instead of Ctrl."
                                        FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Content="Close" Classes="SecondaryButton"
+                        <Button Grid.Column="1" Content="{DynamicResource Loc.Action.Close}" Classes="SecondaryButton"
                                 VerticalAlignment="Top"
                                 Command="{Binding CloseShortcutsHelpCommand}"
                                 AutomationProperties.Name="Close keyboard shortcuts"/>

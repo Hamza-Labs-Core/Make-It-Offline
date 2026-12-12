@@ -258,6 +258,9 @@ public partial class AppSettings : ObservableObject
     [ObservableProperty]
     private string _theme = "ClassicDark";
 
+    [ObservableProperty]
+    private string _language = "en";
+
     /// <summary>
     /// Active UI layout preset ID ("CinemaVault", "ArchivalDeck", or "Studio").
     /// Default: "CinemaVault" (Direction A).

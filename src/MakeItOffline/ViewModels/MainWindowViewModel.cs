@@ -54,6 +54,8 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _detachDatabaseSwitched?.Invoke();
         _detachDatabaseSwitched = null;
+        if (_localization != null)
+            _localization.LanguageChanged -= OnLocalizationLanguageChanged;
     }
 
     [ObservableProperty]
@@ -499,6 +501,46 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Settings panel: its pages, search, saving by itself and resetting.</summary>
     public ViewModels.Settings.SettingsViewModel SettingsScreen { get; }
 
+    private ILocalizationService? _localization;
+    public IReadOnlyList<InterfaceLanguage> AvailableLanguages => _localization?.AvailableLanguages ?? [];
+
+    public InterfaceLanguage? SelectedLanguage
+    {
+        get => AvailableLanguages.FirstOrDefault(language => language.Code == _localization?.CurrentLanguage);
+        set
+        {
+            if (value != null && _localization != null)
+            {
+                _localization.SetLanguage(value.Code);
+                _settingsService.SaveSettings();
+            }
+        }
+    }
+
+    internal void InitializeLocalization(ILocalizationService localization)
+    {
+        if (_localization != null)
+            _localization.LanguageChanged -= OnLocalizationLanguageChanged;
+
+        _localization = localization;
+        OnPropertyChanged(nameof(AvailableLanguages));
+        ApplyLanguage(_localization);
+        _localization.LanguageChanged += OnLocalizationLanguageChanged;
+    }
+
+    private void OnLocalizationLanguageChanged(object? sender, EventArgs e)
+    {
+        if (_localization != null)
+            ApplyLanguage(_localization);
+    }
+
+    private void ApplyLanguage(ILocalizationService localization)
+    {
+        OnPropertyChanged(nameof(SelectedLanguage));
+        SettingsScreen.ApplyLanguage(localization);
+        _libraryViewModel.Filters.FiltersLabel = localization["Action.Filters"];
+    }
+
     private ViewModels.Settings.SettingsViewModel CreateSettingsScreen()
     {
         var screen = new ViewModels.Settings.SettingsViewModel(() => Settings, SaveAndApplySettingsAsync, mirrorService: _mirrorService);
@@ -613,7 +655,8 @@ public partial class MainWindowViewModel : ViewModelBase
         ProfilesService? profilesService = null,
         ScheduledDownloadViewModel? schedules = null,
         IBackupService? backupService = null,
-        IMirrorService? mirrorService = null)
+        IMirrorService? mirrorService = null,
+        ILocalizationService? localizationService = null)
         : this(
             contextFactory,
             videoRepository,
@@ -650,7 +693,8 @@ public partial class MainWindowViewModel : ViewModelBase
         ProfilesService? profilesService = null,
         ScheduledDownloadViewModel? schedules = null,
         IBackupService? backupService = null,
-        IMirrorService? mirrorService = null)
+        IMirrorService? mirrorService = null,
+        ILocalizationService? localizationService = null)
     {
         _logger = LoggerService.ForContext<MainWindowViewModel>();
         _profilesService = profilesService ?? new ProfilesService(new ProfileRepository(contextFactory));
@@ -707,6 +751,9 @@ public partial class MainWindowViewModel : ViewModelBase
             videoStateService: App.ServiceProvider?.GetService<IVideoStateService>(),
             hoverPreviewService: App.ServiceProvider?.GetService<IHoverPreviewService>(),
             mirrorService: _mirrorService);
+
+        if ((localizationService ?? App.ServiceProvider?.GetService<ILocalizationService>()) is { } initialLocalization)
+            InitializeLocalization(initialLocalization);
 
         // Initialize subscriptions view model
         // Share subscription updates with scheduled and startup checks.

@@ -11,7 +11,7 @@
             <TextBlock Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center" Classes="Meta"
                        Text="Rules look at the new videos every check finds (by hand, by a schedule or in the background). The highest rule that matches decides: Skip leaves the video out, Download queues it even when the channel does not download automatically. Data a check does not have, such as an upload date, never matches; the check's output says so." />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Top">
-                <Button Content="Refresh" Command="{Binding LoadCommand}" Padding="10,4"
+                <Button Content="{DynamicResource Loc.Action.Refresh}" Command="{Binding LoadCommand}" Padding="10,4"
                         AutomationProperties.Name="Refresh rules" ToolTip.Tip="Show the rules' latest matches" />
                 <Button Content="+ Add rule" Command="{Binding ShowAddRuleCommand}" Classes="PrimaryButton" />
             </StackPanel>
@@ -24,7 +24,7 @@
                                      Foreground="{DynamicResource TextPrimaryBrush}" />
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <controls:LogActions Text="{Binding TestResult}" CopyLabel="Copy test result" />
-                    <Button Content="Close" Command="{Binding CloseTestResultCommand}" Padding="10,4"
+                    <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseTestResultCommand}" Padding="10,4"
                             AutomationProperties.Name="Close test result" />
                 </StackPanel>
             </StackPanel>
@@ -124,7 +124,7 @@
                     </Border>
                 </StackPanel>
 
-                <Expander Header="Advanced" HorizontalAlignment="Stretch">
+                <Expander Header="{DynamicResource Loc.Settings.Advanced}" HorizontalAlignment="Stretch">
                     <CheckBox Content="Offer regular expression and resolution conditions" IsChecked="{Binding ShowAdvancedConditions}" />
                 </Expander>
 
@@ -139,7 +139,7 @@
                                   ItemsSource="{Binding TestSources}" SelectedItem="{Binding SelectedTestSource}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
-                        <Button Content="Cancel" Command="{Binding CloseEditorCommand}" AutomationProperties.Name="Cancel rule" />
+                        <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CloseEditorCommand}" AutomationProperties.Name="Cancel rule" />
                         <Button Content="{Binding SaveLabel}" Classes="PrimaryButton" Command="{Binding SaveRuleCommand}"
                                 AutomationProperties.Name="Save rule" />
                     </StackPanel>
@@ -154,7 +154,7 @@
                 <TextBlock Text="{Binding PendingDelete.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="Videos it skipped or queued stay as they are. Only the rule is deleted." Classes="Meta" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                    <Button Content="Cancel" Command="{Binding CancelDeleteCommand}" AutomationProperties.Name="Keep rule" />
+                    <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelDeleteCommand}" AutomationProperties.Name="Keep rule" />
                     <Button Content="Delete" Classes="DangerButton" Command="{Binding ConfirmDeleteCommand}"
                             AutomationProperties.Name="Confirm delete rule" />
                 </StackPanel>

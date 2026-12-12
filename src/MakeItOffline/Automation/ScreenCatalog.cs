@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using MakeItOffline.Avalonia.Data.Repositories;
 using MakeItOffline.Avalonia.Models;
@@ -230,7 +231,16 @@ public sealed class ScreenCatalog
         window.UpdateLayout();
         var control = await new ElementFinder(() => [window]).FindAsync(button);
         await ElementActions.EnsureUsableAsync(control);
-        ElementActions.ClickMenuItem(ElementActions.FindMenuItem(control, [entry]));
+        var close = ElementActions.OpenMenu(control);
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            ElementActions.ClickMenuItem(ElementActions.FindMenuItem(control, [entry]));
+        }
+        finally
+        {
+            close();
+        }
     }
 
     private static Task Show(Window window)

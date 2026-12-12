@@ -12,7 +12,7 @@
             <TextBlock Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center" Classes="Meta"
                        Text="A schedule checks channels and playlists at the times you choose, each check its own operation in Queue → Operations, and downloads the new videos it finds or leaves them for Download All. A URL schedule downloads the URL. Times are your computer's local time. A schedule missed while the app was closed runs once when it starts." />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Top">
-                <Button Content="Refresh" Command="{Binding LoadCommand}" Padding="10,4"
+                <Button Content="{DynamicResource Loc.Action.Refresh}" Command="{Binding LoadCommand}" Padding="10,4"
                         AutomationProperties.Name="Refresh schedules" ToolTip.Tip="Show the schedules' latest runs" />
                 <Button Content="+ Add schedule" Command="{Binding ShowAddDialogCommand}" Classes="PrimaryButton" />
             </StackPanel>
@@ -25,7 +25,7 @@
                                      Foreground="{DynamicResource TextPrimaryBrush}" />
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <controls:LogActions Text="{Binding RunResult}" CopyLabel="Copy result" />
-                    <Button Content="Close" Command="{Binding CloseRunResultCommand}" Padding="10,4"
+                    <Button Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseRunResultCommand}" Padding="10,4"
                             AutomationProperties.Name="Close result" IsEnabled="{Binding !IsRunning}" />
                 </StackPanel>
             </StackPanel>
@@ -61,7 +61,7 @@
                                 </ItemsControl>
                             </ScrollViewer>
                         </Border>
-                        <Button Content="Clear" Command="{Binding ClearTargetsCommand}" Padding="10,4" HorizontalAlignment="Left"
+                        <Button Content="{DynamicResource Loc.Action.Clear}" Command="{Binding ClearTargetsCommand}" Padding="10,4" HorizontalAlignment="Left"
                                 AutomationProperties.Name="Clear targets" ToolTip.Tip="Untick every channel and playlist" />
                     </StackPanel>
 
@@ -114,7 +114,7 @@
                                Text="Daily, Weekly and Monthly repeat from this date at this time; Weekly runs on the ticked days, or the date's day. Every… starts at this date and time. At startup runs each time the app starts. A time that has passed starts at its next repeat." />
                 </StackPanel>
 
-                <Expander Header="Advanced" HorizontalAlignment="Stretch">
+                <Expander Header="{DynamicResource Loc.Settings.Advanced}" HorizontalAlignment="Stretch">
                     <StackPanel Spacing="6">
                         <CheckBox Content="Use a cron expression instead" IsChecked="{Binding UseCronExpression}" />
                         <TextBox AutomationProperties.Name="Cron expression" Text="{Binding NewScheduleCronExpression}"
@@ -149,7 +149,7 @@
                            IsVisible="{Binding HasValidationMessage}" />
 
                 <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                    <Button Content="Cancel" Command="{Binding CloseFormCommand}" AutomationProperties.Name="Cancel schedule" />
+                    <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CloseFormCommand}" AutomationProperties.Name="Cancel schedule" />
                     <Button Content="{Binding SaveLabel}" Classes="PrimaryButton" Command="{Binding SaveScheduleCommand}"
                             AutomationProperties.Name="Save schedule" />
                 </StackPanel>
@@ -163,7 +163,7 @@
                 <TextBlock Text="{Binding PendingDelete.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="Its channels, playlists and downloads stay. Only the schedule is deleted." Classes="Meta" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                    <Button Content="Cancel" Command="{Binding CancelDeleteCommand}" AutomationProperties.Name="Keep schedule" />
+                    <Button Content="{DynamicResource Loc.Action.Cancel}" Command="{Binding CancelDeleteCommand}" AutomationProperties.Name="Keep schedule" />
                     <Button Content="Delete" Classes="DangerButton" Command="{Binding ConfirmDeleteCommand}"
                             AutomationProperties.Name="Confirm delete" />
                 </StackPanel>

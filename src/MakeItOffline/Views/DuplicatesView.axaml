@@ -51,7 +51,7 @@
             </Border>
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Content="Find duplicates" Command="{Binding FindCommand}" Classes="PrimaryButton" Padding="12,4"/>
-                <Button Content="Stop" Command="{Binding CancelFindCommand}" IsVisible="{Binding IsBusy}"
+                <Button Content="{DynamicResource Loc.Queue.Stop}" Command="{Binding CancelFindCommand}" IsVisible="{Binding IsBusy}"
                         AutomationProperties.Name="Stop looking for duplicates" Padding="12,4"/>
                 <TextBlock Text="{Binding ProgressText}" VerticalAlignment="Center" FontSize="12"
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -152,7 +152,7 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button Content="Play"
+                                <Button Content="{DynamicResource Loc.Action.Play}"
                                         Classes="ChipButton"
                                         Padding="10,4"
                                         IsVisible="{Binding CanPlay}"
@@ -199,7 +199,7 @@
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <controls:LogActions Text="{Binding StatusText}" CopyLabel="Copy duplicates result"/>
             </StackPanel>
-            <Button Grid.Column="1" Content="Close" Command="{Binding CloseCommand}" VerticalAlignment="Bottom" Padding="16,6"/>
+            <Button Grid.Column="1" Content="{DynamicResource Loc.Action.Close}" Command="{Binding CloseCommand}" VerticalAlignment="Bottom" Padding="16,6"/>
         </Grid>
     </Grid>
 </Window>
