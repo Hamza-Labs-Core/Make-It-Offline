@@ -14,9 +14,13 @@ namespace MakeItOffline.Tests.Services;
 public sealed class DatabaseProfileServiceTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("mio-profiles-").FullName;
+    private readonly LibraryActivityTracker _activityTracker = new();
     private string DefaultPath => Path.Combine(_root, "makeitoffline.db");
     private DatabaseProfileService Open(Func<bool>? busy = null) =>
-        new(Path.Combine(_root, "profiles.json"), DefaultPath, new TestLoggerService(), busy);
+        new(Path.Combine(_root, "profiles.json"), DefaultPath, new TestLoggerService(), busy)
+        {
+            ActivityTracker = _activityTracker
+        };
 
     [Fact]
     public async Task RegistersLegacyLibraryWithoutChangingIt()
@@ -152,7 +156,7 @@ public sealed class DatabaseProfileServiceTests : IDisposable
         var service = Open();
         var other = await service.CreateProfileAsync("Other");
 
-        using (new LibraryActivity())
+        using (_activityTracker.Enter())
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => service.SwitchProfileAsync(other.Id));
         }
