@@ -693,7 +693,9 @@ public partial class DownloadQueueManager : IDownloadQueueManager
         var item = QueueItems.FirstOrDefault(q => q.QueueId == queueId);
         if (item == null) return;
 
-        if (item.Status == Models.DownloadStatus.Downloading || item.Status == Models.DownloadStatus.Queued)
+        if (item.Status == Models.DownloadStatus.Downloading ||
+            item.Status == Models.DownloadStatus.Queued ||
+            item.Status == Models.DownloadStatus.Paused)
         {
             item.Status = Models.DownloadStatus.Cancelled;
             item.ProgressInfo = "Cancelled";

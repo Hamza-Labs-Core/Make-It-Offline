@@ -35,6 +35,12 @@ public static class LocalImage
     static LocalImage()
     {
         PathProperty.Changed.AddClassHandler<Image>((image, change) => OnPathChanged(image, change.NewValue as string));
+        DecodeWidthProperty.Changed.AddClassHandler<Image>((image, _) =>
+        {
+            var currentPath = GetPath(image);
+            if (!string.IsNullOrWhiteSpace(currentPath))
+                OnPathChanged(image, currentPath);
+        });
     }
 
     public static string? GetPath(Image image) => image.GetValue(PathProperty);

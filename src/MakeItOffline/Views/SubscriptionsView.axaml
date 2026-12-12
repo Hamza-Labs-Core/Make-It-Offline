@@ -235,9 +235,9 @@
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="Check for new videos" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).CheckChannelForVideosCommand}" CommandParameter="{Binding}" />
-                                                <MenuItem Header="Scan folder" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).ScanChannelFilesCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Scan" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).ScanChannelFilesCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="View videos" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).ViewChannelVideosCommand}" CommandParameter="{Binding}" />
-                                                <MenuItem Header="Channel details…" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Details…" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Open folder" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).OpenChannelFolderCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Copy URL" Command="{Binding #ChannelsListControl.((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
                                                 <Separator />
@@ -396,9 +396,9 @@
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="Check for new videos" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).CheckChannelForVideosCommand}" CommandParameter="{Binding}" />
-                                                <MenuItem Header="Scan folder" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).ScanChannelFilesCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Scan" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).ScanChannelFilesCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="View videos" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).ViewChannelVideosCommand}" CommandParameter="{Binding}" />
-                                                <MenuItem Header="Channel details…" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Details…" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).ShowChannelDetailsCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Open folder" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).OpenChannelFolderCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Copy URL" Command="{Binding #ChannelsGridControl.((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
                                                 <Separator />
@@ -531,7 +531,7 @@
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="Check for new videos" Command="{Binding #PlaylistsListControl.((vm:SubscriptionsViewModel)DataContext).CheckPlaylistForVideosCommand}" CommandParameter="{Binding}" />
-                                                <MenuItem Header="Scan folder" Command="{Binding #PlaylistsListControl.((vm:SubscriptionsViewModel)DataContext).ScanPlaylistFilesCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Scan" Command="{Binding #PlaylistsListControl.((vm:SubscriptionsViewModel)DataContext).ScanPlaylistFilesCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="View videos" Command="{Binding #PlaylistsListControl.((vm:SubscriptionsViewModel)DataContext).ViewPlaylistVideosCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Open folder" Command="{Binding #PlaylistsListControl.((vm:SubscriptionsViewModel)DataContext).OpenPlaylistFolderCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Copy URL" Command="{Binding #PlaylistsListControl.((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
@@ -662,7 +662,7 @@
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="Check for new videos" Command="{Binding #PlaylistsGridControl.((vm:SubscriptionsViewModel)DataContext).CheckPlaylistForVideosCommand}" CommandParameter="{Binding}" />
-                                                <MenuItem Header="Scan folder" Command="{Binding #PlaylistsGridControl.((vm:SubscriptionsViewModel)DataContext).ScanPlaylistFilesCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Scan" Command="{Binding #PlaylistsGridControl.((vm:SubscriptionsViewModel)DataContext).ScanPlaylistFilesCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="View videos" Command="{Binding #PlaylistsGridControl.((vm:SubscriptionsViewModel)DataContext).ViewPlaylistVideosCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Open folder" Command="{Binding #PlaylistsGridControl.((vm:SubscriptionsViewModel)DataContext).OpenPlaylistFolderCommand}" CommandParameter="{Binding}" />
                                                 <MenuItem Header="Copy URL" Command="{Binding #PlaylistsGridControl.((vm:SubscriptionsViewModel)DataContext).CopySubscriptionUrlCommand}" CommandParameter="{Binding}" />
@@ -1127,7 +1127,7 @@
                                    behaviors:LocalImage.DecodeWidth="800"
                                    Stretch="UniformToFill"
                                    IsVisible="{Binding DetailsChannel.HasLocalBanner, FallbackValue=False}" />
-                            <Image asyncImageLoader:ImageLoader.Source="{Binding DetailsChannel.BannerUrl}"
+                            <Image asyncImageLoader:ImageLoader.Source="{Binding DetailsChannel.WebBannerUrl}"
                                    Stretch="UniformToFill"
                                    IsVisible="{Binding DetailsChannel.HasWebBanner, FallbackValue=False}" />
                         </Panel>
@@ -1139,7 +1139,7 @@
                             <Panel>
                                 <Image behaviors:LocalImage.Path="{Binding DetailsChannel.ThumbnailFilePath}" Stretch="UniformToFill"
                                        IsVisible="{Binding DetailsChannel.HasLocalPicture, FallbackValue=False}" />
-                                <Image asyncImageLoader:ImageLoader.Source="{Binding DetailsChannel.ThumbnailUrl}" Stretch="UniformToFill"
+                                <Image asyncImageLoader:ImageLoader.Source="{Binding DetailsChannel.WebThumbnailUrl}" Stretch="UniformToFill"
                                        IsVisible="{Binding DetailsChannel.HasWebPicture, FallbackValue=False}" />
                                 <PathIcon Data="{StaticResource IconChannel}" Width="26" Height="26" Foreground="{DynamicResource TextSecondaryBrush}"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"

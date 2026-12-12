@@ -123,7 +123,8 @@ public class SubscriptionsContextMenuAndDetailsTests : IDisposable
             Url = "https://www.youtube.com/@detail",
             ThumbnailUrl = "https://cdn.example.com/avatar.jpg",
             ThumbnailFilePath = Path.Combine(_tempDir, "missing-avatar.jpg"), // does not exist on disk
-            BannerUrl = "https://cdn.example.com/banner.jpg"
+            BannerUrl = "https://cdn.example.com/banner.jpg",
+            VpnRoute = VpnRoutes.Direct
         };
 
         var expectedStats = new ChannelStatistics
@@ -180,5 +181,31 @@ public class SubscriptionsContextMenuAndDetailsTests : IDisposable
 
         _avatarService.Verify(a => a.CacheChannelMediaAsync(channel, null, null, true, It.IsAny<CancellationToken>()), Times.Once);
         _service.Verify(s => s.UpdateChannelMediaPathsAsync(21, freshAvatar, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task ShowChannelDetailsCommand_ShouldSkipDirectMediaCache_WhenAutomaticVpnGatewayConfigured()
+    {
+        var channel = new Channel
+        {
+            Id = 22,
+            Name = "VPN Channel",
+            Url = "https://www.youtube.com/@vpn",
+            ThumbnailUrl = "https://cdn.example.com/avatar.jpg",
+            BannerUrl = "https://cdn.example.com/banner.jpg",
+            VpnRoute = null // App default uses configured automatic VPN gateways
+        };
+
+        _service.Setup(s => s.GetChannelVideosAsync(22, It.IsAny<int>()))
+            .ReturnsAsync(Array.Empty<Video>());
+        _service.Setup(s => s.GetChannelStatisticsAsync(22))
+            .ReturnsAsync(new ChannelStatistics { ChannelId = 22 });
+
+        await _viewModel.ShowChannelDetailsCommand.ExecuteAsync(channel);
+
+        _viewModel.IsChannelDetailsOpen.Should().BeTrue();
+        _avatarService.Verify(
+            a => a.CacheChannelMediaAsync(It.IsAny<Channel>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

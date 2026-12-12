@@ -125,10 +125,18 @@ public class ChannelRepository : IChannelRepository
     public async Task SetVpnRouteAsync(int channelId, string? vpnRoute)
     {
         var normalized = string.IsNullOrWhiteSpace(vpnRoute) ? null : vpnRoute.Trim();
+        var clearRemote = !string.IsNullOrWhiteSpace(normalized) && !Services.VpnRoutes.IsDirect(normalized);
         await using var context = await _contextFactory.CreateDbContextAsync();
-        var changed = await context.Channels
-            .Where(item => item.Id == channelId)
-            .ExecuteUpdateAsync(update => update.SetProperty(item => item.VpnRoute, normalized));
+        var changed = clearRemote
+            ? await context.Channels
+                .Where(item => item.Id == channelId)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(item => item.VpnRoute, normalized)
+                    .SetProperty(item => item.ThumbnailUrl, (string?)null)
+                    .SetProperty(item => item.BannerUrl, (string?)null))
+            : await context.Channels
+                .Where(item => item.Id == channelId)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.VpnRoute, normalized));
         if (changed == 0)
             throw new InvalidOperationException($"Channel not found: ID {channelId}");
     }
@@ -167,72 +175,62 @@ public class ChannelRepository : IChannelRepository
             .Select(c => new { c.SubscriberCount, c.LastChecked })
             .FirstOrDefaultAsync();
 
-        var videos = await context.Videos
-            .AsNoTracking()
-            .Where(v => v.ChannelId == channelId)
-            .Select(v => new
-            {
-                v.Id,
-                v.Status,
-                v.IsMissing,
-                v.IsFavorite,
-                v.FileSizeBytes,
-                v.DurationSeconds,
-                v.Duration
-            })
-            .ToListAsync();
-
-        var watchedCount = await (
-            from wh in context.WatchHistories.AsNoTracking()
-            join v in context.Videos.AsNoTracking() on wh.VideoId equals v.Id
-            where v.ChannelId == channelId && wh.IsWatched
-            select wh.VideoId
-        ).Distinct().CountAsync();
-
-        var totalVideos = videos.Count;
-        var downloadedCount = 0;
-        var pendingCount = 0;
-        var missingCount = 0;
-        var favoritesCount = 0;
-        long totalSizeBytes = 0;
-        long totalDurationSeconds = 0;
-
-        foreach (var v in videos)
-        {
-            if (v.Status == Models.Data.DownloadStatus.Complete)
-                downloadedCount++;
-            else
-                pendingCount++;
-
-            if (v.IsMissing)
-                missingCount++;
-
-            if (v.IsFavorite)
-                favoritesCount++;
-
-            if (v.FileSizeBytes is > 0)
-                totalSizeBytes += v.FileSizeBytes.Value;
-
-            if (v.DurationSeconds is > 0)
-                totalDurationSeconds += v.DurationSeconds.Value;
-            else if (v.Duration is { } d && d > TimeSpan.Zero)
-                totalDurationSeconds += (long)Math.Floor(d.TotalSeconds);
-        }
-
-        return new Models.ChannelStatistics
+        var stats = new Models.ChannelStatistics
         {
             ChannelId = channelId,
-            TotalVideos = totalVideos,
-            DownloadedCount = downloadedCount,
-            PendingCount = pendingCount,
-            MissingCount = missingCount,
-            FavoritesCount = favoritesCount,
-            WatchedCount = watchedCount,
-            TotalSizeBytes = totalSizeBytes,
-            TotalDurationSeconds = totalDurationSeconds,
             SubscriberCount = channelInfo?.SubscriberCount,
             LastChecked = channelInfo?.LastChecked
         };
+
+        // Single server-side SQLite aggregation query (no client-side video materialization).
+        var connection = context.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await connection.OpenAsync();
+
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT
+                COUNT(*),
+                COALESCE(SUM(CASE WHEN v."Status" = @complete THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN v."Status" <> @complete THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN v."IsMissing" <> 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN v."IsFavorite" <> 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN w."IsWatched" = 1 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN v."FileSizeBytes" > 0 THEN v."FileSizeBytes" ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN v."DurationSeconds" > 0 THEN v."DurationSeconds" ELSE 0 END), 0)
+            FROM "Videos" v
+            LEFT JOIN (
+                SELECT "VideoId", MAX(CASE WHEN "IsWatched" <> 0 THEN 1 ELSE 0 END) AS "IsWatched"
+                FROM "WatchHistories"
+                GROUP BY "VideoId"
+            ) w ON w."VideoId" = v."Id"
+            WHERE v."ChannelId" = @channelId
+            """;
+
+        var pChannel = cmd.CreateParameter();
+        pChannel.ParameterName = "@channelId";
+        pChannel.Value = channelId;
+        cmd.Parameters.Add(pChannel);
+
+        var pComplete = cmd.CreateParameter();
+        pComplete.ParameterName = "@complete";
+        pComplete.Value = (int)Models.Data.DownloadStatus.Complete;
+        cmd.Parameters.Add(pComplete);
+
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (await reader.ReadAsync())
+        {
+            stats.TotalVideos = reader.GetInt32(0);
+            stats.DownloadedCount = reader.GetInt32(1);
+            stats.PendingCount = reader.GetInt32(2);
+            stats.MissingCount = reader.GetInt32(3);
+            stats.FavoritesCount = reader.GetInt32(4);
+            stats.WatchedCount = reader.GetInt32(5);
+            stats.TotalSizeBytes = reader.GetInt64(6);
+            stats.TotalDurationSeconds = reader.GetInt64(7);
+        }
+
+        return stats;
     }
 
     public async Task<IEnumerable<Channel>> GetDueForCheckAsync(int maxIntervalMinutes)

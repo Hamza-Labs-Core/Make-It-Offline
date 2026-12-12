@@ -79,9 +79,9 @@ public sealed class ChannelStatistics
         if (lastChecked is null)
             return "Never";
 
-        var utc = lastChecked.Value.Kind == DateTimeKind.Utc
-            ? lastChecked.Value
-            : lastChecked.Value.ToUniversalTime();
+        var utc = lastChecked.Value.Kind == DateTimeKind.Local
+            ? lastChecked.Value.ToUniversalTime()
+            : DateTime.SpecifyKind(lastChecked.Value, DateTimeKind.Utc);
         var elapsed = DateTime.UtcNow - utc;
 
         if (elapsed.TotalSeconds < 60 && elapsed.TotalSeconds >= 0)

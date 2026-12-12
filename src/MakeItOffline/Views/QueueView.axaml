@@ -399,8 +399,8 @@
                                                              Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).CancelCommand}"
                                                              CommandParameter="{Binding QueueId}"
                                                              IsVisible="{Binding CanCancel}"/>
-                                                    <Separator />
-                                                    <MenuItem Header="Priority">
+                                                    <Separator IsVisible="{Binding HasLifecycleActions}" />
+                                                    <MenuItem Header="Set Priority">
                                                         <MenuItem Header="High"
                                                                  Command="{Binding #QueueItemsControl.((vm:QueueViewModel)DataContext).SetPriorityHighCommand}"
                                                                  CommandParameter="{Binding QueueId}"/>

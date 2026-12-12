@@ -117,8 +117,6 @@ public class MakeItOfflineDbContext : DbContext
 
                     // Channel table - missing columns
                     "ALTER TABLE Channels ADD COLUMN ThumbnailFilePath TEXT NULL",
-                    "ALTER TABLE Channels ADD COLUMN BannerUrl TEXT NULL",
-                    "ALTER TABLE Channels ADD COLUMN BannerFilePath TEXT NULL",
                 };
 
                 foreach (var sql in alterStatements)

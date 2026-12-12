@@ -1495,14 +1495,6 @@ public partial class SubscriptionsViewModel : ViewModelBase
                 ChannelVideos.Add(video);
             }
 
-            // Auto-cache avatar and banner locally if missing on disk while web URLs exist
-            var needsAvatar = !channel.HasLocalPicture && !string.IsNullOrWhiteSpace(channel.ThumbnailUrl);
-            var needsBanner = !channel.HasLocalBanner && !string.IsNullOrWhiteSpace(channel.BannerUrl);
-            if (needsAvatar || needsBanner)
-            {
-                await CacheAndPersistChannelMediaAsync(channel, forceRefresh: false);
-            }
-
             _logger.LogInformation("Showing details for channel {ChannelName} with {Count} videos (Total={Total}, Downloaded={Downloaded})",
                 channel.Name, ChannelVideos.Count, DetailsStats?.TotalVideos ?? 0, DetailsStats?.DownloadedCount ?? 0);
         }
@@ -1512,6 +1504,26 @@ public partial class SubscriptionsViewModel : ViewModelBase
         }
 
         IsChannelDetailsOpen = true;
+
+        // Auto-cache avatar and banner after the details panel is already visible so the UI opens immediately.
+        var needsAvatar = !channel.HasLocalPicture && !string.IsNullOrWhiteSpace(channel.ThumbnailUrl);
+        var needsBanner = !channel.HasLocalBanner && !string.IsNullOrWhiteSpace(channel.BannerUrl);
+        if ((needsAvatar || needsBanner) && !VpnRoutes.UsesVpn(channel.VpnRoute, _settings?.VpnGateways))
+        {
+            await CacheChannelDetailsMediaInBackgroundAsync(channel);
+        }
+    }
+
+    private async Task CacheChannelDetailsMediaInBackgroundAsync(Channel channel)
+    {
+        try
+        {
+            await CacheAndPersistChannelMediaAsync(channel, forceRefresh: false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Background channel media cache failed for {ChannelId}: {Error}", channel.Id, ex.Message);
+        }
     }
 
     [RelayCommand]
@@ -1526,7 +1538,7 @@ public partial class SubscriptionsViewModel : ViewModelBase
         IsRefreshingAvatar = true;
         try
         {
-            if (string.IsNullOrWhiteSpace(channel.ThumbnailUrl) && channel.VpnRoute == null)
+            if (string.IsNullOrWhiteSpace(channel.ThumbnailUrl) && !VpnRoutes.UsesVpn(channel.VpnRoute, _settings?.VpnGateways))
             {
                 await _subscriptionService.FetchChannelMetadataAsync(channel);
             }
@@ -1550,9 +1562,19 @@ public partial class SubscriptionsViewModel : ViewModelBase
         var updatedBanner = !string.IsNullOrWhiteSpace(cached.BannerFilePath) ? cached.BannerFilePath : null;
 
         if (updatedAvatar != null)
-            channel.ThumbnailFilePath = updatedAvatar;
+        {
+            if (forceRefresh && string.Equals(channel.ThumbnailFilePath, updatedAvatar, StringComparison.OrdinalIgnoreCase))
+                PostToUi(() => { channel.ThumbnailFilePath = null; channel.ThumbnailFilePath = updatedAvatar; });
+            else
+                PostToUi(() => channel.ThumbnailFilePath = updatedAvatar);
+        }
         if (updatedBanner != null)
-            channel.BannerFilePath = updatedBanner;
+        {
+            if (forceRefresh && string.Equals(channel.BannerFilePath, updatedBanner, StringComparison.OrdinalIgnoreCase))
+                PostToUi(() => { channel.BannerFilePath = null; channel.BannerFilePath = updatedBanner; });
+            else
+                PostToUi(() => channel.BannerFilePath = updatedBanner);
+        }
 
         if (updatedAvatar != null || updatedBanner != null)
             await _subscriptionService.UpdateChannelMediaPathsAsync(channel.Id, updatedAvatar, updatedBanner);

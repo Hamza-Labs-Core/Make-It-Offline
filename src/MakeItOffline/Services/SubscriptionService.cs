@@ -275,11 +275,12 @@ public class SubscriptionService : ISubscriptionService
     {
         try
         {
-            var filled = FillMissingDetails(channel, data);
-            var picture = channel.VpnRoute == null ? (ChannelPicture(data) ?? channel.ThumbnailUrl) : null;
-            var banner = channel.VpnRoute == null ? (ChannelAvatarService.ExtractBannerUrl(data) ?? channel.BannerUrl) : null;
+            var allowDirectMedia = !VpnRoutes.UsesVpn(channel.VpnRoute, _settings.VpnGateways);
+            var filled = FillMissingDetails(channel, data, allowDirectMedia);
+            var picture = allowDirectMedia ? (ChannelAvatarService.ExtractAvatarUrl(data) ?? channel.ThumbnailUrl) : null;
+            var banner = allowDirectMedia ? (ChannelAvatarService.ExtractBannerUrl(data) ?? channel.BannerUrl) : null;
 
-            if (channel.VpnRoute == null &&
+            if (allowDirectMedia &&
                 ((!HasLocalFile(channel.ThumbnailFilePath) && !string.IsNullOrWhiteSpace(picture)) ||
                  (!HasLocalFile(channel.BannerFilePath) && !string.IsNullOrWhiteSpace(banner))))
             {
@@ -316,7 +317,7 @@ public class SubscriptionService : ISubscriptionService
     /// channel checked through a VPN, whose pictures are not loaded directly), YouTube ID, and follower count (always
     /// the latest). Its name is never changed. Returns the names of what was set.
     /// </summary>
-    internal static List<string> FillMissingDetails(Channel channel, VideoData data)
+    internal static List<string> FillMissingDetails(Channel channel, VideoData data, bool allowDirectMedia = true)
     {
         var filled = new List<string>();
         if (string.IsNullOrWhiteSpace(channel.Description) && !string.IsNullOrWhiteSpace(data.Description))
@@ -337,13 +338,14 @@ public class SubscriptionService : ISubscriptionService
             filled.Add(nameof(Channel.SubscriberCount));
         }
 
-        if (channel.VpnRoute == null && string.IsNullOrWhiteSpace(channel.ThumbnailUrl) && ChannelPicture(data) is { } picture)
+        var canStoreWebMedia = allowDirectMedia && (string.IsNullOrWhiteSpace(channel.VpnRoute) || VpnRoutes.IsDirect(channel.VpnRoute));
+        if (canStoreWebMedia && string.IsNullOrWhiteSpace(channel.ThumbnailUrl) && ChannelAvatarService.ExtractAvatarUrl(data) is { } picture)
         {
             channel.ThumbnailUrl = picture;
             filled.Add(nameof(Channel.ThumbnailUrl));
         }
 
-        if (channel.VpnRoute == null && string.IsNullOrWhiteSpace(channel.BannerUrl) && ChannelAvatarService.ExtractBannerUrl(data) is { } banner)
+        if (canStoreWebMedia && string.IsNullOrWhiteSpace(channel.BannerUrl) && ChannelAvatarService.ExtractBannerUrl(data) is { } banner)
         {
             channel.BannerUrl = banner;
             filled.Add(nameof(Channel.BannerUrl));
@@ -497,6 +499,7 @@ public class SubscriptionService : ISubscriptionService
                         existing.VpnRoute = VpnRoutes.Selection(vpnRoute);
                     if (existing.VpnRoute != null)
                         existing.ThumbnailUrl = null;
+                        existing.BannerUrl = null;
                     var updated = await _channelRepository.UpdateAsync(existing);
 
                     stopwatch.Stop();
@@ -1025,8 +1028,9 @@ public class SubscriptionService : ISubscriptionService
                 // Update channel with metadata
                 channel.Name = data.Title ?? data.Uploader ?? channel.Name;
                 channel.Description = data.Description;
-                channel.ThumbnailUrl = channel.VpnRoute == null ? ChannelPicture(data) : null;
-                channel.BannerUrl = channel.VpnRoute == null ? ChannelAvatarService.ExtractBannerUrl(data) : null;
+                var allowDirectMedia = !VpnRoutes.UsesVpn(channel.VpnRoute, _settings.VpnGateways);
+                channel.ThumbnailUrl = allowDirectMedia ? ChannelAvatarService.ExtractAvatarUrl(data) : null;
+                channel.BannerUrl = allowDirectMedia ? ChannelAvatarService.ExtractBannerUrl(data) : null;
                 channel.ChannelId = data.ChannelID ?? data.UploaderID;
 
                 // For channels, yt-dlp might return playlist data
@@ -1040,7 +1044,7 @@ public class SubscriptionService : ISubscriptionService
                     channel.SubscriberCount = data.ChannelFollowerCount.Value;
                 }
 
-                if (channel.VpnRoute == null && (!string.IsNullOrWhiteSpace(channel.ThumbnailUrl) || !string.IsNullOrWhiteSpace(channel.BannerUrl)))
+                if (allowDirectMedia && (!string.IsNullOrWhiteSpace(channel.ThumbnailUrl) || !string.IsNullOrWhiteSpace(channel.BannerUrl)))
                 {
                     var cached = await _avatarService.CacheChannelMediaAsync(channel, channel.ThumbnailUrl, channel.BannerUrl);
                     if (!string.IsNullOrWhiteSpace(cached.AvatarFilePath))

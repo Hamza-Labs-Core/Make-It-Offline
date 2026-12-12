@@ -130,11 +130,20 @@ public class QueueContextMenuTests
 
         _viewModel.SelectedTabIndex = 1; // Operations tab
 
-        await _viewModel.OpenOperationTerminalCommand.ExecuteAsync(entry);
+        var existingCount = TerminalService.Instance.Terminals.Count;
+        try
+        {
+            await _viewModel.OpenOperationTerminalCommand.ExecuteAsync(entry);
 
-        _viewModel.SelectedTabIndex.Should().Be(QueueViewModel.TerminalTabIndex);
-        _viewModel.TerminalState.SelectedTerminal.Should().NotBeNull();
-        _viewModel.TerminalState.SelectedTerminal!.Output.Should().Contain("Checking Sample Channel...");
+            _viewModel.SelectedTabIndex.Should().Be(QueueViewModel.TerminalTabIndex);
+            _viewModel.TerminalState.SelectedTerminal.Should().NotBeNull();
+            _viewModel.TerminalState.SelectedTerminal!.Output.Should().Contain("Checking Sample Channel...");
+        }
+        finally
+        {
+            while (TerminalService.Instance.Terminals.Count > existingCount)
+                TerminalService.Instance.Terminals.RemoveAt(TerminalService.Instance.Terminals.Count - 1);
+        }
     }
 
     [Fact]

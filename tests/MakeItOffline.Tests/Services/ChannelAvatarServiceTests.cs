@@ -96,7 +96,7 @@ public class ChannelAvatarServiceTests : IDisposable
             version++;
             var resp = new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(new byte[] { (byte)version, 2, 3 })
+                Content = new ByteArrayContent(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, (byte)version })
             };
             resp.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
             return resp;
@@ -119,14 +119,14 @@ public class ChannelAvatarServiceTests : IDisposable
 
         second.Should().NotBeNull();
         version.Should().Be(2);
-        (await File.ReadAllBytesAsync(second!)).Should().Equal(new byte[] { 2, 2, 3 });
+        (await File.ReadAllBytesAsync(second!)).Should().Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 2 });
     }
 
     [Fact]
     public async Task CacheChannelMediaAsync_ShouldDownloadBothAvatarAndBanner()
     {
-        var avatarBytes = new byte[] { 1, 2, 3, 4 };
-        var bannerBytes = new byte[] { 9, 8, 7, 6, 5 };
+        var avatarBytes = new byte[] { (byte)'R', (byte)'I', (byte)'F', (byte)'F', 0, 0, 0, 0, (byte)'W', (byte)'E', (byte)'B', (byte)'P', 1 };
+        var bannerBytes = new byte[] { (byte)'R', (byte)'I', (byte)'F', (byte)'F', 0, 0, 0, 0, (byte)'W', (byte)'E', (byte)'B', (byte)'P', 9 };
         var handler = new StubHttpMessageHandler(req =>
         {
             var isBanner = req.RequestUri!.AbsoluteUri.Contains("banner", StringComparison.OrdinalIgnoreCase);
@@ -196,7 +196,7 @@ public class ChannelAvatarServiceTests : IDisposable
         {
             var resp = new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(new byte[] { 1, 2, 3 })
+                Content = new ByteArrayContent(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3 })
             };
             resp.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
             return resp;
@@ -350,8 +350,8 @@ public class ChannelAvatarServiceTests : IDisposable
         var playlistRepo = new PlaylistRepository(factory);
         var videoRepo = new VideoRepository(factory);
 
-        var avatarBytes = new byte[] { 10, 20, 30, 40 };
-        var bannerBytes = new byte[] { 50, 60, 70, 80, 90 };
+        var avatarBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 10, 20, 30, 40 };
+        var bannerBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 50, 60, 70, 80, 90 };
         using var http = new HttpClient(new StubHttpMessageHandler(req =>
         {
             var isBanner = req.RequestUri!.AbsoluteUri.Contains("banner", StringComparison.OrdinalIgnoreCase);
@@ -401,6 +401,60 @@ public class ChannelAvatarServiceTests : IDisposable
         File.Exists(saved.BannerFilePath!).Should().BeTrue();
         (await File.ReadAllBytesAsync(saved.ThumbnailFilePath!)).Should().Equal(avatarBytes);
         (await File.ReadAllBytesAsync(saved.BannerFilePath!)).Should().Equal(bannerBytes);
+    }
+
+    [Fact]
+    public async Task CacheAvatarAsync_ShouldRejectLoopbackPrivateUrlsRedirectsSvgAndAutomaticVpnPool()
+    {
+        var requests = 0;
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            requests++;
+            if (req.RequestUri!.AbsoluteUri.Contains("redirect", StringComparison.Ordinal))
+            {
+                var redir = new HttpResponseMessage(HttpStatusCode.Redirect);
+                redir.Headers.Location = new Uri("http://127.0.0.1:8080/secret");
+                return redir;
+            }
+            if (req.RequestUri.AbsoluteUri.Contains("svg", StringComparison.Ordinal))
+            {
+                var svg = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<svg></svg>") };
+                svg.Content.Headers.ContentType = new MediaTypeHeaderValue("image/svg+xml");
+                return svg;
+            }
+            var ok = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1 })
+            };
+            ok.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            return ok;
+        });
+
+        using var http = new HttpClient(handler);
+        using var vpnService = new ChannelAvatarService(http, _tempDir, getVpnGateways: () => "US=socks5h://127.0.0.1:1080");
+
+        // Automatic VPN pool configured: VpnRoute == null must NOT fetch directly
+        var autoChannel = new Channel { Id = 1, Name = "Auto", Url = "https://youtube.com/@a", ThumbnailUrl = "https://cdn.example.com/a.jpg" };
+        (await vpnService.CacheAvatarAsync(autoChannel)).Should().BeNull();
+        requests.Should().Be(0);
+
+        // Explicit Direct route IS allowed
+        var directChannel = new Channel { Id = 2, Name = "Direct", Url = "https://youtube.com/@d", VpnRoute = VpnRoutes.Direct, ThumbnailUrl = "https://cdn.example.com/d.jpg" };
+        (await vpnService.CacheAvatarAsync(directChannel)).Should().NotBeNull();
+        requests.Should().Be(1);
+
+        // SSRF loopback / metadata blocked before network call
+        var ssrf = new Channel { Id = 3, Name = "SSRF", Url = "https://youtube.com/@s", VpnRoute = VpnRoutes.Direct, ThumbnailUrl = "http://169.254.169.254/latest/meta-data/" };
+        (await vpnService.CacheAvatarAsync(ssrf)).Should().BeNull();
+        requests.Should().Be(1);
+
+        // Redirect to 127.0.0.1 blocked
+        var redirCh = new Channel { Id = 4, Name = "Redir", Url = "https://youtube.com/@r", VpnRoute = VpnRoutes.Direct, ThumbnailUrl = "https://cdn.example.com/redirect.jpg" };
+        (await vpnService.CacheAvatarAsync(redirCh)).Should().BeNull();
+
+        // SVG rejected
+        var svgCh = new Channel { Id = 5, Name = "Svg", Url = "https://youtube.com/@svg", VpnRoute = VpnRoutes.Direct, ThumbnailUrl = "https://cdn.example.com/svg.svg" };
+        (await vpnService.CacheAvatarAsync(svgCh)).Should().BeNull();
     }
 
     private sealed class StubYtDlpRunner(VideoData data) : IYtDlpRunner

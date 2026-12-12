@@ -19,6 +19,9 @@ internal static class VpnRoutes
 
     public static bool IsDirect(string? route) => route?.Equals(Direct, StringComparison.OrdinalIgnoreCase) == true;
 
+    public static bool UsesVpn(string? route, string? configuration) =>
+        !IsDirect(route) && (!string.IsNullOrWhiteSpace(route) || Automatic(configuration, Guid.Empty).Count > 0);
+
     public static IReadOnlyList<VpnRouteEndpoint> Automatic(string? configuration, Guid queueId)
     {
         var routes = Read(configuration)

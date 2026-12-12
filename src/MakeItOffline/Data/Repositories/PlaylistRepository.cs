@@ -108,10 +108,17 @@ public class PlaylistRepository : IPlaylistRepository
     public async Task SetVpnRouteAsync(int playlistId, string? vpnRoute)
     {
         var normalized = string.IsNullOrWhiteSpace(vpnRoute) ? null : vpnRoute.Trim();
+        var clearRemote = !string.IsNullOrWhiteSpace(normalized) && !Services.VpnRoutes.IsDirect(normalized);
         await using var context = await _contextFactory.CreateDbContextAsync();
-        var changed = await context.Playlists
-            .Where(item => item.Id == playlistId)
-            .ExecuteUpdateAsync(update => update.SetProperty(item => item.VpnRoute, normalized));
+        var changed = clearRemote
+            ? await context.Playlists
+                .Where(item => item.Id == playlistId)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(item => item.VpnRoute, normalized)
+                    .SetProperty(item => item.ThumbnailUrl, (string?)null))
+            : await context.Playlists
+                .Where(item => item.Id == playlistId)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.VpnRoute, normalized));
         if (changed == 0)
             throw new InvalidOperationException($"Playlist not found: ID {playlistId}");
     }

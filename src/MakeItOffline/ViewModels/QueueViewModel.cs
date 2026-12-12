@@ -1113,6 +1113,7 @@ public partial class QueueViewModel : ViewModelBase
         _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
             new { Action = "OpenOutputFolder", item.QueueId, item.FilePath });
 
+        var previousError = item.ErrorMessage;
         var video = await GetDownloadedVideoAsync(item);
         if (video?.FilePath != null)
         {
@@ -1138,8 +1139,13 @@ public partial class QueueViewModel : ViewModelBase
             : System.IO.Path.GetDirectoryName(item.FilePath);
         var existingFolder = parentDir == null ? null : SubscriptionsViewModel.ExistingFolder(parentDir);
         if (existingFolder == null)
+        {
+            if (item.Status == DownloadStatus.Failed && !string.IsNullOrWhiteSpace(previousError))
+                item.ErrorMessage = previousError;
             return;
+        }
 
+        item.ErrorMessage = previousError;
         try
         {
             SystemShell.Start(new System.Diagnostics.ProcessStartInfo { FileName = existingFolder, UseShellExecute = true });
@@ -1434,6 +1440,9 @@ public partial class QueueViewModel : ViewModelBase
     {
         if (entry == null)
             return;
+
+        _logger.LogInformation("Event: {Event}, Data: {@Data}", LogEvents.UserClick,
+            new { Action = "CopyErrorEntry", entry.Source, entry.Title });
 
         var lines = new List<string?>
         {
