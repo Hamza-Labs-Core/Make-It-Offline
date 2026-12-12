@@ -1070,6 +1070,7 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<IEnumerable<Video>> CheckChannelForNewVideosAsync(int channelId)
     {
+        using var checkActivity = new LibraryActivity();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogDebug("CheckChannelForNewVideosAsync started: ChannelId={ChannelId}", channelId);
 
@@ -1174,6 +1175,7 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<ChannelCheckResult> CheckChannelForNewVideosWithDetailsAsync(int channelId)
     {
+        using var checkActivity = new LibraryActivity();
         var result = new ChannelCheckResult();
         var stopwatch = Stopwatch.StartNew();
 
@@ -1330,6 +1332,7 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<ChannelCheckResult> CheckChannelForNewVideosStreamingAsync(int channelId, Action<string> output, CancellationToken cancellationToken)
     {
+        using var checkActivity = new LibraryActivity();
         var result = new ChannelCheckResult();
         var stopwatch = Stopwatch.StartNew();
 
@@ -1487,6 +1490,7 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<IEnumerable<Video>> CheckPlaylistForNewVideosAsync(int playlistId)
     {
+        using var checkActivity = new LibraryActivity();
         var playlist = await _playlistRepository.GetByIdAsync(playlistId);
         if (playlist == null)
         {
@@ -1587,6 +1591,7 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<ChannelCheckResult> CheckPlaylistForNewVideosWithDetailsAsync(int playlistId)
     {
+        using var checkActivity = new LibraryActivity();
         var result = new ChannelCheckResult();
         var stopwatch = Stopwatch.StartNew();
 
@@ -1764,6 +1769,7 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<ChannelCheckResult> CheckPlaylistForNewVideosStreamingAsync(int playlistId, Action<string> output, CancellationToken cancellationToken)
     {
+        using var checkActivity = new LibraryActivity();
         var result = new ChannelCheckResult();
         var stopwatch = Stopwatch.StartNew();
 
@@ -1965,6 +1971,7 @@ public class SubscriptionService : ISubscriptionService
 
     public async Task<IEnumerable<Video>> CheckAllSubscriptionsForNewVideosAsync()
     {
+        using var checkActivity = new LibraryActivity();
         var stopwatch = Stopwatch.StartNew();
         _logger.LogInformation("Checking all subscriptions for new videos...");
 

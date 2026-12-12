@@ -275,6 +275,13 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+            vm.DetachDatabaseProfileEvents();
+        base.OnClosed(e);
+    }
+
     /// <summary>The first time the window goes to the tray, a notice says the app is still running there.</summary>
     private static void ShowTrayNoticeOnce()
     {

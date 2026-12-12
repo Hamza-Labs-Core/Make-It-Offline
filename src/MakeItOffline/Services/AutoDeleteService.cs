@@ -291,6 +291,7 @@ public sealed class AutoDeleteService : IAutoDeleteService
     public async Task<AutoDeleteResult> DeleteAsync(CancellationToken cancellationToken = default)
     {
         await _running.WaitAsync(cancellationToken);
+        using var activity = new LibraryActivity();
         try
         {
             var settings = _settings();

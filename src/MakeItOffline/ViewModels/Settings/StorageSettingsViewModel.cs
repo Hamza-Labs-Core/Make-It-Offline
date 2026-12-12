@@ -195,6 +195,16 @@ public partial class StorageSettingsViewModel : ViewModelBase
         _ = RefreshDrivesAsync();
     }
 
+    /// <summary>Refreshes drives after a database switch (or resets to reload when Settings is opened next).</summary>
+    internal Task ReloadDatabaseAsync()
+    {
+        var wasLoaded = _drivesLoaded;
+        _drivesLoaded = false;
+        Drives.Clear();
+        DrivesText = "Drives are read when this page opens.";
+        return wasLoaded ? RefreshDrivesAsync() : Task.CompletedTask;
+    }
+
     [RelayCommand]
     private async Task RefreshDrivesAsync()
     {
